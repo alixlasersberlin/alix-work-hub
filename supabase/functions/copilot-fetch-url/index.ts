@@ -7,7 +7,8 @@
 //  - Max 5 Redirects, manueller Follow mit Re-Validierung
 //  - Größen-Limit 3 MB, Timeout 12s
 //  - Einfacher per-User Rate-Limit (in-memory, 20 req / 5 min)
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { requireCallerAccess } from "../_shared/caller-access.ts";
+import { assertPublicUrl } from "../_shared/outbound-url.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -31,75 +32,8 @@ function rateLimited(userId: string): boolean {
 }
 
 // ----- SSRF helpers -----
-function ipToBytes(ip: string): number[] | null {
-  // IPv4
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-    const p = ip.split(".").map(Number);
-    if (p.some((n) => n < 0 || n > 255 || Number.isNaN(n))) return null;
-    return p;
-  }
-  return null;
-}
-function isPrivateIPv4(ip: string): boolean {
-  const b = ipToBytes(ip);
-  if (!b) return false;
-  // 10.0.0.0/8
-  if (b[0] === 10) return true;
-  // 172.16.0.0/12
-  if (b[0] === 172 && b[1] >= 16 && b[1] <= 31) return true;
-  // 192.168.0.0/16
-  if (b[0] === 192 && b[1] === 168) return true;
-  // 127.0.0.0/8 loopback
-  if (b[0] === 127) return true;
-  // 0.0.0.0/8
-  if (b[0] === 0) return true;
-  // 169.254.0.0/16 link-local + cloud-metadata
-  if (b[0] === 169 && b[1] === 254) return true;
-  // 100.64.0.0/10 CGNAT
-  if (b[0] === 100 && b[1] >= 64 && b[1] <= 127) return true;
-  // 192.0.0.0/24, 198.18.0.0/15, 203.0.113.0/24, 224+/multicast, 240+/reserved
-  if (b[0] === 192 && b[1] === 0 && b[2] === 0) return true;
-  if (b[0] === 198 && (b[1] === 18 || b[1] === 19)) return true;
-  if (b[0] >= 224) return true;
-  return false;
-}
-function isBlockedHost(host: string): boolean {
-  const h = host.toLowerCase();
-  if (h === "localhost" || h.endsWith(".localhost")) return true;
-  if (h === "metadata.google.internal") return true;
-  if (h === "metadata.goog") return true;
-  // IPv6 loopback / link-local / unique-local
-  if (h === "::1" || h === "[::1]") return true;
-  if (h.startsWith("[fe80") || h.startsWith("[fc") || h.startsWith("[fd")) return true;
-  if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
-  return false;
-}
 async function assertSafeUrl(u: URL): Promise<void> {
-  if (!["http:", "https:"].includes(u.protocol)) throw new Error("only http(s) URLs allowed");
-  const host = u.hostname;
-  if (!host) throw new Error("invalid host");
-  if (isBlockedHost(host)) throw new Error("host not allowed");
-  // wenn direkt IPv4: prüfen
-  if (ipToBytes(host) && isPrivateIPv4(host)) throw new Error("private IP not allowed");
-  // DNS resolve (Deno)
-  try {
-    // @ts-ignore Deno API
-    const records = await (Deno as any).resolveDns(host, "A").catch(() => []);
-    for (const ip of records ?? []) {
-      if (isPrivateIPv4(ip)) throw new Error("resolved to private IP");
-    }
-    // @ts-ignore
-    const v6 = await (Deno as any).resolveDns(host, "AAAA").catch(() => []);
-    for (const ip of v6 ?? []) {
-      const low = String(ip).toLowerCase();
-      if (low === "::1" || low.startsWith("fe80") || low.startsWith("fc") || low.startsWith("fd")) {
-        throw new Error("resolved to private IPv6");
-      }
-    }
-  } catch (e) {
-    if (e instanceof Error && /private IP|private IPv6/.test(e.message)) throw e;
-    // DNS-Fehler nicht hart blocken (Resolver kann fehlschlagen) — fetch wird sonst eh scheitern
-  }
+  await assertPublicUrl(u.toString(), ["http:", "https:"]);
 }
 
 async function safeFetchOnce(url: URL, signal: AbortSignal): Promise<Response> {
@@ -179,17 +113,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     // Auth check
-    const authHeader = req.headers.get("Authorization") ?? "";
-    if (!authHeader.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_ANON_KEY")!,
-      { global: { headers: { Authorization: authHeader } } },
-    );
-    const token = authHeader.replace("Bearer ", "");
-    const { data: claims, error: authErr } = await supabase.auth.getClaims(token);
-    if (authErr || !claims?.claims?.sub) return json({ error: "Unauthorized" }, 401);
-    const userId = claims.claims.sub as string;
+    const access = await requireCallerAccess(req, corsHeaders);
+    if ("response" in access) return access.response;
+    const userId = access.user.id;
 
     if (rateLimited(userId)) return json({ error: "Rate limit exceeded. Bitte später erneut versuchen." }, 429);
 
@@ -220,7 +146,7 @@ Deno.serve(async (req) => {
     return json({ url: finalUrl.toString(), title, text, length: text.length, content_type: ct });
   } catch (e: any) {
     const msg = e?.message || "unknown error";
-    const blocked = /not allowed|private IP|too many redirects|too large|only http/.test(msg);
+    const blocked = /not allowed|not resolvable|invalid url|private IP|too many redirects|too large|only http/.test(msg);
     return json({ error: msg }, blocked ? 400 : 500);
   }
 });

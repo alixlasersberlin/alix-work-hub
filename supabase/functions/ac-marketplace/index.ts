@@ -1,20 +1,13 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { assertPublicUrl } from '../_shared/outbound-url.ts';
 
 // Phase 38 — Marketplace, Webhooks, Public API keys.
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader?.startsWith('Bearer ')) return j({ error: 'Unauthorized' }, 401);
-    const supabase = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_ANON_KEY')!,
-      { global: { headers: { Authorization: authHeader } } },
-    );
-    const token = authHeader.replace('Bearer ', '');
-    const { data: claims, error } = await supabase.auth.getClaims(token);
-    if (error || !claims?.claims) return j({ error: 'Unauthorized' }, 401);
+    const access = await requireCallerAccess(req, corsHeaders);
+    if ('response' in access) return access.response;
 
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? 'overview');
@@ -50,25 +43,30 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'test_webhook') {
-      const url = String(body.url ?? '');
-      if (!url.startsWith('https://')) return j({ error: 'https URL erforderlich' }, 400);
-      const payload = { event: body.event ?? 'ping', ts: new Date().toISOString(), source: 'alix-connect' };
+      if (!access.roles.some((r) => r === 'Super Admin' || r === 'Admin')) return j({ error: 'Forbidden' }, 403);
+      let target: URL;
+      try { target = await assertPublicUrl(String(body.url ?? '')); } catch { return j({ error: 'Öffentliche https-URL erforderlich' }, 400); }
+      const event = ['ping', 'ticket.created', 'ticket.updated', 'order.created', 'call.completed', 'message.received'].includes(String(body.event)) ? String(body.event) : 'ping';
+      const payload = { event, ts: new Date().toISOString(), source: 'alix-connect' };
       const started = Date.now();
       try {
-        const res = await fetch(url, {
+        const res = await fetch(target.toString(), {
           method: 'POST',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(8000),
           headers: { 'Content-Type': 'application/json', 'X-Alix-Event': String(payload.event) },
           body: JSON.stringify(payload),
         });
         return j({ ok: res.ok, status: res.status, ms: Date.now() - started });
-      } catch (e: any) {
-        return j({ ok: false, error: e.message ?? 'fetch failed', ms: Date.now() - started }, 200);
+      } catch {
+        return j({ ok: false, error: 'Ziel nicht erreichbar', ms: Date.now() - started }, 200);
       }
     }
 
     return j({ error: 'unknown action' }, 400);
   } catch (e: any) {
-    return j({ error: e.message ?? 'error' }, 500);
+    console.error('ac-marketplace failed', e?.message);
+    return j({ error: 'Interner Fehler' }, 500);
   }
 });
 function j(v: unknown, status = 200) {
