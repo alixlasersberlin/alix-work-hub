@@ -28,3 +28,4 @@
 - Customer/OP SMS share service-only sms_reserve_send: atomic user/hashed-recipient quotas before sending, fail-closed, no preview quota, refunds or retries. Legacy limiter cannot modify SMS keys.
 - Cron and DB-trigger callers authenticate with the vault CRON_SECRET (Bearer + x-cron-secret), never the public key; protected jobs use requireJobAccess so schedules keep working after hardening.
 - Public capabilities are server-signed and expiring: customer-portal delivery actions need portal-session tokens from customer-portal-lookup, OAuth state uses signed-state, campaign tracking links use campaign-link, and website chat binds visitors with a hashed session token.
+- Caller-supplied outbound URLs go through _shared/outbound-url (https, public DNS fail-closed, no redirects) behind requireCallerAccess, preventing SSRF.
