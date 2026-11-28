@@ -1,7 +1,11 @@
 // ALIX COLLECT – SMS/WhatsApp-Eskalation über Twilio
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { storedPhone } from '../_shared/security-core.ts';
+import { storedPhone, maskPhone } from '../_shared/security-core.ts';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { machineAuthorized } from '../_shared/job-auth.ts';
+import { assertCollectActionAllowed, CollectSecurityError, collectTenantAllowed } from '../_shared/collect-security.ts';
+import { reserveSmsSend, smsLimitWithCors } from '../_shared/sms-limit.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -34,26 +38,16 @@ Deno.serve(async (req) => {
   const admin = createClient(SUPABASE_URL, SERVICE_KEY);
 
   try {
-    const cronSecret = req.headers.get('x-cron-secret');
-    const bearer = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
-    const isCron = (!!cronSecret
-        && (cronSecret === (Deno.env.get('COLLECT_CRON_SECRET') ?? '\u0000')
-          || cronSecret === (Deno.env.get('CRON_SECRET') ?? '\u0000')))
-      || (!!bearer && bearer === SERVICE_KEY);
+    if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    const isCron = machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', SERVICE_KEY)
+      || machineAuthorized(req, Deno.env.get('COLLECT_CRON_SECRET') ?? '', '');
     let actor: string | null = null;
     let callerClient: any = null;
-
+    let tenants: { id: string }[] = [];
     if (!isCron) {
-      const authHeader = req.headers.get('Authorization') ?? '';
-      if (!authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
-      const userClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
-      const { data: { user } } = await userClient.auth.getUser();
-      if (!user) return json({ error: 'Unauthorized' }, 401);
-      actor = user.id;
-      callerClient = userClient;
-      const { data: rolesRows } = await admin.from('user_roles').select('roles(name)').eq('user_id', user.id);
-      const roleNames = (rolesRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-      if (!roleNames.some((n: string) => ALLOWED.includes(n))) return json({ error: 'Keine Berechtigung' }, 403);
+      const access = await requireCallerAccess(req, corsHeaders, ALLOWED);
+      if ('response' in access) return access.response;
+      actor = access.user.id; callerClient = access.caller; tenants = access.tenants;
     }
 
     if (!TWILIO_SID || !TWILIO_TOKEN) return json({ error: 'Twilio ist nicht konfiguriert' }, 400);
@@ -66,6 +60,8 @@ Deno.serve(async (req) => {
     // Staff read the case through their own row-level permissions (tenant scope); jobs use the service client.
     const { data: c } = await (callerClient ?? admin).from('collect_cases').select('*').eq('id', caseId).maybeSingle();
     if (!c) return json({ error: 'Fall nicht gefunden' }, 404);
+    if (!isCron && !collectTenantAllowed(c.tenant_id, tenants)) return json({ error: 'Fallfirma nicht bestätigt' }, 403);
+    await assertCollectActionAllowed(admin, caseId);
 
     const phone = normalizePhone(body?.to || c.customer_phone || '');
     if (!phone) return json({ error: 'Keine gültige Telefonnummer hinterlegt' }, 400);
@@ -98,6 +94,13 @@ Deno.serve(async (req) => {
       Body: text,
     });
 
+    const attemptId = crypto.randomUUID();
+    const { error: intentError } = await admin.from('collect_events').insert({ case_id: caseId, event_type: 'communication_requested', channel, actor, automated: isCron, subject: 'Inkasso-Kommunikation angefordert', meta: { attempt_id: attemptId, destination_masked: maskPhone(phone) } });
+    if (intentError) return json({ error: 'Versandprotokoll nicht verfügbar; keine Nachricht gesendet' }, 503);
+    // One fixed service-principal bucket for scheduled sends, never a random identity.
+    const limit = await reserveSmsSend(admin, actor ?? '00000000-0000-0000-0000-000000000001', phone);
+    if (limit) return smsLimitWithCors(limit, corsHeaders);
+    await assertCollectActionAllowed(admin, caseId);
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
       method: 'POST',
       headers: {
@@ -108,8 +111,8 @@ Deno.serve(async (req) => {
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      console.error('twilio error', res.status, JSON.stringify(payload));
-      return json({ error: payload?.message ?? 'Twilio-Fehler', status: res.status }, res.status);
+      console.error('twilio rejected collection communication', res.status);
+      return json({ error: 'Versand nicht bestätigt; nicht automatisch erneut senden', status: res.status }, 502);
     }
 
     await admin.from('collect_events').insert({
@@ -117,20 +120,21 @@ Deno.serve(async (req) => {
       event_type: channel === 'whatsapp' ? 'whatsapp_sent' : 'sms_sent',
       channel,
       direction: 'outbound',
-      subject: `${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} an ${phone}`,
+      subject: `${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} an ${maskPhone(phone)}`,
       body: text,
       actor,
       automated: isCron,
-      meta: { sid: payload?.sid, to: phone },
+      meta: { sid: payload?.sid, attempt_id: attemptId, destination_masked: maskPhone(phone) },
     });
     await admin.from('collect_cases').update({
       last_contact_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }).eq('id', caseId);
 
-    return json({ success: true, sid: payload?.sid, to: phone, channel });
+    return json({ success: true, sid: payload?.sid, destination_masked: maskPhone(phone), channel });
   } catch (e: any) {
-    console.error('collect-send-sms error', e);
-    return json({ error: e?.message ?? 'Unbekannter Fehler' }, 500);
+    if (e instanceof CollectSecurityError) return json({ error: e.message }, e.status);
+    console.error('collect-send-sms failed without confirmed result');
+    return json({ error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' }, 500);
   }
 });

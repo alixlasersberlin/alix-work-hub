@@ -6,6 +6,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { getTenantScope } from '../_shared/tenant-scope.ts';
 import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts';
+import { assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -68,6 +69,8 @@ Deno.serve(async (req) => {
       rSeen = accounts?.length ?? 0;
 
       for (const acc of accounts ?? []) {
+        try { await assertCustomerActionAllowed(createClient(SUPABASE_URL, SERVICE_KEY), acc.customer_id); }
+        catch (error) { if (error instanceof CollectSecurityError && error.status === 423) { rSkipped++; continue; } throw error; }
         // Skip if there is already an Entwurf or unsent reminder in this region
         const { data: pending } = await admin
           .from('finance_reminders')

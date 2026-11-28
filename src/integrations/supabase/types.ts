@@ -57602,8 +57602,24 @@ export type Database = {
         | { Args: never; Returns: Json }
         | { Args: { p_tenant_id?: string }; Returns: Json }
       collect_case_tenant_ok: { Args: { _case_id: string }; Returns: boolean }
+      collect_customer_security_held: {
+        Args: { p_customer_id: string }
+        Returns: boolean
+      }
       collect_dashboard: { Args: never; Returns: Json }
       collect_dashboard_kpis: { Args: never; Returns: Json }
+      collect_financial_recipient_held: {
+        Args: { p_email: string }
+        Returns: boolean
+      }
+      collect_invoice_security_held: {
+        Args: { p_invoice_id: string }
+        Returns: boolean
+      }
+      collect_security_hold_active: {
+        Args: { p_case_id: string }
+        Returns: boolean
+      }
       collect_sync_cases: { Args: never; Returns: Json }
       collect_sync_customer: { Args: { p_key: string }; Returns: undefined }
       comm_can_manage: { Args: { _uid: string }; Returns: boolean }

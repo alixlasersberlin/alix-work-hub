@@ -1,6 +1,8 @@
 // ALIX COLLECT – Mahnung versenden (E-Mail) + Protokollierung
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { assertCollectActionAllowed, CollectSecurityError, collectTenantAllowed, collectRegionAllowed, storedCollectRecipient } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -18,17 +20,12 @@ const eur = (n: number, cur = 'EUR') =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
+    if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    const access = await requireCallerAccess(req, corsHeaders, ALLOWED);
+    if ('response' in access) return access.response;
+    const user = access.user;
     const authHeader = req.headers.get('Authorization') ?? '';
-    if (!authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
-
-    const userClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
-    const { data: { user } } = await userClient.auth.getUser();
-    if (!user) return json({ error: 'Unauthorized' }, 401);
-
     const admin = createClient(SUPABASE_URL, SERVICE_KEY);
-    const { data: rolesRows } = await admin.from('user_roles').select('roles(name)').eq('user_id', user.id);
-    const roleNames = (rolesRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-    if (!roleNames.some((n: string) => ALLOWED.includes(n))) return json({ error: 'Keine Berechtigung' }, 403);
 
     const body = await req.json().catch(() => ({}));
     const { case_id, stage_code, to_email, subject: subjOverride, body_html: htmlOverride, preview, attachments } = body as {
@@ -37,8 +34,11 @@ Deno.serve(async (req) => {
     };
     if (!case_id) return json({ error: 'case_id erforderlich' }, 400);
 
-    const { data: c } = await admin.from('collect_cases').select('*').eq('id', case_id).maybeSingle();
+    const { data: c } = await access.caller.from('collect_cases').select('*').eq('id', case_id).maybeSingle();
     if (!c) return json({ error: 'Fall nicht gefunden' }, 404);
+    if (!collectTenantAllowed(c.tenant_id, access.tenants)) return json({ error: 'Fallfirma nicht bestätigt' }, 403);
+    if (!collectRegionAllowed(access.roles, c.currency, c.country_code)) return json({ error: 'Kein Zugriff auf diesen Buchungskreis' }, 403);
+    await assertCollectActionAllowed(admin, case_id);
 
     const code = stage_code ?? c.stage_code ?? 'pre_due';
     const { data: stage } = await admin.from('collect_stage_config').select('*').eq('code', code).maybeSingle();
@@ -108,19 +108,21 @@ Deno.serve(async (req) => {
 
     if (preview) return json({ ok: true, subject, html });
 
-    const recipient = to_email ?? c.customer_email;
-    if (!recipient) return json({ error: 'Keine E-Mail-Adresse hinterlegt' }, 400);
+    const recipient = storedCollectRecipient(to_email, c.customer_email);
+    if (!recipient) return json({ error: 'Empfänger muss der gespeicherten Falladresse entsprechen' }, 403);
 
     const bcc = ['service@alix-lasers.com', 'k.trinh@alix-operation.de'];
     if (stage?.cc_management) bcc.push('rde@alix-lasers.com');
 
-
+    const { error: intentError } = await admin.from('collect_events').insert({ case_id, event_type: 'email_requested', channel: 'email', actor: user.id, subject, meta: { to: recipient, stage: code } });
+    if (intentError) return json({ error: 'Versandprotokoll nicht verfügbar; keine E-Mail gesendet' }, 503);
+    await assertCollectActionAllowed(admin, case_id);
     const mailRes = await fetch(`${SUPABASE_URL}/functions/v1/send-invoice-mail`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        apikey: SERVICE_KEY,
-        Authorization: `Bearer ${SERVICE_KEY}`,
+        apikey: ANON_KEY,
+        Authorization: authHeader,
       },
       body: JSON.stringify({
         to_email: recipient, to_name: c.customer_name, subject,
@@ -130,10 +132,10 @@ Deno.serve(async (req) => {
     });
     const mailText = await mailRes.text();
     if (!mailRes.ok) {
-      console.error('send-invoice-mail error', mailRes.status, mailText);
-      return json({ ok: false, error: `Mailversand fehlgeschlagen (${mailRes.status}): ${mailText.slice(0, 300)}` }, 502);
+      console.error('send-invoice-mail error', mailRes.status);
+      return json({ ok: false, error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' }, 502);
     }
-    console.log('send-invoice-mail ok', mailText.slice(0, 200));
+    console.log('send-invoice-mail accepted');
 
     await admin.from('collect_events').insert({
       case_id, event_type: 'email_sent', channel: 'email', direction: 'out', stage_code: code,
@@ -146,7 +148,8 @@ Deno.serve(async (req) => {
 
     return json({ ok: true, sent_to: recipient, subject });
   } catch (e: any) {
-    console.error('collect-send-dunning failed:', e?.message ?? e);
-    return json({ ok: false, error: e?.message ?? 'internal' }, 500);
+    if (e instanceof CollectSecurityError) return json({ error: e.message }, e.status);
+    console.error('collect-send-dunning failed without confirmed result');
+    return json({ ok: false, error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' }, 500);
   }
 });

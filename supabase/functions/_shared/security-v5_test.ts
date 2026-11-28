@@ -121,6 +121,7 @@ Deno.test('v5 collection run never rebuilds other companies and scopes promises 
   configure(); const handler = await load('collect-engine'); const original = fetch; let promises = 0, writes = 0;
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input)); const r = identity(url); if (r) return r;
+    if (url.pathname.endsWith('/collect_blocks') && url.searchParams.get('block_type') === 'eq.security_hold_zoho_20261128') { assertEquals(new Headers(init?.headers).get('authorization'), 'Bearer service-v5'); return Response.json([]); }
     assertEquals(url.hostname, 'isolated-v5.example.test'); assertEquals(new Headers(init?.headers).get('authorization'), 'Bearer staff');
     assert(!url.pathname.includes('/rpc/collect_sync_cases'));
     if (url.pathname.endsWith('/collect_cases') && (init?.method ?? 'GET') === 'GET') { assertEquals(url.searchParams.get('tenant_id'), `in.(${id})`); return Response.json([{ id, tenant_id: id, customer_id: null, open_amount: 0, overdue_amount: 0 }]); }

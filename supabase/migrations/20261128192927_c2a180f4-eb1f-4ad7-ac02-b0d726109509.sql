@@ -1,0 +1,1 @@
+DO $$ DECLARE v_def text; BEGIN SELECT pg_get_functiondef('public.collect_security_hold_guard()'::regprocedure) INTO v_def; v_def:=replace(v_def,'OLD.block_type=''security_hold_zoho_20261128''','(to_jsonb(OLD)->>''block_type'')=''security_hold_zoho_20261128'''); EXECUTE v_def; END $$;

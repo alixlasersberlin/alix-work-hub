@@ -5,6 +5,9 @@ import { sendLovableEmail } from 'npm:@lovable.dev/email-js@0.0.4'
 import { TEMPLATES } from '../_shared/transactional-email-templates/registry.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { maskEmail } from '../_shared/security-core.ts';
+import { requireProcessAccess } from '../_shared/process-access.ts';
+import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
+import { assertFinancialRecipientAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 
 
 
@@ -69,56 +72,8 @@ Deno.serve(async (req) => {
     return new Response(null, { headers: corsHeaders })
   }
 
-  // Require authenticated caller (JWT) to prevent open email relay
-  const authHeader = req.headers.get('Authorization') ?? ''
-  if (!authHeader.startsWith('Bearer ')) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
-  }
-  try {
-    const token = authHeader.replace('Bearer ', '')
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    // Server-to-server bypass: edge functions invoking this one pass the service role key
-    if (token && token === serviceRoleKey) {
-      // trusted internal caller, skip user/role checks
-    } else {
-      const authClient = createClient(
-        Deno.env.get('SUPABASE_URL')!,
-        Deno.env.get('SUPABASE_ANON_KEY')!,
-        { global: { headers: { Authorization: authHeader } }, auth: { autoRefreshToken: false, persistSession: false } },
-      )
-      const { data, error } = await authClient.auth.getUser(token)
-      if (error || !data?.user) {
-        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        })
-      }
-      const { data: isAdmin } = await authClient.rpc('is_admin')
-      let allowed = !!isAdmin
-      if (!allowed) {
-        const { data: canManage } = await authClient.rpc('can_manage_orders')
-        allowed = !!canManage
-      }
-      if (!allowed) {
-        const { data: canFinance } = await authClient.rpc('can_access_finance')
-        allowed = !!canFinance
-      }
-      if (!allowed) {
-        const { data: canQm } = await authClient.rpc('can_access_qm')
-        allowed = !!canQm
-      }
-      if (!allowed) {
-        return new Response(JSON.stringify({ error: 'Forbidden' }), {
-          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        })
-      }
-    }
-  } catch {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
-  }
+  const access = await requireProcessAccess(req, corsHeaders, [...INVOICE_SEND_ROLES, 'QM', 'Audit']);
+  if ('response' in access) return access.response;
 
   const apiKey = Deno.env.get('LOVABLE_API_KEY')
   if (!apiKey) {
@@ -227,6 +182,15 @@ Deno.serve(async (req) => {
       JSON.stringify({ error: 'invalid_recipient', message: `Ungültige Empfängeradresse: ${effectiveRecipient}` }),
       { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
+  }
+
+  if (['finance-reminder', 'anzahlung-mahnung', 'ruecklastschrift-mahnung'].includes(templateName)) {
+    try {
+      const holdClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+      await assertFinancialRecipientAllowed(holdClient, effectiveRecipient);
+    } catch (error) {
+      return new Response(JSON.stringify({ error: error instanceof CollectSecurityError ? error.message : 'Sicherheitssperre konnte nicht geprüft werden' }), { status: error instanceof CollectSecurityError ? error.status : 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
   }
 
   // Render template
@@ -362,6 +326,7 @@ Deno.serve(async (req) => {
             try {
               return await sendWithAttachments(r)
             } catch (resendErr: any) {
+              if (isDunning) throw resendErr; // Uncertain financial sends never switch providers.
               console.warn('Resend-Versand fehlgeschlagen, Fallback auf Lovable', {
                 grund: resendErr?.message?.slice(0, 200),
               })
@@ -379,7 +344,6 @@ Deno.serve(async (req) => {
             {
               to: r.email,
               from: sender.from,
-              bcc: [],
               sender_domain: sender.domain,
               subject: `${r.subjectPrefix ?? ''}${baseSubject}`,
               html: htmlFor(r),
@@ -392,7 +356,7 @@ Deno.serve(async (req) => {
           )
         } catch (err: any) {
           const msg = err?.message as string | undefined
-          if (isRateLimited(msg) && attempt < maxAttempts) {
+          if (isRateLimited(msg) && !isDunning && attempt < maxAttempts) {
             attempt++
             // Backoff: 2s, 4s, 8s, 15s ... (cap 15s) + jitter
             const backoff = Math.min(15000, 2000 * Math.pow(2, attempt - 1))
@@ -401,7 +365,7 @@ Deno.serve(async (req) => {
             continue
           }
           // Automatischer Absenderwechsel bei Domain-/Absenderproblemen
-          if (isSenderProblem(msg) && switched < maxSwitches) {
+          if (isSenderProblem(msg) && !isDunning && switched < maxSwitches) {
             switched++
             const hasNext = attachments.length > 0
               ? attachmentSenderIdx + 1 < ATTACHMENT_SENDER_CHAIN.length

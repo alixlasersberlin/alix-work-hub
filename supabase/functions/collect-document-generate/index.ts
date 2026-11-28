@@ -4,6 +4,8 @@ import "../_shared/global-bcc.ts";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { renderPdf, eur, de, san, type Block } from '../_shared/collect-pdf.ts';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { assertCollectActionAllowed, CollectSecurityError, collectTenantAllowed, collectRegionAllowed, storedCollectRecipient } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -66,17 +68,11 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
-    const authHeader = req.headers.get('Authorization') ?? '';
-    if (!authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
-
+    if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    const access = await requireCallerAccess(req, corsHeaders, ALLOWED);
+    if ('response' in access) return access.response;
+    const user = access.user;
     const admin = createClient(SUPABASE_URL, SERVICE_KEY);
-    const userClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
-    const { data: { user } } = await userClient.auth.getUser();
-    if (!user) return json({ error: 'Unauthorized' }, 401);
-
-    const { data: rolesRows } = await admin.from('user_roles').select('roles(name)').eq('user_id', user.id);
-    const roleNames = (rolesRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-    if (!roleNames.some((n: string) => ALLOWED.includes(n))) return json({ error: 'Keine Berechtigung' }, 403);
 
     const body = await req.json().catch(() => ({}));
     const caseId: string = body?.case_id ?? '';
@@ -88,8 +84,13 @@ Deno.serve(async (req) => {
 
     if (!caseId) return json({ error: 'case_id erforderlich' }, 400);
 
-    const { data: c } = await admin.from('collect_cases').select('*').eq('id', caseId).maybeSingle();
+    const { data: c } = await access.caller.from('collect_cases').select('*').eq('id', caseId).maybeSingle();
     if (!c) return json({ error: 'Fall nicht gefunden' }, 404);
+    if (!collectTenantAllowed(c.tenant_id, access.tenants)) return json({ error: 'Fallfirma nicht bestätigt' }, 403);
+    if (!collectRegionAllowed(access.roles, c.currency, c.country_code)) return json({ error: 'Kein Zugriff auf diesen Buchungskreis' }, 403);
+    await assertCollectActionAllowed(admin, caseId);
+    const recipient = storedCollectRecipient(toEmail, c.customer_email);
+    if (send && !recipient) return json({ error: 'Empfänger muss der gespeicherten Falladresse entsprechen' }, 403);
 
     const { data: items } = await admin
       .from('collect_case_items')
@@ -228,8 +229,10 @@ Deno.serve(async (req) => {
     await admin.from('collect_documents').update({ file_path: path }).eq('id', docRow.id);
 
     let sent = false;
-    const recipient = toEmail || c.customer_email;
     if (send && recipient && RESEND_API_KEY) {
+      const { error: intentError } = await admin.from('collect_events').insert({ case_id: caseId, event_type: 'document_send_requested', channel: 'email', actor: user.id, subject: meta.subject, meta: { document_id: docRow.id } });
+      if (intentError) return json({ error: 'Versandprotokoll nicht verfügbar; keine E-Mail gesendet' }, 503);
+      await assertCollectActionAllowed(admin, caseId);
       const b64 = btoa(String.fromCharCode(...bytes));
       const res = await fetch('https://connector-gateway.lovable.dev/resend/emails', {
         method: 'POST',
@@ -252,8 +255,8 @@ Deno.serve(async (req) => {
       });
       if (!res.ok) {
         const err = await res.text();
-        console.error('resend error', res.status, err);
-        return json({ error: `E-Mail-Versand fehlgeschlagen: ${err}`, document_id: docRow.id, path }, res.status);
+        console.error('resend rejected document', res.status);
+        return json({ error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden', document_id: docRow.id }, 502);
       }
       sent = true;
       await admin.from('collect_documents').update({
@@ -281,7 +284,8 @@ Deno.serve(async (req) => {
     const { data: signed } = await admin.storage.from(BUCKET).createSignedUrl(path, 60 * 60);
     return json({ success: true, document_id: docRow.id, path, url: signed?.signedUrl ?? null, sent, total: san(eur(total, cur)) });
   } catch (e: any) {
-    console.error('collect-document-generate error', e);
-    return json({ error: e?.message ?? 'Unbekannter Fehler' }, 500);
+    if (e instanceof CollectSecurityError) return json({ error: e.message }, e.status);
+    console.error('collect-document-generate failed');
+    return json({ error: 'Dokumentvorgang fehlgeschlagen; unbestätigten Versand nicht wiederholen' }, 500);
   }
 });

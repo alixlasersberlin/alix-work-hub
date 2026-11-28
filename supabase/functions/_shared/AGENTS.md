@@ -3,3 +3,4 @@
 - Internal maintenance, financial materialization, notification and lifecycle helpers are service-only while definer triggers and protected server callers retain access; client commands must not expose these authorization-free workers.
 - Mobile aggregate/search readers use invoker rights and forecasts explicitly filter assigned active tenants; escalation policies require readable parent conversations so aggregates cannot bypass record access.
 - Authentication codes use cryptographic, rejection-sampled six-digit generation; predictable or biased random sources must not issue authentication secrets.
+- Collection protection uses service-only hold checks before providers plus database write guards in existing collect_blocks; this preserves the hold through synchronization and rejects bypasses without creating another security module.

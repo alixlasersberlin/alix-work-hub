@@ -6,6 +6,7 @@ import { smsReview } from '../_shared/sms-policy.ts';
 import { reserveSmsSend, smsLimitWithCors } from '../_shared/sms-limit.ts';
 import { resolveSmsContext } from '../_shared/sms-context.ts';
 import { maskPhone } from '../_shared/security-core.ts';
+import { assertInvoiceActionAllowed, assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 import { z } from 'npm:zod@3';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -55,10 +56,13 @@ Deno.serve(async (req) => {
     const body = parsed.data;
     const context = await resolveSmsContext(access.caller,access.tenants,body.record_type,body.record_id);
     if (!context) return json({error:'SMS-Vorgang oder Kunde nicht zugänglich'},404);
+    await assertCustomerActionAllowed(admin, context.customerId);
+    if (body.record_type === 'invoice') await assertInvoiceActionAllowed(admin, body.record_id);
     // Grouped lock notices may contain only independently authorized records for this customer.
     for (const id of body.record_ids ?? []) {
       const member = await resolveSmsContext(access.caller,access.tenants,body.record_type,id);
       if (!member || member.customerId !== context.customerId) return json({error:'Sammelvorgänge gehören nicht zum selben Kunden'},403);
+      if (body.record_type === 'invoice') await assertInvoiceActionAllowed(admin, id);
     }
     const {data: permission} = await access.caller.rpc('security_has_permission',{_user_id:access.user.id,_permission_key:'sms.send_alternative_phone'});
     const canOverride = access.roles.some(r => r === 'Admin' || r === 'Super Admin') || permission === true;
@@ -118,6 +122,7 @@ Deno.serve(async (req) => {
     const {error:resultAuditError} = await admin.from('audit_logs').insert({user_id:access.user.id,action:'sms_send_result',module:'sms',record_id:context.recordId,details:{attempt_id:attemptId,status:'accepted',provider_sid:payload?.sid ?? null,destination_masked:maskPhone(to)}});
     return json({ success: true, sid: payload?.sid ?? null, destination_masked:maskPhone(to),warning:resultAuditError ? 'Versand erfolgt; Ergebnisprotokoll unvollständig. Nicht erneut senden.' : undefined });
   } catch (e: any) {
+    if (e instanceof CollectSecurityError) return json({error:e.message},e.status);
     console.error('op-light-send-sms failed without confirmed result');
     return json({ error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' }, 200);
   }

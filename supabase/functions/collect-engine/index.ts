@@ -50,7 +50,20 @@ Deno.serve(async (req) => {
       .order('overdue_amount', { ascending: false })
       .limit(2000);
     if (scopedIds) casesQ = casesQ.in('tenant_id', scopedIds);
-    const { data: cases } = await casesQ;
+    const { data: loadedCases, error: casesError } = await casesQ;
+    if (casesError) throw casesError;
+    const cases: any[] = [];
+    let securityHolds = 0;
+    // Before contact enrichment, fees, promises, proposals, tasks or remote blocks.
+    const guardClient = createClient(SUPABASE_URL, SERVICE_KEY);
+    const { data: protectedCases, error: protectionError } = await guardClient.from('collect_blocks')
+      .select('case_id').eq('block_type', 'security_hold_zoho_20261128').eq('active', true);
+    if (protectionError) throw protectionError;
+    const heldIds = new Set((protectedCases ?? []).map(b => b.case_id));
+    for (const c of loadedCases ?? []) {
+      if (heldIds.has(c.id)) { securityHolds++; continue; }
+      cases.push(c);
+    }
 
     // Contacts are resolved by the stored customer identity, never by a cross-company name.
     const missing = (cases ?? []).filter((c: any) => !c.customer_email && c.customer_id);
@@ -285,6 +298,7 @@ Deno.serve(async (req) => {
     return json({
       ok: true, sync: syncRes, cases: cases?.length ?? 0, proposals: newEvents.length,
       blocks_set: newBlocks.length, complaint_holds: holds, tasks_created: newTasks.length,
+      security_holds: securityHolds,
       promises_broken: brokenPromises, ms: Date.now() - started,
     });
   } catch (e: any) {

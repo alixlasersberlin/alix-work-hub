@@ -1,6 +1,9 @@
 // ALIX COLLECT – Sperr-/Entsperr-Befehle an AlixSmart-Geräte pushen
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { machineAuthorized } from '../_shared/job-auth.ts';
+import { assertCollectActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -17,30 +20,22 @@ Deno.serve(async (req) => {
   const admin = createClient(SUPABASE_URL, SERVICE_KEY);
 
   try {
-    const cronSecret = req.headers.get('x-cron-secret');
-    const bearer = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
-    const isCron = (!!cronSecret
-        && (cronSecret === (Deno.env.get('COLLECT_CRON_SECRET') ?? '\u0000')
-          || cronSecret === (Deno.env.get('CRON_SECRET') ?? '\u0000')))
-      || (!!bearer && bearer === SERVICE_KEY);
+    if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    const isCron = machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', SERVICE_KEY)
+      || machineAuthorized(req, Deno.env.get('COLLECT_CRON_SECRET') ?? '', '');
     let actor: string | null = null;
-
+    let readClient = admin;
+    let tenantIds: string[] = [];
     if (!isCron) {
-      const authHeader = req.headers.get('Authorization') ?? '';
-      if (!authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
-      const userClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
-      const { data: { user } } = await userClient.auth.getUser();
-      if (!user) return json({ error: 'Unauthorized' }, 401);
-      actor = user.id;
-      const { data: rolesRows } = await admin.from('user_roles').select('roles(name)').eq('user_id', user.id);
-      const roleNames = (rolesRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-      if (!roleNames.some((n: string) => ALLOWED.includes(n))) return json({ error: 'Keine Berechtigung' }, 403);
+      const access = await requireCallerAccess(req, corsHeaders, ALLOWED);
+      if ('response' in access) return access.response;
+      actor = access.user.id; readClient = access.caller; tenantIds = access.tenants.map(t => t.id);
     }
 
     const body = await req.json().catch(() => ({}));
     const deviceLinkId: string | null = body?.device_link_id ?? null;
 
-    let query = admin.from('collect_device_links').select('*');
+    let query = readClient.from('collect_device_links').select('*');
     if (deviceLinkId) query = query.eq('id', deviceLinkId);
     else query = query.or('push_status.is.null,push_status.eq.pending').limit(200);
 
@@ -52,6 +47,13 @@ Deno.serve(async (req) => {
     const failures: string[] = [];
 
     for (const l of links) {
+      if (!l.case_id) { failures.push('Fallzuordnung nicht bestätigt'); continue; }
+      try { await assertCollectActionAllowed(admin, l.case_id); }
+      catch (error) { if (error instanceof CollectSecurityError && error.status === 423) { failures.push('Dauerhafte Sicherheitssperre aktiv'); continue; } throw error; }
+      if (!isCron) {
+        const { data: parent, error: parentError } = await readClient.from('collect_cases').select('tenant_id').eq('id', l.case_id).maybeSingle();
+        if (parentError || !parent?.tenant_id || !tenantIds.includes(parent.tenant_id)) { failures.push('Fallfirma nicht bestätigt'); continue; }
+      }
       const blocked = !!(l.spare_parts_block || l.comfort_features_block);
       const eventType = blocked ? 'collect_block' : 'collect_unblock';
 
@@ -99,7 +101,8 @@ Deno.serve(async (req) => {
 
     return json({ success: true, pushed, failed: failures.length, failures });
   } catch (e: any) {
-    console.error('collect-device-push error', e);
-    return json({ error: e?.message ?? 'Unbekannter Fehler' }, 500);
+    if (e instanceof CollectSecurityError) return json({ error: e.message }, e.status);
+    console.error('collect-device-push failed');
+    return json({ error: 'Geräteübertragung nicht bestätigt' }, 500);
   }
 });

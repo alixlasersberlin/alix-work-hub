@@ -2,6 +2,8 @@ import "../_shared/global-bcc.ts";
 // ALIX COLLECT – Zahl-Link erzeugen und optional per E-Mail an den Kunden senden
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { assertCollectActionAllowed, CollectSecurityError, collectTenantAllowed, collectRegionAllowed, storedCollectRecipient } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -22,17 +24,11 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
-    const authHeader = req.headers.get('Authorization') ?? '';
-    if (!authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
-
+    if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    const access = await requireCallerAccess(req, corsHeaders, ALLOWED);
+    if ('response' in access) return access.response;
+    const user = access.user;
     const admin = createClient(SUPABASE_URL, SERVICE_KEY);
-    const userClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
-    const { data: { user } } = await userClient.auth.getUser();
-    if (!user) return json({ error: 'Unauthorized' }, 401);
-
-    const { data: rolesRows } = await admin.from('user_roles').select('roles(name)').eq('user_id', user.id);
-    const roleNames = (rolesRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-    if (!roleNames.some((n: string) => ALLOWED.includes(n))) return json({ error: 'Keine Berechtigung' }, 403);
 
     const body = await req.json().catch(() => ({}));
     const caseId: string = body?.case_id ?? '';
@@ -41,8 +37,13 @@ Deno.serve(async (req) => {
     const allowInstallments = body?.allow_installments !== false;
     const send = !!body?.send;
 
-    const { data: c } = await admin.from('collect_cases').select('*').eq('id', caseId).maybeSingle();
+    const { data: c } = await access.caller.from('collect_cases').select('*').eq('id', caseId).maybeSingle();
     if (!c) return json({ error: 'Fall nicht gefunden' }, 404);
+    if (!collectTenantAllowed(c.tenant_id, access.tenants)) return json({ error: 'Fallfirma nicht bestätigt' }, 403);
+    if (!collectRegionAllowed(access.roles, c.currency, c.country_code)) return json({ error: 'Kein Zugriff auf diesen Buchungskreis' }, 403);
+    await assertCollectActionAllowed(admin, caseId);
+    const recipient = storedCollectRecipient(body?.to_email, c.customer_email);
+    if (send && !recipient) return json({ error: 'Empfänger muss der gespeicherten Falladresse entsprechen' }, 403);
 
     const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
     const expires = new Date(Date.now() + validDays * 86400000).toISOString();
@@ -65,9 +66,10 @@ Deno.serve(async (req) => {
 
     const url = `${APP_URL}/zahlung/${token}`;
     let sent = false;
-    const recipient = body?.to_email || c.customer_email;
-
     if (send && recipient && RESEND_API_KEY) {
+      const { error: intentError } = await admin.from('collect_events').insert({ case_id: caseId, event_type: 'payment_link_send_requested', channel: 'email', actor: user.id, subject: 'Zahlungslink-Versand angefordert', meta: { link_id: link.id } });
+      if (intentError) return json({ error: 'Versandprotokoll nicht verfügbar; keine E-Mail gesendet' }, 503);
+      await assertCollectActionAllowed(admin, caseId);
       const res = await fetch('https://connector-gateway.lovable.dev/resend/emails', {
         method: 'POST',
         headers: {
@@ -92,8 +94,8 @@ Deno.serve(async (req) => {
       });
       if (!res.ok) {
         const err = await res.text();
-        console.error('resend error', res.status, err);
-        return json({ error: `E-Mail-Versand fehlgeschlagen: ${err}`, url }, res.status);
+        console.error('resend rejected payment link', res.status);
+        return json({ error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' }, 502);
       }
       sent = true;
       await admin.from('collect_payment_links').update({
@@ -113,7 +115,8 @@ Deno.serve(async (req) => {
 
     return json({ success: true, url, token, expires_at: expires, sent });
   } catch (e: any) {
-    console.error('collect-payment-link error', e);
-    return json({ error: e?.message ?? 'Unbekannter Fehler' }, 500);
+    if (e instanceof CollectSecurityError) return json({ error: e.message }, e.status);
+    console.error('collect-payment-link failed');
+    return json({ error: 'Zahlungslinkvorgang fehlgeschlagen; unbestätigten Versand nicht wiederholen' }, 500);
   }
 });

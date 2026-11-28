@@ -6,6 +6,8 @@ import { requireProcessAccess } from '../_shared/process-access.ts'
 import { InvoiceMailBody, INVOICE_SEND_ROLES, approvedInvoiceCopies } from '../_shared/security-v42-invoice.ts'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { maskEmail } from '../_shared/security-core.ts';
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { assertFinancialRecipientAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 
 const SITE_NAME = 'Alix Lasers I Finance'
 const SENDER_DOMAIN = 'alixwork.de'
@@ -43,6 +45,14 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'to_email, subject und body erforderlich' }), {
       status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
+  }
+
+  // All invoice/collection mail shares the permanent incident protection.
+  try {
+    const holdClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+    await assertFinancialRecipientAllowed(holdClient, to_email);
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error instanceof CollectSecurityError ? error.message : 'Sicherheitssperre konnte nicht geprüft werden' }), { status: error instanceof CollectSecurityError ? error.status : 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
   const html = body_html || `<pre style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap;margin:0">${

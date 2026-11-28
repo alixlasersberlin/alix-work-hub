@@ -8,7 +8,7 @@ Einziger Fortsetzungsmechanismus der Sicherheitsbereinigung. Keine neuen Master-
 3. Pro bearbeiteter ID eine Zeile in `progress.csv` (`id,status,package,fix,evidence,deployedVersion,lastChecked,nextStep,blocker`).
    Status: OPEN, IN_PROGRESS, FIXED, TESTED, DEPLOYED, VERIFIED, FALSE_POSITIVE, BLOCKED_EXTERNAL, BLOCKED_TECHNICAL.
    VERIFIED nur mit unabhängigem Nachweis (vollständiger Scan auf aktuellem Commit, Linter-Abwesenheit plus Regressionsprobe, oder angemeldeter Rollentest).
-4. Bei neuem Linter/Scan: `linter-latest.txt` bzw. `scan-latest.json` ersetzen und `version.json` aktualisieren (Commit, Migration, Zeitpunkt, Tests).
+4. Bei neuem Linter/Scan: bisherigen Scan mit `sourceCommit` unter `scan-history/` aufbewahren, dann `linter-latest.txt` bzw. `scan-latest.json` ersetzen und `version.json` aktualisieren. Historische native IDs bleiben im Ledger, selbst wenn sie im neuen unvollständigen Scan fehlen; identische IDs werden nicht doppelt gezählt.
 5. `python3 scripts/security/build-ledger.py` ausführen; erzeugt `supabase/functions/security-remediate/ledger.json` und `ledger.csv`; danach `security-remediate` bereitstellen.
 
 ## Regeln

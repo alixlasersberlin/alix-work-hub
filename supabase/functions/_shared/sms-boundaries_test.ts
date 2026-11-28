@@ -14,9 +14,9 @@ async function loadHandlers(){
   Deno.serve=((handler:Handler)=>{captured=handler;return {finished:Promise.resolve()};}) as unknown as typeof Deno.serve;
   try{for(const name of ['send-customer-sms','op-light-send-sms']){captured=undefined;await import(`../${name}/index.ts`);if(!captured)throw new Error('Missing SMS handler');handlers.set(name,captured);}}finally{Deno.serve=original;}
 }
-type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean};
+type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;hold:boolean;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean};
 async function fixture(run:(s:State)=>Promise<void>){
- const s:State={active:true,role:'Admin',assigned:true,visible:true,source:'fixture-source',limit:{allowed:true},limitFails:false,intentFails:false,providerCalls:0,quota:[],audits:[],callerParentRead:false};
+ const s:State={active:true,role:'Admin',assigned:true,visible:true,source:'fixture-source',hold:false,limit:{allowed:true},limitFails:false,intentFails:false,providerCalls:0,quota:[],audits:[],callerParentRead:false};
  const previous=globalThis.fetch;
  globalThis.fetch=async(input,init)=>{
   const r=input instanceof Request?input:new Request(input,init);const u=new URL(r.url);
@@ -29,6 +29,7 @@ async function fixture(run:(s:State)=>Promise<void>){
   if(u.pathname.endsWith('/user_tenant_access'))return j(s.assigned?[{tenant_id:tenant}]:[]);
   if(u.pathname.endsWith('/tenants'))return j([{id:tenant,zoho_source_system:'fixture-source'}]);
   const machine=r.headers.get('Authorization')==='Bearer boundary-service';
+  if(u.pathname.endsWith('/rpc/collect_customer_security_held') || u.pathname.endsWith('/rpc/collect_invoice_security_held')){assert(machine);return j(s.hold);}
   if(u.pathname.endsWith('/rpc/security_has_permission')){assertEquals(machine,false);return j(false);}
   if(u.pathname.endsWith('/rpc/sms_effective_config')){assert(machine);return j({account_sid:'boundary-account',auth_token:'boundary-token',from_number:'FIXTURE'});}
   if(u.pathname.endsWith('/rpc/sms_reserve_send')){assert(machine);s.quota.push(await r.json());return s.limitFails?j({message:'quota unavailable'},503):j(s.limit);}
@@ -64,3 +65,4 @@ Deno.test('SMS customer handlers deny exhausted employee and recipient quota wit
 Deno.test('SMS customer handlers fail closed on quota outage',()=>fixture(async s=>{s.limitFails=true;for(const name of names)assertEquals((await call(name)).status,503);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS customer handlers fail closed when intent cannot be recorded',()=>fixture(async s=>{s.intentFails=true;for(const name of names)assertEquals((await call(name)).status,503);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));
 Deno.test('SMS OP preview does not spend quota or send',()=>fixture(async s=>{const r=await call('op-light-send-sms',{preview:true});assertEquals(r.status,200);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);assertEquals(s.audits.length,0);}));
+Deno.test('SMS OP permanent incident hold blocks even an active administrator before quota and provider',()=>fixture(async s=>{s.hold=true;const r=await call('op-light-send-sms');assertEquals(r.status,423);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));

@@ -1,0 +1,5 @@
+DO $$ DECLARE v_def text; BEGIN
+ SELECT pg_get_functiondef('public.collect_security_hold_guard()'::regprocedure) INTO v_def;
+ v_def:=replace(v_def,'IF TG_TABLE_NAME=''collect_events'' AND TG_OP=''INSERT'' AND NEW.event_type IN (''security_hold_set'',''security_hold_denied'',''security_reconciliation_note'',''payment_received'',''bank_matched'') THEN RETURN NEW; END IF;', 'IF TG_TABLE_NAME=''collect_events'' THEN IF TG_OP IN (''UPDATE'',''DELETE'') AND OLD.event_type IN (''security_hold_set'',''security_hold_denied'',''security_reconciliation_note'') THEN RAISE EXCEPTION USING ERRCODE=''42501'',MESSAGE=''Sicherheitsnachweise sind unveränderlich''; END IF; IF TG_OP=''INSERT'' AND NEW.event_type NOT IN (''proposal'',''email_requested'',''email_sent'',''sms_sent'',''whatsapp_sent'',''letter_sent'',''document_created'',''document_sent'',''document_send_requested'',''payment_link_created'',''payment_link_sent'',''payment_link_send_requested'',''communication_requested'',''promise_broken'',''device_blocked'',''escalation'') THEN RETURN NEW; END IF; END IF;');
+ EXECUTE v_def;
+END $$;

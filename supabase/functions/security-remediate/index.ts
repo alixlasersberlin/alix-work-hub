@@ -27,6 +27,10 @@ async function requireSuperAdmin(req: Request) {
   const { data: { user } } = await asUser.auth.getUser();
   if (!user) return { ok: false as const, status: 401, error: 'invalid token' };
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
+  // The active-account gate applies to legacy corrective actions as well as reports.
+  const { data: profile, error: profileError } = await admin.from('user_profiles')
+    .select('is_active,account_status,invitation_status,password_reset_required').eq('id', user.id).maybeSingle();
+  if (profileError || !activeMessageAccount(profile)) return { ok: false as const, status: 403, error: 'Nur aktive freigegebene Super Admins' };
   const { data: roles } = await admin
     .from('user_roles')
     .select('roles:role_id(name)')
@@ -38,6 +42,7 @@ async function requireSuperAdmin(req: Request) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   try {
     const g = await requireSuperAdmin(req);
     if (!g.ok) return json({ error: g.error }, g.status);
@@ -141,13 +146,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'mark_finding_resolved') {
-      const fid = String(body?.finding_id ?? '');
-      if (!fid) return json({ error: 'finding_id required' }, 400);
-      const { error } = await admin.from('security_audit_findings')
-        .update({ status: 'resolved' }).eq('id', fid);
-      if (error) return json({ error: error.message }, 400);
-      await audit('mark_finding_resolved', fid, {});
-      return json({ ok: true });
+      // A manual status is not a verification or a security acceptance proof.
+      return json({ error: 'Befunde nur über revisionsgebundene Korrektur- und Prüfnachweise schließen; manuelle Abschlussmarkierung gesperrt' }, 409);
     }
 
     return json({ error: `unknown action: ${action}` }, 400);

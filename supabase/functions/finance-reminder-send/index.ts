@@ -2,14 +2,16 @@
 // finance_reminders.status -> "Versendet" und finance_accounts.reminder_level / last_reminder_at.
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { requireJobAccess } from '../_shared/job-auth.ts';
+import { requireProcessAccess, financeRoles, financeRegionAllowed } from '../_shared/process-access.ts';
+import { assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  { const denied = await requireJobAccess(req, corsHeaders, ["Super Admin", "Admin", "Buchhaltung Admin", "Buchhaltung EU", "Buchhaltung CH"]); if (denied) return denied; }
+  const access = await requireProcessAccess(req, corsHeaders, financeRoles);
+  if ('response' in access) return access.response;
   const authHeader = req.headers.get('Authorization') ?? '';
   if (!authHeader.startsWith('Bearer ')) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -21,8 +23,10 @@ Deno.serve(async (req) => {
     }
     const admin = createClient(SUPABASE_URL, SERVICE_KEY);
 
-    const { data: rem, error: remErr } = await admin.from('finance_reminders').select('*').eq('id', reminder_id).maybeSingle();
+    const { data: rem, error: remErr } = await access.client.from('finance_reminders').select('*').eq('id', reminder_id).maybeSingle();
     if (remErr || !rem) throw new Error(remErr?.message ?? 'Mahnung nicht gefunden');
+    if (!access.machine && (!access.tenantIds.includes(rem.tenant_id) || !financeRegionAllowed(access.roles, rem.accounting_region))) return new Response(JSON.stringify({ error: 'Keine Berechtigung für Fallfirma oder Buchungskreis' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    await assertCustomerActionAllowed(admin, rem.customer_id);
     if (rem.status === 'Versendet') {
       return new Response(JSON.stringify({ ok: true, already_sent: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
@@ -50,11 +54,15 @@ Deno.serve(async (req) => {
 
 
     // Forward to send-transactional-email using the caller JWT
+    const { error: intentError } = await admin.from('audit_logs').insert({ user_id: access.userId, action: 'finance_reminder_send_requested', module: 'finance', record_id: rem.id, details: { customer_id: rem.customer_id, reminder_id: rem.id } });
+    if (intentError) throw new Error('Versandprotokoll nicht verfügbar; keine E-Mail gesendet');
+    await assertCustomerActionAllowed(admin, rem.customer_id);
     const sendRes = await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: authHeader,
+        ...(access.machine ? { 'x-cron-secret': Deno.env.get('CRON_SECRET') ?? '' } : {}),
         apikey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
       },
       body: JSON.stringify({
@@ -81,8 +89,8 @@ Deno.serve(async (req) => {
 
     return new Response(JSON.stringify({ ok: true, recipient: cust.email }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   } catch (e) {
-    return new Response(JSON.stringify({ ok: false, error: String((e as Error).message ?? e) }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    return new Response(JSON.stringify({ ok: false, error: e instanceof CollectSecurityError ? e.message : 'Mahnung nicht ausgeführt oder Versandergebnis unbestätigt; nicht automatisch erneut senden' }), {
+      status: e instanceof CollectSecurityError ? e.status : 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
 });

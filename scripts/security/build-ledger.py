@@ -39,7 +39,13 @@ version = json.loads((V7/'version.json').read_text())
 closed = set((V5/'closed-native-ids.txt').read_text().split())
 items = []
 native_ids = set()
-for f in scan['findings']:
+snapshots = [json.loads(p.read_text()) for p in sorted((V7/'scan-history').glob('*.json'))]
+snapshots.append({'agent_security_v2': scan, 'sourceCommit': version['scanSourceCommit']})
+native_history = {}
+for snapshot in snapshots:
+    for finding in snapshot['agent_security_v2']['findings']:
+        native_history[finding['internal_id']] = (finding, snapshot['agent_security_v2'], snapshot.get('sourceCommit', 'historisch'))
+for f, finding_scan, finding_commit in native_history.values():
     nid = f['internal_id']; native_ids.add(nid)
     loc = f.get('metadata',{}).get('finding_family_key') or comp_of(f.get('details'))
     crit = f['level'] == 'error'
@@ -50,7 +56,7 @@ for f in scan['findings']:
         status='DEPLOYED' if nid in closed else 'OPEN',
         fix='Gezielt korrigiert und über Befundverwaltung gemeldet' if nid in closed else '',
         evidence='docs/security-finalization-v5/fortsetzungsstand.md' if nid in closed else '',
-        checkedVersion=version['scanSourceCommit'], deployedVersion='', lastChecked=scan['timestamp'][:19]+'Z',
+        checkedVersion=finding_commit, deployedVersion='', lastChecked=finding_scan['timestamp'][:19]+'Z',
         blocker='', nextStep='Erneuter vollständiger Tiefenscan auf aktuellem Commit' if nid in closed else 'Analysieren, korrigieren, testen, bereitstellen', duplicateOf=''))
 
 for r in csv.DictReader(open(V5/'remaining-original.csv')):

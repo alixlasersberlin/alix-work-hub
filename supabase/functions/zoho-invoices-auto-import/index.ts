@@ -4,6 +4,7 @@ import { machineAuthorized, requireJobAccess } from "../_shared/job-auth.ts";
 import { requireCallerAccess } from "../_shared/caller-access.ts";
 import { escapeHtml } from "../_shared/security-core.ts";
 import { ImportInput, sourcesAllowed } from "./input.ts";
+import { IncidentReadInput, readIncidentInvoices } from './incident-readonly.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -254,7 +255,18 @@ Deno.serve(async (req) => {
       allowedSources = access.tenants.map(t => t.zoho_source_system);
     }
 
-    const parsed = ImportInput.safeParse(await req.json().catch(() => ({})));
+    const rawBody = await req.json().catch(() => ({}));
+    // This branch precedes every run row, import operation and notification.
+    if (rawBody?.action === 'incident_readonly') {
+      const input = IncidentReadInput.safeParse(rawBody);
+      if (!input.success) return json({ error: 'Ungültiger lesender Vorfallauftrag' }, 400);
+      if (!isService && !sourcesAllowed(['zoho_eu_1'], allowedSources)) return json({ error: 'Kein Zugriff auf Vorfallfirma' }, 403);
+      const config = getZohoConfig('zoho_eu_1');
+      if (!config?.clientId || !config.clientSecret || !config.refreshToken || !config.organizationId) return json({ error: 'Lesende Zoho-Konfiguration unvollständig' }, 503);
+      return json(await readIncidentInvoices(admin, config, input.data.offset, input.data.limit));
+    }
+    if (rawBody?.action) return json({ error: 'Unbekannte Aktion; kein Import gestartet' }, 400);
+    const parsed = ImportInput.safeParse(rawBody);
     if (!parsed.success) return json({ error: parsed.error.flatten() }, 400);
     const body = parsed.data;
     const requestedSources = body.sources ?? ["zoho_eu_1", "zoho_eu_2"];
