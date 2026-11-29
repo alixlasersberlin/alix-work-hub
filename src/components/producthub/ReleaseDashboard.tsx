@@ -71,20 +71,23 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
         <p className="text-sm text-destructive">Bestätigte kritische/hohe und ungeklärte potenziell kritische Risiken blockieren die Pilotabnahme.</p>
         {productHubSecurityFindings(securityReport.findings).filter(f => f.status === 'open').map(f => <details key={f.id} className="text-xs"><summary className="cursor-pointer">{f.priority} · {f.nativeId} · {f.title}</summary><p className="mt-1">{AUDIT_LABELS[f.classification ?? 'unresolved']} · Paket {f.correctionPackage}</p><p className="text-muted-foreground mt-1 break-words">{f.cause}</p><p className="mt-1 text-muted-foreground">{f.review}</p></details>)}
       </section>}
+      <h3 className="text-sm font-semibold border-t border-border pt-3">1 · Aktueller Prüfstand</h3>
       <Table>
         <TableHeader><TableRow><TableHead>Prüfung</TableHead><TableHead>alix-lasers.de</TableHead><TableHead>alix-lasers.com</TableHead></TableRow></TableHeader>
         <TableBody>{RELEASE_ROWS.map(r => <TableRow key={r}><TableCell className="font-medium">{r}</TableCell>
           <TableCell className={tone[de[r].state]}>{de[r].text}</TableCell><TableCell className={tone[com[r].state]}>{com[r].text}</TableCell></TableRow>)}</TableBody>
       </Table>
+      {canWrite && <h3 className="text-sm font-semibold border-t border-border pt-3">2 · Grundprüfungen</h3>}
       {canWrite && <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'bundle_check', channel: 'de' })}>API-Abruf DE prüfen</Button>
         <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'bundle_check', channel: 'com' })}>API-Abruf COM prüfen</Button>
         <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'backup_proof' })}>Vollsicherung prüfen</Button>
         <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'restore_test' })}>Wiederherstellungstest starten</Button>
       </div>}
+      {canWrite && <h3 className="text-sm font-semibold border-t border-border pt-3">3 · Prüfungen je Webseite</h3>}
       {canWrite && <div className="grid gap-4 sm:grid-cols-2">
-        {(['de', 'com'] as const).map(channel => <div key={channel} className="space-y-2 border-t border-border pt-3">
-          <h3 className="text-sm font-semibold">alix-lasers.{channel}</h3>
+        {(['de', 'com'] as const).map(channel => <div key={channel} className="space-y-2 rounded-md border border-border p-3">
+          <h4 className="text-sm font-semibold">alix-lasers.{channel}</h4>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'communication_proof', channel })}>Kommunikationsnachweis erstellen</Button>
             <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'apex_dry_run', channel })}>Pilot simulieren (Alix Alexion AI)</Button>
@@ -92,6 +95,7 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
         </div>)}
       </div>}
       {busy && <p className="text-sm text-muted-foreground">Prüfung läuft …</p>}
+      {last && <h3 className="text-sm font-semibold border-t border-border pt-3">4 · Ergebnis der letzten Prüfung</h3>}
       {last?.checks && <ul className="text-sm space-y-1">{last.checks.map((c: any) => <li key={c.name} className={c.passed ? 'text-success' : 'text-destructive'}>{c.passed ? '✓' : '✗'} {c.name}: {c.detail}</li>)}</ul>}
       {last?.preview && <div className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Alix Alexion AI – Vorschau ohne Übernahme</h3>
         <p className="text-sm text-muted-foreground">{last.preview.reason}</p>
@@ -103,10 +107,10 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
         <Input className="max-w-xs" value={confirm} onChange={e => setConfirm(e.target.value)} aria-label="Bestätigung Notstopp" />
         <Button variant="destructive" disabled={confirm !== 'NOTSTOPP AUFHEBEN' || lift.isPending} onClick={() => lift.mutate()}>Notstopp aufheben</Button>
       </div>}
-      <div className="border-t border-border pt-3"><h3 className="text-sm font-semibold mb-2">Audit-Log Freigabeentscheidungen</h3>
+      <details className="border-t border-border pt-3"><summary className="cursor-pointer text-sm font-semibold mb-2">Protokoll der Freigabeprüfungen ({audit.length} neueste Einträge)</summary>
         {audit.length === 0 ? <p className="text-sm text-muted-foreground">Noch keine Einträge</p> :
           <ul className="text-xs space-y-1">{audit.map((l, i) => <li key={i}><details><summary className="cursor-pointer">{new Date(l.created_at).toLocaleString('de-DE')} · {l.operation}{l.channel_code ? ` · ${l.channel_code.toUpperCase()}` : ''}{l.payload?.kind ? ` · ${l.payload.kind}` : ''} · {l.status}</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">{JSON.stringify(l.payload, null, 2)}</pre></details></li>)}</ul>}
-      </div>
+      </details>
     </CardContent></Card>
   );
 }
