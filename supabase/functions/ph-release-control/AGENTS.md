@@ -2,3 +2,4 @@
 - In-memory restore is preliminary only; successful final evidence requires an isolated target, manifest identity, real files, schema and read-only API verification.
 - Receiver evidence absent from the unchanged connection-test contract stays incomplete; never infer Apex scope, emergency behavior or replay protection from HTTP success.
 - Protected proof logs, configuration-bound freshness and server-only recording gate modes; no test action lifts emergency stop or enables production.- Release-Control pilot simulation targets one configured pilot slug (PILOT_SLUG in ph-release-control); a simulation never enables a pilot.
+- Pilot simulation reads receiver evidence (pilot_scope, media_check, applied_state) only from a signed connection_test receipt younger than 30 minutes; missing or mismatching evidence fails, and a passed simulation still never lifts the stop.

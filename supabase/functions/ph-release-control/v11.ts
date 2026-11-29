@@ -28,3 +28,25 @@ export function evaluateApex(bundle: any, local: any, channel: 'de' | 'com', rec
   ];
   return { passed: checks.every(c => c.passed), checks, product: p ?? null, excluded: all.filter(x => x !== p).map(x => x.alix_product_id), emergency };
 }
+// Evaluates signed receiver evidence from a connection_test receipt. Missing evidence never passes.
+export function evaluateReceiverEvidence(receipt: any, bundle: any, slug: string, assetCount: number) {
+  const all = [...(bundle.products ?? []), ...(bundle.offline_products ?? [])];
+  const expected = all.filter(p => p.sync_allowed === true).map(p => String(p.alix_product_id)).sort();
+  const scope = receipt?.pilot_scope;
+  const got = Array.isArray(scope?.allowed_ids) ? scope.allowed_ids.map(String).sort() : null;
+  const pilot = all.find(p => p.slug === slug);
+  const onlyPilot = got !== null && got.every((id: string) => id === String(pilot?.alix_product_id));
+  const same = got !== null && JSON.stringify(got) === JSON.stringify(expected);
+  const stopMatch = scope && scope.emergency_stopped === (bundle.sync_scope?.emergency_stopped === true);
+  const scopeOk = !!(same && onlyPilot && stopMatch);
+  const m = Array.isArray(receipt?.media_check) ? receipt.media_check.find((x: any) => x.slug === slug) : null;
+  const mediaOk = !!m && m.total === assetCount && m.ok === m.total && (m.failed ?? []).length === 0;
+  const applied = Array.isArray(receipt?.applied_state) ? receipt.applied_state : null;
+  const entry = applied?.find((x: any) => x.slug === slug);
+  return [
+    { name: 'Empfänger bestätigt ausschließlich das Pilotgerät', passed: scopeOk, detail: !scope ? 'Nicht vollständig geprüft: keine signierte Pilotgeräte-Rückmeldung' :
+      scopeOk ? (got!.length === 0 ? 'Signiert bestätigt: Notstopp aktiv, keine Übernahme zugelassen' : 'Signiert bestätigt: nur das Pilotgerät zugelassen') : 'Empfängerumfang weicht vom Abruf ab' },
+    { name: 'Bilder und Dokumente', passed: mediaOk, detail: !m ? `${assetCount} Verweise; keine signierte Medienprüfung der Webseite` : `${m.ok} von ${m.total} erreichbar (AlixWork: ${assetCount} Verweise)${(m.failed ?? []).length ? `, ${m.failed.length} fehlerhaft` : ''}` },
+    { name: 'Änderungserkennung auf der Webseite', passed: applied !== null, detail: applied === null ? 'Kein gespeicherter Empfängerstand übermittelt' : entry ? `Übernommener Stand: ${entry.version ?? 'ohne Version'}` : 'Empfängerstand wird gemeldet; für das Pilotgerät noch nichts übernommen' },
+  ];
+}

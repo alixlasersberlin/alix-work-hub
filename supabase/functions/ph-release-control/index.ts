@@ -4,7 +4,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { PH_RESTORE_TABLES, summarizeBundle, bundlePassed, evaluateRestore } from './checks.ts';
-import { manifestPreflight, evaluateApex } from './v11.ts';
+import { manifestPreflight, evaluateApex, evaluateReceiverEvidence } from './v11.ts';
 import { fullTest } from '../_shared/ph-full-test.ts';
 import { RECEIVERS } from '../_shared/ph-delivery.ts';
 
@@ -172,22 +172,29 @@ async function apexDryRun(sb: any, url: string, anon: string, channel: 'de' | 'c
   });
   if (!response.ok) { await response.body?.cancel(); throw new Error(`Bundle-Abruf HTTP ${response.status}`); }
   const bundle = await response.json();
-  const r = evaluateApex(bundle, local, channel, false, PILOT_SLUG);
+  const all0 = [...(bundle.products ?? []), ...(bundle.offline_products ?? [])];
+  const product0 = all0.find((p: any) => p.slug === PILOT_SLUG);
+  const assets = [...(product0?.media ?? []), ...(product0?.documents ?? [])];
+  // Fresh signed receipt evidence (max. 30 min) from ph-status-receipt; nothing is inferred from HTTP success.
+  const since = new Date(Date.now() - 30 * 60_000).toISOString();
+  const { data: rec } = await sb.from('ph_sync_log').select('payload,created_at').eq('operation', 'ph2_connection_test_receipt').eq('channel_code', channel).gte('created_at', since).order('created_at', { ascending: false }).limit(1);
+  const receipt = rec?.[0]?.payload ?? null;
+  const evidence = evaluateReceiverEvidence(receipt, bundle, PILOT_SLUG, assets.length);
+  const r = evaluateApex(bundle, local, channel, evidence[0].passed, PILOT_SLUG);
   const product = r.product;
-  const assets = [...(product?.media ?? []), ...(product?.documents ?? [])];
-  const checks = [...r.checks,
+  const checks = [...r.checks.filter(c => c.name !== evidence[0].name), evidence[0],
     { name: 'Vollständigkeit der Produktdaten', passed: !!product?.name && !!product?.slug && !!product?.updated_at, detail: product?.name ? 'Online-Datensatz vorhanden' : 'Kein vollständiger Online-Datensatz verfügbar' },
-    { name: 'Bilder und Dokumente', passed: false, detail: `${assets.length} Verweise; tatsächliche Datei- und Empfängerverfügbarkeit noch nicht vollständig geprüft` },
-    { name: 'Änderungserkennung auf der Webseite', passed: false, detail: 'Persistenter Empfängerstand wird vom bestehenden Testvertrag nicht übermittelt' },
+    evidence[1], evidence[2],
   ];
+  const allPassed = checks.every(c => c.passed);
   const details = { channel, slug: PILOT_SLUG, local_product_id: local?.id ?? null, alix_product_id: product?.alix_product_id ?? null,
     target: RECEIVERS[channel], product_version: product?.product_version ?? product?.updated_at ?? null,
-    sync_scope: bundle.sync_scope, sync_allowed: product?.sync_allowed ?? false, apex_only: true, receiver_confirmed: false,
+    sync_scope: bundle.sync_scope, sync_allowed: product?.sync_allowed ?? false, apex_only: true, receiver_confirmed: evidence[0].passed, receipt_at: rec?.[0]?.created_at ?? null,
     emergency_verified: false, checks, excluded_products: r.excluded,
     preview: { apply: false, product_id: product?.alix_product_id ?? null, slug: PILOT_SLUG, channel,
       intended_state: product?.state ?? (product ? 'online' : 'missing'), product, excluded_count: r.excluded.length,
       changes: [], changes_known: false, reason: 'Keine Übernahme; echte Änderungen erst mit nachvollziehbarem Empfänger-Diff bestimmbar' },
-    result: 'Nicht vollständig geprüft: signierter Empfängernachweis für das Pilotgerät fehlt' };
-  await record('pilot_dry_run', channel, false, details);
-  return { passed: false, ...details };
+    result: allPassed ? 'Simulation bestanden – keine Übernahme, Notstopp unverändert' : 'Nicht vollständig geprüft: ' + checks.filter(c => !c.passed).map(c => c.name).join(', ') };
+  await record('pilot_dry_run', channel, allPassed, details);
+  return { passed: allPassed, ...details };
 }

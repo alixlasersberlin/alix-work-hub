@@ -17,7 +17,14 @@ const Receipt = z.object({
   error: z.string().max(1000).nullable().default(null), observed_at: z.string().datetime(),
 });
 // Connection-test receipts: signed like normal receipts, stored only as log evidence, never touch product state.
-const TestReceipt = z.object({ kind: z.literal("connection_test"), test_id: z.string().uuid(), channel: z.enum(["de", "com"]), observed_at: z.string().datetime() });
+const Id = z.string().min(1).max(200);
+// Optional receiver evidence (2026-11-29): pilot scope, read-only media check and persisted applied state.
+const TestReceipt = z.object({ kind: z.literal("connection_test"), test_id: z.string().uuid(), channel: z.enum(["de", "com"]), observed_at: z.string().datetime(),
+  pilot_scope: z.object({ allowed_ids: z.array(Id).max(500), allowed_slugs: z.array(Id).max(500), emergency_stopped: z.boolean(), evaluated_at: z.string().datetime() }).optional(),
+  media_check: z.array(z.object({ slug: Id, total: z.number().int().min(0).max(1000), ok: z.number().int().min(0).max(1000),
+    failed: z.array(z.object({ media_id: Id, reason: z.string().max(300) })).max(200) })).max(50).optional(),
+  applied_state: z.array(z.object({ alix_product_id: Id, slug: Id, version: z.string().max(80).nullable(), source_updated_at: z.string().max(40).nullable(), applied_at: z.string().max(40).nullable() })).max(500).optional(),
+});
 async function testReceipt(req: Request, raw: string, r: z.infer<typeof TestReceipt>) {
   const secret = Deno.env.get(`PH_STATUS_SECRET_${r.channel.toUpperCase()}`);
   if (!secret) return json(503, { error: "channel_not_connected" });
@@ -36,7 +43,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
   const raw = await req.text();
-  if (raw.length > 8000) return json(413, { error: "too_large" });
+  if (raw.length > 64000) return json(413, { error: "too_large" });
   let body: unknown; try { body = JSON.parse(raw); } catch { return json(400, { error: "invalid_json" }); }
   const test = TestReceipt.safeParse(body);
   if (test.success) return testReceipt(req, raw, test.data);
