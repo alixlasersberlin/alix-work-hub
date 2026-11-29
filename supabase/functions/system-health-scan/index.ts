@@ -165,8 +165,11 @@ Deno.serve(async (req) => {
     try {
       const { data: bk } = await admin
         .from('backups_metadata').select('backup_status, created_at, completed_at')
-        .order('created_at', { ascending: false }).limit(1);
-      const last = (bk ?? [])[0] as any;
+        .order('created_at', { ascending: false }).limit(10);
+      // Ein noch laufender Lauf (< 2 h) ist kein Fehler: den letzten abgeschlossenen Lauf bewerten.
+      const runningCutoff = Date.now() - 2 * 3600_000;
+      const last = ((bk ?? []) as any[]).find((b) =>
+        !(String(b.backup_status).toLowerCase() === 'running' && new Date(b.created_at).getTime() >= runningCutoff));
       const ts = last ? new Date(last.completed_at ?? last.created_at).getTime() : 0;
       const stale = !last || ts < Date.now() - 48 * 3600_000;
       const ok = ['success', 'completed', 'erfolgreich'].includes(String(last?.backup_status ?? '').toLowerCase());
