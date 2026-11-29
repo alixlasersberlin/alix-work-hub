@@ -40,6 +40,7 @@ Der angezeigte Bericht stammte vom 28.11.; sieben historische Scannerkennungen s
 - COM-Übersetzungen: `10ff8737c6c412cd992f8f029cc0c29f7132ac41f7f4a9abc13b01d69256e923`.
 - COM-Registry: `f65b4b1c0742dc11a021ce486c47ca33729806836870333e0455f5ce4754efef`.
 - Sicherheitsmetadaten: Migrationen `20261129122011` und `20261129122114`; keine gespeicherten Geschäftsdaten geändert.
+- Aktualisierter geschützter Bericht `security-remediate`: source SHA-256 `5e89cabe505537e7ceb870c60c7f4fd70864ecc620f510cf0312165f83f8e309`, bereitgestellt; ungültiger Token live mit 401 abgewiesen. 18 Berichts-/Freigabe-/Client-Nachweissperrtests bestanden.
 - Bestehender Control-Bericht erhält eine neue Revisionskennung, behält alle Originalkennungen und historischen Ursachen. Alte Freigaben bleiben unverändert gespeichert und gelten nicht automatisch für eine neue Berichtsrevision.
 
 ## Was nicht als bestanden gilt
@@ -47,3 +48,5 @@ Der angezeigte Bericht stammte vom 28.11.; sieben historische Scannerkennungen s
 Kein vollständiger aktueller Sicherheitsnachweis: der gespeicherte Tiefenscan bleibt unvollständig, der Dublettenabgleich unvollständig und die angemeldete echte Webseiten-/Geräteabnahme nicht verfügbar. Keine erfolgreiche Sicherheits-Release-Prüfung erzeugt, kein Notstopp aufgehoben. Die zehn Einzelkorrekturen sind keine Livefreigabe. 277 Datenbankhinweise bestanden schon vor diesen Migrationen und bleiben außerhalb des Auftrags.
 
 Alle SQL-Tests sind im Projekt als `scripts/security/producthub-control-access-regression.sql` enthalten; synthetische Testeinträge werden vollständig zurückgenommen. Bereits abgeschlossene Befunde, versandte Nachrichten und historische Genehmigungsdaten bleiben unverändert.
+
+Abschließender Vergleich gegen den Stand vor diesem Auftrag: genau zehn Befundobjekte geändert, keine Kennung entfernt oder ersetzt, alle anderen Befundobjekte byteinhaltlich unverändert. Aktueller Datenbankstand: `enabled=false`, `emergency_stopped=true`, DE/COM jeweils `blocked`, kein Pilotgerät ausgewählt. Automatisierte angemeldete Browserabnahme nicht möglich; der autorisierte Bericht wurde isoliert gelesen und seine Status geprüft, nicht als echte Benutzerabnahme ausgegeben.
