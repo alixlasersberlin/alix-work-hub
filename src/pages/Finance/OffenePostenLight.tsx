@@ -528,8 +528,10 @@ export default function OffenePostenLight() {
     if (depMarked.length === 0) { toast.error('Bitte zuerst Anzahlungen markieren.'); return; }
     setDepSmsBusy(true);
     const prepared: { row: DepositRow; phone: string; review:SmsReviewState }[] = [];
-    try {for (const d of depMarked) {const review=await prepareSmsReview('deposit',d.id);prepared.push({row:d,phone:review.storedPhone,review});}}
-    catch(e){setDepSmsBusy(false);toast.error(e instanceof Error ? e.message : 'SMS-Vorgang nicht zugänglich');return;}
+    let failed=0;
+    for (const d of depMarked) {try {const review=await prepareSmsReview('deposit',d.id);prepared.push({row:d,phone:review.storedPhone,review});} catch {failed++;}}
+    if (prepared.length===0) {setDepSmsBusy(false);toast.error('SMS-Vorgang nicht zugänglich');return;}
+    if (failed>0) toast.warning(`${failed} Eintrag/Einträge ohne zugänglichen Kunden übersprungen.`);
     setDepSmsRows(prepared);
     setDepSmsText('Alix Lasers: Bitte gleichen Sie Ihre offene Anzahlung {nummer} über {betrag} kurzfristig aus. Vielen Dank.');
     setDepSmsBusy(false);
@@ -840,8 +842,10 @@ export default function OffenePostenLight() {
     if (rows.length === 0) { toast.error('Bitte zuerst offene Posten markieren.'); return; }
     setSmsBusy(true);
     const prepared: { item: OpenItem; phone: string; review:SmsReviewState }[] = [];
-    try {for (const it of rows) {const review=await prepareSmsReview('invoice',it.id);prepared.push({item:it,phone:review.storedPhone,review});}}
-    catch(e){setSmsBusy(false);toast.error(e instanceof Error ? e.message : 'SMS-Vorgang nicht zugänglich');return;}
+    let failed=0;
+    for (const it of rows) {try {const review=await prepareSmsReview('invoice',it.id);prepared.push({item:it,phone:review.storedPhone,review});} catch {failed++;}}
+    if (prepared.length===0) {setSmsBusy(false);toast.error('SMS-Vorgang nicht zugänglich');return;}
+    if (failed>0) toast.warning(`${failed} Eintrag/Einträge ohne zugänglichen Kunden übersprungen.`);
     setSmsRows(prepared);
     setSmsText('Alix Lasers: Bitte gleichen Sie Ihre offene Rechnung {rechnung} über {betrag} kurzfristig aus. Vielen Dank.');
     setSmsBusy(false);

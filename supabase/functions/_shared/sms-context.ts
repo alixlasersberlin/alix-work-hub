@@ -18,9 +18,15 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
     if (!invoice) return null;
     customerId = String(invoice.customer_id ?? ''); source = String(invoice.source_system ?? ''); number = String(invoice.invoice_number ?? id);
   } else if (kind === 'deposit') {
-    const { data: deposit, error } = await client.from('finance_deposits').select('id,customer_id,tenant_id,invoice_number,deposit_number').eq('id',id).maybeSingle();
+    const { data: deposit, error } = await client.from('finance_deposits').select('id,customer_id,order_id,tenant_id,invoice_number,deposit_number').eq('id',id).maybeSingle();
     if (error || !deposit) return null;
-    customerId = deposit.customer_id; source = tenants.find(t => t.id === deposit.tenant_id)?.zoho_source_system ?? null;
+    customerId = deposit.customer_id;
+    if (!customerId && deposit.order_id) {
+      // Fallback wie früher im Dialog: Kunde über den (für den Aufrufer lesbaren) Auftrag.
+      const { data: order, error: orderError } = await client.from('orders').select('customer_id').eq('id',deposit.order_id).maybeSingle();
+      if (orderError) return null;
+      customerId = order?.customer_id ?? null;
+    } source = tenants.find(t => t.id === deposit.tenant_id)?.zoho_source_system ?? null;
     number = deposit.invoice_number ?? deposit.deposit_number ?? id;
   } else if (kind === 'device_lock') {
     const { data: lock, error } = await client.from('device_locks').select('id,invoice_id').eq('id',id).maybeSingle();
