@@ -44,7 +44,7 @@ const BackupFailureAlertEmail = ({
         </Text>
         <Section style={infoSection}>
           <Text style={infoRow}><strong>Backup-ID:</strong> {backup_id}</Text>
-          <Text style={infoRow}><strong>Zeitpunkt:</strong> {new Date(occurred_at).toLocaleString('de-DE')}</Text>
+          <Text style={infoRow}><strong>Zeitpunkt:</strong> {new Date(occurred_at).toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })} (deutsche Zeit)</Text>
           <Text style={infoRow}><strong>Auslöser:</strong> {source}</Text>
           <Text style={infoRow}><strong>Typ:</strong> {backup_type} ({backup_scope})</Text>
           <Text style={infoRow}><strong>Backup-Status:</strong> {backup_status}</Text>

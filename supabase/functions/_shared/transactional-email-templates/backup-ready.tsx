@@ -39,7 +39,7 @@ const BackupReadyEmail = ({
         </Text>
         <Section style={infoSection}>
           <Text style={infoRow}><strong>Backup-ID:</strong> {backup_id}</Text>
-          <Text style={infoRow}><strong>Erstellt am:</strong> {new Date(created_at).toLocaleString('de-DE')}</Text>
+          <Text style={infoRow}><strong>Erstellt am:</strong> {new Date(created_at).toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })} (deutsche Zeit)</Text>
           <Text style={infoRow}><strong>Auslöser:</strong> {source === 'cron' ? 'Automatisch (wöchentlich)' : 'Manuell'}</Text>
           <Text style={infoRow}><strong>Größe:</strong> {size_mb} MB</Text>
           <Text style={infoRow}><strong>Tabellen:</strong> {table_count}</Text>
