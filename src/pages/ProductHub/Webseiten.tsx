@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -26,6 +27,9 @@ const COMPARE_FIELDS = ['name', 'model', 'short_description', 'wavelengths', 'po
 export default function ProductHubWebseiten() {
   const { roles } = useAuth();
   const canWrite = (roles || []).includes('Super Admin');
+  const [params, setParams] = useSearchParams();
+  const WEB_TABS = ['geraete', 'domains', 'freigabe', 'verbindungen'];
+  const tab = WEB_TABS.includes(params.get('bereich') || '') ? params.get('bereich')! : 'geraete';
   const { channels: SITES } = usePhChannels(false);
   const [products, setProducts] = useState<any[]>([]);
   const [chan, setChan] = useState<any[]>([]);
@@ -96,11 +100,25 @@ export default function ProductHubWebseiten() {
   return (
     <div className="p-4 md:p-6 space-y-4">
       <PageHeader title="Product Hub · Webseiten" subtitle="Freigabestelle: AlixWork · Super Admin" icon={Globe} />
+      <Tabs value={tab} onValueChange={v => setParams(prev => { const n = new URLSearchParams(prev); n.set('bereich', v); return n; }, { replace: true })}>
+      <TabsList className="flex h-auto flex-wrap justify-start">
+        <TabsTrigger value="geraete">1 · Geräte je Webseite</TabsTrigger>
+        <TabsTrigger value="domains">2 · Domainsteuerung</TabsTrigger>
+        <TabsTrigger value="freigabe">3 · Freigabe &amp; Betrieb</TabsTrigger>
+        <TabsTrigger value="verbindungen">4 · Verbindungen &amp; Abschaltprüfung</TabsTrigger>
+      </TabsList>
+      <TabsContent value="freigabe" className="space-y-4">
       <ReleaseDashboard canWrite={canWrite} products={products} />
       <ProductionControl canWrite={canWrite} products={products} />
+      </TabsContent>
+      <TabsContent value="verbindungen" className="space-y-4">
       <ConnectionOverview canTest={canWrite || (roles || []).includes('Admin')} />
-      {canWrite && <Button variant="outline" asChild><Link to="/product-hub/com-abschaltpruefung"><Globe className="mr-2 h-4 w-4" />COM-Abschaltprüfung</Link></Button>}
-      {canWrite && <Button variant="outline" asChild><Link to="/product-hub/de-abschaltpruefung"><Globe className="mr-2 h-4 w-4" />DE-Abschaltprüfung</Link></Button>}
+      {canWrite && <div className="flex flex-wrap gap-2">
+        <Button variant="outline" asChild><Link to="/product-hub/de-abschaltpruefung"><Globe className="mr-2 h-4 w-4" />DE-Abschaltprüfung</Link></Button>
+        <Button variant="outline" asChild><Link to="/product-hub/com-abschaltpruefung"><Globe className="mr-2 h-4 w-4" />COM-Abschaltprüfung</Link></Button>
+      </div>}
+      </TabsContent>
+      <TabsContent value="domains" className="space-y-4">
       <section className="divide-y divide-border border-y border-border" aria-label="Domainsteuerung">
         {SITES.map(site => {
           const active = products.filter(p => websiteState(p, site.code, row(p.id, site.code)).active).length;
@@ -118,14 +136,8 @@ export default function ProductHubWebseiten() {
           </div>;
         })}
       </section>
-      {run && <section aria-live="polite" className="space-y-3">
-        <h2 className="font-semibold">{run.domain} · {run.results.length} / {run.total}{bulkBusy ? ' · läuft' : ' · abgeschlossen'}</h2>
-        <Table><TableHeader><TableRow><TableHead>Artikel</TableHead><TableHead>Ziel</TableHead><TableHead>Ergebnis</TableHead></TableRow></TableHeader>
-          <TableBody>{run.results.map(result => <TableRow key={result.id}><TableCell>{result.name}</TableCell><TableCell>{result.active ? 'Aktiv' : 'OFFLINE'}</TableCell><TableCell className="max-w-lg break-words">
-            <span className={result.confirmed ? 'text-success' : 'text-muted-foreground'}>{result.note}</span>
-            {result.receipt !== undefined && <details><summary className="cursor-pointer">OFFLINE-Antwort</summary><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(result.receipt, null, 2)}</pre></details>}
-          </TableCell></TableRow>)}</TableBody></Table>
-      </section>}
+      </TabsContent>
+      <TabsContent value="geraete">
       <Card><CardContent className="p-0 overflow-x-auto">
         <Table>
           <TableHeader><TableRow>
@@ -165,6 +177,16 @@ export default function ProductHubWebseiten() {
           </TableBody>
         </Table>
       </CardContent></Card>
+      </TabsContent>
+      </Tabs>
+      {run && <section aria-live="polite" className="space-y-3">
+        <h2 className="font-semibold">{run.domain} · {run.results.length} / {run.total}{bulkBusy ? ' · läuft' : ' · abgeschlossen'}</h2>
+        <Table><TableHeader><TableRow><TableHead>Artikel</TableHead><TableHead>Ziel</TableHead><TableHead>Ergebnis</TableHead></TableRow></TableHeader>
+          <TableBody>{run.results.map(result => <TableRow key={result.id}><TableCell>{result.name}</TableCell><TableCell>{result.active ? 'Aktiv' : 'OFFLINE'}</TableCell><TableCell className="max-w-lg break-words">
+            <span className={result.confirmed ? 'text-success' : 'text-muted-foreground'}>{result.note}</span>
+            {result.receipt !== undefined && <details><summary className="cursor-pointer">OFFLINE-Antwort</summary><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(result.receipt, null, 2)}</pre></details>}
+          </TableCell></TableRow>)}</TableBody></Table>
+      </section>}
 
       <Dialog open={!!compare} onOpenChange={o => !o && setCompare(null)}>
         <DialogContent className="max-w-3xl">
