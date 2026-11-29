@@ -10,6 +10,7 @@ import { RELEASE_ROWS, releaseDashboard, type Cell, type Log } from '@/lib/phRel
 import { OPERATING_QUERY } from './ProductionControl';
 import { Link } from 'react-router-dom';
 import { useSecurityControl } from '@/hooks/useSecurityControl';
+import { ONE_CLICK_CONFIRMATION, PILOT_PRODUCT_ID, securityAccepted, stepPassed } from '@/lib/phOneClickPilot';
 import { productHubSecurityFindings, productHubSecurityBlockers, AUDIT_LABELS } from '@/lib/securityControl';
 
 const db = supabase as any;
@@ -47,6 +48,40 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
     onSuccess: async () => { setConfirm(''); await refresh(); toast.success('Notstopp aufgehoben; Pilot und Produktivbetrieb bleiben gesperrt'); },
     onError: (e: any) => toast.error(e.message),
   });
+  const [pilotConfirm, setPilotConfirm] = useState('');
+  const [pilotSteps, setPilotSteps] = useState<{ name: string; passed: boolean; detail: string }[]>([]);
+  const invokeStep = async (body: Record<string, string>) => {
+    const { data: r, error } = await supabase.functions.invoke('ph-release-control', { body });
+    if (error) throw new Error((await (error as any).context?.json?.().catch(() => null))?.error ?? error.message);
+    return r;
+  };
+  const oneClick = useMutation({
+    mutationFn: async () => {
+      const steps: { name: string; passed: boolean; detail: string }[] = [];
+      const push = (name: string, passed: boolean, detail: string) => { steps.push({ name, passed, detail }); setPilotSteps([...steps]); };
+      setPilotSteps([]);
+      const comm = await invokeStep({ action: 'communication_proof', channel: 'de' });
+      push('Kommunikationsnachweis DE', stepPassed(comm), comm?.result ?? '');
+      if (!stepPassed(comm)) throw new Error('Kommunikationsnachweis DE nicht bestanden – nichts freigegeben');
+      const sim = await invokeStep({ action: 'apex_dry_run', channel: 'de' });
+      push('Pilot-Simulation DE (Alix Alexion AI)', stepPassed(sim), sim?.result ?? '');
+      if (!stepPassed(sim)) throw new Error('Pilot-Simulation DE nicht bestanden – nichts freigegeben');
+      const g1 = await db.from('ph_settings').select('value').eq('key', 'ph2_activation').maybeSingle();
+      if (g1.error) throw g1.error;
+      if (g1.data?.value?.emergency_stopped !== false) {
+        const { error } = await db.rpc('ph2_lift_emergency_stop', { _confirmation: 'NOTSTOPP AUFHEBEN', _revision: g1.data?.value?.revision ?? 0 });
+        if (error) throw new Error(`Notstopp nicht aufgehoben: ${error.message}`);
+        push('Notstopp aufgehoben', true, '');
+      }
+      const g2 = await db.from('ph_settings').select('value').eq('key', 'ph2_activation').maybeSingle();
+      if (g2.error) throw g2.error;
+      const { error } = await db.rpc('ph2_set_operating_mode', { _channel: 'de', _mode: 'pilot', _pilot: PILOT_PRODUCT_ID, _confirmation: 'FREIGABE DE PILOT', _revision: g2.data?.value?.revision ?? 0 });
+      if (error) throw new Error(`Pilotbetrieb nicht gestartet: ${error.message}`);
+      push('DE-Pilot mit Alix Alexion AI gestartet', true, '');
+    },
+    onSuccess: async () => { setPilotConfirm(''); await refresh(); toast.success('DE-Pilot mit Alix Alexion AI gestartet'); },
+    onError: async (e: any) => { await refresh(); toast.error(e.message || 'Pilotstart abgebrochen'); },
+  });
   const gate = data?.gate ?? {};
   const name = (c: 'de' | 'com') => products.find(p => p.id === gate?.channels?.[c]?.pilot_product_id)?.name;
   const de = releaseDashboard('de', gate, data?.logs ?? [], name('de'));
@@ -59,6 +94,8 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
       com['Sicherheitsprüfung'] = cell;
     }
   }
+  const accepted = securityAccepted(securityReport ? { scanStatus: securityReport.scanStatus, deduplicationComplete: securityReport.deduplicationComplete, blockers: productHubSecurityBlockers(securityReport.findings).length } : null);
+  const pilotRunning = gate?.channels?.de?.mode === 'pilot' && gate?.emergency_stopped === false;
   const audit = (data?.logs ?? []).filter(l => l.operation !== 'ph2_connection_test').slice(0, 15);
   const busy = run.isPending;
   return (
@@ -102,6 +139,18 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(last.preview, null, 2)}</pre>
       </div>}
       {last && <details className="text-sm"><summary className="cursor-pointer">Vollständiges Testprotokoll</summary><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(last, null, 2)}</pre></details>}
+      {canWrite && !pilotRunning && <div className="space-y-2 rounded-md border border-primary/40 p-3">
+        <h3 className="text-sm font-semibold">DE-Pilot mit einem Klick starten (Alix Alexion AI)</h3>
+        <p className="text-xs text-muted-foreground">Erneuert Kommunikationsnachweis und Pilot-Simulation für DE. Nur wenn alles bestanden ist, werden Notstopp aufgehoben und der DE-Pilot gestartet. Bei einem Fehler wird abgebrochen, nichts weiter freigegeben. COM bleibt aus.</p>
+        {!accepted && <p className="text-xs text-destructive">Erst verfügbar, wenn die vollständige Sicherheitsabnahme vorliegt.</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">Bestätigung: <code>{ONE_CLICK_CONFIRMATION}</code></span>
+          <Input className="max-w-xs" value={pilotConfirm} onChange={e => setPilotConfirm(e.target.value)} aria-label="Bestätigung DE-Pilot" disabled={!accepted} />
+          <Button disabled={!accepted || pilotConfirm !== ONE_CLICK_CONFIRMATION || oneClick.isPending || busy} onClick={() => oneClick.mutate()}>{oneClick.isPending ? 'Läuft …' : 'Nachweise erneuern und DE-Pilot starten'}</Button>
+        </div>
+        {pilotSteps.length > 0 && <ul className="text-sm space-y-1">{pilotSteps.map(s => <li key={s.name} className={s.passed ? 'text-success' : 'text-destructive'}>{s.passed ? '✓' : '✗'} {s.name}{s.detail ? `: ${s.detail}` : ''}</li>)}</ul>}
+      </div>}
+      {canWrite && pilotRunning && <p className="text-sm text-success border-t border-border pt-3">DE-Pilot mit Alix Alexion AI läuft.</p>}
       {canWrite && gate.emergency_stopped !== false && <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         <span className="text-sm">Notstopp manuell aufheben (nur mit Vollsicherung und Wiederherstellungstest). Bestätigung: <code>NOTSTOPP AUFHEBEN</code></span>
         <Input className="max-w-xs" value={confirm} onChange={e => setConfirm(e.target.value)} aria-label="Bestätigung Notstopp" />
