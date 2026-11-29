@@ -1,5 +1,6 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
 
 // Importiert alle Geräte/Artikel aus der Website-App alix-lasers.de (com_devices)
 // in den ALIX PRODUCT MASTER (ph_products + ph_media/ph_seo/ph_marketing)
@@ -18,16 +19,8 @@ const lines = (t?: string | null) =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader?.startsWith('Bearer ')) return j({ error: 'Unauthorized' }, 401);
-
-    const authed = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_ANON_KEY')!,
-      { global: { headers: { Authorization: authHeader } } },
-    );
-    const { data: claims, error: authErr } = await authed.auth.getClaims(authHeader.replace('Bearer ', ''));
-    if (authErr || !claims?.claims) return j({ error: 'Unauthorized' }, 401);
+    const access = await requireCallerAccess(req, corsHeaders, ['Super Admin']);
+    if ('response' in access) return access.response;
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 

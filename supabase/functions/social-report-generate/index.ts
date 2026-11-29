@@ -2,6 +2,7 @@
 // im Storage-Bucket 'social-media-library' unter reports/{client}/{period}.html abgelegt.
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { escapeHtml } from '../_shared/security-core.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -48,22 +49,22 @@ Deno.serve(async (req) => {
       totals,
     };
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Report ${period_start} – ${period_end}</title>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Report ${escapeHtml(period_start)} – ${escapeHtml(period_end)}</title>
 <style>body{font-family:system-ui;max-width:800px;margin:2rem auto;padding:0 1rem;color:#111}
 h1{border-bottom:2px solid #d4af37;padding-bottom:.5rem} table{width:100%;border-collapse:collapse;margin-top:1rem}
 td,th{padding:.5rem;border-bottom:1px solid #eee;text-align:left}</style></head>
 <body><h1>Social-Media-Report</h1>
-<p><strong>${summary.client}</strong> · ${period_start} bis ${period_end}</p>
+<p><strong>${escapeHtml(summary.client)}</strong> · ${escapeHtml(period_start)} bis ${escapeHtml(period_end)}</p>
 <h2>Zusammenfassung</h2>
 <table>
 <tr><th>Beiträge gesamt</th><td>${summary.posts_total}</td></tr>
 <tr><th>Veröffentlicht</th><td>${summary.posts_published}</td></tr>
-<tr><th>Impressions</th><td>${totals.impressions.toLocaleString('de-DE')}</td></tr>
-<tr><th>Reichweite</th><td>${totals.reach.toLocaleString('de-DE')}</td></tr>
-<tr><th>Likes</th><td>${totals.likes.toLocaleString('de-DE')}</td></tr>
-<tr><th>Kommentare</th><td>${totals.comments.toLocaleString('de-DE')}</td></tr>
-<tr><th>Shares</th><td>${totals.shares.toLocaleString('de-DE')}</td></tr>
-<tr><th>Klicks</th><td>${totals.clicks.toLocaleString('de-DE')}</td></tr>
+<tr><th>Impressions</th><td>${escapeHtml(totals.impressions.toLocaleString('de-DE'))}</td></tr>
+<tr><th>Reichweite</th><td>${escapeHtml(totals.reach.toLocaleString('de-DE'))}</td></tr>
+<tr><th>Likes</th><td>${escapeHtml(totals.likes.toLocaleString('de-DE'))}</td></tr>
+<tr><th>Kommentare</th><td>${escapeHtml(totals.comments.toLocaleString('de-DE'))}</td></tr>
+<tr><th>Shares</th><td>${escapeHtml(totals.shares.toLocaleString('de-DE'))}</td></tr>
+<tr><th>Klicks</th><td>${escapeHtml(totals.clicks.toLocaleString('de-DE'))}</td></tr>
 </table>
 <p style="margin-top:2rem;color:#888;font-size:.85em">Automatisch erzeugt von AlixWork · Social Media Reporting.</p>
 </body></html>`;

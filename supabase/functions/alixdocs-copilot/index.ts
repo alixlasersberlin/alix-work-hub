@@ -1,6 +1,6 @@
 // ALIXDocs Copilot — Chat mit einem Dokument (nutzt ocr_text + ai_entities als Kontext)
-import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { requireCallerAccess } from '../_shared/caller-access.ts';
 
 const MODEL = "openai/gpt-5.6-sol";
 const GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
@@ -11,15 +11,9 @@ const json = (s: number, b: unknown) =>
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const auth = req.headers.get("Authorization");
-    if (!auth) return json(401, { error: "unauthorized" });
-    const supa = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-      { global: { headers: { Authorization: auth } } }
-    );
-    const { data: userRes } = await supa.auth.getUser();
-    if (!userRes.user) return json(401, { error: "unauthorized" });
+    const access = await requireCallerAccess(req, corsHeaders);
+    if ('response' in access) return access.response;
+    const supa = access.caller;
 
     const body = await req.json().catch(() => ({}));
     const documentId = String(body.document_id ?? "").trim();

@@ -1,6 +1,7 @@
 // alixdocs-autofile: nimmt eine PDF/Bild als base64 entgegen und legt sie direkt in AlixDocs ab.
 // Body: { content_base64, filename, mime_type, order_id?, customer_id?, category_code?, title?, source?, confidentiality_level? }
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { MAX_UPLOAD_BYTES, validateUploadEnvelope } from './upload-validation.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -39,11 +40,14 @@ Deno.serve(async (req) => {
   const { content_base64, filename, mime_type, order_id = null, customer_id = null,
     category_code = 'sonstiges', title = null, source = 'auto_pdf', confidentiality_level = 'normal' } = b;
   if (!content_base64 || !filename || !mime_type) return json(400, { error: 'content_base64+filename+mime_type required' });
+  const uploadError = validateUploadEnvelope(content_base64, mime_type);
+  if (uploadError) return json(400, { error: uploadError, max: MAX_UPLOAD_BYTES });
 
   const admin = createClient(url, svc);
   const bin = Uint8Array.from(atob(content_base64), c => c.charCodeAt(0));
   const buf = bin.buffer as ArrayBuffer;
   const size = bin.byteLength;
+  if (!size || size > MAX_UPLOAD_BYTES) return json(400, { error: 'file_too_large', max: MAX_UPLOAD_BYTES });
   const hash = await sha256(buf);
   const safe = sanitize(filename);
 

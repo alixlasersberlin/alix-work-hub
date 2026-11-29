@@ -33,7 +33,8 @@ Deno.serve(async (req) => {
       .eq("token_hash", hash)
       .maybeSingle();
 
-    if (!tok || tok.revoked) {
+    const expiresAt = typeof tok?.expires_at === 'string' ? Date.parse(tok.expires_at) : NaN;
+    if (!tok || tok.revoked || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       return Response.json({ error: "Dieser Link ist nicht mehr gültig." }, { status: 404, headers: corsHeaders });
     }
 
