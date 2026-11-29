@@ -19,7 +19,19 @@ export async function publishAllProducts(products: BulkProduct[], sites: BulkSit
       const result: BulkResult = { productId: product.id, product: product.name, site: site.name, state: 'error', note: '' };
       const direct = site.code === 'com' || site.code === 'de' || site.code === 'dubai';
       const confirmed = !direct || mappings.some(m => m.product_id === product.id && m.site_code === site.code && !!m.verified_at && !!m.remote_product_id.trim());
-      if (!confirmed) {
+      // AE without its own confirmed identity: alix-lasers.ae pulls published devices with active_dubai,
+      // so enable pull visibility only; never push or claim a website receipt without a verified AE identity.
+      const aePullOnly = !confirmed && site.code === 'dubai';
+      if (aePullOnly) {
+        try {
+          await ports.updateProduct(product.id, { status: 'published', active_dubai: true });
+          await ports.updateChannel(product.id, site.code, { hold: false, status: 'published', publish_state: 'published', has_pending_changes: false });
+          result.state = 'available';
+          result.note = 'In AlixWork freigegeben · alix-lasers.ae zeigt das Gerät über den automatischen Abruf; ohne AE-Gerätekennung kein Veröffentlichungsnachweis';
+        } catch (error) {
+          result.note = error instanceof Error ? error.message : String((error as { message?: string })?.message || 'Freigabe fehlgeschlagen');
+        }
+      } else if (!confirmed) {
         result.state = 'skipped'; result.note = 'Keine bestätigte Gerätezuordnung – nicht übertragen';
       } else {
         try {

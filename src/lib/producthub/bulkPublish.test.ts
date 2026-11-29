@@ -38,8 +38,21 @@ describe('Abgleich All', () => {
       { product_id: 'b', site_code: 'com', remote_product_id: 'com-b', verified_at: '2026-11-21' },
     ], s.ports, s.progress);
     expect(s.pushes).toEqual(['a']); expect(channels).toEqual(['dubai']);
-    expect(s.results.map(r => r.state)).toEqual(['accepted', 'skipped']);
+    expect(s.results.map(r => r.state)).toEqual(['accepted', 'available']);
+    expect(s.updates).toEqual([{ id: 'a', status: 'published', active_dubai: true }, { id: 'b', status: 'published', active_dubai: true }]);
+  });
+  it('AE without a confirmed identity is enabled for pull visibility only, without any push', async () => {
+    const s = setup();
+    await publishAllProducts([products[0]], [{ code: 'dubai', name: 'AE', is_active: true }], [], s.ports, s.progress);
+    expect(s.pushes).toEqual([]);
     expect(s.updates).toEqual([{ id: 'a', status: 'published', active_dubai: true }]);
+    expect(s.results[0].state).toBe('available');
+  });
+  it('COM and DE without confirmed identity stay skipped and unchanged', async () => {
+    const s = setup();
+    await publishAllProducts([products[0]], [{ code: 'com', name: 'COM', is_active: true }, { code: 'de', name: 'DE', is_active: true }], [], s.ports, s.progress);
+    expect(s.pushes).toEqual([]); expect(s.updates).toEqual([]);
+    expect(s.results.map(r => r.state)).toEqual(['skipped', 'skipped']);
   });
   it('pushes COM only with confirmed product mapping', async () => {
     const s = setup();
