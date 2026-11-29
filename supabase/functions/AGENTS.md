@@ -30,3 +30,4 @@
 - Public capabilities are server-signed and expiring: customer-portal delivery actions need portal-session tokens from customer-portal-lookup, OAuth state uses signed-state, campaign tracking links use campaign-link, and website chat binds visitors with a hashed session token.
 - Caller-supplied outbound URLs go through _shared/outbound-url (https, public DNS fail-closed, no redirects) behind requireCallerAccess, preventing SSRF.
 - product-hub-api /pilot-media?channel=de|com (API key) returns only the pilot device's media/document references regardless of channel activation, so receivers can verify files before the device is online; never texts, prices or apply instructions.
+- Communication proof passes only with an explicit duplicate flag for the same event id plus exactly one stored receipt, and a signed receipt emergency_stop matching the server gate (apply_blocked when active); HTTP status alone never counts.

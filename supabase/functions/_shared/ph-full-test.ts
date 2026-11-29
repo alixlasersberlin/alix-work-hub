@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { RECEIVERS } from './ph-delivery.ts';
 import { sign } from './ph-signal.ts';
-import { evaluateConnectionTest } from './ph-connection-test.ts';
+import { evaluateConnectionTest, evaluateReplay } from './ph-connection-test.ts';
 // Full connection test: content-free connection.test signal, never a product.changed event, never a product write.
 async function probe(url: string, init: RequestInit) {
   const t = performance.now();
@@ -30,12 +30,18 @@ export async function fullTest(channel: 'de' | 'com', userId: string, replay = f
   let replayStatus: number | null = null;
   let replayVerified = false;
   if (replay && receipt) {
-    const repeated = await probe(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-AlixWork-Timestamp': String(ts), 'X-AlixWork-Signature': await sign(notify, ts, body) } });
+    let repeated: { status: number | null; body: unknown } = { status: null, body: null };
+    try {
+      const r = await fetch(url, { method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(5000), headers: { 'Content-Type': 'application/json', 'X-AlixWork-Timestamp': String(ts), 'X-AlixWork-Signature': await sign(notify, ts, body) } });
+      const text = (await r.text()).slice(0, 4000);
+      let parsed: unknown = null; try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+      repeated = { status: r.status, body: parsed };
+    } catch { /* unreachable: fails closed */ }
     replayStatus = repeated.status;
     await new Promise(r => setTimeout(r, 1000));
     const { count, error } = await sb.from('ph_sync_log').select('id', { count: 'exact', head: true }).eq('operation', 'ph2_connection_test_receipt').eq('channel_code', channel).eq('payload->>test_id', test_id);
     // A repeated 200 alone proves nothing. Duplicate receipts fail closed.
-    replayVerified = !error && count === 1 && repeated.status === 409;
+    replayVerified = !error && evaluateReplay(repeated.status, repeated.body, test_id, count ?? null);
   }
   const { data: context } = await sb.rpc('ph2_release_context', { _channel: channel });
   const outcome = evaluateConnectionTest(get, unsigned, signed, receipt);

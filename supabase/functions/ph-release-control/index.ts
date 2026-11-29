@@ -6,6 +6,7 @@ import { z } from 'npm:zod@3';
 import { PH_RESTORE_TABLES, summarizeBundle, bundlePassed, evaluateRestore } from './checks.ts';
 import { manifestPreflight, evaluateApex, evaluateReceiverEvidence } from './v11.ts';
 import { fullTest } from '../_shared/ph-full-test.ts';
+import { evaluateReceiverEmergency } from '../_shared/ph-connection-test.ts';
 import { RECEIVERS } from '../_shared/ph-delivery.ts';
 import { PH_PILOT_SLUG, loadPilotAssets } from '../_shared/ph-pilot.ts';
 
@@ -150,17 +151,22 @@ async function communicationProof(url: string, anon: string, channel: 'de' | 'co
   const verified = connection.result === 'accepted' && connection.signature === 'verified' && connection.receipt === true;
   // Existing signed connection_test receipt does not carry receiver emergency behavior.
   // Never invent that evidence or interpret HTTP 200 as a confirmation.
+  // Receiver emergency evidence only from the signed receipt of this exact test, compared with the server gate.
+  const sbc = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+  const { data: recRows } = await sbc.from('ph_sync_log').select('payload').eq('operation', 'ph2_connection_test_receipt').eq('channel_code', channel).eq('payload->>test_id', (connection as any).test_id ?? '').limit(1);
+  const emergencyOk = verified && evaluateReceiverEmergency(recRows?.[0]?.payload ?? null, (api as any).sync_scope?.emergency_stopped !== false);
   const checks = [
     { name: 'Erreichbarkeit, Authentifizierung, Signatur, Request-ID und Rückmeldung', passed: verified, detail: connection.message },
     { name: 'API-Kompatibilität v1.3 / v1.2', passed: api.passed === true, detail: api.passed ? 'Bestanden' : 'API-Prüfung nicht bestanden' },
     { name: 'Wiederholte Nachricht', passed: connection.replay_verified === true, detail: `HTTP ${connection.replay_status ?? 'nicht geprüft'}; eindeutiger Wiederholungsnachweis erforderlich` },
-    { name: 'Notstopp beim Empfänger', passed: false, detail: 'Nicht vollständig geprüft: vorhandener Rückmeldevertrag bestätigt kein Notstopp-Verhalten' },
+    { name: 'Notstopp beim Empfänger', passed: emergencyOk, detail: emergencyOk ? 'Signierte Rückmeldung bestätigt Notstopp-Zustand und gesperrte Übernahme' : 'Signierte Rückmeldung enthält keinen passenden Notstopp-Nachweis' },
   ];
+  const passed = checks.every(c => c.passed);
   const details = { channel, connection, checks, connection_verified: verified, replay_verified: connection.replay_verified === true,
-    emergency_verified: false, api_compatible: api.passed === true, response_ms: connection.response_ms ?? null,
-    result: 'Nicht vollständig geprüft', missing_evidence: ['Signierter Empfängernachweis zum Notstopp', ...(connection.replay_verified ? [] : ['Nachvollziehbarer Wiederholungsschutz'])] };
-  await record('communication', channel, false, details);
-  return { passed: false, ...details };
+    emergency_verified: emergencyOk, api_compatible: api.passed === true, response_ms: connection.response_ms ?? null,
+    result: passed ? 'bestanden' : 'Nicht vollständig geprüft', missing_evidence: [...(emergencyOk ? [] : ['Signierter Empfängernachweis zum Notstopp']), ...(connection.replay_verified ? [] : ['Nachvollziehbarer Wiederholungsschutz'])] };
+  await record('communication', channel, passed, details);
+  return { passed, ...details };
 }
 
 async function apexDryRun(sb: any, url: string, anon: string, channel: 'de' | 'com', record: (...a: any[]) => Promise<void>) {

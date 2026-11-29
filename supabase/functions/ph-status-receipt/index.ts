@@ -23,6 +23,7 @@ const TestReceipt = z.object({ kind: z.literal("connection_test"), test_id: z.st
   pilot_scope: z.object({ allowed_ids: z.array(Id).max(500), allowed_slugs: z.array(Id).max(500), emergency_stopped: z.boolean(), evaluated_at: z.string().datetime() }).optional(),
   media_check: z.array(z.object({ slug: Id, total: z.number().int().min(0).max(1000), ok: z.number().int().min(0).max(1000),
     failed: z.array(z.object({ media_id: Id, reason: z.string().max(300) })).max(200) })).max(50).optional(),
+  emergency_stop: z.object({ active: z.boolean(), apply_blocked: z.boolean() }).optional(),
   applied_state: z.array(z.object({ alix_product_id: Id, slug: Id, version: z.string().max(80).nullable(), source_updated_at: z.string().max(40).nullable(), applied_at: z.string().max(40).nullable() })).max(500).optional(),
 });
 async function testReceipt(req: Request, raw: string, r: z.infer<typeof TestReceipt>) {
