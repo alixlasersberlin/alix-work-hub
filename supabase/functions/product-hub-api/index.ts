@@ -261,9 +261,10 @@ Deno.serve(async (req) => {
   // Pilot media check (read-only): lets DE/COM verify the pilot device's files even while it is not online there.
   if (parts[1] === "pilot-media" && !productId) {
     if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
-    if (rawChannel !== "de" && rawChannel !== "com") return json(400, { error: "channel_must_be_de_or_com" });
+    const pilotChannel = legacyChannel(rawChannel);
+    if (pilotChannel !== "de" && pilotChannel !== "com") return json(400, { error: "channel_must_be_de_or_com" });
     try {
-      const out = await loadPilotAssets(supabase, rawChannel);
+      const out = await loadPilotAssets(supabase, pilotChannel);
       return out ? json(200, out) : json(404, { error: "pilot_not_found" });
     } catch { return json(500, { error: "pilot_media_unavailable" }); }
   }
