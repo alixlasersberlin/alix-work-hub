@@ -525,6 +525,8 @@ async function sendFailureAlert(params: {
   source: string;
   scope: "full" | "db_only";
   errorMsg: string;
+  occurredAt?: string;
+  failureKind?: string;
 }) {
   try {
     await params.adminClient.functions.invoke("send-transactional-email", {
@@ -536,11 +538,11 @@ async function sendFailureAlert(params: {
           backup_id: params.backupId,
           backup_type: params.source === "cron" ? "automated" : "manual",
           backup_scope: params.scope,
-          failure_kind: "Backup fehlgeschlagen",
+          failure_kind: params.failureKind ?? "Backup fehlgeschlagen",
           backup_status: "failed",
           integrity_status: "invalid",
           error_message: params.errorMsg,
-          occurred_at: new Date().toISOString(),
+          occurred_at: params.occurredAt ?? new Date().toISOString(),
           source:
             params.source === "cron"
               ? "cron (create-full-backup)"
@@ -996,7 +998,7 @@ Deno.serve(async (req) => {
   try {
     const { data: stuck } = await adminClient
       .from("backups_metadata")
-      .select("id,backup_type,backup_scope,message")
+      .select("id,backup_type,backup_scope,message,started_at")
       .eq("backup_status", "failed")
       .ilike("message", "%watchdog%")
       .gte("started_at", new Date(Date.now() - 3 * 86400_000).toISOString());
@@ -1007,6 +1009,9 @@ Deno.serve(async (req) => {
         source: row.backup_type === "automated" ? "cron" : "manual",
         scope: row.backup_scope === "db_only" ? "db_only" : "full",
         errorMsg: String(row.message ?? "Watchdog: Sicherung hängengeblieben").slice(0, 500),
+        // Nachmeldung: ursprünglichen Startzeitpunkt zeigen, nicht den Zeitpunkt des aktuellen Laufs.
+        occurredAt: row.started_at ?? undefined,
+        failureKind: "Nachmeldung: früherer Backup-Lauf fehlgeschlagen",
       });
     }
   } catch (alertErr) {
