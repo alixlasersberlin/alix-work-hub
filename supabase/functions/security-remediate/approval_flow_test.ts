@@ -46,6 +46,8 @@ Deno.test('existing security endpoint enforces active exact Super Admin and read
     const result=await readback.json();
     assertEquals(result.approvals[0].target,`scc:${controlInventory.reportId}:${f.id}`);
     assertEquals(result.findings.find((x:{id:string})=>x.id===f.id).status,'open');
+    assertEquals(result.findings.find((x:{id:string})=>x.id==='audit:SCC-FINAL-001').status,'resolved');
+    assertEquals(result.findings.find((x:{id:string})=>x.id==='audit:SCC-FINAL-002').status,'resolved');
     assertEquals(result.release.blocked,true);
   } finally { Object.defineProperty(Deno,'serve',{configurable:true,writable:true,value:originalServe});globalThis.fetch=originalFetch; }
 });

@@ -43,4 +43,30 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.security_audit_findings WHERE id='00000000-0000-4000-8000-000000000019') THEN RAISE EXCEPTION 'Server approval readback lost'; END IF;
 END $test$;
 RESET ROLE;
+DO $test$
+DECLARE sid uuid;
+BEGIN
+ SELECT p.id INTO sid FROM public.user_profiles p JOIN public.user_roles u ON u.user_id=p.id JOIN public.roles r ON r.id=u.role_id
+ WHERE r.name='Super Admin' AND p.is_active IS TRUE AND p.account_status='active' AND p.invitation_status='accepted' AND p.password_reset_required IS FALSE LIMIT 1;
+ IF sid IS NULL THEN RAISE EXCEPTION 'Super Admin fixture missing'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',sid,'role','authenticated')::text,true);
+ PERFORM set_config('request.jwt.claim.sub',sid::text,true);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ BEGIN
+  UPDATE public.security_audit_findings SET category='ordinary',target='ordinary' WHERE id='00000000-0000-4000-8000-000000000019';
+  RAISE EXCEPTION 'Browser changed correction approval identity';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+  UPDATE public.security_audit_findings SET status='resolved' WHERE id='00000000-0000-4000-8000-000000000019';
+  RAISE EXCEPTION 'Browser changed correction approval status';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+  DELETE FROM public.security_audit_findings WHERE id='00000000-0000-4000-8000-000000000019';
+  RAISE EXCEPTION 'Browser deleted correction approval';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ EXECUTE 'RESET ROLE';
+END $test$;
 ROLLBACK;

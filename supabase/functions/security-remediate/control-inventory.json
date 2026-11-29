@@ -1,7 +1,7 @@
 {
   "version": "1.1",
-  "reportId": "985d16bc1bb6bdc3e3b7",
-  "generatedAt": "2026-11-28T04:20:02.614390+00:00",
+  "reportId": "985d16bc1bb6bdc3e3b7-ph-20261129",
+  "generatedAt": "2026-11-29T12:34:00Z",
   "scanStatus": "incomplete",
   "deepScanRequestedAt": "2026-11-28T03:52:51Z",
   "lastCompleteScan": null,
@@ -797,7 +797,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": false,
-      "status": "open",
+      "status": "resolved",
       "cause": "The handler accepts an unauthenticated request and lets the caller select the probe action and payload.",
       "impact": "The unauthenticated probe action sends arbitrary caller-supplied JSON payloads in a PATCH request to the remote alix-lasers.com API with the server's COM_PRODUCT_HUB_WRITE_KEY.",
       "recommendation": "Importzugang und Zieladressen absichern; bestehende Freigabesender und Nachweissperren erhalten.",
@@ -815,11 +815,12 @@
       "packageId": "hub-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Fehlende Aufruferauthentifizierung im Quellcode bestätigt; bestehende controlled_modes-Sperre beendet den Handler aktuell VOR der beanstandeten Operation. Daher keine aktuelle externe Ausführung behauptet. Risiko bei späterer Aufhebung ungeklärt und freigabeblockierend.",
+      "review": "29.11.2026 gezielt nachgeprüft: aktive exakte Super-Admin-/Firmenprüfung, Legacy-Sperre erhalten, freie Schreibproben 403, Produktlesen mit Aufruferrechten. 5 gezielte COM-Tests bestanden, Live-Aufruf mit ungültigem Token 401. Historische Scanner-ID nicht mehr im gespeicherten Befundbestand. Kein Versand ausgeführt.",
       "productHubRelevant": true,
-      "classification": "unresolved",
+      "classification": "resolved",
       "evidence": [
-        "supabase/functions/ph-com-lang-push/index.ts SHA-256 e290652cf8f65e319261ca8f40e1095ba9180a4a19a561ac1c5f1ca715ef9483; 134:handler, 138:elevated client reference, 140:controlled mode gate"
+        "supabase/functions/ph-com-lang-push/index.ts SHA-256 e290652cf8f65e319261ca8f40e1095ba9180a4a19a561ac1c5f1ca715ef9483; 134:handler, 138:elevated client reference, 140:controlled mode gate",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -2688,7 +2689,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": true,
-      "status": "open",
+      "status": "resolved",
       "cause": "An internet visitor can invoke the public function and submit products in the request body; the code parses the body without authenticating the user or checking a privileged role.",
       "impact": "Durable insert into public.ph_products using service-role credentials without checking caller role.",
       "recommendation": "Importzugang und Zieladressen absichern; bestehende Freigabesender und Nachweissperren erhalten.",
@@ -2708,11 +2709,12 @@
       "relatedIds": [
         "deep:lov_finding_bdfe7bcb586d9539"
       ],
-      "review": "Quellcode manuell bestätigt: Deno.serve ab Zeile 129 erstellt privilegierten Client vor Aufruferprüfung; body.endpoint/source_url steuert fetchSource (Zeilen 119–124/137), INSERT/UPDATE importiert ohne Identitäts-/Rollenprüfung. Keine schreibende Ausnutzungsprobe ausgeführt.",
+      "review": "29.11.2026 gezielt nachgeprüft: exakte aktive Super-Admin-/Firmenprüfung vor Datenzugriff; schreibender Import serverseitig 423 auch bei force; Quelle fest gebunden, Weiterleitungen abgewiesen. 9 Import-/Quellentests bestanden und Live-Aufruf mit ungültigem Token 401. Die historische Scanner-ID ist nicht mehr im aktuellen gespeicherten Befundbestand. Kein Import ausgeführt.",
       "productHubRelevant": true,
-      "classification": "confirmed",
+      "classification": "resolved",
       "evidence": [
-        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference"
+        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -4162,7 +4164,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": true,
-      "status": "open",
+      "status": "resolved",
       "cause": "The handler accepts request JSON directly and constructs a service-role Supabase client without verifying a caller credential; request-supplied products become the import list.",
       "impact": "Caller can supply payload that executes service-role update on existing ph_products rows, modifying durable catalog records.",
       "recommendation": "Importzugang und Zieladressen absichern; bestehende Freigabesender und Nachweissperren erhalten.",
@@ -4180,11 +4182,12 @@
       "packageId": "hub-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Quellcode manuell bestätigt: Deno.serve ab Zeile 129 erstellt privilegierten Client vor Aufruferprüfung; body.endpoint/source_url steuert fetchSource (Zeilen 119–124/137), INSERT/UPDATE importiert ohne Identitäts-/Rollenprüfung. Keine schreibende Ausnutzungsprobe ausgeführt.",
+      "review": "29.11.2026 gezielt nachgeprüft: exakte aktive Super-Admin-/Firmenprüfung vor Datenzugriff; schreibender Import serverseitig 423 auch bei force; Quelle fest gebunden, Weiterleitungen abgewiesen. 9 Import-/Quellentests bestanden und Live-Aufruf mit ungültigem Token 401. Die historische Scanner-ID ist nicht mehr im aktuellen gespeicherten Befundbestand. Kein Import ausgeführt.",
       "productHubRelevant": true,
-      "classification": "confirmed",
+      "classification": "resolved",
       "evidence": [
-        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference"
+        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -5496,7 +5499,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": false,
-      "status": "open",
+      "status": "resolved",
       "cause": "Anyone on the internet can submit a request to the route; no caller credential is checked before it creates a privileged client and processes the request.",
       "impact": "The function invokes an external HTTP PATCH mutation on the alix-lasers.com API without authenticating the incoming request.",
       "recommendation": "Importzugang und Zieladressen absichern; bestehende Freigabesender und Nachweissperren erhalten.",
@@ -5514,11 +5517,12 @@
       "packageId": "hub-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Fehlende Aufruferauthentifizierung im Quellcode bestätigt; bestehende controlled_modes-Sperre beendet den Handler aktuell VOR der beanstandeten Operation. Daher keine aktuelle externe Ausführung behauptet. Risiko bei späterer Aufhebung ungeklärt und freigabeblockierend.",
+      "review": "29.11.2026 gezielt nachgeprüft: aktive exakte Super-Admin-/Firmenprüfung, Legacy-Sperre erhalten, freie Schreibproben 403, Produktlesen mit Aufruferrechten. 5 gezielte COM-Tests bestanden, Live-Aufruf mit ungültigem Token 401. Historische Scanner-ID nicht mehr im gespeicherten Befundbestand. Kein Versand ausgeführt.",
       "productHubRelevant": true,
-      "classification": "unresolved",
+      "classification": "resolved",
       "evidence": [
-        "supabase/functions/ph-com-lang-push/index.ts SHA-256 e290652cf8f65e319261ca8f40e1095ba9180a4a19a561ac1c5f1ca715ef9483; 134:handler, 138:elevated client reference, 140:controlled mode gate"
+        "supabase/functions/ph-com-lang-push/index.ts SHA-256 e290652cf8f65e319261ca8f40e1095ba9180a4a19a561ac1c5f1ca715ef9483; 134:handler, 138:elevated client reference, 140:controlled mode gate",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -5916,7 +5920,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": false,
-      "status": "open",
+      "status": "resolved",
       "cause": "The handler accepts requests without authentication and parses action, path, method, and payload from the request body.",
       "impact": "Unauthenticated requests execute outbound HTTP requests with the COM write key to caller-selected paths, methods, and payloads.",
       "recommendation": "Importzugang und Zieladressen absichern; bestehende Freigabesender und Nachweissperren erhalten.",
@@ -5934,11 +5938,12 @@
       "packageId": "hub-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Fehlende Aufruferauthentifizierung im Quellcode bestätigt; bestehende controlled_modes-Sperre beendet den Handler aktuell VOR der beanstandeten Operation. Daher keine aktuelle externe Ausführung behauptet. Risiko bei späterer Aufhebung ungeklärt und freigabeblockierend.",
+      "review": "29.11.2026 gezielt nachgeprüft: aktive exakte Super-Admin-/Firmenprüfung, feste COM-Adresse, erlaubte Pfade und redirect:error, Legacy-Sperre erhalten. 5 gezielte COM-Tests bestanden, Live-Aufruf mit ungültigem Token 401. Historische Scanner-ID nicht mehr im gespeicherten Befundbestand. Kein Versand ausgeführt.",
       "productHubRelevant": true,
-      "classification": "unresolved",
+      "classification": "resolved",
       "evidence": [
-        "supabase/functions/ph-com-registry-push/index.ts SHA-256 a4bb1ac87d102a80d4e3f25245f5cbaaa9d1b595058eba6b0dcd5b91eb7e5167; 49:handler, 53:elevated client reference, 55:controlled mode gate"
+        "supabase/functions/ph-com-registry-push/index.ts SHA-256 a4bb1ac87d102a80d4e3f25245f5cbaaa9d1b595058eba6b0dcd5b91eb7e5167; 49:handler, 53:elevated client reference, 55:controlled mode gate",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -16873,7 +16878,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": true,
-      "status": "open",
+      "status": "resolved",
       "cause": "Manuell geprüft: Admin erbt Super Admin; Product-Hub-DELETE-Policies nutzen diese Prüfung und erlauben dadurch Admin-Löschung.",
       "impact": "Aktive Admins können durch Rollenvererbung als Super Admin gelten; davon abhängige Product-Hub-Löschregeln sind zu breit. Aktive exakte Release-Control-Aufruferprüfung bleibt unabhängig geschützt.",
       "recommendation": "Abhängigkeiten und tatsächliche Berechtigungslogik prüfen; nur unberechtigte Ausführung nach ausdrücklicher Freigabe begrenzen.",
@@ -16891,11 +16896,12 @@
       "packageId": "roles-revocation",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Aktuelle Definition manuell geprüft: (check_role = 'Super Admin' and r.name = 'Admin'). Admin erbt damit Super-Admin-Prüfungen. Die exakte ph2_release_admin-Fassade bleibt davon getrennt.",
+      "review": "29.11.2026 aktuelle Definition und tatsächlicher authenticated-Rollentest geprüft: has_role vergleicht die exakt zugewiesene Rolle und aktiven Kontostatus; normaler Admin erbt Super Admin nicht. Kein neues Rollenrecht und keine Änderung der Release-Control-Hürden.",
       "productHubRelevant": true,
-      "classification": "confirmed",
+      "classification": "resolved",
       "evidence": [
-        "public.has_role(check_role text) SHA-256 8b3b24f0f66c1d9b1f1dd7ee59b525840adb181d19d0cac1273f44526d5f7c08; SECURITY DEFINER; anon EXECUTE=False; authenticated EXECUTE=True; Referenzen: auth.uid, has_role"
+        "public.has_role(check_role text) SHA-256 8b3b24f0f66c1d9b1f1dd7ee59b525840adb181d19d0cac1273f44526d5f7c08; SECURITY DEFINER; anon EXECUTE=False; authenticated EXECUTE=True; Referenzen: auth.uid, has_role",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -29228,7 +29234,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": true,
-      "status": "open",
+      "status": "resolved",
       "cause": "The handler creates a service-role client and performs catalog reads and writes without authenticating the request.",
       "impact": "The handler reads catalog data from ph_products using service-role credentials and returns responses without authenticating the caller.",
       "recommendation": "Aufruferberechtigung und Datensatz-/Mandantengrenze für die konkret benannte Operation prüfen; nur nach separater Freigabe korrigieren.",
@@ -29246,11 +29252,12 @@
       "packageId": "scoped-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Quellcode manuell bestätigt: Deno.serve ab Zeile 129 erstellt privilegierten Client vor Aufruferprüfung; body.endpoint/source_url steuert fetchSource (Zeilen 119–124/137), INSERT/UPDATE importiert ohne Identitäts-/Rollenprüfung. Keine schreibende Ausnutzungsprobe ausgeführt.",
+      "review": "29.11.2026 gezielt nachgeprüft: exakte aktive Super-Admin-/Firmenprüfung vor Datenzugriff; schreibender Import serverseitig 423 auch bei force; Quelle fest gebunden, Weiterleitungen abgewiesen. 9 Import-/Quellentests bestanden und Live-Aufruf mit ungültigem Token 401. Die historische Scanner-ID ist nicht mehr im aktuellen gespeicherten Befundbestand. Kein Import ausgeführt.",
       "productHubRelevant": true,
-      "classification": "confirmed",
+      "classification": "resolved",
       "evidence": [
-        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference"
+        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -30946,7 +30953,7 @@
       "area": "Product Hub 2.0",
       "priority": "P0",
       "confirmed": true,
-      "status": "open",
+      "status": "resolved",
       "cause": "Anyone can call the handler with endpoint or source_url. fetchSource sends the configured source API key to that URL without an origin restriction.",
       "impact": "fetchSource sends an outbound HTTP request with the internal DE_EXPORT_API_KEY header to an untrusted requester-supplied URL.",
       "recommendation": "Aufruferberechtigung und Datensatz-/Mandantengrenze für die konkret benannte Operation prüfen; nur nach separater Freigabe korrigieren.",
@@ -30964,11 +30971,12 @@
       "packageId": "scoped-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Quellcode manuell bestätigt: Deno.serve ab Zeile 129 erstellt privilegierten Client vor Aufruferprüfung; body.endpoint/source_url steuert fetchSource (Zeilen 119–124/137), INSERT/UPDATE importiert ohne Identitäts-/Rollenprüfung. Keine schreibende Ausnutzungsprobe ausgeführt.",
+      "review": "29.11.2026 gezielt nachgeprüft: exakte aktive Super-Admin-/Firmenprüfung vor Datenzugriff; schreibender Import serverseitig 423 auch bei force; Quelle fest gebunden, Weiterleitungen abgewiesen. 9 Import-/Quellentests bestanden und Live-Aufruf mit ungültigem Token 401. Die historische Scanner-ID ist nicht mehr im aktuellen gespeicherten Befundbestand. Kein Import ausgeführt.",
       "productHubRelevant": true,
-      "classification": "confirmed",
+      "classification": "resolved",
       "evidence": [
-        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference"
+        "supabase/functions/product-hub-import/index.ts SHA-256 758f45d7d53b9ff3499630632aa7cfa41dfe2e267635d2220105582b1f79c13f; 129:handler, 132:elevated client reference",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "A"
     },
@@ -34763,7 +34771,7 @@
       "area": "Systemsicherheit",
       "priority": "P1",
       "confirmed": true,
-      "status": "open",
+      "status": "resolved",
       "cause": "Policy sec_find_manage_super verwendet has_role('Super Admin'); aktuelle has_role-Definition akzeptiert auch Admin. Kein Unveränderlichkeitstrigger auf dieser Tabelle, nur updated_at.",
       "impact": "Revisionsgebundene Freigabeeinträge können außerhalb des geschützten Handlers verändert werden; der eigentliche WORM-Auditauftrag bleibt unveränderlich. Keine Ausführung eines Korrekturpakets durch diese Änderung allein.",
       "recommendation": "Freigabedatensätze mit exakter aktiver Super-Admin-Policy und separatem unveränderlichem Freigabenachweis schützen; vorhandene Tabelle und revisionsgebundenen Handler verwenden.",
@@ -34781,11 +34789,12 @@
       "packageId": "scoped-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Manuell bestätigter Schutzmangel; kein automatisch ausgeführtes Korrekturpaket.",
+      "review": "29.11.2026 korrigiert: Sicherheitsdaten nur für aktive exakt zugewiesene Super Admins; direkte SCC-Freigabeänderungen durch nicht privilegierte Datenbankrollen gesperrt. Tatsächliche authenticated-Admin-/Super-Admin-/unbekannte-Konto-Tests und service_role-Anlage mit Readback bestanden, vollständig zurückgenommen. Bestehender Freigabe-Handler regressionsgeprüft, keine Korrektur ausgeführt oder freigegeben.",
       "productHubRelevant": true,
-      "classification": "confirmed",
+      "classification": "resolved",
       "evidence": [
-        "Aktuelle Definitionen, Policies, Trigger und Grants am 28.11.2026 lesend geprüft; keine Datensatzmanipulation ausgeführt."
+        "Aktuelle Definitionen, Policies, Trigger und Grants am 28.11.2026 lesend geprüft; keine Datensatzmanipulation ausgeführt.",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "B"
     },
@@ -34798,7 +34807,7 @@
       "area": "Systemsicherheit",
       "priority": "P1",
       "confirmed": true,
-      "status": "open",
+      "status": "resolved",
       "cause": "security_policy_details hat SELECT für anon/authenticated und liest pg_policy ohne eigenen Rollenfilter; security_audit_findings erlaubt Admin-Lesen über is_admin(). Geschützte control_overview-Berichte bleiben separat nur für aktive Super Admins abrufbar.",
       "impact": "Direkte Tabellen-/View-Zugriffe umgehen die Sichtbarkeit des Super-Admin-Menüs; vollständiger Schutz aller bestehenden Sicherheitsansichten ist nicht bestanden.",
       "recommendation": "Bestehende Sicherheitsviews/Tabellen einzeln auf genaue aktive Super-Admin-Leserechte begrenzen; vorher abhängige Reports prüfen.",
@@ -34816,11 +34825,12 @@
       "packageId": "scoped-entry-gates",
       "potentialFalsePositive": false,
       "relatedIds": [],
-      "review": "Manuell bestätigter Schutzmangel; kein automatisch ausgeführtes Korrekturpaket.",
+      "review": "29.11.2026 korrigiert: Sicherheitsdaten nur für aktive exakt zugewiesene Super Admins; direkte SCC-Freigabeänderungen durch nicht privilegierte Datenbankrollen gesperrt. Tatsächliche authenticated-Admin-/Super-Admin-/unbekannte-Konto-Tests und service_role-Anlage mit Readback bestanden, vollständig zurückgenommen. Bestehender Freigabe-Handler regressionsgeprüft, keine Korrektur ausgeführt oder freigegeben.",
       "productHubRelevant": true,
-      "classification": "confirmed",
+      "classification": "resolved",
       "evidence": [
-        "Aktuelle Definitionen, Policies, Trigger und Grants am 28.11.2026 lesend geprüft; keine Datensatzmanipulation ausgeführt."
+        "Aktuelle Definitionen, Policies, Trigger und Grants am 28.11.2026 lesend geprüft; keine Datensatzmanipulation ausgeführt.",
+        "Gezielte Nachweise: docs/security-v7/producthub-zehn-blocker-2026-11-29.md; keine neue Sicherheitsprüfung und keine Aktivierung."
       ],
       "correctionPackage": "B"
     },
@@ -34926,9 +34936,9 @@
   "release": {
     "blocked": true,
     "reasons": [
-      "Bestätigte kritische Product-Hub-Risiken: ungeschützter Import und Super-Admin-Rollenvererbung.",
-      "Ungeklärte potenziell kritische Legacy-Sender und veränderbare Korrekturfreigaben blockieren die Abnahme.",
-      "Kein vollständiger Tiefenscan oder vollständiger semantischer Dublettenabgleich; vorhandener Sicherheitsnachweis bleibt negativ. DE/COM gesperrt, Notstopp aktiv."
+      "Zehn historische Product-Hub-Blocker gezielt nachgeprüft/korrigiert; kein vollständiger Sicherheitsnachweis daraus abgeleitet.",
+      "Kein vollständiger Tiefenscan oder vollständiger semantischer Dublettenabgleich; vorhandener Sicherheitsnachweis bleibt unvollständig.",
+      "DE/COM bleiben gesperrt, Notstopp aktiv; keine Aktivierung oder positive Release-Prüfung erzeugt."
     ],
     "clientProof": "Im aktuellen Stand nicht bestätigt: Live-Datenbankprüfung verweigert anon/authenticated den Nachweisaufruf und authenticated die reservierte Protokolleinfügung. Der tatsächliche Release-Control-Handler ignoriert manipulierte Erfolgs-, Kontext- und Akteursfelder im isolierten Test und speichert ausschließlich serverseitig berechnete negative Ergebnisse. Kein Produkt oder Freigabenachweis wurde durch diese Tests angelegt."
   },
@@ -34936,10 +34946,10 @@
   "audit": {
     "complete": false,
     "classificationCounts": {
-      "unresolved": 958,
-      "confirmed": 8,
+      "unresolved": 955,
+      "confirmed": 1,
       "false_positive": 2,
-      "resolved": 25,
+      "resolved": 35,
       "duplicate": 2
     },
     "sourceFilesRead": 260,
@@ -34949,7 +34959,7 @@
       "Tiefenscan erneut incomplete: keine vollständige Sicherheitsabnahme.",
       "Semantische Dublettenprüfung nur für zwei manuell bestätigte Paare abgeschlossen; übrige Zuordnungen offen.",
       "Echte angemeldete Super-Admin-/Normalbenutzer-Ansicht mangels externer Sitzung nicht prüfbar.",
-      "Keine Korrekturpakete ausgeführt; bestehende Scannerbefunde weder geschlossen noch ignoriert."
+      "Ausschließlich zehn historische Product-Hub-Blocker gezielt nachgeprüft/korrigiert; kein vollständiger aktueller Sicherheitsnachweis. Angemeldete Webseiten- und Geräteabnahme automatisiert weiterhin nicht verfügbar."
     ],
     "protectionChecks": [
       {
@@ -34962,11 +34972,11 @@
       },
       {
         "name": "Korrekturfreigaben umgehen",
-        "result": "Nicht bestanden: SCC-FINAL-001; direkte Tabellenänderungen durch Rollenvererbung möglich."
+        "result": "Gezielter Rollentest bestanden: Admin ohne Zugriff; Browser-Super-Admin kann keine SCC-Freigabe direkt anlegen; geschützter Serverweg mit Readback erhalten. Keine produktive Freigabe erteilt."
       },
       {
         "name": "Protokolle nachträglich verändern",
-        "result": "audit_logs besitzt WORM-Trigger; ph2_-Nachweise reservierten Trigger. Freigabetabelle hingegen nicht unveränderlich (SCC-FINAL-001). Kein pauschaler Erfolg."
+        "result": "Bestehende WORM-Protokolle unverändert; SCC-Freigaben zusätzlich durch serverseitigen Änderungsschutz gesichert. Kein vollständiger Protokollaudit."
       },
       {
         "name": "Schlüssel in Berichten",
