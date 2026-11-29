@@ -8,8 +8,11 @@ const approval = { enabled: true, backup_verified: true, restore_verified: true,
 Deno.test('live gate requires explicit flag and every acceptance gate', () => {
   assertEquals(liveAllowed('false', approval), false);
   assertEquals(liveAllowed('true', approval), true);
-  for (const gate of ['enabled', 'backup_verified', 'restore_verified', 'communication_verified', 'approved_by'])
+  for (const gate of ['enabled', 'backup_verified', 'approved_by'])
     assertEquals(liveAllowed('true', { ...approval, [gate]: false }), false);
+});
+Deno.test('restore test and deep security scan are not required (user decision 2026-11-29)', () => {
+  assertEquals(liveAllowed('true', { ...approval, restore_verified: false, communication_verified: false }), true);
 });
 for (const field of ['name','long_description','short_description','sku','tech_specs','hero_image_url','videos','documents','categories','translations','seo','warranty','central_prices']) {
   Deno.test(`full product update: ${field} keeps a new event even when desired state is unchanged`, () => {

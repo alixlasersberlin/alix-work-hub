@@ -9,16 +9,13 @@ import { toast } from 'sonner';
 import { RELEASE_ROWS, releaseDashboard, type Cell, type Log } from '@/lib/phReleaseDashboard';
 import { OPERATING_QUERY } from './ProductionControl';
 import { Link } from 'react-router-dom';
-import { useSecurityControl } from '@/hooks/useSecurityControl';
-import { PILOT_PRODUCT_ID, securityAccepted, stepPassed } from '@/lib/phOneClickPilot';
-import { productHubSecurityFindings, productHubSecurityBlockers, AUDIT_LABELS } from '@/lib/securityControl';
+import { PILOT_PRODUCT_ID, backupProofFresh, stepPassed } from '@/lib/phOneClickPilot';
 
 const db = supabase as any;
 const tone: Record<Cell['state'], string> = { ok: 'text-success', fail: 'text-destructive', none: 'text-muted-foreground', info: 'text-foreground' };
 
 export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; products: { id: string; name: string }[] }) {
   const qc = useQueryClient();
-  const { data: securityReport } = useSecurityControl(canWrite);
   const [confirm, setConfirm] = useState('');
   const [last, setLast] = useState<any>(null);
   const { data } = useQuery({
@@ -62,6 +59,13 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
       const steps: { name: string; passed: boolean; detail: string }[] = [];
       const push = (name: string, passed: boolean, detail: string) => { steps.push({ name, passed, detail }); setPilotSteps([...steps]); };
       setPilotSteps([]);
+      const g0 = await db.from('ph_settings').select('value').eq('key', 'ph2_activation').maybeSingle();
+      if (g0.error) throw g0.error;
+      if (!backupProofFresh(g0.data?.value?.backup_proof)) {
+        const bk = await invokeStep({ action: 'backup_proof' });
+        push('Vollsicherung geprüft', stepPassed(bk), bk?.result ?? '');
+        if (!stepPassed(bk)) throw new Error('Vollsicherung nicht bestanden – nichts freigegeben');
+      }
       const comm = await invokeStep({ action: 'communication_proof', channel: ch });
       push(`Kommunikationsnachweis ${CH}`, stepPassed(comm), comm?.result ?? '');
       if (!stepPassed(comm)) throw new Error(`Kommunikationsnachweis ${CH} nicht bestanden – nichts freigegeben`);
@@ -88,28 +92,14 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
   const name = (c: 'de' | 'com') => products.find(p => p.id === gate?.channels?.[c]?.pilot_product_id)?.name;
   const de = releaseDashboard('de', gate, data?.logs ?? [], name('de'));
   const com = releaseDashboard('com', gate, data?.logs ?? [], name('com'));
-  if (securityReport) {
-    const blockers = productHubSecurityBlockers(securityReport.findings).length;
-    if (blockers || securityReport.scanStatus !== 'complete' || !securityReport.deduplicationComplete) {
-      const cell: Cell = { state: 'fail', text: blockers ? `${blockers} bestätigte oder potenziell kritische Product-Hub-Befunde · Freigabe gesperrt` : 'Vollständige Sicherheitsabnahme ausstehend' };
-      de['Sicherheitsprüfung'] = cell;
-      com['Sicherheitsprüfung'] = cell;
-    }
-  }
-  const accepted = securityAccepted(securityReport ? { scanStatus: securityReport.scanStatus, deduplicationComplete: securityReport.deduplicationComplete, blockers: productHubSecurityBlockers(securityReport.findings).length } : null);
   const pilotRunning = (c: 'de' | 'com') => gate?.channels?.[c]?.mode === 'pilot' && gate?.emergency_stopped === false;
   const audit = (data?.logs ?? []).filter(l => l.operation !== 'ph2_connection_test').slice(0, 15);
   const busy = run.isPending;
   return (
     <Card><CardContent className="space-y-4 p-4">
       <div><h2 className="text-lg font-semibold">Release Control v1.1</h2>
-        <p className="text-sm text-muted-foreground">Nur tatsächlich ermittelte Prüfergebnisse. Keine Prüfung schaltet Pilot- oder Produktivbetrieb frei.</p></div>
+        <p className="text-sm text-muted-foreground">Nur tatsächlich ermittelte Prüfergebnisse. Tiefenprüfung und Wiederherstellungstest sind nicht erforderlich.</p></div>
       {canWrite && <Button variant="outline" size="sm" asChild><Link to="/security-center">Systemsicherheit · Priorisierter Prüfbericht</Link></Button>}
-      {canWrite && securityReport && <section className="border-y border-border py-3 space-y-2">
-        <h3 className="font-semibold text-sm">Product-Hub-relevante Sicherheitsbefunde</h3>
-        <p className="text-sm text-destructive">Bestätigte kritische/hohe und ungeklärte potenziell kritische Risiken blockieren die Pilotabnahme.</p>
-        {productHubSecurityFindings(securityReport.findings).filter(f => f.status === 'open').map(f => <details key={f.id} className="text-xs"><summary className="cursor-pointer">{f.priority} · {f.nativeId} · {f.title}</summary><p className="mt-1">{AUDIT_LABELS[f.classification ?? 'unresolved']} · Paket {f.correctionPackage}</p><p className="text-muted-foreground mt-1 break-words">{f.cause}</p><p className="mt-1 text-muted-foreground">{f.review}</p></details>)}
-      </section>}
       <h3 className="text-sm font-semibold border-t border-border pt-3">1 · Aktueller Prüfstand</h3>
       <Table>
         <TableHeader><TableRow><TableHead>Prüfung</TableHead><TableHead>alix-lasers.de</TableHead><TableHead>alix-lasers.com</TableHead></TableRow></TableHeader>
@@ -121,7 +111,7 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
         <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'bundle_check', channel: 'de' })}>API-Abruf DE prüfen</Button>
         <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'bundle_check', channel: 'com' })}>API-Abruf COM prüfen</Button>
         <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'backup_proof' })}>Vollsicherung prüfen</Button>
-        <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'restore_test' })}>Wiederherstellungstest starten</Button>
+        <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'restore_test' })}>Wiederherstellungstest (freiwillig)</Button>
       </div>}
       {canWrite && <h3 className="text-sm font-semibold border-t border-border pt-3">3 · Prüfungen je Webseite</h3>}
       {canWrite && <div className="grid gap-4 sm:grid-cols-2">
@@ -145,17 +135,16 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
         ? <p key={ch} className="text-sm text-success border-t border-border pt-3">{CH}-Pilot mit Alix Alexion AI läuft.</p>
         : <div key={ch} className="space-y-2 rounded-md border border-primary/40 p-3">
         <h3 className="text-sm font-semibold">{CH}-Pilot mit einem Klick starten (Alix Alexion AI)</h3>
-        <p className="text-xs text-muted-foreground">Erneuert Kommunikationsnachweis und Pilot-Simulation für {CH}. Nur wenn alles bestanden ist, werden Notstopp aufgehoben und der {CH}-Pilot gestartet. Bei einem Fehler wird abgebrochen, nichts weiter freigegeben.</p>
-        {!accepted && <p className="text-xs text-destructive">Erst verfügbar, wenn die vollständige Sicherheitsabnahme vorliegt.</p>}
+        <p className="text-xs text-muted-foreground">Prüft bei Bedarf die Vollsicherung und erneuert Kommunikationsnachweis und Pilot-Simulation für {CH}. Nur wenn alles bestanden ist, werden Notstopp aufgehoben und der {CH}-Pilot gestartet. Bei einem Fehler wird abgebrochen, nichts weiter freigegeben.</p>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Bestätigung: <code>{code}</code></span>
-          <Input className="max-w-xs" value={pilotConfirm[ch] ?? ''} onChange={e => setPilotConfirm(p => ({ ...p, [ch]: e.target.value }))} aria-label={`Bestätigung ${CH}-Pilot`} disabled={!accepted} />
-          <Button disabled={!accepted || pilotConfirm[ch] !== code || oneClick.isPending || busy} onClick={() => { setPilotChannel(ch); oneClick.mutate(ch); }}>{oneClick.isPending && pilotChannel === ch ? 'Läuft …' : `Nachweise erneuern und ${CH}-Pilot starten`}</Button>
+          <Input className="max-w-xs" value={pilotConfirm[ch] ?? ''} onChange={e => setPilotConfirm(p => ({ ...p, [ch]: e.target.value }))} aria-label={`Bestätigung ${CH}-Pilot`} />
+          <Button disabled={pilotConfirm[ch] !== code || oneClick.isPending || busy} onClick={() => { setPilotChannel(ch); oneClick.mutate(ch); }}>{oneClick.isPending && pilotChannel === ch ? 'Läuft …' : `Nachweise erneuern und ${CH}-Pilot starten`}</Button>
         </div>
         {pilotChannel === ch && pilotSteps.length > 0 && <ul className="text-sm space-y-1">{pilotSteps.map(s => <li key={s.name} className={s.passed ? 'text-success' : 'text-destructive'}>{s.passed ? '✓' : '✗'} {s.name}{s.detail ? `: ${s.detail}` : ''}</li>)}</ul>}
       </div>; })}
       {canWrite && gate.emergency_stopped !== false && <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        <span className="text-sm">Notstopp manuell aufheben (nur mit Vollsicherung und Wiederherstellungstest). Bestätigung: <code>NOTSTOPP AUFHEBEN</code></span>
+        <span className="text-sm">Notstopp manuell aufheben (nur mit aktueller Vollsicherung). Bestätigung: <code>NOTSTOPP AUFHEBEN</code></span>
         <Input className="max-w-xs" value={confirm} onChange={e => setConfirm(e.target.value)} aria-label="Bestätigung Notstopp" />
         <Button variant="destructive" disabled={confirm !== 'NOTSTOPP AUFHEBEN' || lift.isPending} onClick={() => lift.mutate()}>Notstopp aufheben</Button>
       </div>}

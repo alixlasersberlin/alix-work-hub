@@ -5,7 +5,7 @@ const NONE: Cell = { state: 'none', text: 'Nicht geprüft' };
 const fmt = (s?: string) => (s ? new Date(s).toLocaleString('de-DE') : '');
 const latest = (logs: Log[], f: (l: Log) => boolean) => logs.filter(f).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 
-export const RELEASE_ROWS = ['API-Version', 'Letzter erfolgreicher API-Abruf', 'Anzahl Online-Geräte', 'Anzahl Offline-Geräte', 'Dublettenprüfung', 'Kompatibilitätsprüfung v1.2', 'Verbindungstest', 'Signaturprüfung', 'Kommunikationsnachweis', 'Pilot-Simulation (Alix Alexion AI)', 'Sicherheitsprüfung', 'Vollsicherung', 'Wiederherstellungstest', 'Notstopp', 'Pilotgerät', 'Pilotfreigabe', 'Produktivfreigabe'] as const;
+export const RELEASE_ROWS = ['API-Version', 'Letzter erfolgreicher API-Abruf', 'Anzahl Online-Geräte', 'Anzahl Offline-Geräte', 'Dublettenprüfung', 'Kompatibilitätsprüfung v1.2', 'Verbindungstest', 'Signaturprüfung', 'Kommunikationsnachweis', 'Pilot-Simulation (Alix Alexion AI)', 'Vollsicherung', 'Wiederherstellungstest', 'Notstopp', 'Pilotgerät', 'Pilotfreigabe', 'Produktivfreigabe'] as const;
 
 export function releaseDashboard(channel: 'de' | 'com', gate: any, logs: Log[], pilotName?: string, now = Date.now()): Record<(typeof RELEASE_ROWS)[number], Cell> {
   const stale = (date?: string) => !date || !Number.isFinite(Date.parse(date)) || now - Date.parse(date) > 24 * 3600e3;
@@ -14,15 +14,16 @@ export function releaseDashboard(channel: 'de' | 'com', gate: any, logs: Log[], 
   const conn = latest(logs, l => l.operation === 'ph2_connection_test' && l.channel_code === channel);
   const proof = (k: 'backup' | 'restore'): Cell => {
     const p = gate?.[`${k}_proof`];
-    if (!p) return k === 'restore' ? { state: 'fail', text: 'Nicht vollständig geprüft · isolierte Testumgebung fehlt' } : NONE;
-    if (k === 'restore' && p.isolated !== true) return { state: 'fail', text: 'Nicht vollständig geprüft · isolierte Testumgebung fehlt' };
+    // User decision 2026-11-29: the restore test is optional and never blocks a release.
+    if (k === 'restore' && (!p || p.isolated !== true || gate?.restore_verified !== true)) return { state: 'info', text: 'Nicht erforderlich' };
+    if (!p) return NONE;
     if (stale(p.at)) return { state: 'fail', text: 'Nachweis fehlt oder ist älter als 24 Stunden' };
     return gate?.[`${k}_verified`] === true ? { state: 'ok', text: `Bestanden · ${fmt(p.at)}` } : { state: 'fail', text: `Nicht bestanden · ${fmt(p.at)}` };
   };
   const b = bundle?.payload;
   const mode = gate?.channels?.[channel]?.mode ?? 'blocked';
   const extraProof = (kind: string): Cell => {
-    const l = latest(logs, l => l.operation === 'ph2_release_proof' && l.payload?.kind === kind && l.channel_code === (kind === 'security' ? null : channel));
+    const l = latest(logs, l => l.operation === 'ph2_release_proof' && l.payload?.kind === kind && l.channel_code === channel);
     if (!l) return NONE;
     if (l.payload?.passed === true && stale(l.created_at)) return { state: 'fail', text: 'Nachweis älter als 24 Stunden' };
     return { state: l.payload?.passed === true ? 'ok' : 'fail', text: l.payload?.result ?? (l.payload?.passed ? 'Bestanden' : 'Nicht vollständig geprüft') };
@@ -38,7 +39,6 @@ export function releaseDashboard(channel: 'de' | 'com', gate: any, logs: Log[], 
     'Signaturprüfung': conn ? (conn.payload?.signature === 'verified' && String(conn.payload?.receipt) === 'true' ? { state: 'ok', text: 'Signatur und Rückmeldung geprüft' } : { state: 'fail', text: `Signatur: ${conn.payload?.signature ?? 'fehlt'}` }) : NONE,
     'Kommunikationsnachweis': extraProof('communication'),
     'Pilot-Simulation (Alix Alexion AI)': extraProof('pilot_dry_run'),
-    'Sicherheitsprüfung': extraProof('security'),
     'Vollsicherung': proof('backup'),
     'Wiederherstellungstest': proof('restore'),
     'Notstopp': gate?.emergency_stopped === false ? { state: 'ok', text: 'Manuell aufgehoben' } : { state: 'fail', text: 'Aktiv' },

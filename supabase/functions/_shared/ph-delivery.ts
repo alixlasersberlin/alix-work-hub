@@ -6,9 +6,9 @@ export const RECEIVERS: Record<string, string> = {
   com: 'https://www.alix-lasers.com/api/public/product-hub/notify',
   dubai: 'https://alix-lasers.ae/api/public/product-hub/notify',
 };
+// User decision 2026-11-29: no restore test or deep security scan required; communication is enforced when a mode is set.
 export function liveAllowed(flag: string | undefined, approval: Record<string, unknown> | null): boolean {
   return flag === 'true' && approval?.enabled === true && approval.backup_verified === true
-    && approval.restore_verified === true && approval.communication_verified === true
     && typeof approval.approved_by === 'string' && approval.approved_by.length > 0;
 }
 export function prepareSignal(event: ChangeSignal, product: ProductInput, hold: ChannelInput) {

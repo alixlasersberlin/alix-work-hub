@@ -11,8 +11,9 @@ Deno.test('emergency stop overrides both modes', () => {
  for (const ch of ['de', 'com']) assertEquals(operatingAllowed('true', full, ch, 'one'), false);
 });
 Deno.test('acceptance cannot release without explicit global flag', () => assertEquals(operatingAllowed('false', gate, 'de', 'one'), false));
-Deno.test('backup restore and communication prerequisites are not weakened', () => {
- for (const k of ['backup_verified','restore_verified','communication_verified','enabled','approved_by']) assertEquals(operatingAllowed('true', { ...gate, [k]: false }, 'de', 'one'), false);
+Deno.test('backup, approval and enablement stay required; restore is not', () => {
+ for (const k of ['backup_verified','enabled','approved_by']) assertEquals(operatingAllowed('true', { ...gate, [k]: false }, 'de', 'one'), false);
+ assertEquals(operatingAllowed('true', { ...gate, restore_verified: false }, 'de', 'one'), true);
 });
 Deno.test('unknown scope and US always fail closed', () => {
  for (const ch of ['us','usa','global','DE','dubai']) assertEquals(channelAllowed(gate, ch, 'one'), false);

@@ -82,12 +82,12 @@ export function ProductionControl({ canWrite, products }: { canWrite: boolean; p
         <div className="flex justify-between gap-2"><strong className="text-sm">{NAMES[site]}</strong><Badge variant={effective ? 'default' : 'secondary'}>{effective ? MODES[m] : 'Gesperrt'}</Badge></div>
         <p className="text-xs">Gespeicherter Betriebsmodus: {MODES[m]}</p>
         <p className="text-xs">Pilotgerät: {products.find(p => p.id === state?.pilot_product_id)?.name ?? 'Noch nicht ausgewählt'}</p>
-        {!effective && m !== 'blocked' && <p className="text-xs text-muted-foreground">Übertragung weiterhin gesperrt: übergeordnete Sicherheitsfreigabe nicht aktiv.</p>}
+        {!effective && m !== 'blocked' && <p className="text-xs text-muted-foreground">Übertragung noch gesperrt: Notstopp aktiv oder Freigabe nicht gesetzt.</p>}
         {canWrite && <Button size="sm" variant="outline" disabled={!!error} onClick={() => open(site)}>Betriebsmodus ändern · {site.toUpperCase()}</Button>}
       </section>;
     })}</div>}
     <div className="text-xs text-muted-foreground space-y-1">
-      <p>Vollsicherung: {g.backup_verified === true ? 'nachgewiesen' : 'Nachweis fehlt'} · Wiederherstellung: {g.restore_verified === true ? 'nachgewiesen' : 'Nachweis fehlt'} · Kommunikationsfreigabe: {g.communication_verified === true ? 'nachgewiesen' : 'Nachweis fehlt'}</p>
+      <p>Vollsicherung: {g.backup_verified === true ? 'nachgewiesen' : 'Nachweis fehlt'} · Wiederherstellungstest und Tiefenprüfung: nicht erforderlich</p>
       <p>Ein Stopp sperrt weitere Übertragungen. Bereits versendete Anfragen können nicht zurückgerufen werden; Geräte werden dadurch nicht gelöscht oder automatisch offline geschaltet.</p>
     </div>
     <details className="rounded-md border p-3" open>
@@ -116,7 +116,7 @@ export function ProductionControl({ canWrite, products }: { canWrite: boolean; p
     <Dialog open={!!edit} onOpenChange={v => !v && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Betriebsmodus · {edit && NAMES[edit]}</DialogTitle></DialogHeader>
       <Label htmlFor="operating-mode">Neuer Betriebsmodus</Label><select id="operating-mode" className="w-full border rounded-md bg-background p-2" value={mode} onChange={e => { setMode(e.target.value as Mode); setConfirmation(''); }}>{(Object.keys(MODES) as Mode[]).map(k => <option value={k} key={k}>{MODES[k]}</option>)}</select>
       {mode === 'pilot' && <><Label htmlFor="pilot-device">Genau ein Pilotgerät</Label><select id="pilot-device" className="w-full border rounded-md bg-background p-2" value={pilot} onChange={e => setPilot(e.target.value)}><option value="">Gerät auswählen</option>{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></>}
-      <p className="text-sm text-muted-foreground">Keine Preise, Produktdaten oder Schlüssel werden geändert. Frühere Ereignisse werden nicht nachträglich übertragen. Vollbetrieb benötigt die vollständige Pilotprüfung. Alle bisherigen Sicherheitsvoraussetzungen bleiben bestehen.</p>
+      <p className="text-sm text-muted-foreground">Keine Preise, Produktdaten oder Schlüssel werden geändert. Frühere Ereignisse werden nicht nachträglich übertragen. Vollbetrieb benötigt die vollständige Pilotprüfung. Vorausgesetzt werden aktuelle Vollsicherung, Verbindungstest, Kommunikationsnachweis und Pilot-Simulation.</p>
       <Label htmlFor="mode-confirmation">Zur ausdrücklichen Bestätigung eingeben: <strong>{targetConfirmation}</strong></Label><Input id="mode-confirmation" value={confirmation} onChange={e => setConfirmation(e.target.value)} />
       <Button disabled={save.isPending || confirmation !== targetConfirmation || (mode === 'pilot' && !pilot)} onClick={() => save.mutate()}>Betriebsmodus verbindlich bestätigen</Button>
     </DialogContent></Dialog>
