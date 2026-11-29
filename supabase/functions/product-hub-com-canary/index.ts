@@ -10,6 +10,7 @@
 //   render_check– prueft, ob die oeffentliche COM-Produktseite die neuen Werte rendert
 //   status      – Dashboard-Status
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { fetchRenderPage, validateRenderUrl } from "./render-url.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -988,10 +989,15 @@ Deno.serve(async (req) => {
 
     // -------------------------------------------------- Website-Rendering
     if (action === "render_check") {
+      // Validate before loading data or fetching; redirects are checked separately.
+      if (payload.url !== undefined) {
+        try { validateRenderUrl(payload.url, MASTER_SLUG); }
+        catch { return json(400, { error: "Nur die COM-Produktseite des geprüften Geräts ist erlaubt" }); }
+      }
       const master = await loadMaster();
       // COM nutzt /geraete/<slug>. Aeltere Pfade bleiben als Fallback erhalten,
       // damit ein Umbau der Webseite nicht faelschlich als 404 gemeldet wird.
-      const candidates: string[] = payload.url
+      const candidates: string[] = payload.url !== undefined
         ? [payload.url as string]
         : [
             `https://www.alix-lasers.com/geraete/${MASTER_SLUG}`,
@@ -1004,7 +1010,7 @@ Deno.serve(async (req) => {
       const tried: { url: string; http: number }[] = [];
       for (const c of candidates) {
         try {
-          const r = await fetch(c, { headers: { "User-Agent": UA } });
+          const r = await fetchRenderPage(c, MASTER_SLUG, UA);
           const body = (await r.text()).replace(/\s+/g, " ");
           tried.push({ url: c, http: r.status });
           if (r.ok) { url = c; res = r; html = body; break; }
