@@ -1,11 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { correctionApproved, securityTotals, productHubSecurityBlockers, productHubSecurityFindings, CORRECTION_PACKAGES, type SecurityFinding } from './securityControl';
+import { correctionApproved, securityTotals, productHubSecurityBlockers, productHubSecurityFindings, securityLampState, CORRECTION_PACKAGES, type SecurityFinding } from './securityControl';
 const finding = (id: string, extra: Partial<SecurityFinding> = {}): SecurityFinding => ({
   id, nativeId: id, source: 'deep', title: id, area: 'Product Hub 2.0', component: 'test',
   priority: 'P1', confirmed: false, status: 'open', cause: '', impact: '', recommendation: '',
   plannedChange: '', dependencies: [], tests: [], rollback: '', packageId: '', potentialFalsePositive: false, relatedIds: [], review: '', ...extra,
 });
 describe('Security Control Center evidence rules', () => {
+  it('does not expose a security count to an unauthorized account', () => {
+    expect(securityLampState({ allowed: false, count: 10, unknown: false })).toBe('hidden');
+  });
+  it('does not turn missing security evidence into a successful status', () => {
+    expect(securityLampState({ allowed: true, count: 0, unknown: true })).toBe('unknown');
+    expect(securityLampState({ allowed: true, count: 1, unknown: false })).toBe('alert');
+    expect(securityLampState({ allowed: true, count: 0, unknown: false })).toBe('clear');
+  });
   it('blocks unclear potentially critical Product Hub findings without enabling any operation', () => {
     const findings = [finding('potential', { priority: 'P0' }), finding('confirmed-high', { confirmed: true }), finding('unconfirmed-high'), finding('fixed', { priority: 'P0', status: 'resolved' }), finding('other', { priority: 'P0', area: 'Buchhaltung' })];
     expect(productHubSecurityBlockers(findings).map(f => f.id)).toEqual(['potential', 'confirmed-high']);

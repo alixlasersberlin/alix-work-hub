@@ -38,6 +38,12 @@ export function productHubSecurityBlockers(findings: SecurityFinding[]) {
     && ((f.confirmed && ['P0', 'P1'].includes(f.priority)) || (!f.confirmed && f.priority === 'P0')));
 }
 
+export function securityLampState(data?: { allowed: boolean; count: number; unknown: boolean }) {
+  if (!data || !data.allowed) return 'hidden' as const;
+  if (data.unknown) return 'unknown' as const;
+  return data.count > 0 ? 'alert' as const : 'clear' as const;
+}
+
 export function securityTotals(report: Pick<SecurityReport, 'findings' | 'deduplicationComplete'>) {
   const unique = [...new Map(report.findings.map(f => [f.id, f])).values()];
   const open = unique.filter(f => f.status === 'open');

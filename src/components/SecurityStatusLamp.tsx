@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { securityLampState } from "@/lib/securityControl";
 
 /**
  * Ampel-Lampe im Header: grün = keine offenen kritischen/hohen Findings,
@@ -12,20 +13,24 @@ export function SecurityStatusLamp() {
     staleTime: 60_000,
     refetchInterval: 120_000,
     queryFn: async () => {
+      const access = await supabase.rpc('has_role', { check_role: 'Super Admin' });
+      if (access.error || access.data !== true) return { allowed: false, count: 0, unknown: true };
       const { count, error } = await supabase
         .from("security_audit_findings")
         .select("id", { count: "exact", head: true })
         .eq("status", "open")
         .in("severity", ["critical", "high"]);
-      if (error) return { count: 0, unknown: true };
-      return { count: count ?? 0, unknown: false };
+      if (error) return { allowed: true, count: 0, unknown: true };
+      return { allowed: true, count: count ?? 0, unknown: false };
     },
   });
 
-  const alert = (data?.count ?? 0) > 0;
-  const label = alert
+  const state = securityLampState(data);
+  if (state === 'hidden') return null;
+  const alert = state === 'alert';
+  const label = state === 'unknown' ? 'Sicherheitsstatus nicht verfügbar' : alert
     ? `${data?.count} offene Sicherheits-Findings (kritisch/hoch)`
-    : "Alle Sicherheitssysteme OK";
+    : "Keine offenen kritischen oder hohen Sicherheitsereignisse";
 
   return (
     <Link
@@ -41,9 +46,9 @@ export function SecurityStatusLamp() {
         <span
           className={
             "relative inline-flex h-3 w-3 rounded-full ring-2 " +
-            (alert
+            (state === 'unknown' ? 'bg-muted ring-border' : alert
               ? "bg-destructive ring-destructive/30 shadow-[0_0_10px_hsl(var(--destructive))]"
-              : "bg-emerald-500 ring-emerald-500/30 shadow-[0_0_10px_rgba(16,185,129,0.8)]")
+              : "bg-success ring-success/30")
           }
         />
       </span>
