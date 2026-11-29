@@ -84,3 +84,13 @@ describe('Abgleich All', () => {
     expect(s.results.map(r => r.state)).toEqual(['accepted', 'skipped']);
   });
 });
+import { isAePullOnly } from './aePullOnly';
+describe('isAePullOnly', () => {
+  it('is true only for AE without its own verified identity', () => {
+    expect(isAePullOnly('dubai', 'a', [])).toBe(true);
+    expect(isAePullOnly('dubai', 'a', [{ product_id: 'a', site_code: 'com', remote_product_id: 'x', verified_at: '2026-11-21' }])).toBe(true);
+    expect(isAePullOnly('dubai', 'a', [{ product_id: 'a', site_code: 'dubai', remote_product_id: 'ae-a', verified_at: null }])).toBe(true);
+    expect(isAePullOnly('dubai', 'a', [{ product_id: 'a', site_code: 'dubai', remote_product_id: 'ae-a', verified_at: '2026-11-21' }])).toBe(false);
+    expect(isAePullOnly('com', 'a', [])).toBe(false);
+  });
+});

@@ -1,4 +1,5 @@
 import { PH_ACTIVE_FIELD } from './config';
+import { AE_PULL_ONLY_NOTE } from './aePullOnly';
 
 export interface BulkProduct { id: string; name: string }
 export interface BulkSite { code: string; name: string; is_active: boolean }
@@ -27,7 +28,7 @@ export async function publishAllProducts(products: BulkProduct[], sites: BulkSit
           await ports.updateProduct(product.id, { status: 'published', active_dubai: true });
           await ports.updateChannel(product.id, site.code, { hold: false, status: 'published', publish_state: 'published', has_pending_changes: false });
           result.state = 'available';
-          result.note = 'In AlixWork freigegeben · alix-lasers.ae zeigt das Gerät über den automatischen Abruf; ohne AE-Gerätekennung kein Veröffentlichungsnachweis';
+          result.note = `In AlixWork freigegeben · ${AE_PULL_ONLY_NOTE}`;
         } catch (error) {
           result.note = error instanceof Error ? error.message : String((error as { message?: string })?.message || 'Freigabe fehlgeschlagen');
         }
