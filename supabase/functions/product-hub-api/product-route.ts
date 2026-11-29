@@ -8,3 +8,12 @@ export function productRoute(pathname: string): { productId?: string; sub?: stri
     sub: index >= 0 ? parts[index + 2] : undefined,
   };
 }
+
+/** Legacy channel parameter: case-insensitive, AE/UAE aliases resolve to the stored "dubai" code. */
+export function legacyChannel(raw: string | null): string | null {
+  const value = (raw ?? "").trim().toLowerCase();
+  if (!value) return null;
+  if (value === "ae" || value === "uae") return "dubai";
+  if (value === "smart_ki" || value === "smartki") return null;
+  return value;
+}

@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { productRoute } from "./product-route.ts";
+import { legacyChannel, productRoute } from "./product-route.ts";
 
 for (const channel of ["de", "com"]) {
   Deno.test(`BlueIce ${channel}: list identity resolves unchanged on detail route`, () => {
@@ -29,4 +29,10 @@ Deno.test("identity is decoded only once, without interpreting plus as space", (
 
 Deno.test("malformed percent encoding is rejected", () => {
   assertThrows(() => productRoute("/products/Alix%ZZ"), URIError);
+});
+Deno.test("legacy channel accepts Dubai in any spelling and AE/UAE aliases", () => {
+  for (const raw of ["Dubai", "dubai", "DUBAI", " Dubai ", "ae", "AE", "uae", "UAE"]) assertEquals(legacyChannel(raw), "dubai");
+  assertEquals(legacyChannel("DE"), "de");
+  assertEquals(legacyChannel("smart_ki"), null);
+  assertEquals(legacyChannel(null), null);
 });

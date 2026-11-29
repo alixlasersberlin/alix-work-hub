@@ -12,7 +12,7 @@ import { channelAllowed, type OperatingGate } from '../_shared/ph-operating-mode
 //   GET /product-hub-api/pilot-media?channel=de|com → nur Bild-/Dokumentverweise des Pilotgeräts für die signierte Medienprüfung (keine Texte/Preise, keine Übernahme)
 //   GET /product-hub-api/bundle?channel=de&include_offline=1 → v1.3: zusätzlich offline_products (nur Status, kein Inhalt)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { productRoute } from "./product-route.ts";
+import { legacyChannel, productRoute } from "./product-route.ts";
 import { decidePublication, normalizeChannel, SIGNAL_CHANNELS, webImagePath } from '../_shared/ph-publication.ts';
 import { liveAllowed } from '../_shared/ph-delivery.ts';
 import { loadPilotAssets } from '../_shared/ph-pilot.ts';
@@ -204,7 +204,7 @@ Deno.serve(async (req) => {
   const { productId, sub } = route;
   const rawChannel = url.searchParams.get("channel");
   // alix-lasers.ae darf als ae/uae/dubai angefragt werden – intern immer "dubai"
-  const channel = url.searchParams.get('protocol') === '2' ? normalizeChannel(rawChannel) : rawChannel === "ae" || rawChannel === "uae" ? "dubai" : (["smart_ki","smartki"].includes((rawChannel||"").toLowerCase()) ? null : rawChannel);
+  const channel = url.searchParams.get('protocol') === '2' ? normalizeChannel(rawChannel) : legacyChannel(rawChannel);
   // Alix Smart KI: niemals Preise ausliefern (consumer=smart_ki|ai oder channel=smart_ki)
   const consumer = (url.searchParams.get("consumer") || "").toLowerCase();
   const noPrices = ["smart_ki", "smartki", "ai", "ki"].includes(consumer) || ["smart_ki", "smartki"].includes((rawChannel || "").toLowerCase()) || url.searchParams.get("no_prices") === "1";
