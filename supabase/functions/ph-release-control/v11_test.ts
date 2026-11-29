@@ -30,3 +30,9 @@ Deno.test('receiver evidence passes only with matching signed scope, media and a
   const wide = evaluateReceiverEvidence({ pilot_scope: { allowed_ids: ['B'], allowed_slugs: [], emergency_stopped: true, evaluated_at: 'x' }, media_check: [{ slug: 'alix-alexion-ai', total: 6, ok: 6, failed: [] }] }, bundle, 'alix-alexion-ai', 7);
   if (wide.some(c => c.passed)) throw new Error('wider scope / media mismatch must fail');
 });
+
+Deno.test('offline channel with zero expected files cannot pass the media check', () => {
+  const bundle = { sync_scope: { emergency_stopped: true }, offline_products: [{ slug: 'alix-alexion-ai', alix_product_id: 'A', sync_allowed: false }] };
+  const r = evaluateReceiverEvidence({ pilot_scope: { allowed_ids: [], allowed_slugs: [], emergency_stopped: true, evaluated_at: 'x' }, media_check: [{ slug: 'alix-alexion-ai', total: 0, ok: 0, failed: [] }], applied_state: [] }, bundle, 'alix-alexion-ai', 0);
+  if (r[1].passed) throw new Error('0 of 0 files must not pass');
+});

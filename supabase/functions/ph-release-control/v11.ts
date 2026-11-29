@@ -40,7 +40,7 @@ export function evaluateReceiverEvidence(receipt: any, bundle: any, slug: string
   const stopMatch = scope && scope.emergency_stopped === (bundle.sync_scope?.emergency_stopped === true);
   const scopeOk = !!(same && onlyPilot && stopMatch);
   const m = Array.isArray(receipt?.media_check) ? receipt.media_check.find((x: any) => x.slug === slug) : null;
-  const mediaOk = !!m && m.total === assetCount && m.ok === m.total && (m.failed ?? []).length === 0;
+  const mediaOk = !!m && assetCount > 0 && m.total === assetCount && m.ok === m.total && (m.failed ?? []).length === 0;
   const applied = Array.isArray(receipt?.applied_state) ? receipt.applied_state : null;
   const entry = applied?.find((x: any) => x.slug === slug);
   return [

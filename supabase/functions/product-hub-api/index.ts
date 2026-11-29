@@ -9,11 +9,13 @@ import { channelAllowed, type OperatingGate } from '../_shared/ph-operating-mode
 //   GET /product-hub-api/content?channel=website          → alle freigegebenen Content-Hub-Releases
 //   GET /product-hub-api/products/{alix_product_id}/content?channel=website
 //   GET /product-hub-api/bundle?channel=de   → v1.2: alle Kanalgeräte inkl. media/documents/content + sync_scope in EINER Antwort
+//   GET /product-hub-api/pilot-media?channel=de|com → nur Bild-/Dokumentverweise des Pilotgeräts für die signierte Medienprüfung (keine Texte/Preise, keine Übernahme)
 //   GET /product-hub-api/bundle?channel=de&include_offline=1 → v1.3: zusätzlich offline_products (nur Status, kein Inhalt)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { productRoute } from "./product-route.ts";
 import { decidePublication, normalizeChannel, SIGNAL_CHANNELS, webImagePath } from '../_shared/ph-publication.ts';
 import { liveAllowed } from '../_shared/ph-delivery.ts';
+import { loadPilotAssets } from '../_shared/ph-pilot.ts';
 import { BUNDLE_CONTRACT, BUNDLE_CONTRACT_OFFLINE, offlineEntry, forChannel, groupBy, syncAllowed, syncScope } from './bundle.ts';
 
 const cors = {
@@ -254,6 +256,16 @@ Deno.serve(async (req) => {
       }
     }
     return out;
+  }
+
+  // Pilot media check (read-only): lets DE/COM verify the pilot device's files even while it is not online there.
+  if (parts[1] === "pilot-media" && !productId) {
+    if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
+    if (rawChannel !== "de" && rawChannel !== "com") return json(400, { error: "channel_must_be_de_or_com" });
+    try {
+      const out = await loadPilotAssets(supabase, rawChannel);
+      return out ? json(200, out) : json(404, { error: "pilot_not_found" });
+    } catch { return json(500, { error: "pilot_media_unavailable" }); }
   }
 
   if (parts[1] === "bundle" && !productId) {

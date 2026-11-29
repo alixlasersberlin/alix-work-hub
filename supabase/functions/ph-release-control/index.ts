@@ -7,6 +7,7 @@ import { PH_RESTORE_TABLES, summarizeBundle, bundlePassed, evaluateRestore } fro
 import { manifestPreflight, evaluateApex, evaluateReceiverEvidence } from './v11.ts';
 import { fullTest } from '../_shared/ph-full-test.ts';
 import { RECEIVERS } from '../_shared/ph-delivery.ts';
+import { PH_PILOT_SLUG, loadPilotAssets } from '../_shared/ph-pilot.ts';
 
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('backup_proof') }),
@@ -15,8 +16,8 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('communication_proof'), channel: z.enum(['de', 'com']) }),
   z.object({ action: z.literal('apex_dry_run'), channel: z.enum(['de', 'com']) }),
 ]);
-// Pilot device chosen by the user on 2026-11-29 (Alix Alexion AI).
-const PILOT_SLUG = 'alix-alexion-ai';
+// Pilot device chosen by the user on 2026-11-29 (Alix Alexion AI); shared with product-hub-api and the DB proof checks.
+const PILOT_SLUG = PH_PILOT_SLUG;
 const MAX_BACKUP_AGE_H = 36;
 const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 const hex = async (b: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(b).buffer))).map(x => x.toString(16).padStart(2, '0')).join('');
@@ -174,7 +175,11 @@ async function apexDryRun(sb: any, url: string, anon: string, channel: 'de' | 'c
   const bundle = await response.json();
   const all0 = [...(bundle.products ?? []), ...(bundle.offline_products ?? [])];
   const product0 = all0.find((p: any) => p.slug === PILOT_SLUG);
-  const assets = [...(product0?.media ?? []), ...(product0?.documents ?? [])];
+  // Expected file count comes from AlixWork itself (same list the receivers get via /pilot-media),
+  // so a channel where the device is offline (no media in the bundle) cannot pass with 0 of 0 files.
+  const pilotAssets = await loadPilotAssets(sb, channel);
+  const assets = [...(pilotAssets?.media ?? []), ...(pilotAssets?.documents ?? [])];
+  void product0;
   // Fresh signed receipt evidence (max. 30 min) from ph-status-receipt; nothing is inferred from HTTP success.
   const since = new Date(Date.now() - 30 * 60_000).toISOString();
   const { data: rec } = await sb.from('ph_sync_log').select('payload,created_at').eq('operation', 'ph2_connection_test_receipt').eq('channel_code', channel).gte('created_at', since).order('created_at', { ascending: false }).limit(1);
@@ -190,7 +195,9 @@ async function apexDryRun(sb: any, url: string, anon: string, channel: 'de' | 'c
   const details = { channel, slug: PILOT_SLUG, local_product_id: local?.id ?? null, alix_product_id: product?.alix_product_id ?? null,
     target: RECEIVERS[channel], product_version: product?.product_version ?? product?.updated_at ?? null,
     sync_scope: bundle.sync_scope, sync_allowed: product?.sync_allowed ?? false, apex_only: true, receiver_confirmed: evidence[0].passed, receipt_at: rec?.[0]?.created_at ?? null,
-    emergency_verified: false, checks, excluded_products: r.excluded,
+    // Signed receiver evidence: its reported emergency state equals the server state (part of the scope check).
+    emergency_verified: evidence[0].passed && receipt?.pilot_scope?.emergency_stopped === (bundle.sync_scope?.emergency_stopped === true),
+    checks, excluded_products: r.excluded,
     preview: { apply: false, product_id: product?.alix_product_id ?? null, slug: PILOT_SLUG, channel,
       intended_state: product?.state ?? (product ? 'online' : 'missing'), product, excluded_count: r.excluded.length,
       changes: [], changes_known: false, reason: 'Keine Übernahme; echte Änderungen erst mit nachvollziehbarem Empfänger-Diff bestimmbar' },

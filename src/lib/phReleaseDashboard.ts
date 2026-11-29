@@ -5,7 +5,7 @@ const NONE: Cell = { state: 'none', text: 'Nicht geprüft' };
 const fmt = (s?: string) => (s ? new Date(s).toLocaleString('de-DE') : '');
 const latest = (logs: Log[], f: (l: Log) => boolean) => logs.filter(f).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 
-export const RELEASE_ROWS = ['API-Version', 'Letzter erfolgreicher API-Abruf', 'Anzahl Online-Geräte', 'Anzahl Offline-Geräte', 'Dublettenprüfung', 'Kompatibilitätsprüfung v1.2', 'Verbindungstest', 'Signaturprüfung', 'Kommunikationsnachweis', 'Apex Pilot Dry Run', 'Sicherheitsprüfung', 'Vollsicherung', 'Wiederherstellungstest', 'Notstopp', 'Pilotgerät', 'Pilotfreigabe', 'Produktivfreigabe'] as const;
+export const RELEASE_ROWS = ['API-Version', 'Letzter erfolgreicher API-Abruf', 'Anzahl Online-Geräte', 'Anzahl Offline-Geräte', 'Dublettenprüfung', 'Kompatibilitätsprüfung v1.2', 'Verbindungstest', 'Signaturprüfung', 'Kommunikationsnachweis', 'Pilot-Simulation (Alix Alexion AI)', 'Sicherheitsprüfung', 'Vollsicherung', 'Wiederherstellungstest', 'Notstopp', 'Pilotgerät', 'Pilotfreigabe', 'Produktivfreigabe'] as const;
 
 export function releaseDashboard(channel: 'de' | 'com', gate: any, logs: Log[], pilotName?: string, now = Date.now()): Record<(typeof RELEASE_ROWS)[number], Cell> {
   const stale = (date?: string) => !date || !Number.isFinite(Date.parse(date)) || now - Date.parse(date) > 24 * 3600e3;
@@ -37,12 +37,12 @@ export function releaseDashboard(channel: 'de' | 'com', gate: any, logs: Log[], 
     'Verbindungstest': conn ? (stale(conn.created_at) ? { state: 'fail', text: 'Verbindungstest älter als 24 Stunden' } : conn.payload?.result === 'accepted' ? { state: 'ok', text: `Bestanden · ${fmt(conn.payload?.checked_at ?? conn.created_at)}` } : { state: 'fail', text: conn.payload?.message ?? 'Nicht bestanden' }) : NONE,
     'Signaturprüfung': conn ? (conn.payload?.signature === 'verified' && String(conn.payload?.receipt) === 'true' ? { state: 'ok', text: 'Signatur und Rückmeldung geprüft' } : { state: 'fail', text: `Signatur: ${conn.payload?.signature ?? 'fehlt'}` }) : NONE,
     'Kommunikationsnachweis': extraProof('communication'),
-    'Apex Pilot Dry Run': extraProof('pilot_dry_run'),
+    'Pilot-Simulation (Alix Alexion AI)': extraProof('pilot_dry_run'),
     'Sicherheitsprüfung': extraProof('security'),
     'Vollsicherung': proof('backup'),
     'Wiederherstellungstest': proof('restore'),
     'Notstopp': gate?.emergency_stopped === false ? { state: 'ok', text: 'Manuell aufgehoben' } : { state: 'fail', text: 'Aktiv' },
-    'Pilotgerät': gate?.channels?.[channel]?.pilot_product_id ? { state: 'info', text: pilotName ?? 'gewählt' } : { state: 'none', text: 'Nicht gewählt (vorgesehen: Apex · alix-apex)' },
+    'Pilotgerät': gate?.channels?.[channel]?.pilot_product_id ? { state: 'info', text: pilotName ?? 'gewählt' } : { state: 'none', text: 'Nicht gewählt (vorgesehen: Alix Alexion AI · alix-alexion-ai)' },
     'Pilotfreigabe': mode === 'pilot' ? { state: 'ok', text: 'Freigegeben' } : { state: 'none', text: 'Nicht freigegeben' },
     'Produktivfreigabe': mode === 'full' ? { state: 'ok', text: 'Freigegeben' } : { state: 'none', text: 'Gesperrt' },
   };

@@ -1,5 +1,7 @@
 - Release Control uses the exact active Super-Admin facade, not inherited has_role checks, because administrator inheritance is insufficient for release authorization.
 - In-memory restore is preliminary only; successful final evidence requires an isolated target, manifest identity, real files, schema and read-only API verification.
 - Receiver evidence absent from the unchanged connection-test contract stays incomplete; never infer Apex scope, emergency behavior or replay protection from HTTP success.
-- Protected proof logs, configuration-bound freshness and server-only recording gate modes; no test action lifts emergency stop or enables production.- Release-Control pilot simulation targets one configured pilot slug (PILOT_SLUG in ph-release-control); a simulation never enables a pilot.
+- Protected proof logs, configuration-bound freshness and server-only recording gate modes; no test action lifts emergency stop or enables production.
+- The pilot slug lives in _shared/ph-pilot.ts (PH_PILOT_SLUG) and must equal the slug hardcoded in ph2_record_release_proof / ph2_require_release_matrix, which also bind the proof to that device's local UUID and hub ID; a simulation never enables a pilot.
+- Expected pilot file count comes from AlixWork's own pilot asset list (same as /pilot-media), never from the channel bundle, so an offline channel cannot pass with 0 of 0 files; emergency_verified is set only when the signed receipt's scope check passes and its stop state equals the server state.
 - Pilot simulation reads receiver evidence (pilot_scope, media_check, applied_state) only from a signed connection_test receipt younger than 30 minutes; missing or mismatching evidence fails, and a passed simulation still never lifts the stop.
