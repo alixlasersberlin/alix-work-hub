@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Boxes, Globe, AlertTriangle, ShieldCheck, Image as ImageIcon, FileText, RefreshCw } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { phTone, PH_CRITICAL_FIELDS, phLabel } from '@/lib/producthub/config';
+import { ProductHubWorkspace } from '@/components/producthub/ProductHubWorkspace';
 
 const db = supabase as any;
 
@@ -68,6 +69,7 @@ export default function ProductHubDashboard() {
 
   return (
     <div className="p-4 md:p-6 space-y-5">
+      <ProductHubWorkspace />
       <PageHeader title="Product Hub" subtitle="Zentrales Master-System für alle ALIX Geräte und Produktdaten" icon={Boxes} />
 
       {phase && (

@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Cpu, Save, Loader2, ShieldAlert, ArrowLeft, Copy, Trash2 } from 'lucide-react';
+import { Cpu, Save, Loader2, ShieldAlert, ArrowLeft, Copy, Trash2, MoreHorizontal, Globe } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ProductHubWorkspace, ProductEditorNavigation, productStatusLabel } from '@/components/producthub/ProductHubWorkspace';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
@@ -421,13 +422,13 @@ export default function ProductHubEditor() {
 
   return (
     <div className="p-4 md:p-6 space-y-4">
+      <ProductHubWorkspace />
       <PageHeader title={form.name} subtitle={`${form.alix_product_id || '—'} · ${form.model || ''}`} icon={Cpu}
+        meta={<Badge variant="outline">{productStatusLabel(form.status)}</Badge>}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => nav('/product-hub/geraete')}><ArrowLeft className="w-4 h-4 mr-1" /> Zurück</Button>
             {id && <WebPreviewButton productId={id} product={form} />}
-            {canWrite && id && <EnrichProductButton productId={id} productName={form.name} onDone={load} />}
-            {canWrite && id && <DuplicateProductButton productId={id} product={form} />}
             {isSuperAdmin && id && <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" disabled={saving || publishingAll} onClick={async () => {
               const targets = siteList.filter(site => site.is_active && !['us', 'usa'].includes(site.code) && isSiteSelected(form, site.code, customSites));
               if (!targets.length) { toast.error('Bitte mindestens eine Webseite auswählen und speichern.'); return; }
@@ -453,7 +454,12 @@ export default function ProductHubEditor() {
                 load();
               } catch (e: any) { toast.error(e?.message || 'Freigabe fehlgeschlagen'); }
               finally { setPublishingAll(false); }
-            }}>{publishingAll ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null} Freigabe</Button>}
+            }}>{publishingAll ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Globe className="w-4 h-4 mr-1" />} Webseitenfreigabe</Button>}
+            {canWrite && id && <Popover>
+              <PopoverTrigger asChild><Button size="sm" variant="outline" title="Weitere Geräteaktionen" aria-label="Weitere Geräteaktionen"><MoreHorizontal className="h-4 w-4" /></Button></PopoverTrigger>
+              <PopoverContent align="end" className="w-72 space-y-2">
+                <EnrichProductButton productId={id} productName={form.name} onDone={load} />
+                <DuplicateProductButton productId={id} product={form} />
             {isSuperAdmin && id && <Button size="sm" variant="destructive" disabled={saving || publishingAll} onClick={async () => {
               if (!confirm('Gerät für alle Webseiten außer US deaktivieren? COM/DE, AE und Beauty erhalten automatisch den Abschaltauftrag, wenn ihre Voraussetzungen erfüllt sind; AT ist noch nicht direkt angeschlossen.')) return;
               setPublishingAll(true);
@@ -472,7 +478,9 @@ export default function ProductHubEditor() {
                 load();
               } catch (e: any) { toast.error(e?.message || 'Offline stellen fehlgeschlagen'); }
               finally { setPublishingAll(false); }
-            }}>Offline</Button>}
+            }}>Auf Webseiten deaktivieren</Button>}
+              </PopoverContent>
+            </Popover>}
             <Dialog open={!!publishResult} onOpenChange={o => !o && setPublishResult(null)}>
               <DialogContent>
                 <DialogHeader><DialogTitle>
@@ -494,28 +502,7 @@ export default function ProductHubEditor() {
         } />
 
       <Tabs value={activeTab} onValueChange={tab => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })}>
-        <TabsList className="flex-wrap h-auto">
-          {['allgemein', 'technik', 'konfiguration', 'preise', 'anwendungen', 'smartki', 'sprachen', 'medien', 'dokumente', 'regulatory', 'webseiten', 'seo', 'preislisten', 'historie'].map(t => (
-            <TabsTrigger key={t} value={t} className="capitalize">{t === 'smartki' ? 'Smart KI' : t === 'sprachen' ? 'Sprachen' : t}</TabsTrigger>
-          ))}
-
-        </TabsList>
-
-        <section className="mt-4 border-b border-border pb-4 space-y-3" aria-label="Webseitenauswahl">
-          <h2 className="text-sm font-medium">Webseiten</h2>
-          <div className="flex flex-wrap gap-x-6 gap-y-3">
-            {siteList.map(site => (
-              <div key={site.code} className="flex items-center gap-2">
-                <Checkbox id={`site-${site.code}`} checked={isSiteSelected(form, site.code, customSites)}
-                  disabled={!canWrite || saving || publishingAll} onCheckedChange={value => setSite(site.code, value === true)} />
-                <Label htmlFor={`site-${site.code}`} className="text-sm cursor-pointer">{site.label}</Label>
-              </div>
-            ))}
-          </div>
-          {canWrite && <Button size="sm" onClick={save} disabled={saving || publishingAll}>
-            {saving ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Save className="w-4 h-4 mr-1" />} Speichern
-          </Button>}
-        </section>
+        <ProductEditorNavigation activeTab={activeTab} onChange={tab => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })} />
 
         <TabsContent value="preise">
           <CountryPricingTab
@@ -553,7 +540,7 @@ export default function ProductHubEditor() {
               <Label className="text-xs">Status</Label>
               <select className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm" value={form.status}
                 disabled={!canWrite} onChange={e => set('status', e.target.value)}>
-                {PH_STATUS.map(s => <option key={s} value={s}>{s}</option>)}
+                {PH_STATUS.map(s => <option key={s} value={s}>{productStatusLabel(s)}</option>)}
               </select>
             </div>
             <div className="flex items-center gap-2 pt-6"><Switch checked={form.featured} disabled={!canWrite} onCheckedChange={v => set('featured', v)} /><Label className="text-xs">Featured</Label></div>

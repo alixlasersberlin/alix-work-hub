@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DeIdentityField } from '@/components/producthub/DeIdentityField';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/infinity/PageHeader';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Cpu, Plus, Star, Lock, Loader2, Search, Sparkles, Power } from 'lucide-react';
+import { Cpu, Plus, Star, Lock, Loader2, Search, Sparkles, Power, MoreHorizontal, SlidersHorizontal, X, Image, FileText, Pencil } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ProductHubWorkspace, productStatusLabel } from '@/components/producthub/ProductHubWorkspace';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
@@ -62,6 +63,7 @@ export default function ProductHubGeraete() {
   const [fStatus, setFStatus] = useState('all');
   const [fSite, setFSite] = useState('all');
   const [fFlag, setFFlag] = useState('all');
+  const [showFilters, setShowFilters] = useState(false);
   const [enrichOpen, setEnrichOpen] = useState(false);
   const [enrichBusy, setEnrichBusy] = useState(false);
   const [enrichRes, setEnrichRes] = useState<any>(null);
@@ -192,23 +194,27 @@ export default function ProductHubGeraete() {
 
   return (
     <div className="p-4 md:p-6 space-y-4">
-      <PageHeader title="Product Hub · Geräte" subtitle="Zentraler Gerätestamm (Master)" icon={Cpu}
+      <ProductHubWorkspace />
+      <PageHeader title="Geräte" subtitle="Product Hub" icon={Cpu}
         actions={canWrite ? (
           <div className="flex flex-wrap gap-2">
-            {(roles || []).includes('Super Admin') && <BulkPublishButton onDone={load} />}
-            <Button size="sm" variant="outline" onClick={() => { setEnrichRes(null); setEnrichOpen(true); }}>
-              <Sparkles className="w-4 h-4 mr-1" /> Daten anreichern
-            </Button>
-            <ImportFromArtikelButton onDone={load} />
+            <Popover>
+              <PopoverTrigger asChild><Button size="sm" variant="outline"><MoreHorizontal className="h-4 w-4 mr-2" /> Weitere Aktionen</Button></PopoverTrigger>
+              <PopoverContent align="end" className="w-72 space-y-2">
+                {isSuperAdmin && <BulkPublishButton onDone={load} />}
+                <Button size="sm" variant="outline" onClick={() => { setEnrichRes(null); setEnrichOpen(true); }}><Sparkles className="w-4 h-4 mr-1" /> Daten anreichern</Button>
+                <ImportFromArtikelButton onDone={load} />
+              </PopoverContent>
+            </Popover>
             <Button size="sm" onClick={createNew}><Plus className="w-4 h-4 mr-1" /> Neues Gerät</Button>
           </div>
         ) : undefined} />
 
-      <Card>
-        <CardContent className="p-3 flex flex-wrap gap-2 items-center">
-          <div className="relative flex-1 min-w-[220px]">
+      <section aria-label="Gerätefilter" className="space-y-3">
+        <div className="flex flex-wrap gap-2 items-center">
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground" />
-            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Suche Name, Modell, SKU, Slug…" className="pl-8" />
+            <Input aria-label="Geräte suchen" value={q} onChange={e => setQ(e.target.value)} placeholder="Gerät, Modell oder Artikelnummer suchen…" className="pl-8" />
           </div>
           <Select value={fCat} onValueChange={setFCat}>
             <SelectTrigger className="w-[190px]"><SelectValue placeholder="Kategorie" /></SelectTrigger>
@@ -218,8 +224,12 @@ export default function ProductHubGeraete() {
           <Select value={fStatus} onValueChange={setFStatus}>
             <SelectTrigger className="w-[150px]"><SelectValue placeholder="Status" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Alle Status</SelectItem>
-              {PH_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              {PH_STATUS.map(s => <SelectItem key={s} value={s}>{productStatusLabel(s)}</SelectItem>)}</SelectContent>
           </Select>
+          <Button variant={showFilters ? 'secondary' : 'outline'} onClick={() => setShowFilters(value => !value)} aria-expanded={showFilters} aria-controls="device-extra-filters"><SlidersHorizontal className="w-4 h-4 mr-2" /> Weitere Filter{(fSite !== 'all' || fFlag !== 'all') && <span className="ml-2">·</span>}</Button>
+        </div>
+        <div id="device-extra-filters" hidden={!showFilters}>
+          <div className="flex flex-wrap gap-2">
           <Select value={fSite} onValueChange={setFSite}>
             <SelectTrigger className="w-[150px]"><SelectValue placeholder="Webseite" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Alle Webseiten</SelectItem>
@@ -237,27 +247,28 @@ export default function ProductHubGeraete() {
               <SelectItem value="sync">Änderung wartet</SelectItem>
             </SelectContent>
           </Select>
-        </CardContent>
-      </Card>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <span>{loading ? 'Geräte werden geladen…' : `${filtered.length} von ${rows.length} Geräten`}</span>
+          {(q || [fCat, fStatus, fSite, fFlag].some(value => value !== 'all')) && <Button variant="ghost" size="sm" onClick={() => { setQ(''); setFCat('all'); setFStatus('all'); setFSite('all'); setFFlag('all'); }}><X className="w-4 h-4 mr-2" /> Filter zurücksetzen</Button>}
+        </div>
+      </section>
 
-      <Card>
-        <CardContent className="p-0 overflow-x-auto">
+      <section aria-label="Geräteliste" className="border-y border-border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Gerät</TableHead><TableHead>Modell</TableHead><TableHead>Kategorie</TableHead>
-                <TableHead className="min-w-[200px]">Deaktiviert auf</TableHead>
-                <TableHead className="min-w-[200px]">Aktiviert auf</TableHead>
-                <TableHead className="text-center">COM</TableHead><TableHead className="text-center">DE</TableHead>
-                <TableHead>Status</TableHead><TableHead>MDR</TableHead>
-                <TableHead className="text-center">Bilder</TableHead><TableHead className="text-center">Dok.</TableHead>
-                <TableHead>Letzte Änderung</TableHead><TableHead>Sync</TableHead>
-                {canWrite && <TableHead className="text-center">KI</TableHead>}
+                <TableHead className="min-w-[220px]">Gerät</TableHead><TableHead>Kategorie</TableHead>
+                <TableHead className="min-w-[160px]">Deaktiviert auf</TableHead>
+                <TableHead className="min-w-[160px]">Aktiviert auf</TableHead>
+                <TableHead className="min-w-[140px]">Prüfstand</TableHead>
+                <TableHead>Medien</TableHead><TableHead className="text-right">Aktionen</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {loading && <TableRow><TableCell colSpan={canWrite ? 14 : 13} className="text-center py-8"><Loader2 className="w-4 h-4 animate-spin inline" /></TableCell></TableRow>}
-              {!loading && filtered.length === 0 && <TableRow><TableCell colSpan={canWrite ? 14 : 13} className="text-center py-8 text-muted-foreground">Keine Geräte. Bitte manuell über „Neues Gerät“ anlegen.</TableCell></TableRow>}
+              {loading && <TableRow><TableCell colSpan={7} className="text-center py-8"><Loader2 className="w-4 h-4 animate-spin inline" /></TableCell></TableRow>}
+              {!loading && filtered.length === 0 && <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">{rows.length ? 'Keine Geräte für diese Filter.' : 'Keine Geräte vorhanden.'}</TableCell></TableRow>}
               {filtered.map(p => {
                 const t = phTone(p, { conflicts: conf[p.id], media: media[p.id], documents: docs[p.id], pending: pendingFor(p.id) });
                 const disabledSites = sites.filter(site => !phIsActiveOn(p, site.code,
@@ -267,17 +278,18 @@ export default function ProductHubGeraete() {
                 return (
                   <TableRow key={p.id} className="cursor-pointer" onClick={() => nav(`/product-hub/geraete/${p.id}`)}>
                     <TableCell className="font-medium">
-                      <span className="flex items-center gap-1.5">
+                      <span className="flex items-center gap-2">
+                        {p.hero_image_url && <img src={p.hero_image_url} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded border border-border bg-muted object-contain" />}
+                        <span className="flex items-center gap-1.5">
                         <span className={`w-2 h-2 rounded-full ${phToneClass(t.tone)}`} title={t.label} />
                         {p.name}
-                        {p.featured && <Star className="w-3.5 h-3.5 text-amber-400" />}
+                        {p.featured && <Star className="w-3.5 h-3.5 text-primary" />}
                         {p.protected && <Lock className="w-3.5 h-3.5 text-muted-foreground" />}
+                        </span>
                       </span>
-                      {(roles || []).includes('Super Admin') && <div className="mt-2" onClick={event => event.stopPropagation()}>
-                        <WebReleaseButton product={p} sites={sites} activeCodes={activeSites.map(site => site.code)} onDone={load} />
-                      </div>}
+                      <div className="mt-1 text-xs font-normal text-muted-foreground">{[p.model, p.sku].filter(Boolean).join(' · ') || '—'}</div>
+                      <div className="mt-1 text-xs font-normal text-muted-foreground">{new Date(p.updated_at).toLocaleDateString('de-DE')}</div>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{p.model || '—'}</TableCell>
                     <TableCell className="text-xs">{(p.categories || []).concat(p.applications || []).slice(0, 2).join(', ') || '—'}</TableCell>
                     <TableCell className="text-xs">
                       {disabledSites.length ? (
@@ -309,28 +321,29 @@ export default function ProductHubGeraete() {
                         </ul>
                       ) : <span className="text-muted-foreground">—</span>}
                     </TableCell>
-                    <TableCell className="text-center">{p.active_com ? '🟢' : '—'}</TableCell>
-                    <TableCell className="text-center"><div className="flex flex-col items-center gap-1"><span>{p.active_de ? '🟢' : '—'}</span>{isSuperAdmin && <DeIdentityField productId={p.id} compact />}</div></TableCell>
-                    <TableCell><Badge variant="outline">{p.status}</Badge></TableCell>
-                    <TableCell className="text-xs">{p.mdr_status || <span className="text-amber-500">offen</span>}</TableCell>
-                    <TableCell className="text-center">{media[p.id] || 0}</TableCell>
-                    <TableCell className="text-center">{docs[p.id] || 0}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{new Date(p.updated_at).toLocaleDateString('de-DE')}</TableCell>
-                    <TableCell className="text-xs">{t.label}</TableCell>
-                    {canWrite && (
-                      <TableCell className="text-center" onClick={e => e.stopPropagation()}>
-                        <EnrichProductButton productId={p.id} productName={p.name} variant="icon" onDone={load} />
+                    <TableCell className="space-y-1.5"><Badge variant="outline">{productStatusLabel(p.status)}</Badge><div className="text-xs text-muted-foreground">{t.label}</div><div className="text-xs text-muted-foreground">MDR: {p.mdr_status || 'offen'}</div></TableCell>
+                    <TableCell className="text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><Image className="h-3.5 w-3.5" />{media[p.id] || 0}</span><span className="mt-2 flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" />{docs[p.id] || 0}</span></TableCell>
+                    <TableCell onClick={e => e.stopPropagation()}>
+                      <div className="flex flex-col items-end gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => nav(`/product-hub/geraete/${p.id}`)}><Pencil className="h-4 w-4 mr-1.5" />{canWrite ? 'Bearbeiten' : 'Öffnen'}</Button>
+                        {isSuperAdmin && <WebReleaseButton product={p} sites={sites} activeCodes={activeSites.map(site => site.code)} onDone={load} />}
+                        <Popover>
+                          <PopoverTrigger asChild><Button variant="ghost" size="sm" aria-label={`Weitere Aktionen für ${p.name}`} title="Weitere Aktionen"><MoreHorizontal className="h-4 w-4" /></Button></PopoverTrigger>
+                          <PopoverContent align="end" className="w-64 space-y-3">
+                            <div className="flex items-center gap-2">{canWrite && <EnrichProductButton productId={p.id} productName={p.name} variant="icon" onDone={load} />}
                         <WebPreviewButton productId={p.id} product={p} variant="icon" />
-                      </TableCell>
-                    )}
+                            </div>
+                            {isSuperAdmin && <DeIdentityField productId={p.id} compact />}
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                    </TableCell>
                   </TableRow>
                 );
               })}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
-      <div className="text-xs text-muted-foreground">🟢 vollständig · 🟡 Review · 🔴 Konflikt · 🔵 Änderung wartet · ⭐ Featured · 🔒 geschützt</div>
+      </section>
 
       <Dialog open={!!toggleResult} onOpenChange={open => { if (!open) setToggleResult(null); }}>
         <DialogContent>
