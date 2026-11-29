@@ -87,13 +87,13 @@ export function ReleaseDashboard({ canWrite, products }: { canWrite: boolean; pr
           <h3 className="text-sm font-semibold">alix-lasers.{channel}</h3>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'communication_proof', channel })}>Kommunikationsnachweis erstellen</Button>
-            <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'apex_dry_run', channel })}>Apex Pilot simulieren</Button>
+            <Button variant="outline" disabled={busy} onClick={() => run.mutate({ action: 'apex_dry_run', channel })}>Pilot simulieren (Alix Alexion AI)</Button>
           </div>
         </div>)}
       </div>}
       {busy && <p className="text-sm text-muted-foreground">Prüfung läuft …</p>}
       {last?.checks && <ul className="text-sm space-y-1">{last.checks.map((c: any) => <li key={c.name} className={c.passed ? 'text-success' : 'text-destructive'}>{c.passed ? '✓' : '✗'} {c.name}: {c.detail}</li>)}</ul>}
-      {last?.preview && <div className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Apex – Vorschau ohne Übernahme</h3>
+      {last?.preview && <div className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Alix Alexion AI – Vorschau ohne Übernahme</h3>
         <p className="text-sm text-muted-foreground">{last.preview.reason}</p>
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(last.preview, null, 2)}</pre>
       </div>}

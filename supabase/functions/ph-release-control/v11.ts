@@ -13,18 +13,18 @@ export function manifestPreflight(manifest: any, restored: Record<string, any[]>
 }
 
 /** A successful local preview is never a receiver's confirmation. */
-export function evaluateApex(bundle: any, local: any, channel: 'de' | 'com', receiverConfirmed = false) {
+export function evaluateApex(bundle: any, local: any, channel: 'de' | 'com', receiverConfirmed = false, slug = 'alix-apex') {
   const all = [...(bundle.products ?? []), ...(bundle.offline_products ?? [])];
-  const matches = all.filter(p => p.slug === 'alix-apex');
+  const matches = all.filter(p => p.slug === slug);
   const p = matches[0];
-  const valid = matches.length === 1 && local?.slug === 'alix-apex' && p?.alix_product_id === local?.alix_product_id;
+  const valid = matches.length === 1 && local?.slug === slug && p?.alix_product_id === local?.alix_product_id;
   const emergency = bundle.sync_scope?.emergency_stopped === true;
   const allBlocked = all.every(p => p.sync_allowed === false);
   const checks: Check[] = [
-    { name: 'Eindeutige Geräteidentifikation', passed: valid, detail: valid ? String(p.alix_product_id) : 'Apex fehlt, ist mehrdeutig oder hat eine abweichende Kennung' },
+    { name: 'Eindeutige Geräteidentifikation', passed: valid, detail: valid ? String(p.alix_product_id) : 'Pilotgerät fehlt, ist mehrdeutig oder hat eine abweichende Kennung' },
     { name: 'Kanal und Vertrag', passed: bundle.channel === channel && bundle.contract === '1.3', detail: `${bundle.channel ?? 'fehlt'} · v${bundle.contract ?? 'fehlt'}` },
     { name: 'Notstopp – serverseitiger Abruf', passed: !emergency || allBlocked, detail: emergency ? (allBlocked ? 'Alle Übernahmen gesperrt' : 'Mindestens ein Gerät ist trotz Notstopp übernehmbar') : 'Kein aktiver Notstopp im Abruf' },
-    { name: 'Empfänger bestätigt ausschließlich Apex', passed: receiverConfirmed, detail: receiverConfirmed ? 'Signiert bestätigt' : 'Nicht vollständig geprüft: bestehende Testrückmeldung enthält keinen Apex-Scope-Nachweis' },
+    { name: 'Empfänger bestätigt ausschließlich das Pilotgerät', passed: receiverConfirmed, detail: receiverConfirmed ? 'Signiert bestätigt' : 'Nicht vollständig geprüft: bestehende Testrückmeldung enthält keinen Pilotgeräte-Nachweis' },
   ];
   return { passed: checks.every(c => c.passed), checks, product: p ?? null, excluded: all.filter(x => x !== p).map(x => x.alix_product_id), emergency };
 }

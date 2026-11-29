@@ -15,7 +15,8 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('communication_proof'), channel: z.enum(['de', 'com']) }),
   z.object({ action: z.literal('apex_dry_run'), channel: z.enum(['de', 'com']) }),
 ]);
-const PILOT_SLUG = 'alix-apex';
+// Pilot device chosen by the user on 2026-11-29 (Alix Alexion AI).
+const PILOT_SLUG = 'alix-alexion-ai';
 const MAX_BACKUP_AGE_H = 36;
 const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 const hex = async (b: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(b).buffer))).map(x => x.toString(16).padStart(2, '0')).join('');
@@ -165,13 +166,13 @@ async function apexDryRun(sb: any, url: string, anon: string, channel: 'de' | 'c
   const key = Deno.env.get('PRODUCT_HUB_API_KEY');
   if (!key) throw new Error('API-Schlüssel nicht hinterlegt');
   const { data: local, error } = await sb.from('ph_products').select('id,alix_product_id,slug,updated_at').eq('slug', PILOT_SLUG).maybeSingle();
-  if (error) throw new Error('Apex ist nicht eindeutig zugeordnet');
+  if (error) throw new Error('Pilotgerät ist nicht eindeutig zugeordnet');
   const response = await fetch(`${url}/functions/v1/product-hub-api/bundle?channel=${channel}&include_offline=1`, {
     headers: { 'x-api-key': key, apikey: anon }, redirect: 'error', signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) { await response.body?.cancel(); throw new Error(`Bundle-Abruf HTTP ${response.status}`); }
   const bundle = await response.json();
-  const r = evaluateApex(bundle, local, channel);
+  const r = evaluateApex(bundle, local, channel, false, PILOT_SLUG);
   const product = r.product;
   const assets = [...(product?.media ?? []), ...(product?.documents ?? [])];
   const checks = [...r.checks,
@@ -186,7 +187,7 @@ async function apexDryRun(sb: any, url: string, anon: string, channel: 'de' | 'c
     preview: { apply: false, product_id: product?.alix_product_id ?? null, slug: PILOT_SLUG, channel,
       intended_state: product?.state ?? (product ? 'online' : 'missing'), product, excluded_count: r.excluded.length,
       changes: [], changes_known: false, reason: 'Keine Übernahme; echte Änderungen erst mit nachvollziehbarem Empfänger-Diff bestimmbar' },
-    result: 'Nicht vollständig geprüft: signierter Apex-Empfängernachweis fehlt' };
+    result: 'Nicht vollständig geprüft: signierter Empfängernachweis für das Pilotgerät fehlt' };
   await record('pilot_dry_run', channel, false, details);
   return { passed: false, ...details };
 }

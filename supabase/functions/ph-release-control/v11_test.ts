@@ -19,3 +19,4 @@ Deno.test('notstop forbids all sync_allowed products', () => {
 Deno.test('only slug alix-apex and matching external identity qualify', () => { assert(!evaluateApex(bundle(), { ...local, alix_product_id: 'different' }, 'de', true).passed); });
 Deno.test('duplicate Apex is rejected', () => { const b = bundle(); b.products.push(apex); assert(!evaluateApex(b, local, 'de', true).passed); });
 Deno.test('corrupt restore parts never qualify', () => { assert(!manifestPreflight({ counts: { ph_products: 1 } }, { ph_products: [local] }, ['part.ndjson']).passed); });
+Deno.test('configured pilot slug identifies Alix Alexion AI only', () => { const ax = { alix_product_id: 'AX', slug: 'alix-alexion-ai', sync_allowed: false }; const b = bundle(); b.products = [ax, apex]; const r = evaluateApex(b, { id: 'l', alix_product_id: 'AX', slug: 'alix-alexion-ai' }, 'de', false, 'alix-alexion-ai'); assert(r.checks[0].passed); assertEquals(r.product?.slug, 'alix-alexion-ai'); });
