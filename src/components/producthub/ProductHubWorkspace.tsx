@@ -43,19 +43,19 @@ export function ProductHubWorkspace() {
 
 const editorGroups = [
   { label: 'Gerätedaten', tabs: [['allgemein', 'Stammdaten'], ['technik', 'Technik'], ['konfiguration', 'Konfiguration'], ['anwendungen', 'Anwendungen'], ['smartki', 'Smart KI']] },
-  { label: 'Inhalte & Medien', tabs: [['medien', 'Bilder & Medien'], ['dokumente', 'Dokumente'], ['sprachen', 'Übersetzungen'], ['seo', 'SEO']] },
+  { label: 'Inhalte & Medien', tabs: [['beschreibungen', 'Beschreibungen'], ['medien', 'Bilder & Medien'], ['dokumente', 'Dokumente'], ['sprachen', 'Übersetzungen'], ['seo', 'SEO']] },
   { label: 'Preise & Kataloge', tabs: [['preise', 'Preise'], ['preislisten', 'Preislisten']] },
   { label: 'Prüfung & Webseiten', tabs: [['regulatory', 'Zulassung'], ['webseiten', 'Webseiten'], ['historie', 'Verlauf']] },
 ];
 
-export function ProductEditorNavigation({ activeTab, onChange }: { activeTab: string; onChange: (tab: string) => void }) {
+export function ProductEditorNavigation({ activeTab, onChange, mediaCount, documentCount }: { activeTab: string; onChange: (tab: string) => void; mediaCount?: number; documentCount?: number }) {
   const activeGroup = editorGroups.find(group => group.tabs.some(([tab]) => tab === activeTab)) || editorGroups[0];
   return <div className="space-y-3 border-b border-border pb-3">
     <div className="flex flex-wrap gap-1" role="group" aria-label="Bearbeitungsbereiche">
       {editorGroups.map(group => <Button key={group.label} size="sm" variant={group === activeGroup ? 'secondary' : 'ghost'} aria-pressed={group === activeGroup} onClick={() => onChange(group.tabs[0][0])}>{group.label}</Button>)}
     </div>
     <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start gap-1 bg-transparent p-0">
-      {activeGroup.tabs.map(([tab, label]) => <TabsTrigger key={tab} value={tab} className="data-[state=active]:bg-muted data-[state=active]:shadow-none">{label}</TabsTrigger>)}
+      {activeGroup.tabs.map(([tab, label]) => <TabsTrigger key={tab} value={tab} className="gap-2 data-[state=active]:bg-muted data-[state=active]:shadow-none">{label}{tab === 'medien' && mediaCount !== undefined && <span className="text-xs text-muted-foreground">{mediaCount}</span>}{tab === 'dokumente' && documentCount !== undefined && <span className="text-xs text-muted-foreground">{documentCount}</span>}</TabsTrigger>)}
     </TabsList>
   </div>;
 }

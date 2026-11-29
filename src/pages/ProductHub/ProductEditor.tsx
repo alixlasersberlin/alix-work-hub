@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Cpu, Save, Loader2, ShieldAlert, ArrowLeft, Copy, Trash2, MoreHorizontal, Globe } from 'lucide-react';
+import { Cpu, Save, Loader2, ShieldAlert, ArrowLeft, Copy, Trash2, MoreHorizontal, Globe, Image as ImageIcon, FileText, ArrowRight, ChevronDown, Upload, X } from 'lucide-react';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ProductHubWorkspace, ProductEditorNavigation, productStatusLabel } from '@/components/producthub/ProductHubWorkspace';
 import { toast } from 'sonner';
@@ -59,8 +60,8 @@ function OptionListEditor({ label, values, defaults, disabled, onChange }: {
           <Badge key={v} variant="outline" className="gap-1">
             {v}
             {!disabled && (
-              <button type="button" className="ml-1 text-destructive"
-                onClick={() => onChange(list.filter(x => x !== v))}>×</button>
+              <Button size="icon" variant="ghost" type="button" className="ml-1 h-5 w-5 text-destructive" aria-label={`${v} entfernen`} title={`${v} entfernen`}
+                onClick={() => onChange(list.filter(x => x !== v))}><X className="h-3 w-3" /></Button>
             )}
           </Badge>
         ))}
@@ -119,13 +120,13 @@ function Field({ k, form, set, disabled, area, ai = true, productId }: any) {
   const critical = PH_CRITICAL_FIELDS.includes(k);
   const showAi = ai && k !== 'alix_product_id' && k !== 'hero_image_url';
   const input = area
-    ? <Textarea rows={5} value={form[k] ?? ''} disabled={disabled} onChange={e => set(k, e.target.value)} />
-    : <Input value={form[k] ?? ''} disabled={disabled} onChange={e => set(k, e.target.value)} />;
+    ? <Textarea id={`product-${k}`} rows={k === 'long_description' ? 10 : 5} value={form[k] ?? ''} disabled={disabled} onChange={e => set(k, e.target.value)} />
+    : <Input id={`product-${k}`} value={form[k] ?? ''} disabled={disabled} onChange={e => set(k, e.target.value)} />;
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs flex items-center gap-1.5">
+      <Label htmlFor={`product-${k}`} className="text-xs flex items-center gap-1.5">
         {phLabel(k)}
-        {critical && <span title="Kritisches Feld – Änderung wird protokolliert"><ShieldAlert className="w-3 h-3 text-amber-500" /></span>}
+        {critical && <span title="Kritisches Feld – Änderung wird protokolliert"><ShieldAlert className="w-3 h-3 text-warning" /></span>}
       </Label>
       {showAi ? (
         <div className="flex items-end gap-1">
@@ -160,15 +161,15 @@ function HeroImageField({ form, set, disabled }: any) {
       <div className="flex items-center justify-between">
         <Label className="text-xs">Hauptbild</Label>
         {!disabled && (
-          <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground underline"
+          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs"
             onClick={() => setEdit(v => !v)}>
             {edit ? 'Fertig' : 'Bearbeiten'}
-          </button>
+          </Button>
         )}
       </div>
       <div className="flex items-center gap-3">
         {raw && (
-          <div className="w-24 h-24 shrink-0 rounded border border-border bg-white p-1 flex items-center justify-center overflow-hidden">
+          <div className="w-28 h-28 shrink-0 rounded border border-border bg-muted p-2 flex items-center justify-center overflow-hidden">
             <img src={raw} alt={form.name || 'Hauptbild'} loading="lazy" className="w-full h-full object-contain" />
           </div>
         )}
@@ -192,10 +193,10 @@ function OfferImageField({ form, set, disabled }: any) {
     <div className="space-y-1">
       <div className="flex items-center justify-end">
         {!disabled && (
-          <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground underline"
+          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs"
             onClick={() => setEdit(v => !v)}>
             {edit ? 'Fertig' : 'Bearbeiten'}
-          </button>
+          </Button>
         )}
       </div>
       {edit
@@ -285,7 +286,7 @@ export default function ProductHubEditor() {
   const nav = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
-  const activeTab = requestedTab && ['allgemein', 'technik', 'konfiguration', 'preise', 'anwendungen', 'smartki', 'sprachen', 'medien', 'dokumente', 'regulatory', 'webseiten', 'seo', 'preislisten', 'historie'].includes(requestedTab) ? requestedTab : 'allgemein';
+  const activeTab = requestedTab && ['allgemein', 'beschreibungen', 'technik', 'konfiguration', 'preise', 'anwendungen', 'smartki', 'sprachen', 'medien', 'dokumente', 'regulatory', 'webseiten', 'seo', 'preislisten', 'historie'].includes(requestedTab) ? requestedTab : 'allgemein';
   const { roles, hasRole } = useAuth();
   const canWrite = (roles || []).some((r: string) => ['Super Admin', 'Admin'].includes(r));
   const isSuperAdmin = (roles || []).includes('Super Admin');
@@ -421,7 +422,7 @@ export default function ProductHubEditor() {
   if (!form) return <div className="p-6"><Loader2 className="w-5 h-5 animate-spin" /></div>;
 
   return (
-    <div className="p-4 md:p-6 space-y-4">
+    <div className="min-w-0 p-4 md:p-6 space-y-4">
       <ProductHubWorkspace />
       <PageHeader title={form.name} subtitle={`${form.alix_product_id || '—'} · ${form.model || ''}`} icon={Cpu}
         meta={<Badge variant="outline">{productStatusLabel(form.status)}</Badge>}
@@ -497,12 +498,12 @@ export default function ProductHubEditor() {
                 <Button onClick={() => setPublishResult(null)}>OK</Button>
               </DialogContent>
             </Dialog>
-            {canWrite && <Button size="sm" onClick={save} disabled={saving}>{saving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Save className="w-4 h-4 mr-1" />} Speichern</Button>}
+            {canWrite && activeTab !== 'sprachen' && <Button size="sm" onClick={save} disabled={saving}>{saving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Save className="w-4 h-4 mr-1" />} Gerät speichern</Button>}
           </div>
         } />
 
       <Tabs value={activeTab} onValueChange={tab => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })}>
-        <ProductEditorNavigation activeTab={activeTab} onChange={tab => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })} />
+        <ProductEditorNavigation activeTab={activeTab} mediaCount={media.length} documentCount={docs.length} onChange={tab => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })} />
 
         <TabsContent value="preise">
           <CountryPricingTab
@@ -531,8 +532,7 @@ export default function ProductHubEditor() {
 
 
         <TabsContent value="allgemein">
-          <Card><CardContent className="p-4 grid md:grid-cols-3 gap-4">
-            <CopyFromProduct currentId={id} disabled={!canWrite} onApply={patch => setForm((f: any) => ({ ...f, ...patch }))} />
+          <section className="py-4 grid md:grid-cols-3 gap-4" aria-label="Stammdaten">
             {['name', 'internal_name', 'model', 'sku', 'slug', 'alix_product_id', 'product_group'].map(k => (
               <Field key={k} k={k} form={form} set={set} productId={id} disabled={!canWrite} />
             ))}
@@ -543,8 +543,20 @@ export default function ProductHubEditor() {
                 {PH_STATUS.map(s => <option key={s} value={s}>{productStatusLabel(s)}</option>)}
               </select>
             </div>
-            <div className="flex items-center gap-2 pt-6"><Switch checked={form.featured} disabled={!canWrite} onCheckedChange={v => set('featured', v)} /><Label className="text-xs">Featured</Label></div>
+            <div className="flex items-center gap-2 pt-6"><Switch checked={form.featured} disabled={!canWrite} onCheckedChange={v => set('featured', v)} /><Label className="text-xs">Hervorgehoben</Label></div>
             <div className="flex items-center gap-2 pt-6"><Switch checked={form.protected} disabled={!canWrite} onCheckedChange={v => set('protected', v)} /><Label className="text-xs">Geschützt</Label></div>
+            <div className="md:col-span-3 flex flex-wrap gap-2 border-t border-border pt-4">
+              {[
+                { tab: 'beschreibungen', label: 'Beschreibungen', icon: FileText },
+                { tab: 'medien', label: `Bilder & Medien · ${media.length}`, icon: ImageIcon },
+                { tab: 'dokumente', label: `Dokumente · ${docs.length}`, icon: FileText },
+              ].map(({ tab, label, icon: Icon }) => <Button key={tab} variant="outline" size="sm" onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })}><Icon className="mr-2 h-4 w-4" />{label}<ArrowRight className="ml-2 h-3 w-3" /></Button>)}
+            </div>
+          </section>
+        </TabsContent>
+
+        <TabsContent value="beschreibungen">
+          <section className="py-4 grid md:grid-cols-3 gap-5" aria-label="Beschreibungen">
             {!isSuperAdmin && (
               <div className="md:col-span-3 flex items-start gap-2 rounded-md border border-border bg-secondary/50 p-3 text-xs text-muted-foreground">
                 <ShieldAlert className="w-4 h-4 shrink-0 text-primary" />
@@ -559,15 +571,19 @@ export default function ProductHubEditor() {
                 value={(Array.isArray(form.features) ? form.features : []).map((x: any) => typeof x === 'string' ? x : x?.label ?? x?.title ?? x?.name ?? '').join('\n')}
                 onChange={e => set('features', e.target.value.split('\n'))} />
             </div>
-          </CardContent></Card>
+            <Collapsible className="md:col-span-3 border-t border-border pt-3">
+              <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group"><Copy className="mr-2 h-4 w-4" />Daten eines anderen Geräts übernehmen<ChevronDown className="ml-2 h-4 w-4 group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger>
+              <CollapsibleContent className="pt-3"><CopyFromProduct currentId={id} disabled={!canWrite} onApply={patch => setForm((f: any) => ({ ...f, ...patch }))} /></CollapsibleContent>
+            </Collapsible>
+          </section>
         </TabsContent>
 
         <TabsContent value="technik">
-          <Card><CardContent className="p-4 grid md:grid-cols-3 gap-4">
+          <section className="py-4 grid md:grid-cols-3 gap-4" aria-label="Technik">
             {['wavelengths', 'power', 'fluence', 'pulse_duration', 'frequency', 'spot_sizes', 'cooling', 'laser_class'].map(k => (
               <Field key={k} k={k} form={form} set={set} productId={id} disabled={!canWrite} />
             ))}
-          </CardContent></Card>
+          </section>
         </TabsContent>
 
         <TabsContent value="konfiguration">
@@ -654,9 +670,21 @@ export default function ProductHubEditor() {
 
 
         <TabsContent value="medien">
-          <Card><CardContent className="p-4 space-y-3">
-            <HeroImageField form={form} set={set} disabled={!canWrite} />
-            {canWrite && id && (
+          <section className="py-4 space-y-6" aria-label="Bilder und Medien">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="space-y-3"><h2 className="text-sm font-semibold">Geräte-Hauptbild</h2><HeroImageField form={form} set={set} disabled={!canWrite} /></div>
+              <div className="space-y-3"><h2 className="text-sm font-semibold">Angebotsbild</h2>
+                <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+                  {(form.offer_image_url || form.hero_image_url) ? (
+                    <img src={form.offer_image_url || form.hero_image_url} alt="Angebotsbild" loading="lazy" className="h-28 w-28 shrink-0 rounded border border-border bg-muted object-contain p-2" />
+                  ) : <div className="h-28 w-28 shrink-0 rounded border border-dashed border-border flex items-center justify-center text-xs text-muted-foreground"><ImageIcon className="mr-2 h-4 w-4" />Kein Bild</div>}
+                  <div className="min-w-0 flex-1"><OfferImageField form={form} set={set} disabled={!canWrite} /></div>
+                </div>
+              </div>
+            </div>
+            {canWrite && id && <Collapsible className="border-y border-border py-3">
+              <CollapsibleTrigger asChild><Button variant="outline" size="sm" className="group"><Upload className="mr-2 h-4 w-4" />Bild hochladen<ChevronDown className="ml-2 h-4 w-4 group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger>
+              <CollapsibleContent className="pt-3">
               <ImageUpload
                 productId={id}
                 onDone={async (url) => {
@@ -665,35 +693,17 @@ export default function ProductHubEditor() {
                   await load();
                 }}
               />
-            )}
-
-            <div className="rounded-md border border-border p-3 space-y-2">
-              <Label className="text-xs">Hauptbild für Angebote</Label>
-              <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-                {(form.offer_image_url || form.hero_image_url) ? (
-                  <img src={form.offer_image_url || form.hero_image_url} alt="Angebotsbild" loading="lazy"
-                    className="h-20 w-28 rounded bg-white object-contain p-1" />
-                ) : (
-                  <div className="h-20 w-28 rounded border border-dashed border-amber-500/60 flex items-center justify-center text-[11px] text-amber-500 text-center px-1">
-                    kein Angebotsbild
-                  </div>
-                )}
-                <div className="flex-1 space-y-2">
-                  <OfferImageField form={form} set={set} disabled={!canWrite} />
-                  <p className="text-[11px] text-muted-foreground">
-                    Dieses Bild wird automatisch in Angeboten, Angebots-PDFs und Aufträgen verwendet.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              </CollapsibleContent>
+            </Collapsible>}
+            <h2 className="text-sm font-semibold">Medienbestand <span className="font-normal text-muted-foreground">({media.length})</span></h2>
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
               {media.map(m => (
-                <div key={m.id} className="border border-border rounded-md p-2 space-y-1">
+                <div key={m.id} className="min-w-0 border border-border rounded-md p-3 space-y-2">
                   {m.media_type === 'image'
-                    ? <div className="w-full aspect-square rounded bg-white p-2 flex items-center justify-center overflow-hidden"><img src={m.url} alt={m.alt_text || m.title || ''} loading="lazy" className="w-full h-full object-contain" /></div>
+                    ? <div className="w-full aspect-square rounded bg-muted p-2 flex items-center justify-center overflow-hidden"><img src={m.url} alt={m.alt_text || m.title || ''} loading="lazy" className="w-full h-full object-contain" /></div>
                     : <div className="aspect-square flex items-center justify-center text-xs text-muted-foreground">Video</div>}
-                  <div className="text-[11px] truncate">{m.title || m.kind}</div>
-                  <div className="text-[10px] text-muted-foreground truncate" title={displayMediaUrl(m.url)}>{displayMediaFileName(m.url)}</div>
+                  <div className="text-sm font-medium break-words">{m.title || m.kind}</div>
+                  <div className="text-xs text-muted-foreground truncate" title={displayMediaUrl(m.url)}>{displayMediaFileName(m.url)}</div>
                   <div className="flex items-center gap-1 flex-wrap">
                     <Badge variant="outline" className="text-[10px]">{m.kind}</Badge>
                     {form.hero_image_url === m.url && <Badge className="text-[10px]">Hauptbild</Badge>}
@@ -705,9 +715,9 @@ export default function ProductHubEditor() {
                         const idx = media.findIndex(x => x.id === m.id);
                         const target = idx + dir;
                         return (
-                          <Button key={dir} size="sm" variant="outline" className="flex-1 h-7 text-[10px]"
+                          <Button key={dir} size="sm" variant="outline" className="flex-1 h-8 text-xs"
                             disabled={target < 0 || target >= media.length}
-                            title={dir < 0 ? 'Nach vorne' : 'Nach hinten'}
+                            title={dir < 0 ? 'Nach vorne' : 'Nach hinten'} aria-label={dir < 0 ? 'Nach vorne' : 'Nach hinten'}
                             onClick={async () => {
                               const next = [...media];
                               [next[idx], next[target]] = [next[target], next[idx]];
@@ -717,7 +727,7 @@ export default function ProductHubEditor() {
                               const err = results.find((r: any) => r.error);
                               if (err) toast.error('Reihenfolge nicht gespeichert: ' + err.error.message);
                             }}>
-                            {dir < 0 ? '← Vor' : 'Zurück →'}
+                            {dir < 0 ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
                           </Button>
                         );
                       })}
@@ -726,13 +736,13 @@ export default function ProductHubEditor() {
                   {canWrite && m.media_type === 'image' && (
                     <div className="space-y-1">
                       {form.hero_image_url !== m.url && (
-                        <Button size="sm" variant="outline" className="w-full h-7 text-[10px]"
+                        <Button size="sm" variant="outline" className="w-full h-8 text-xs"
                           onClick={() => set('hero_image_url', m.url)}>
                           Als Hauptbild
                         </Button>
                       )}
                       {form.offer_image_url !== m.url && (
-                        <Button size="sm" variant="outline" className="w-full h-7 text-[10px]"
+                        <Button size="sm" variant="outline" className="w-full h-8 text-xs"
                           onClick={() => set('offer_image_url', m.url)}>
                           Als Angebotsbild
                         </Button>
@@ -740,7 +750,7 @@ export default function ProductHubEditor() {
                     </div>
                   )}
                   {hasRole('Super Admin') && (
-                    <Button size="sm" variant="destructive" className="w-full h-7 text-[10px]"
+                    <Button size="sm" variant="destructive" className="w-full h-8 text-xs"
                       onClick={async () => {
                         if (!confirm('Dieses Bild wirklich löschen?')) return;
                         const { error } = await db.from('ph_media').delete().eq('id', m.id);
@@ -748,7 +758,7 @@ export default function ProductHubEditor() {
                         const patch: Record<string, any> = {};
                         if (form.hero_image_url === m.url) { patch.hero_image_url = null; set('hero_image_url', null); }
                         if (form.offer_image_url === m.url) { patch.offer_image_url = null; set('offer_image_url', null); }
-                        if (Object.keys(patch).length) await phUpdateProduct(id!, patch).catch(() => {});
+                        if (id && Object.keys(patch).length) await phUpdateProduct(id, patch).catch(() => {});
                         setMedia(prev => prev.filter(x => x.id !== m.id));
                         toast.success('Bild gelöscht');
                       }}>
@@ -759,28 +769,32 @@ export default function ProductHubEditor() {
 
                 </div>
               ))}
-              {media.length === 0 && <div className="text-sm text-muted-foreground">Keine Medien.</div>}
+              {media.length === 0 && <div className="col-span-full flex items-center gap-3 border-y border-dashed border-border py-8 text-sm text-muted-foreground"><ImageIcon className="h-5 w-5" />Keine Medien hinterlegt.</div>}
             </div>
-          </CardContent></Card>
+          </section>
         </TabsContent>
 
 
 
         <TabsContent value="dokumente">
-          <Card><CardContent className="p-4 space-y-4">
-            {canWrite && id && <DocUpload productId={id} onDone={load} />}
+          <section className="py-4 space-y-4" aria-label="Dokumente">
+            <div className="flex items-center gap-2"><FileText className="h-4 w-4 text-muted-foreground" /><h2 className="text-sm font-semibold">Dokumente <span className="font-normal text-muted-foreground">({docs.length})</span></h2></div>
+            {canWrite && id && <Collapsible className="border-y border-border py-3">
+              <CollapsibleTrigger asChild><Button variant="outline" size="sm" className="group"><Upload className="mr-2 h-4 w-4" />Dokument hinzufügen<ChevronDown className="ml-2 h-4 w-4 group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger>
+              <CollapsibleContent className="pt-3"><DocUpload productId={id} onDone={load} /></CollapsibleContent>
+            </Collapsible>}
             <Table>
               <TableHeader><TableRow><TableHead>Titel</TableHead><TableHead>Typ</TableHead><TableHead>Sichtbarkeit</TableHead><TableHead>Version</TableHead><TableHead></TableHead></TableRow></TableHeader>
               <TableBody>
                 {docs.map(d => (
                   <TableRow key={d.id}><TableCell>{d.title}</TableCell>
-                    <TableCell>{d.doc_type}</TableCell><TableCell><Badge variant="outline">{d.visibility}</Badge></TableCell><TableCell>{d.version || '—'}</TableCell>
+                    <TableCell>{d.doc_type}</TableCell><TableCell><Badge variant="outline">{({ internal: 'Intern', service: 'Service', customer: 'Kunde', website: 'Webseite', regulatory: 'Zulassung' } as Record<string, string>)[d.visibility] || d.visibility}</Badge></TableCell><TableCell>{d.version || '—'}</TableCell>
                     <TableCell className="text-right"><DocOpenButton doc={d} /></TableCell></TableRow>
                 ))}
                 {docs.length === 0 && <TableRow><TableCell colSpan={5} className="text-center py-6 text-muted-foreground">Keine Dokumente.</TableCell></TableRow>}
               </TableBody>
             </Table>
-          </CardContent></Card>
+          </section>
 
         </TabsContent>
 
@@ -987,6 +1001,11 @@ export default function ProductHubEditor() {
         </TabsContent>
       </Tabs>
 
+      {canWrite && activeTab !== 'sprachen' && <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 py-3 backdrop-blur-sm">
+        <span className="min-w-0 text-sm font-medium break-words">{form.name}</span>
+        <Button size="sm" onClick={save} disabled={saving}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Gerät speichern</Button>
+      </div>}
+
 
       <AlertDialog open={!!confirmTexts} onOpenChange={(o) => { if (!o) setConfirmTexts(null); }}>
         <AlertDialogContent>
@@ -1074,9 +1093,8 @@ function DocUpload({ productId, onDone }: { productId: string; onDone: () => voi
   };
 
   return (
-    <div className="rounded-md border border-border p-3 space-y-3">
-      <div className="text-sm font-medium">Dokument importieren</div>
-      <div className="grid md:grid-cols-5 gap-3">
+    <div className="space-y-3">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div className="space-y-1.5 md:col-span-2">
           <Label className="text-xs">Datei (PDF, Word, Bild …)</Label>
           <Input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
@@ -1097,7 +1115,7 @@ function DocUpload({ productId, onDone }: { productId: string; onDone: () => voi
           <Label className="text-xs">Sichtbarkeit</Label>
           <select className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
             value={visibility} onChange={e => setVisibility(e.target.value)}>
-            {PH_DOC_VISIBILITY.map(v => <option key={v} value={v}>{v}</option>)}
+            {PH_DOC_VISIBILITY.map(v => <option key={v} value={v}>{({ internal: 'Intern', service: 'Service', customer: 'Kunde', website: 'Webseite', regulatory: 'Zulassung' } as Record<string, string>)[v] || v}</option>)}
           </select>
         </div>
       </div>
@@ -1152,8 +1170,7 @@ function ImageUpload({ productId, onDone }: { productId: string; onDone: (url: s
   };
 
   return (
-    <div className="rounded-md border border-border p-3 space-y-3">
-      <div className="text-sm font-medium">Bild hochladen</div>
+    <div className="space-y-3">
       <div className="grid md:grid-cols-3 gap-3">
         <div className="space-y-1.5 md:col-span-2">
           <Label className="text-xs">Bilddatei (JPG, PNG, WEBP)</Label>

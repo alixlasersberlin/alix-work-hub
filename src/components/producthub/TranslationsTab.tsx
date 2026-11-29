@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -87,6 +86,10 @@ export function TranslationsTab({ productId, master, canWrite }: {
   }, [locale, rows, master]);
 
   const status: PhTrStatus = (rows[locale]?.status ?? 'missing') as PhTrStatus;
+  const currentRow = rows[locale];
+  const statusTone = (value: PhTrStatus) => value === 'approved' || value === 'published'
+    ? 'bg-success/10 text-success' : value === 'outdated' ? 'bg-destructive/10 text-destructive'
+      : value === 'review' ? 'bg-warning/10 text-warning' : 'bg-muted text-muted-foreground';
 
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
 
@@ -148,24 +151,25 @@ export function TranslationsTab({ productId, master, canWrite }: {
   return (
     <div className="space-y-4">
       {/* Sprachleiste */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sprachversion auswählen">
         {PH_LOCALES.map(l => {
           const st = (rows[l.code]?.status ?? (l.code === 'de' ? 'approved' : 'missing')) as PhTrStatus;
           const meta = PH_TR_STATUS[st];
           return (
-            <button
+            <Button
               key={l.code}
               type="button"
+              variant={locale === l.code ? 'secondary' : 'outline'}
+              aria-pressed={locale === l.code}
+              title={`${l.label}: ${meta.label}`}
               onClick={() => setLocale(l.code)}
-              className={`px-3 py-2 rounded-lg border text-sm flex items-center gap-2 transition-colors ${
-                locale === l.code ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted/50'
-              }`}
+              className="h-auto min-h-10 gap-2 py-2"
             >
               <span>{l.flag}</span>
               <span>{l.label}</span>
               {l.master && <Badge variant="outline" className="text-[10px]">Master</Badge>}
-              <span className={`text-[10px] px-1.5 py-0.5 rounded ${meta.tone}`}>{meta.icon}</span>
-            </button>
+              <span className={`text-xs px-1.5 py-0.5 rounded ${statusTone(st)}`}>{meta.icon}</span>
+            </Button>
           );
         })}
         <div className="flex-1" />
@@ -178,28 +182,28 @@ export function TranslationsTab({ productId, master, canWrite }: {
         )}
       </div>
 
-      <Card>
-        <CardContent className="p-4 space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge className={PH_TR_STATUS[status].tone}>{PH_TR_STATUS[status].label}</Badge>
-            {rows[locale]?.translated_at && (
+      <section className="space-y-6" aria-label="Sprachversion bearbeiten">
+          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-y border-border bg-background/95 py-3 backdrop-blur-sm">
+            <h2 className="mr-2 text-sm font-semibold">{PH_LOCALES.find(l => l.code === locale)?.label}</h2>
+            <Badge className={statusTone(status)}>{PH_TR_STATUS[status].label}</Badge>
+            {currentRow?.translated_at && (
               <span className="text-xs text-muted-foreground">
-                Übersetzt am {new Date(rows[locale]!.translated_at!).toLocaleDateString('de-DE')}
+                Übersetzt am {new Date(currentRow.translated_at).toLocaleDateString('de-DE')}
                 {rows[locale]?.translation_source === 'ki' ? ' (KI)' : ''}
               </span>
             )}
-            {rows[locale]?.approved_at && (
+            {currentRow?.approved_at && (
               <span className="text-xs text-muted-foreground">
-                · Freigegeben am {new Date(rows[locale]!.approved_at!).toLocaleDateString('de-DE')}
+                · Freigegeben am {new Date(currentRow.approved_at).toLocaleDateString('de-DE')}
               </span>
             )}
             {locale !== 'de' && (
               <span className="text-xs">
                 {lastSync[locale]
-                  ? <span className="text-emerald-500">· Website synchronisiert ✓ {new Date(lastSync[locale]).toLocaleString('de-DE')}</span>
+                  ? <span className="text-success">· Website synchronisiert ✓ {new Date(lastSync[locale]).toLocaleString('de-DE')}</span>
                   : <span className="text-muted-foreground">· Nicht synchronisiert</span>}
                 {status === 'outdated' && lastSync[locale] && (
-                  <span className="text-amber-500"> · Website-Version weiterhin online, erneute Prüfung erforderlich</span>
+                  <span className="text-warning"> · Website-Version weiterhin online, erneute Prüfung erforderlich</span>
                 )}
               </span>
             )}
@@ -213,7 +217,7 @@ export function TranslationsTab({ productId, master, canWrite }: {
             )}
             {canWrite && (
               <Button size="sm" onClick={() => save()} disabled={saving}>
-                {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Save className="w-4 h-4 mr-1" />} Speichern
+                {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Save className="w-4 h-4 mr-1" />} Sprachversion speichern
               </Button>
             )}
             {canWrite && rows[locale] && status !== 'approved' && status !== 'published' && (
@@ -238,23 +242,21 @@ export function TranslationsTab({ productId, master, canWrite }: {
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            Technische Daten, Modell, SKU, Hub-ID, Preise, Bilder und Dokumente sind sprachneutral und werden hier bewusst nicht angezeigt.
-          </p>
-
+          <h3 className="text-sm font-semibold">Texte & Beschreibungen</h3>
           <div className="grid gap-4 md:grid-cols-2">
             {PH_TR_TEXT_FIELDS.map(f => (
               <div key={f.key} className={f.area ? 'md:col-span-2 space-y-1.5' : 'space-y-1.5'}>
-                <Label className="text-xs">{f.label}</Label>
+                <Label htmlFor={`translation-${locale}-${f.key}`} className="text-xs">{f.label}</Label>
                 {f.area
-                  ? <Textarea rows={f.rows ?? 4} dir={rtl ? 'rtl' : 'ltr'} className={rtl ? 'text-right' : ''}
+                  ? <Textarea id={`translation-${locale}-${f.key}`} rows={f.rows ?? 4} dir={rtl ? 'rtl' : 'ltr'} className={rtl ? 'text-right' : ''}
                       disabled={!canWrite} value={form[f.key] ?? ''} onChange={e => set(f.key, e.target.value)} />
-                  : <Input dir={rtl ? 'rtl' : 'ltr'} className={rtl ? 'text-right' : ''}
+                  : <Input id={`translation-${locale}-${f.key}`} dir={rtl ? 'rtl' : 'ltr'} className={rtl ? 'text-right' : ''}
                       disabled={!canWrite} value={form[f.key] ?? ''} onChange={e => set(f.key, e.target.value)} />}
               </div>
             ))}
           </div>
 
+          <h3 className="border-t border-border pt-5 text-sm font-semibold">Vorteile & Anwendungen</h3>
           <div className="grid gap-4 md:grid-cols-2">
             {PH_TR_LIST_FIELDS.map(f => (
               <ListField key={f.key} label={f.label} rtl={rtl} disabled={!canWrite}
@@ -262,6 +264,7 @@ export function TranslationsTab({ productId, master, canWrite }: {
             ))}
           </div>
 
+          <h3 className="border-t border-border pt-5 text-sm font-semibold">Suchmaschinen</h3>
           <div className="grid gap-4 md:grid-cols-2">
             {PH_TR_SEO_FIELDS.map(f => (
               <div key={f.key} className={f.area ? 'md:col-span-2 space-y-1.5' : 'space-y-1.5'}>
@@ -274,8 +277,7 @@ export function TranslationsTab({ productId, master, canWrite }: {
               </div>
             ))}
           </div>
-        </CardContent>
-      </Card>
+      </section>
 
       <AlertDialog open={!!confirmOverwrite} onOpenChange={o => !o && setConfirmOverwrite(null)}>
         <AlertDialogContent>
@@ -288,10 +290,10 @@ export function TranslationsTab({ productId, master, canWrite }: {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-            <Button variant="outline" onClick={() => { runAi(confirmOverwrite!, false); setConfirmOverwrite(null); }}>
+            <Button variant="outline" onClick={() => { if (confirmOverwrite) runAi(confirmOverwrite, false); setConfirmOverwrite(null); }}>
               Nur fehlende erzeugen
             </Button>
-            <AlertDialogAction onClick={() => { runAi(confirmOverwrite!, true); setConfirmOverwrite(null); }}>
+            <AlertDialogAction onClick={() => { if (confirmOverwrite) runAi(confirmOverwrite, true); setConfirmOverwrite(null); }}>
               Überschreiben
             </AlertDialogAction>
           </AlertDialogFooter>
