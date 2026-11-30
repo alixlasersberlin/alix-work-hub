@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -9,6 +9,7 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { matchesOfferSearch } from '@/lib/sales/offer-search';
 import { offerSalesAdvisor } from '@/lib/sales/offer-advisor';
+import { orderNumbersForOffer, signedOffersNeedingOrder } from '@/lib/sales/signed-offer-retry';
 import { FileText, FilePlus, Trash2, Pencil, CheckCircle2, Link2, Copy, Download, ShieldCheck, ShieldX, Clock, Search, AlertTriangle, XCircle, Save } from 'lucide-react';
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -401,9 +402,29 @@ export default function Angebote() {
 
 
   // Sync signed offers from alix_sign_requests
+  const retriedSigned = useRef<Set<string>>(new Set());
   useEffect(() => {
     let cancelled = false;
+    // Bereits unterschriebene Angebote ohne Auftrag (z. B. fehlgeschlagene Umwandlung) einmal pro Sitzung nachholen.
+    const retryMissingOrders = async () => {
+      const recent = signedOffersNeedingOrder(offers, new Set(), retriedSigned.current);
+      if (recent.length === 0) return;
+      const { data: existing, error } = await supabase
+        .from('orders').select('order_number').in('order_number', recent.flatMap(orderNumbersForOffer));
+      if (error || cancelled) return;
+      const missing = signedOffersNeedingOrder(
+        offers, new Set((existing || []).map((r: any) => r.order_number)), retriedSigned.current,
+      );
+      if (missing.length === 0) return;
+      missing.forEach((num) => retriedSigned.current.add(num));
+      await Promise.all(missing.map((num) =>
+        supabase.functions.invoke('convert-signed-offer-to-order', { body: { offer_number: num } })
+          .catch((e) => console.warn('convert offer retry failed', num, e))
+      ));
+      if (!cancelled) await reload();
+    };
     const syncSigned = async () => {
+      await retryMissingOrders();
       const open = offers.filter(o => o.status !== 'signed' && o.status !== 'order').map(o => o.offerNumber);
       if (open.length === 0) return;
       const { data, error } = await supabase
