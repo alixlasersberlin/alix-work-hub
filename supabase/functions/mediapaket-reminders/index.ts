@@ -6,6 +6,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireJobAccess } from '../_shared/job-auth.ts';
+import { escapeHtml, sendSystemMail } from '../_shared/system-mail.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -25,14 +26,9 @@ async function signToken(mpId: string): Promise<string> {
   return `${b64url(enc.encode(mpId))}.${b64url(sig)}`;
 }
 
-async function sendMail(to: string | string[], subject: string, html: string) {
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/send-mail`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_ROLE}`, apikey: SERVICE_ROLE },
-    body: JSON.stringify({ to, subject, html, from: 'vertrieb@alixwork.de' }),
-  });
-  if (!res.ok) console.error('send-mail failed', res.status, await res.text());
-  return res.ok;
+// Cron has no staff session; send-mail is staff-only, so jobs use the shared system sender.
+function sendMail(to: string | string[], subject: string, html: string) {
+  return sendSystemMail({ to, subject, html });
 }
 
 async function alreadyLoggedToday(mpId: string, action: string) {
@@ -85,7 +81,7 @@ Deno.serve(async (req) => {
           const html = `
             <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">
               <h2 style="color:#111">Freundliche Erinnerung</h2>
-              <p>Hallo ${cust.name || ''},</p>
+              <p>Hallo ${escapeHtml(cust.name || '')},</p>
               <p>Ihr Media Paket ist am <strong>${due.toLocaleDateString('de-DE')}</strong> fällig. Bitte vervollständigen Sie Ihre Angaben, damit wir mit der Umsetzung starten können.</p>
               <p style="margin:24px 0">
                 <a href="${link}" style="background:#000;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:600">Jetzt fortsetzen</a>
@@ -152,7 +148,7 @@ Deno.serve(async (req) => {
     if (!cust?.email) continue;
     const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">
       <h2>Zeit für ein Update?</h2>
-      <p>Hallo ${cust.name || ''},</p>
+      <p>Hallo ${escapeHtml(cust.name || '')},</p>
       <p>Ihr Mediapaket ist inzwischen über ${refreshMonths} Monate alt. Möchten Sie es aktualisieren (neue Angebote, Team-Änderungen, neue Behandlungen)?</p>
       <p style="margin:24px 0"><a href="${baseUrl}/portal" style="background:#000;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">Kontakt aufnehmen</a></p>
     </div>`;

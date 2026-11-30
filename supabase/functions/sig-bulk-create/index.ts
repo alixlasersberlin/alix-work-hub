@@ -84,10 +84,11 @@ Deno.serve(async (req) => {
       try {
         const res = await fetch(`${SUPABASE_URL}/functions/v1/sig-create-request`, {
           method: 'POST',
+          // Forward the verified staff session so sig-create-request keeps its own permission check and creator.
           headers: {
             'Content-Type': 'application/json',
-            apikey: SERVICE,
-            Authorization: `Bearer ${SERVICE}`,
+            apikey: ANON,
+            Authorization: auth,
           },
           body: JSON.stringify({
             title: `${title} – ${r.name || r.email}`,

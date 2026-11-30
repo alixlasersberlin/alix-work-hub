@@ -4,6 +4,9 @@ import "../_shared/global-bcc.ts";
 // Erzeugt bei Bedarf ein Einladungs-Token (alixsmart_registration_invites) und
 // baut daraus einen Registrierungs-Link. Protokolliert in alixsmart_reminders.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { machineAuthorized } from "../_shared/job-auth.ts";
+import { loadTwilioConfig } from "../_shared/twilio-config.ts";
+import { toE164 } from "../_shared/phone-e164.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -30,20 +33,25 @@ async function sha256Hex(s: string) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
-    const userClient = createClient(SUPABASE_URL, ANON, {
-      global: { headers: { Authorization: authHeader } }, auth: { persistSession: false },
-    });
-    const token = authHeader.replace("Bearer ", "");
-    const { data: claims } = await userClient.auth.getClaims(token);
-    if (!claims?.claims) return json({ error: "Unauthorized" }, 401);
-    const userId = claims.claims.sub as string;
+    const authHeader = req.headers.get("Authorization") ?? "";
+    // The hourly reminder job calls with the private service key; staff keep their role check.
+    const machine = machineAuthorized(req, Deno.env.get("CRON_SECRET") ?? "", SERVICE_ROLE);
+    let userId: string | null = null;
+    if (!machine) {
+      if (!authHeader.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
+      const userClient = createClient(SUPABASE_URL, ANON, {
+        global: { headers: { Authorization: authHeader } }, auth: { persistSession: false },
+      });
+      const token = authHeader.replace("Bearer ", "");
+      const { data: claims } = await userClient.auth.getClaims(token);
+      if (!claims?.claims) return json({ error: "Unauthorized" }, 401);
+      userId = claims.claims.sub as string;
 
-    const { data: roleRows } = await admin
-      .from("user_roles").select("roles!inner(name)").eq("user_id", userId);
-    const names = (roleRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-    if (!names.some((n: string) => ALLOWED.has(n))) return json({ error: "Forbidden" }, 403);
+      const { data: roleRows } = await admin
+        .from("user_roles").select("roles!inner(name)").eq("user_id", userId);
+      const names = (roleRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
+      if (!names.some((n: string) => ALLOWED.has(n))) return json({ error: "Forbidden" }, 403);
+    }
 
     const body = await req.json().catch(() => ({}));
     const customer_ids: string[] = Array.isArray(body?.customer_ids) ? body.customer_ids : (body?.customer_id ? [body.customer_id] : []);
@@ -110,7 +118,29 @@ Deno.serve(async (req) => {
       } else {
         recipient = cust.phone;
         if (!recipient) { err = "Kunde hat keine Telefonnummer"; }
-        else {
+        else if (machine) {
+          // Automatic job: only the customer's stored number, sent once via the protected SMS account.
+          const to = toE164(recipient);
+          if (!to) { err = "Keine gültige Mobilnummer"; }
+          else {
+            try {
+              const cfg = await loadTwilioConfig(admin, {
+                sid: Deno.env.get("TWILIO_ACCOUNT_SID") ?? "", token: Deno.env.get("TWILIO_AUTH_TOKEN") ?? "",
+                from: Deno.env.get("TWILIO_SMS_FROM_NUMBER") ?? "",
+              });
+              if (!cfg.sid || !cfg.token || !cfg.from) throw new Error("SMS-Zugangsdaten unvollständig");
+              const resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${cfg.sid}/Messages.json`, {
+                method: "POST",
+                headers: { Authorization: `Basic ${btoa(`${cfg.sid}:${cfg.token}`)}`, "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams({ To: to, From: cfg.from, Body: bodyText.slice(0, 1500) }),
+              });
+              const info: any = await resp.json().catch(() => ({}));
+              ok = resp.ok;
+              providerId = info?.sid ?? null;
+              if (!ok) err = info?.message ?? `HTTP ${resp.status}`;
+            } catch (e: any) { err = e?.message ?? "sms failed"; }
+          }
+        } else {
           try {
             const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-customer-sms`, {
               method: "POST",

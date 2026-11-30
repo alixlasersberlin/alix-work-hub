@@ -2,6 +2,7 @@
 // gemäß sig_reminder_rules (offsets_hours seit sent_at) und markiert abgelaufene Anfragen.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireJobAccess } from '../_shared/job-auth.ts';
+import { escapeHtml, sendSystemMail } from '../_shared/system-mail.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -14,7 +15,6 @@ Deno.serve(async (req) => {
   { const denied = await requireJobAccess(req, corsHeaders, []); if (denied) return denied; }
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
   const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-  const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 
   const now = Date.now();
   let expired = 0, reminders = 0;
@@ -62,25 +62,16 @@ Deno.serve(async (req) => {
     for (const s of openSigners || []) {
       if (!s.email) continue;
       const signUrl = `https://alixwork.de/sign-doc/${r.token}`;
-      try {
-        await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
-          body: JSON.stringify({
-            templateName: 'sig-reminder',
-            recipientEmail: s.email,
-            idempotencyKey: `sig-reminder-${r.id}-${s.id}-${off}`,
-            templateData: {
-              offer_number: (r as any).sig_documents?.title,
-              customer_name: s.name,
-              sign_url: signUrl,
-              expires_at: new Date(r.expires_at).toLocaleDateString('de-DE'),
-              offset_hours: off,
-            },
-          }),
-        });
-        reminders++;
-      } catch (e) { console.error('reminder mail error', e); }
+      // Cron has no staff session and no 'sig-reminder' template exists; use the shared system sender once.
+      const title = escapeHtml((r as any).sig_documents?.title || 'Ihr Dokument');
+      const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">
+        <p>Guten Tag${s.name ? ` ${escapeHtml(s.name)}` : ''},</p>
+        <p>wir möchten Sie freundlich daran erinnern, dass <strong>${title}</strong> noch auf Ihre Unterschrift wartet.</p>
+        <p>Die Unterschrift ist bis zum <strong>${new Date(r.expires_at).toLocaleDateString('de-DE')}</strong> möglich.</p>
+        <p style="margin:24px 0"><a href="${signUrl}" style="background:#000;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:600">Jetzt unterschreiben</a></p>
+        <p style="font-size:12px;color:#666"><a href="${signUrl}">${signUrl}</a></p>
+        <p>Ihr Alix Lasers Team</p></div>`;
+      if (await sendSystemMail({ to: s.email, subject: `Erinnerung: ${(r as any).sig_documents?.title || 'Dokument'} wartet auf Ihre Unterschrift`, html, from: 'Alix Lasers <noreply@alixwork.de>' })) reminders++;
     }
     await admin.from('sig_audit_log').insert({
       document_id: r.document_id, request_id: r.id, event: 'reminder_sent',

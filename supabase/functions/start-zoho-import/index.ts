@@ -1,3 +1,4 @@
+import { machineAuthorized } from "../_shared/job-auth.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -302,7 +303,8 @@ Deno.serve(async (req: Request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const isScheduledCall = authHeader === `Bearer ${serviceRoleKey}`;
+    // Schedules send the vault CRON_SECRET; older callers send the service key.
+    const isScheduledCall = machineAuthorized(req, Deno.env.get("CRON_SECRET") ?? "", serviceRoleKey);
     let userId: string | null = null;
 
     if (isScheduledCall) {

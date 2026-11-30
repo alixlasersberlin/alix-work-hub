@@ -1,3 +1,4 @@
+import { machineAuthorized } from "../_shared/job-auth.ts";
 // Sync Zoho Books "Estimates" (Angebote) into public.offers
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -112,7 +113,8 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
 
-    if (authHeader !== `Bearer ${serviceKey}`) {
+    // Schedules send the vault CRON_SECRET; older callers send the service key.
+    if (!machineAuthorized(req, Deno.env.get("CRON_SECRET") ?? "", serviceKey)) {
       const userClient = createClient(supabaseUrl, anonKey, {
         global: { headers: { Authorization: authHeader } },
         auth: { autoRefreshToken: false, persistSession: false },

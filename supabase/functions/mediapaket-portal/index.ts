@@ -12,6 +12,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { sendSystemMail } from '../_shared/system-mail.ts';
 import { customerSectionPatch, mediaPackagePrefix, packageFilePathAllowed, safeUploadCategory, statusNoticeAllowed } from '../_shared/mediapaket-input.ts';
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '');
@@ -101,18 +102,9 @@ async function notifyStaff(opts: {
         <p style="font-size:12px;color:#666"><a href="${orderLink}">${orderLink}</a></p>
       </div>`;
     const to = Array.from(recipients);
-    const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-mail`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${SERVICE_ROLE}`,
-        apikey: SERVICE_ROLE,
-      },
-      body: JSON.stringify({ to, subject: opts.subject, html, from: 'vertrieb@alixwork.de' }),
-    });
-    if (!resp.ok) {
-      const t = await resp.text();
-      console.error('notifyStaff: send-mail failed', resp.status, t);
+    // Customer portal calls carry no staff session; send through the shared system sender.
+    if (!(await sendSystemMail({ to, subject: opts.subject, html }))) {
+      console.error('notifyStaff: system mail failed');
       return { ok: false };
     }
     await admin.from('media_package_history').insert({
@@ -835,16 +827,11 @@ Deno.serve(async (req) => {
       });
       // Staff-Benachrichtigung
       const staffInbox = Deno.env.get('MEDIAPAKET_STAFF_INBOX') || 'vertrieb@alixwork.de';
-      await fetch(`${SUPABASE_URL}/functions/v1/send-mail`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_ROLE}`, apikey: SERVICE_ROLE },
-        body: JSON.stringify({
-          to: staffInbox,
-          subject: '🛑 DSGVO-Löschanfrage: Mediapaket',
-          html: `<p>Ein Kunde hat die Löschung seiner Mediapaket-Daten beantragt.</p><p><strong>Mediapaket:</strong> ${mpId}</p><p><strong>Grund:</strong> ${String(reason).replace(/</g, '&lt;') || '—'}</p><p>Bitte im Admin-Bereich bearbeiten.</p>`,
-          from: "Alix Lasers ® <noreply@alixwork.de>",
-          bcc: ["service@alix-lasers.com"],
-        }),
+      await sendSystemMail({
+        to: staffInbox,
+        subject: '🛑 DSGVO-Löschanfrage: Mediapaket',
+        html: `<p>Ein Kunde hat die Löschung seiner Mediapaket-Daten beantragt.</p><p><strong>Mediapaket:</strong> ${mpId}</p><p><strong>Grund:</strong> ${String(reason).replace(/</g, '&lt;') || '—'}</p><p>Bitte im Admin-Bereich bearbeiten.</p>`,
+        from: 'Alix Lasers ® <noreply@alixwork.de>',
       });
       return json({ ok: true });
     }
