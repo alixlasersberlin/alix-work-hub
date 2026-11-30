@@ -8,9 +8,11 @@ import { ArrowRight, LifeBuoy, RotateCcw, Search, ShieldCheck } from 'lucide-rea
 import { BookingLayout } from '@/components/esc/public/BookingLayout';
 import { CheckSequence } from '@/components/portal/check/CheckSequence';
 import { DeliveryResult, type CheckResult } from '@/components/portal/check/DeliveryResult';
+import { PortalCodeStep } from '@/components/portal/PortalCodeStep';
+import { portalErrorText, portalLookup, type PortalLookupResult } from '@/lib/portal/portalLookup';
 import '@/styles/delivery-check.css';
 
-type Mode = 'form' | 'sequence' | 'result' | 'notfound';
+type Mode = 'form' | 'code' | 'sequence' | 'result' | 'notfound';
 
 export default function CheckDelivery() {
   const navigate = useNavigate();
@@ -20,10 +22,21 @@ export default function CheckDelivery() {
   const [mode, setMode] = useState<Mode>('form');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
-  const lookupRef = useRef<Promise<CheckResult | null> | null>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [emailHint, setEmailHint] = useState('');
+  const [loading, setLoading] = useState(false);
+  const lookupRef = useRef<Promise<PortalLookupResult> | null>(null);
+  const creds = { order_number: orderNumber, zip, email };
 
-  const projectId = import.meta.env.VITE_SUPABASE_PROJECT_ID;
-  const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  async function requestCode() {
+    setError(null);
+    setLoading(true);
+    const r = await portalLookup(creds);
+    setLoading(false);
+    if (r.kind === 'code') { setChallenge(r.challenge); setEmailHint(r.emailHint); setMode('code'); return; }
+    if (r.kind === 'error' && r.reason === 'not_found') { setMode('notfound'); return; }
+    setError(portalErrorText(r.kind === 'error' ? r.reason : 'not_found'));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,40 +45,33 @@ export default function CheckDelivery() {
       setError('Bitte füllen Sie alle Felder aus.');
       return;
     }
+    await requestCode();
+  }
+
+  function handleCode(code: string) {
+    if (!challenge) return;
+    setError(null);
     setMode('sequence');
-    lookupRef.current = (async (): Promise<CheckResult | null> => {
-      try {
-        const res = await fetch(`https://${projectId}.supabase.co/functions/v1/customer-portal-lookup`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: anonKey,
-            Authorization: `Bearer ${anonKey}`,
-          },
-          body: JSON.stringify({ order_number: orderNumber.trim(), zip: zip.trim(), email: email.trim() }),
-        });
-        const data = await res.json();
-        return data?.ok ? (data as CheckResult) : null;
-      } catch {
-        return null;
-      }
-    })();
+    lookupRef.current = portalLookup(creds, { code, challenge });
   }
 
   // Animation endet erst, wenn die Abfrage abgeschlossen ist – späte Antworten
   // dürfen nicht verworfen werden ("nicht gefunden" trotz gültigem Auftrag).
   const finishSequence = useCallback(async () => {
-    const data = await (lookupRef.current ?? Promise.resolve(null));
-    if (data) {
-      setResult(data);
+    const r = await (lookupRef.current ?? Promise.resolve<PortalLookupResult>({ kind: 'error', reason: 'network' }));
+    if (r.kind === 'ok') {
+      setResult(r.data as CheckResult);
       setMode('result');
     } else {
-      setMode('notfound');
+      setError(portalErrorText(r.kind === 'error' ? r.reason : 'not_found'));
+      setMode('code');
     }
   }, []);
 
   function reset() {
     setResult(null);
+    setChallenge(null);
+    setError(null);
     lookupRef.current = null;
     setMode('form');
   }
@@ -126,6 +132,7 @@ export default function CheckDelivery() {
 
                 <Button
                   type="submit"
+                  disabled={loading}
                   className="w-full h-14 text-base tracking-wide transition-transform duration-200 hover:scale-[1.015] active:scale-[0.99]"
                 >
                   <Search className="w-4 h-4 mr-2" /> LIEFERSTATUS PRÜFEN
@@ -139,6 +146,21 @@ export default function CheckDelivery() {
             <p>Ihre Angaben werden ausschließlich zur Statusabfrage verwendet.</p>
           </div>
         </div>
+      )}
+
+      {mode === 'code' && (
+        <Card className="border-primary/20 dc-reveal">
+          <CardContent className="p-6 sm:p-8">
+            <PortalCodeStep
+              emailHint={emailHint}
+              loading={loading}
+              error={error}
+              onSubmit={handleCode}
+              onResend={requestCode}
+              onBack={reset}
+            />
+          </CardContent>
+        </Card>
       )}
 
       {mode === 'result' && result && (

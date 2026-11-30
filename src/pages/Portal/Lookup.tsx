@@ -7,6 +7,8 @@ import { ArrowLeft, Loader2, Search, ShieldCheck } from 'lucide-react';
 import { BookingLayout } from '@/components/esc/public/BookingLayout';
 import { Card, CardContent } from '@/components/ui/card';
 import { CheckSequence } from '@/components/portal/check/CheckSequence';
+import { PortalCodeStep } from '@/components/portal/PortalCodeStep';
+import { portalErrorText, portalLookup, type PortalLookupResult } from '@/lib/portal/portalLookup';
 import '@/styles/delivery-check.css';
 
 export default function PortalLookup() {
@@ -17,10 +19,19 @@ export default function PortalLookup() {
   const [loading, setLoading] = useState(false);
   const [sequence, setSequence] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lookupRef = useRef<Promise<any | null> | null>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [emailHint, setEmailHint] = useState('');
+  const lookupRef = useRef<Promise<PortalLookupResult> | null>(null);
+  const creds = { order_number: orderNumber, zip, email };
 
-  const projectId = import.meta.env.VITE_SUPABASE_PROJECT_ID;
-  const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  async function requestCode() {
+    setError(null);
+    setLoading(true);
+    const r = await portalLookup(creds);
+    setLoading(false);
+    if (r.kind === 'code') { setChallenge(r.challenge); setEmailHint(r.emailHint); return; }
+    setError(portalErrorText(r.kind === 'error' ? r.reason : 'not_found'));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -29,43 +40,27 @@ export default function PortalLookup() {
       setError('Bitte füllen Sie alle Felder aus.');
       return;
     }
+    await requestCode();
+  }
+
+  function handleCode(code: string) {
+    if (!challenge) return;
+    setError(null);
     setLoading(true);
     setSequence(true);
-    lookupRef.current = (async () => {
-      try {
-        const res = await fetch(
-          `https://${projectId}.supabase.co/functions/v1/customer-portal-lookup`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              apikey: anonKey,
-              Authorization: `Bearer ${anonKey}`,
-            },
-            body: JSON.stringify({ order_number: orderNumber, zip, email }),
-          },
-        );
-        const data = await res.json();
-        return data?.ok ? data : null;
-      } catch {
-        return 'error';
-      }
-    })();
+    lookupRef.current = portalLookup(creds, { code, challenge });
   }
 
   // Ladeanimation wie unter /portal/check – Ergebnis erst nach Abschluss zeigen.
   const finishSequence = useCallback(async () => {
-    const data = await (lookupRef.current ?? Promise.resolve(null));
+    const r = await (lookupRef.current ?? Promise.resolve<PortalLookupResult>({ kind: 'error', reason: 'network' }));
     setSequence(false);
     setLoading(false);
-    if (data === 'error') {
-      setError('Verbindung fehlgeschlagen. Bitte versuchen Sie es erneut.');
+    if (r.kind !== 'ok') {
+      setError(portalErrorText(r.kind === 'error' ? r.reason : 'not_found'));
       return;
     }
-    if (!data) {
-      setError('Die eingegebenen Daten konnten keiner Bestellung zugeordnet werden. Bitte prüfen Sie Ihre Angaben oder kontaktieren Sie unseren Support.');
-      return;
-    }
+    const data = r.data;
     sessionStorage.setItem('alix_portal_status', JSON.stringify(data));
     sessionStorage.setItem('alix_portal_creds', JSON.stringify({ order_number: orderNumber, zip, email, portal_token: data.portal_token }));
     navigate('/portal/status');
@@ -92,6 +87,16 @@ export default function PortalLookup() {
 
       <Card className="dc-reveal dc-d2">
         <CardContent className="p-6">
+          {challenge ? (
+            <PortalCodeStep
+              emailHint={emailHint}
+              loading={loading}
+              error={error}
+              onSubmit={handleCode}
+              onResend={requestCode}
+              onBack={() => { setChallenge(null); setError(null); }}
+            />
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <Label htmlFor="order">Auftragsnummer</Label>
@@ -116,6 +121,7 @@ export default function PortalLookup() {
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Search className="w-4 h-4 mr-2" /> Status abfragen</>}
             </Button>
           </form>
+          )}
         </CardContent>
       </Card>
 
