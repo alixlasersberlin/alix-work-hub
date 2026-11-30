@@ -9,7 +9,7 @@ it('WEB Freigabe betrifft nur den einzelnen Artikel und ausgewählte Webseiten; 
     ['de', 'us', 'usa'], [{ product_id: 'article-a', site_code: 'de', remote_product_id: 'de-a', verified_at: '2026-11-21' }], { updateProduct: async id => { writes.push(id); }, updateChannel: async (_id, code) => { writes.push(code); }, pushGlobal: async () => {} },
     (_count, result) => results.push(result));
   expect(writes).toEqual(['article-a', 'de']);
-  expect(results.map(r => [r.productId, r.site, r.state])).toEqual([['article-a', 'de', 'accepted']]);
+  expect(results.map(r => [r.productId, r.site, r.state])).toEqual([['article-a', 'de', 'available']]);
 });
 
 it('ohne ausgewählte Webseite erfolgt keine Freigabe', async () => {

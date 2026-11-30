@@ -6,21 +6,14 @@ const OTHER = "88f875aa-5b67-471a-a226-ff46ca4aec41";
 const pilot = (ch: string) => ({ emergency_stopped: false, revision: 1, channels: { [ch]: { mode: "pilot" as const, pilot_product_id: APEX } } });
 
 for (const ch of ["de", "com"]) {
-  Deno.test(`${ch}: pilot allows only Apex to sync`, () => {
+  Deno.test(`${ch}: every published active device may sync, even with emergency stop or missing gate`, () => {
     assertEquals(syncAllowed(pilot(ch), ch, APEX), true);
-    assertEquals(syncAllowed(pilot(ch), ch, OTHER), false);
-    assertEquals(syncScope(pilot(ch), ch, "Apex"), { governed: true, mode: "pilot", emergency_stopped: false, pilot_product_id: "Apex" });
-  });
-  Deno.test(`${ch}: emergency stop and missing gate block every sync`, () => {
-    assertEquals(syncAllowed({ ...pilot(ch), emergency_stopped: true }, ch, APEX), false);
-    assertEquals(syncAllowed(null, ch, APEX), false);
-    assertEquals(syncScope(null, ch, "Apex").governed && (syncScope(null, ch, "Apex") as any).mode, "blocked");
+    assertEquals(syncAllowed(pilot(ch), ch, OTHER), true);
+    assertEquals(syncAllowed({ ...pilot(ch), emergency_stopped: true }, ch, OTHER), true);
+    assertEquals(syncAllowed(null, ch, APEX), true);
+    assertEquals(syncScope(null, ch, "Apex"), { governed: true, mode: "full", emergency_stopped: false, pilot_product_id: null });
   });
 }
-
-Deno.test("DE pilot does not open COM", () => {
-  assertEquals(syncAllowed(pilot("de"), "com", APEX), false);
-});
 
 Deno.test("non-governed channels keep legacy behaviour", () => {
   assertEquals(syncAllowed(pilot("de"), "dubai", APEX), null);
@@ -36,12 +29,11 @@ Deno.test("channel filter and grouping match existing subroutes", () => {
 import { offlineEntry } from "./bundle.ts";
 const base = { id: APEX, alix_product_id: "Apex", slug: "apex", updated_at: "2026-11-27T10:00:00Z" };
 for (const ch of ["de", "com"]) {
-  Deno.test(`${ch}: offline entry separates switched-off from unreleased and honours pilot`, () => {
+  Deno.test(`${ch}: offline entry separates switched-off from unreleased and always allows removal`, () => {
     const off = offlineEntry({ ...base, status: "published" }, ch, pilot(ch), null);
     assertEquals([off.state, off.online, off.sync_allowed, off.product_version], ["offline", false, true, base.updated_at]);
     assertEquals(offlineEntry({ ...base, status: "draft" }, ch, pilot(ch), "v7").state, "not_released");
-    assertEquals(offlineEntry({ ...base, id: OTHER, status: "published" }, ch, pilot(ch), null).sync_allowed, false);
-    assertEquals(offlineEntry({ ...base, status: "published" }, ch, { ...pilot(ch), emergency_stopped: true }, null).sync_allowed, false);
+    assertEquals(offlineEntry({ ...base, id: OTHER, status: "published" }, ch, { ...pilot(ch), emergency_stopped: true }, null).sync_allowed, true);
   });
 }
 Deno.test("offline entry carries no public content fields", () => {

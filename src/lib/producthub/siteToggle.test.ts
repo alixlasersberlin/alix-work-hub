@@ -18,19 +18,20 @@ it('AE deaktivieren uses only its product-write shutdown hook, not a duplicate w
   expect(p.updateProduct).toHaveBeenCalledExactlyOnceWith('article-a', { active_dubai: false });
   expect(p.updateChannel).toHaveBeenCalledExactlyOnceWith('article-a', 'dubai', { has_pending_changes: true });
 });
-it('DE aktivieren nutzt ausschließlich die vorhandene einzelne DE-Freigabe', async () => {
+it('DE aktivieren schaltet nur lokal frei; DE holt das Gerät selbst ab, ohne Versand', async () => {
   const p = ports();
-  await toggleProductSite(product, { code: 'de', name: 'DE', is_active: true }, true, undefined,
-    [{ product_id: 'article-a', site_code: 'de', remote_product_id: 'de-a', verified_at: '2026-11-21' }], p);
+  await toggleProductSite(product, { code: 'de', name: 'DE', is_active: true }, true, undefined, [], p);
   expect(p.updateProduct).toHaveBeenCalledExactlyOnceWith('article-a', { status: 'published', active_de: true });
-  expect(p.pushGlobal).toHaveBeenCalledExactlyOnceWith('article-a', 'de');
+  expect(p.pushGlobal).not.toHaveBeenCalled();
 });
-it('bestätigte Abschaltung kann nicht durch den Schnellklick reaktiviert werden', async () => {
+it('Beauty-Abschaltung bleibt gesperrt, alte COM-Versandsperre nicht', async () => {
   const p = ports();
-  await expect(toggleProductSite(product, { code: 'com', name: 'COM', is_active: true }, true,
-    { remote_snapshot: { global_offline: { status: 'OFFLINE' } } }, [], p)).rejects.toThrow('Reaktivierungsvertrag');
+  await expect(toggleProductSite(product, { code: 'beautyco', name: 'Beauty', is_active: true }, true,
+    { remote_snapshot: { beauty_offline: { state: 'OFFLINE' } } }, [], p)).rejects.toThrow('Reaktivierungsvertrag');
   expect(p.updateProduct).not.toHaveBeenCalled();
   expect(p.updateChannel).not.toHaveBeenCalled();
+  await toggleProductSite(product, { code: 'com', name: 'COM', is_active: true }, true, { remote_snapshot: { global_offline: { status: 'OFFLINE' } } }, [], p);
+  expect(p.updateProduct).toHaveBeenCalledExactlyOnceWith('article-a', { status: 'published', active_com: true });
 });
 it('US bleibt bei Aktivierung und Deaktivierung unverändert', async () => {
   const p = ports();
@@ -39,9 +40,4 @@ it('US bleibt bei Aktivierung und Deaktivierung unverändert', async () => {
   }
   expect(p.updateProduct).not.toHaveBeenCalled();
   expect(p.updateChannel).not.toHaveBeenCalled();
-});
-it('fehlende DE-Zuordnung lässt das Gerät unverändert', async () => {
-  const p = ports();
-  await expect(toggleProductSite(product, { code: 'de', name: 'DE', is_active: true }, true, undefined, [], p)).rejects.toThrow('Gerätezuordnung');
-  expect(p.updateProduct).not.toHaveBeenCalled();
 });

@@ -3,6 +3,7 @@ import type { PhProduct } from './config';
 import { toast } from 'sonner';
 import { deactivatedGlobalChannels, isChannelDeactivation } from './deactivation';
 import { cardCheckLabel, isComCardCheck } from './comCardCheck';
+import { globalPullOfflineNote, isGlobalPullOnly } from './globalPullOnly';
 
 const db = supabase as any;
 
@@ -10,6 +11,11 @@ export async function phSendDeactivation(productId: string, channel: string) {
   if (channel !== 'com' && channel !== 'de' && channel !== 'beautyco' && channel !== 'dubai') {
     const result = { offline: false, note: 'In AlixWork deaktiviert – für diese Webseite fehlt der bestätigte Abschaltanschluss.' };
     toast.warning(result.note);
+    return result;
+  }
+  if (isGlobalPullOnly(channel)) {
+    const result = { offline: false, note: globalPullOfflineNote(channel) };
+    toast.info(result.note);
     return result;
   }
   try {

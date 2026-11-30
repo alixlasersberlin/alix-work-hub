@@ -37,6 +37,7 @@ import { isSiteSelected, siteSelectionPatch } from '@/lib/producthub/siteSelecti
 import { pushGlobalProduct } from '@/lib/producthub/globalRelease';
 import { autoSyncTargets } from '@/lib/producthub/autoSync';
 import { AE_PULL_ONLY_NOTE, loadAePullOnly } from '@/lib/producthub/aePullOnly';
+import { globalPullNote, isGlobalPullOnly } from '@/lib/producthub/globalPullOnly';
 import { DeIdentityField } from '@/components/producthub/DeIdentityField';
 
 import { catalogsForProduct } from '@/lib/producthub/catalog';
@@ -386,6 +387,7 @@ export default function ProductHubEditor() {
         const pushed: string[] = [];
         for (const code of targets) {
           try {
+            if (isGlobalPullOnly(code)) { toast.info(`${code.toUpperCase()}: ${globalPullNote(code)}`); continue; }
             if (code === 'dubai' && await loadAePullOnly(id)) { toast.info(`AE: ${AE_PULL_ONLY_NOTE}`); continue; }
             await pushGlobalProduct(id, code); pushed.push(code);
           } catch (e: any) { failed.push(`${code.toUpperCase()}: ${e?.message || 'Fehler'}`); }
@@ -450,7 +452,10 @@ export default function ProductHubEditor() {
                     await phUpsertChannel(id, ch.code, {
                       hold: false, status: 'published', publish_state: 'published', has_pending_changes: true,
                     });
-                    if (ch.code === 'dubai' && await loadAePullOnly(id)) {
+                    if (isGlobalPullOnly(ch.code)) {
+                      await phUpsertChannel(id, ch.code, { has_pending_changes: false });
+                      results.push({ label: ch.label, ok: true, note: `Freigegeben – ${globalPullNote(ch.code)}` });
+                    } else if (ch.code === 'dubai' && await loadAePullOnly(id)) {
                       results.push({ label: ch.label, ok: true, note: `Freigegeben – ${AE_PULL_ONLY_NOTE}` });
                     } else if (ch.code === 'com' || ch.code === 'de' || ch.code === 'beautyco' || ch.code === 'dubai') {
                       await pushGlobalProduct(id, ch.code);
@@ -871,7 +876,10 @@ export default function ProductHubEditor() {
                           try {
                             if (!await save()) return;
                             await phUpsertChannel(id, ch.code, { hold: false, status: 'published', publish_state: 'published', has_pending_changes: true });
-                            if (ch.code === 'dubai' && await loadAePullOnly(id)) {
+                            if (isGlobalPullOnly(ch.code)) {
+                              await phUpsertChannel(id, ch.code, { has_pending_changes: false });
+                              toast.success(`Für ${ch.short} freigegeben – ${globalPullNote(ch.code)}`);
+                            } else if (ch.code === 'dubai' && await loadAePullOnly(id)) {
                               toast.success(`Für ${ch.short} freigegeben – ${AE_PULL_ONLY_NOTE}`);
                             } else if (ch.code === 'com' || ch.code === 'de' || ch.code === 'beautyco' || ch.code === 'dubai') {
                               await pushGlobalProduct(id, ch.code);

@@ -1,5 +1,6 @@
 import { PH_ACTIVE_FIELD } from './config';
 import { releaseSingleProduct } from './webRelease';
+import { isGlobalPullOnly } from './globalPullOnly';
 import type { BulkMapping, BulkProduct, BulkPublishPorts, BulkResult, BulkSite } from './bulkPublish';
 
 export async function toggleProductSite(product: BulkProduct, site: BulkSite, active: boolean,
@@ -7,7 +8,8 @@ export async function toggleProductSite(product: BulkProduct, site: BulkSite, ac
   if (['us', 'usa'].includes(site.code)) throw new Error('US bleibt von Änderungen ausgenommen');
   if (active) {
     const snapshot = channel?.remote_snapshot;
-    if (snapshot?.global_offline || snapshot?.global_offline_pending || snapshot?.global_pending || snapshot?.beauty_offline || snapshot?.beauty_offline_pending || snapshot?.beauty_pending || snapshot?.ae_pending) {
+    const globalLock = !isGlobalPullOnly(site.code) && (snapshot?.global_offline || snapshot?.global_offline_pending || snapshot?.global_pending);
+    if (globalLock || snapshot?.beauty_offline || snapshot?.beauty_offline_pending || snapshot?.beauty_pending || snapshot?.ae_pending) {
       throw new Error('Abschaltsperre oder unklarer Versand: erneute Aktivierung benötigt einen bestätigten Reaktivierungsvertrag');
     }
     const results: BulkResult[] = [];
