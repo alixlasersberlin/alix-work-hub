@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS er_read ON public.escalation_rules;
