@@ -2,7 +2,6 @@ import { supabase } from '@/integrations/supabase/client';
 import type { PhProduct } from './config';
 import { toast } from 'sonner';
 import { deactivatedGlobalChannels, isChannelDeactivation } from './deactivation';
-import { cardCheckLabel, isComCardCheck } from './comCardCheck';
 import { globalPullOfflineNote, isGlobalPullOnly } from './globalPullOnly';
 
 const db = supabase as any;
@@ -24,12 +23,6 @@ export async function phSendDeactivation(productId: string, channel: string) {
       let message = error.message;
       try { const body = await error.context?.json(); message = body?.error || message; } catch { /* preserve original error */ }
       throw new Error(message);
-    }
-    if ((channel === 'com' || channel === 'de') && isComCardCheck(data?.card_check)) {
-      window.dispatchEvent(new Event(`ph-${channel}-card-check`));
-      if (data.card_check.state === 'removed') toast.success(`${channel.toUpperCase()}: ${cardCheckLabel(data.card_check)}`);
-      else toast.warning(`${channel.toUpperCase()}: ${data.card_check.message}`);
-      if (data.card_check.recorded === false) toast.warning(`${channel.toUpperCase()}-Prüfergebnis konnte nicht gespeichert werden.`);
     }
     if (!data?.ok || data.offline !== true || (channel === 'beautyco' ? data.state !== 'OFFLINE' : data.status !== 'OFFLINE')) throw new Error(data?.error || 'OFFLINE-Nachweis fehlt');
     toast.success(`${channel.toUpperCase()}: Abschaltung auf der Webseite bestätigt`);
