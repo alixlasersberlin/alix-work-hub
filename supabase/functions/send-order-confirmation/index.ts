@@ -11,6 +11,7 @@ import { requireCallerAccess } from '../_shared/caller-access.ts'
 import { OrderConfirmationBody, ORDER_CONFIRMATION_ROLES, sameMailRecipient } from '../_shared/security-v42-mail.ts'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { maskEmail } from '../_shared/security-core.ts';
+import { callerSourceAllowed } from '../_shared/caller-source-access.ts';
 
 const SITE_NAME = 'Alix Lasers I Datacenter'
 const SENDER_DOMAIN = 'alixwork.de'
@@ -74,7 +75,7 @@ Deno.serve(async (req) => {
     if (!r) return new Response(JSON.stringify({ error: 'Sign request not found' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     const { data: signatureCustomer } = await userClient.from('customers').select('id, source_system').eq('id', r.customer_id).maybeSingle()
     const source = signatureCustomer?.source_system
-    if (!source || !access.tenants.some((tenant: { zoho_source_system: string | null }) => tenant.zoho_source_system === source)) return new Response('Forbidden', { status: 403, headers: corsHeaders })
+    if (!source || !await callerSourceAllowed(userClient, access.tenants, source)) return new Response('Forbidden', { status: 403, headers: corsHeaders })
 
     customer_name = r.customer_name || undefined
     customer_email_fallback = r.customer_email || sig.signer_email || undefined
@@ -106,7 +107,7 @@ Deno.serve(async (req) => {
       .select('id, customer_id, order_number, internal_number, total_amount, currency, billing_address, salesperson_name, vat_display_mode, source_system')
       .eq('id', orderId).maybeSingle()
     if (!ord) return new Response(JSON.stringify({ error: 'Order not found' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-    if (!ord.source_system || !access.tenants.some((tenant: { zoho_source_system: string | null }) => tenant.zoho_source_system === ord.source_system)) return new Response('Forbidden', { status: 403, headers: corsHeaders })
+    if (!ord.source_system || !await callerSourceAllowed(userClient, access.tenants, ord.source_system)) return new Response('Forbidden', { status: 403, headers: corsHeaders })
     salespersonName = (ord as any).salesperson_name || undefined
     const m = (ord as any).vat_display_mode
     if (m === 'netto' || m === 'brutto') vatMode = m
