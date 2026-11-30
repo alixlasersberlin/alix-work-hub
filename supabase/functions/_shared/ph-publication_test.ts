@@ -39,3 +39,10 @@ Deno.test("web image path only for own product images in product-hub-docs", () =
   a(wip("https://x.supabase.co/storage/v1/object/sign/product-hub-docs/docs/P1/a.pdf?token=t", "P1") === null);
   a(wip("https://x.supabase.co/storage/v1/object/sign/production-orders/images/P1/a.jpg?token=t", "P1") === null);
 });
+
+Deno.test("own signed editor image counts as web image; foreign signed image does not", () => {
+  const base = { id: "P1", status: "published", name: "N", slug: "n", alix_product_id: "h", active_de: true };
+  const own = "https://x.supabase.co/storage/v1/object/sign/product-hub-docs/images/P1/1-a.png?token=t";
+  assertEquals(decidePublication({ ...base, hero_image_url: own }, "de").desired, "ONLINE");
+  assertEquals(decidePublication({ ...base, hero_image_url: own.replace("/P1/", "/P2/") }, "de").reasons, ["missing_public_image"]);
+});

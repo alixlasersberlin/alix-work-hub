@@ -11,12 +11,20 @@ const placeholder = /(lorem ipsum|placeholder|platzhalter|dummy|testdaten|\btbd\
 const price = /(?:[€$£]\s*\d|\d[\d.,\s]*\s*(?:€|\$|£|EUR\b|USD\b|AED\b|GBP\b)|(?:rabatt|discount|descuento|скидк)[^.!\n]{0,40}\d\s*%)/i;
 const valueSchema = z.union([z.string().trim().min(1).max(20000), z.array(z.string().trim().min(1).max(2000)).min(1).max(50)]);
 
+/** Long-lived signed product images uploaded in the Product Hub editor (own project, images folder, token only). */
+function signedHubImage(url: URL): boolean {
+  return url.protocol === 'https:' && !url.username && !url.password && url.hostname === 'xmrmkgfgpoundfwhnxfs.supabase.co'
+    && /^\/storage\/v1\/object\/sign\/product-hub-docs\/images\/[0-9a-f-]{36}\/[^/]+$/i.test(url.pathname)
+    && [...url.searchParams.keys()].join(',') === 'token' && !!url.searchParams.get('token');
+}
+
 export function mediaAllowed(value: string): boolean {
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password && !url.search && (
       (['xmrmkgfgpoundfwhnxfs.supabase.co', 'dxbrovbbwrtdsimdnrpy.supabase.co'].includes(url.hostname) && url.pathname.startsWith('/storage/v1/object/public/')) ||
-      (url.hostname === 'framerusercontent.com' && url.pathname.startsWith('/images/')));
+      (url.hostname === 'framerusercontent.com' && url.pathname.startsWith('/images/')))
+      || signedHubImage(url);
   } catch { return false; }
 }
 

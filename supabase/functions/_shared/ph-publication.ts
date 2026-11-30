@@ -63,7 +63,9 @@ export function decidePublication(p: ProductInput, rawChannel: string, ch: Chann
   if (!p.alix_product_id) reasons.push("missing_product_id");
   if (!p.name?.trim()) reasons.push("missing_name");
   if (!p.slug?.trim()) reasons.push("missing_slug");
-  if (switchOn && !isPublicImage(p.hero_image_url)) reasons.push("missing_public_image");
+  // Own editor uploads (signed product-hub-docs/images/{id}/…) count as the product's web image.
+  const ownImage = typeof p.id === "string" && webImagePath(p.hero_image_url, p.id) !== null;
+  if (switchOn && !isPublicImage(p.hero_image_url) && !ownImage) reasons.push("missing_public_image");
   return { channel, desired: reasons.length ? "OFFLINE" : "ONLINE", reasons };
 }
 

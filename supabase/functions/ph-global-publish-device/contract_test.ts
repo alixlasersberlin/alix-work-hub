@@ -37,3 +37,12 @@ Deno.test('signature binds exact timestamp and body and fixed endpoints', async 
   assertEquals(endpoints.com, 'https://www.alix-lasers.com/api/public/product-hub/direct-release');
   assertEquals(await versionFor({ a: 1 }) === await versionFor({ a: 2 }), false);
 });
+Deno.test('accepts signed Product Hub editor images, rejects other signed paths', () => {
+  const signed = 'https://xmrmkgfgpoundfwhnxfs.supabase.co/storage/v1/object/sign/product-hub-docs/images/b42e3acd-7ccc-4f88-a2aa-101194328e1c/1-novastar.png?token=abc';
+  assertEquals(mediaAllowed(signed), true);
+  assertEquals(buildContent({ ...product, hero_image_url: signed }, null, 'de', [{ url: signed }]).main_image, signed);
+  assertEquals(mediaAllowed(signed.replace('/images/', '/docs/')), false);
+  assertEquals(mediaAllowed(signed.replace('xmrmkgfgpoundfwhnxfs', 'evil')), false);
+  assertEquals(mediaAllowed(signed + '&download=1'), false);
+  assertEquals(mediaAllowed(signed.replace('?token=abc', '')), false);
+});
