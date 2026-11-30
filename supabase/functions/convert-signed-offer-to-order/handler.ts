@@ -1,6 +1,8 @@
 import { createOrderOnce, OrderIdentityConflict } from './order-identity.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { machineAuthorized } from '../_shared/job-auth.ts';
 import { ORDER_CONFIRMATION_ROLES } from '../_shared/security-v42-mail.ts';
 import { orderItemDiscountFields } from '../_shared/line-discount.ts';
 import { callerSourceAllowed } from '../_shared/caller-source-access.ts';
@@ -10,8 +12,21 @@ export async function handleConversion(req: Request): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: corsHeaders });
 
   try {
-    const access = await requireCallerAccess(req, corsHeaders, ORDER_CONFIRMATION_ROLES);
-    if ('response' in access) return access.response;
+    // Server-to-server callers only: alix-sign-submit (private service key) right after a customer
+    // signature, or a one-off/cron recovery with the vault CRON_SECRET. Public keys and JWT claims never
+    // qualify; staff calls keep the full role and tenant checks below.
+    const url = Deno.env.get('SUPABASE_URL') ?? '';
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const signingService = !!url && !!serviceKey && machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', serviceKey);
+    const admin = url && serviceKey
+      ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
+      : null;
+    let access: { caller: any; tenants: any[] } | null = null;
+    if (!signingService) {
+      const result = await requireCallerAccess(req, corsHeaders, ORDER_CONFIRMATION_ROLES);
+      if ('response' in result) return result.response;
+      access = result;
+    }
     const { offer_number } = await req.json().catch(() => ({}));
     if (!offer_number || typeof offer_number !== 'string' || offer_number.length > 128 || !/^[A-Za-z0-9-]+$/.test(offer_number)) {
       return new Response(JSON.stringify({ error: 'offer_number required' }), {
@@ -19,7 +34,7 @@ export async function handleConversion(req: Request): Promise<Response> {
       });
     }
 
-    const supabase = access.caller;
+    const supabase = access ? access.caller : admin!;
 
     // Nummernkreis-Regel: Auftragsnummern IMMER mit "AB-"-Präfix speichern
     const base = offer_number.replace(/^ANG-/i, '').replace(/^AB-/i, '');
@@ -72,7 +87,7 @@ export async function handleConversion(req: Request): Promise<Response> {
       .from('customers').select('source_system').eq('id', customer_id).maybeSingle();
     if (customerError) throw customerError;
     const source_system = cust?.source_system;
-    if (!source_system || !await callerSourceAllowed(supabase, access.tenants, source_system)) {
+    if (!source_system || (access && !await callerSourceAllowed(supabase, access.tenants, source_system))) {
       return new Response(JSON.stringify({ error: 'Keine Berechtigung für den Mandanten dieses Kunden.' }), {
         status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -182,7 +197,9 @@ export async function handleConversion(req: Request): Promise<Response> {
     }
 
     // Erst nach vollständiger Anlage der Positionen und Finanzierung festschreiben und einplanen.
-    const { error: scheduleError } = await supabase.rpc('auto_az_enqueue', { p_order_id: order.id });
+    // auto_az_enqueue is service-only (no EXECUTE for authenticated); it re-verifies the signature itself.
+    if (!admin) throw new Error('Einplanung der Anzahlungsrechnung nicht konfiguriert.');
+    const { error: scheduleError } = await admin.rpc('auto_az_enqueue', { p_order_id: order.id });
     if (scheduleError) throw scheduleError;
 
     return new Response(JSON.stringify({ ok: true, order_id: order.id }), {

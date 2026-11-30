@@ -3,13 +3,14 @@ import { handleConversion } from './handler.ts';
 
 async function scenario(options: {
   source?: string | null; code?: string; active?: boolean; role?: string;
-  mappingError?: boolean; existing?: boolean; hiddenCustomer?: boolean;
+  mappingError?: boolean; existing?: boolean; hiddenCustomer?: boolean; auth?: string;
 } = {}) {
   Deno.env.set('SUPABASE_URL', 'https://conversion.example.test');
   Deno.env.set('SUPABASE_ANON_KEY', 'fixture-public');
   Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'fixture-private');
   const source = options.source === undefined ? 'manual' : options.source;
-  const writes: { table: string; body: any }[] = [];
+  const writes: { table: string; body: any; auth?: string | null }[] = [];
+  const staffChecks: string[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -18,7 +19,7 @@ async function scenario(options: {
       status, headers: { 'Content-Type': 'application/json' },
     });
     const table = url.pathname.split('/').pop() ?? '';
-    if (url.pathname === '/auth/v1/user') return json({ id: 'staff-id' });
+    if (url.pathname === '/auth/v1/user') { staffChecks.push('user'); return json({ id: 'staff-id' }); }
     if (table === 'user_profiles') return json({ is_active: options.active ?? true,
       account_status: options.active === false ? 'disabled' : 'active', invitation_status: 'accepted', password_reset_required: false });
     if (table === 'user_roles') return json([{ roles: { name: options.role ?? 'Admin' } }]);
@@ -37,7 +38,8 @@ async function scenario(options: {
     }
     if (method === 'POST' && ['orders', 'order_items', 'auto_az_enqueue'].includes(table)) {
       const body = JSON.parse(String(init?.body));
-      writes.push({ table, body });
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      writes.push({ table, body, auth: headers.get('authorization') });
       if (table === 'orders') return json({ ...body, id: 'order-id' });
       return json(null);
     }
@@ -45,10 +47,10 @@ async function scenario(options: {
   };
   try {
     const response = await handleConversion(new Request('https://conversion.example.test', {
-      method: 'POST', headers: { Authorization: 'Bearer fixture-session', 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Authorization: `Bearer ${options.auth ?? 'fixture-session'}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ offer_number: 'ANG-2026-04710' }),
     }));
-    return { status: response.status, data: await response.json(), writes };
+    return { status: response.status, data: await response.json(), writes, staffChecks };
   } finally { globalThis.fetch = original; }
 }
 
@@ -108,4 +110,28 @@ Deno.test('conversion requires a real session', async () => {
     method: 'POST', body: JSON.stringify({ offer_number: 'ANG-2026-04710' }),
   }));
   assertEquals(response.status, 401);
+});
+Deno.test('signing service converts a signed offer with the private service key', async () => {
+  const result = await scenario({ auth: 'fixture-private', source: 'zoho_eu_2' });
+  assertEquals(result.status, 200);
+  assertEquals(result.staffChecks, []);
+  assertEquals(result.writes.map((w) => w.table), ['orders', 'order_items', 'auto_az_enqueue']);
+});
+Deno.test('vault cron secret may run a recovery conversion', async () => {
+  Deno.env.set('CRON_SECRET', 'fixture-cron');
+  try {
+    const result = await scenario({ auth: 'fixture-cron' });
+    assertEquals(result.status, 200);
+    assertEquals(result.staffChecks, []);
+  } finally { Deno.env.delete('CRON_SECRET'); }
+});
+Deno.test('public key never converts offers', async () => {
+  const result = await scenario({ auth: 'fixture-public' });
+  assertEquals(result.status, 401);
+  assertEquals(result.writes, []);
+});
+Deno.test('deposit invoice scheduling runs with the service key after staff conversion', async () => {
+  const result = await scenario();
+  const schedule = result.writes.find((w) => w.table === 'auto_az_enqueue');
+  assertEquals(schedule?.auth, 'Bearer fixture-private');
 });

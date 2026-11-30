@@ -35,7 +35,10 @@ for (const name of ['send-order-confirmation', 'catalog-share-send', 'convert-si
       business++; throw new Error('Unexpected business access');
     };
     try {
-      for (const token of ['', 'public-v42-mail', 'private-v42-mail', 'forged']) { const response = await handler(request({}, token)); assertEquals(response.status, 401); await response.body?.cancel(); }
+      // convert-signed-offer-to-order accepts the private service key as the server-side signing caller (alix-sign-submit).
+      const rejected = name === 'convert-signed-offer-to-order' ? ['', 'public-v42-mail', 'forged'] : ['', 'public-v42-mail', 'private-v42-mail', 'forged'];
+      for (const token of rejected) { const response = await handler(request({}, token)); assertEquals(response.status, 401); await response.body?.cancel(); }
+      if (name === 'convert-signed-offer-to-order') { const response = await handler(request({}, 'private-v42-mail')); assertEquals(response.status, 400); await response.body?.cancel(); }
       assertEquals(business, 0);
     } finally { globalThis.fetch = original; }
   });
