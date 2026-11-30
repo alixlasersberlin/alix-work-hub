@@ -32,3 +32,7 @@ Die meisten automatischen Abläufe laufen schon richtig. **Diese 12 werden abgew
 - Die Dienste werden dadurch **nicht öffentlich**: Wer von außen ohne diesen Schlüssel kommt, wird weiter abgewiesen. Mitarbeiter behalten ihre bisherigen Rechte, nicht mehr und nicht weniger.
 - Zeitpläne, Uhrzeiten und ein-/ausgeschaltete Jobs bleiben, wie sie sind. Die ausgeschalteten Zoho-Importe schalte ich nicht ein.
 - Hinweis: Nach der Umstellung laufen Erinnerungen (2, 3, 4) wieder und erreichen echte Kunden.
+
+
+## Stand 30.11.2026
+Alle 12 Abläufe umgestellt (Nutzerentscheidung „Alle 12 umstellen“). Zeitpläne und ein-/ausgeschaltete Jobs unverändert; die Zoho-Importe bleiben ausgeschaltet.
