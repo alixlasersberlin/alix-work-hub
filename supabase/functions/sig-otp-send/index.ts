@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
     status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
 
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
   const codeHash = await sha256Hex(code);
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 

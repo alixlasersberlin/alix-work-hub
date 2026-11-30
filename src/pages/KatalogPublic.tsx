@@ -15,20 +15,27 @@ export default function KatalogPublic() {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
 
+  const open = async (password?: string) => {
+    const { data: res, error } = await db.rpc('ph_catalog_open', { p_slug: slug, p_password: password ?? null });
+    if (error || !res) { setState('missing'); return; }
+    if (res.state === 'missing' || res.state === 'expired') { setState(res.state); return; }
+    if (res.state === 'locked') {
+      setData({ cat: res.catalog, items: [], pages: [], products: [] });
+      setErr(res.wrong ? 'Zugangscode falsch' : '');
+      setState('locked');
+      return;
+    }
+    const items = res.items || [];
+    const ids = items.map((i: any) => i.product_id);
+    const prods = ids.length ? await db.from('ph_products').select('*').in('id', ids) : { data: [] };
+    setData({ cat: res.catalog, items, pages: res.pages || [], products: prods.data || [] });
+    setErr('');
+    setState('ok');
+  };
+
   useEffect(() => {
-    (async () => {
-      const { data: cat } = await db.from('ph_catalogs').select('*').eq('slug', slug).maybeSingle();
-      if (!cat || !cat.is_public || cat.status !== 'published') { setState('missing'); return; }
-      if (cat.expires_at && new Date(cat.expires_at) < new Date()) { setState('expired'); return; }
-      const [items, pages] = await Promise.all([
-        db.from('ph_catalog_items').select('*').eq('catalog_id', cat.id).order('sort_order'),
-        db.from('ph_catalog_pages').select('*').eq('catalog_id', cat.id).order('sort_order'),
-      ]);
-      const ids = (items.data || []).map((i: any) => i.product_id);
-      const prods = ids.length ? await db.from('ph_products').select('*').in('id', ids) : { data: [] };
-      setData({ cat, items: items.data || [], pages: pages.data || [], products: prods.data || [] });
-      setState(cat.access_password ? 'locked' : 'ok');
-    })();
+    open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
 
   useEffect(() => {
@@ -52,7 +59,7 @@ export default function KatalogPublic() {
           <h1 className="text-lg font-semibold">{data.cat.name}</h1>
           <Input type="password" placeholder="Zugangscode" value={pw} onChange={e => setPw(e.target.value)} />
           {err && <div className="text-xs text-destructive">{err}</div>}
-          <Button className="w-full" onClick={() => (pw === data.cat.access_password ? setState('ok') : setErr('Zugangscode falsch'))}>
+          <Button className="w-full" onClick={() => open(pw)} disabled={!pw}>
             Katalog öffnen
           </Button>
         </div>

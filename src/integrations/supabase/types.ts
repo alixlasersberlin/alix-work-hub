@@ -57550,6 +57550,10 @@ export type Database = {
       can_manage_license: { Args: never; Returns: boolean }
       can_manage_mail_campaigns: { Args: never; Returns: boolean }
       can_manage_mail_domains: { Args: never; Returns: boolean }
+      can_manage_mail_template_category: {
+        Args: { _category: string }
+        Returns: boolean
+      }
       can_manage_mail_templates: { Args: never; Returns: boolean }
       can_manage_maintenance: { Args: never; Returns: boolean }
       can_manage_media_packages: { Args: never; Returns: boolean }
@@ -58906,6 +58910,10 @@ export type Database = {
         Returns: undefined
       }
       ph_can_edit: { Args: never; Returns: boolean }
+      ph_catalog_open: {
+        Args: { p_password?: string; p_slug: string }
+        Returns: Json
+      }
       ph_catalog_public: { Args: { _catalog_id: string }; Returns: boolean }
       ph_global_claim_offline: {
         Args: { p_channel: string; p_product_id: string; p_request: Json }

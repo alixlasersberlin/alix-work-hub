@@ -23,7 +23,8 @@ Deno.serve(async (req) => {
   // Auth: Service-Role (Cron) ODER Admin/Super Admin
   const authHeader = req.headers.get("Authorization") ?? "";
   const jwt = authHeader.replace("Bearer ", "");
-  if (jwt && jwt !== serviceKey) {
+  if (!jwt) return json(401, { error: "unauthorized" });
+  if (jwt !== serviceKey) {
     const userClient = createClient(url, anon, {
       global: { headers: { Authorization: authHeader } },
       auth: { persistSession: false, autoRefreshToken: false },

@@ -343,6 +343,9 @@ function tableRequiresRole(table: string): string[] | null {
 }
 
 // ---------- Tool Implementierungen ----------
+/** Entfernt PostgREST-Filtersyntax aus frei formulierten Suchbegriffen. */
+const safeTerm = (v: unknown) => String(v ?? "").replace(/[%,().:*\\"']/g, " ").trim().slice(0, 100);
+
 type Ctx = { client:SupabaseClient; userId: string; roles: string[]; isAdmin: boolean; isFinance: boolean; tenantSources: string[] | null; extraBlocked: Set<string>; disabledModules: Set<string> };
 
 function pick<T extends Record<string, unknown>>(row: T, keys: (keyof T)[]): Partial<T> {
@@ -499,7 +502,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
           .select("invoice_number, customer_name, status, total, balance, currency_code, invoice_date, due_date, source_system")
           .order("invoice_date", { ascending: false })
           .limit(limit);
-        if (args?.query) q = q.or(`invoice_number.ilike.%${args.query}%,customer_name.ilike.%${args.query}%`);
+        if (args?.query) q = q.or(`invoice_number.ilike.%${safeTerm(args.query)}%,customer_name.ilike.%${safeTerm(args.query)}%`);
         if (args?.status === "overdue") q = q.gt("balance", 0).lt("due_date", new Date().toISOString().slice(0, 10));
         else if (args?.status) q = q.eq("status", args.status);
         if (args?.source_system) q = q.eq("source_system", args.source_system);
@@ -513,7 +516,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
           .select("id, ticket_number, subject, status, priority, customer_name, customer_email, created_at")
           .order("created_at", { ascending: false })
           .limit(limit);
-        if (args?.query) q = q.or(`subject.ilike.%${args.query}%,ticket_number.ilike.%${args.query}%,customer_name.ilike.%${args.query}%`);
+        if (args?.query) q = q.or(`subject.ilike.%${safeTerm(args.query)}%,ticket_number.ilike.%${safeTerm(args.query)}%,customer_name.ilike.%${safeTerm(args.query)}%`);
         if (args?.status) q = q.eq("status", args.status);
         const { data, error } = await q;
         if (error) throw error;
@@ -525,7 +528,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
           .select("id, order_number, customer_name, status, approval_status, total, created_at")
           .order("created_at", { ascending: false })
           .limit(limit);
-        if (args?.query) q = q.or(`order_number.ilike.%${args.query}%,customer_name.ilike.%${args.query}%`);
+        if (args?.query) q = q.or(`order_number.ilike.%${safeTerm(args.query)}%,customer_name.ilike.%${safeTerm(args.query)}%`);
         if (args?.status) q = q.eq("status", args.status);
         if (args?.approval_status) q = q.eq("approval_status", args.approval_status);
         const { data, error } = await q;
@@ -538,7 +541,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
           .select("id, repair_number, customer_name, device_model, serial_number, status, created_at")
           .order("created_at", { ascending: false })
           .limit(limit);
-        if (args?.query) q = q.or(`repair_number.ilike.%${args.query}%,customer_name.ilike.%${args.query}%,serial_number.ilike.%${args.query}%`);
+        if (args?.query) q = q.or(`repair_number.ilike.%${safeTerm(args.query)}%,customer_name.ilike.%${safeTerm(args.query)}%,serial_number.ilike.%${safeTerm(args.query)}%`);
         if (args?.status) q = q.eq("status", args.status);
         const { data, error } = await q;
         if (error) throw error;
@@ -550,7 +553,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
           .select("id, first_name, last_name, company, email, phone, lead_score, score_category, ai_priority, status, created_at")
           .order("created_at", { ascending: false })
           .limit(limit);
-        if (args?.query) q = q.or(`first_name.ilike.%${args.query}%,last_name.ilike.%${args.query}%,company.ilike.%${args.query}%,email.ilike.%${args.query}%`);
+        if (args?.query) q = q.or(`first_name.ilike.%${safeTerm(args.query)}%,last_name.ilike.%${safeTerm(args.query)}%,company.ilike.%${safeTerm(args.query)}%,email.ilike.%${safeTerm(args.query)}%`);
         if (args?.score_category) q = q.eq("score_category", args.score_category);
         const { data, error } = await q;
         if (error) throw error;
@@ -560,7 +563,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
         let q = ctx.client.from("lager_devices")
           .select("id, serial_number, model_name, device_status, customer_name, notes, source_system, updated_at")
           .order("updated_at", { ascending: false }).limit(limit);
-        if (args?.query) q = q.or(`serial_number.ilike.%${args.query}%,model_name.ilike.%${args.query}%,customer_name.ilike.%${args.query}%`);
+        if (args?.query) q = q.or(`serial_number.ilike.%${safeTerm(args.query)}%,model_name.ilike.%${safeTerm(args.query)}%,customer_name.ilike.%${safeTerm(args.query)}%`);
         if (args?.status) q = q.eq("device_status", args.status);
         const { data, error } = await q;
         if (error) throw error;

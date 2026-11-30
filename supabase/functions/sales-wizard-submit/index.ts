@@ -256,8 +256,9 @@ Deno.serve(async (req) => {
     ai_priority: ai.priority,
     ai_summary: ai.summary,
     lead_status: "Importiert - Angebot offen",
-    converted_customer_id: matched_customer_id,
-    metadata: { ip, user_agent: req.headers.get("user-agent") || null },
+    // Öffentliches Formular: Kundenzuordnung nur als Hinweis, nie automatisch verknüpfen.
+    converted_customer_id: null,
+    metadata: { ip, user_agent: req.headers.get("user-agent") || null, possible_customer_id: matched_customer_id },
   };
 
   const { data: lead, error } = await supabase
