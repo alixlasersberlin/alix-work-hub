@@ -1,11 +1,15 @@
 // Rechnungs-PDF für intern erzeugte Rechnungen (nicht aus Zoho), auf der Alix-Briefvorlage.
 import { createAlixLetter, letterClosing, money, dateDe, COMPANY } from './alix-letter-pdf';
+import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, type LineDiscountMode } from '../sales/line-discount';
 
 export type InvoicePdfItem = {
   name: string;
   description?: string | null;
   quantity: number;
   rate: number;
+  /** Positionsrabatt vom Einzelpreis */
+  discount_mode?: LineDiscountMode;
+  discount_value?: number;
 };
 
 export type InvoicePdfData = {
@@ -53,12 +57,11 @@ export async function generateInvoicePdf(data: InvoicePdfData) {
     doc.setTextColor(25);
   }
 
-  const cols = {
-    pos: m,
-    menge: m + 96,
-    preis: m + 122,
-    betrag: right,
-  };
+  const withDiscount = hasAnyLineDiscount(data.items);
+  const nameW = withDiscount ? 72 : 90;
+  const cols = withDiscount
+    ? { pos: m, menge: m + 80, preis: m + 106, rabatt: m + 132, betrag: right }
+    : { pos: m, menge: m + 96, preis: m + 122, rabatt: 0, betrag: right };
 
   const drawHeader = () => {
     doc.setFillColor(243, 240, 232);
@@ -69,6 +72,7 @@ export async function generateInvoicePdf(data: InvoicePdfData) {
     doc.text('Position', cols.pos + 2, ctx.y);
     doc.text('Menge', cols.menge, ctx.y, { align: 'right' });
     doc.text('Einzelpreis', cols.preis, ctx.y, { align: 'right' });
+    if (withDiscount) doc.text('Rabatt', cols.rabatt, ctx.y, { align: 'right' });
     doc.text('Betrag', cols.betrag - 2, ctx.y, { align: 'right' });
     ctx.y += 8;
   };
@@ -82,12 +86,13 @@ export async function generateInvoicePdf(data: InvoicePdfData) {
   for (const it of data.items) {
     const qty = Number(it.quantity) || 0;
     const rate = Number(it.rate) || 0;
-    const amount = qty * rate;
+    const disc = calcLineDiscount(it);
+    const amount = disc.lineTotal;
     subtotal += amount;
 
-    const nameLines = doc.splitTextToSize(it.name || '', 90) as string[];
+    const nameLines = doc.splitTextToSize(it.name || '', nameW) as string[];
     const descLines = it.description
-      ? (doc.splitTextToSize(String(it.description), 90) as string[])
+      ? (doc.splitTextToSize(String(it.description), nameW) as string[])
       : [];
     const blockH = nameLines.length * 4.6 + descLines.length * 4 + 4;
 
@@ -104,6 +109,16 @@ export async function generateInvoicePdf(data: InvoicePdfData) {
     doc.text(nameLines, cols.pos + 2, ctx.y);
     doc.text(String(qty), cols.menge, ctx.y, { align: 'right' });
     doc.text(money(rate, cur), cols.preis, ctx.y, { align: 'right' });
+    if (withDiscount) {
+      doc.text(disc.hasDiscount ? lineDiscountLabel(it, (n) => money(n, cur)) : '—', cols.rabatt, ctx.y, { align: 'right' });
+      if (disc.hasDiscount) {
+        doc.setFontSize(7.5);
+        doc.setTextColor(110);
+        doc.text(`= ${money(disc.unitPrice, cur)}`, cols.rabatt, ctx.y + 4, { align: 'right' });
+        doc.setFontSize(9);
+        doc.setTextColor(25);
+      }
+    }
     doc.text(money(amount, cur), cols.betrag - 2, ctx.y, { align: 'right' });
 
     let inner = ctx.y + nameLines.length * 4.6;

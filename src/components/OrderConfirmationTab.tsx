@@ -16,6 +16,7 @@ import templateAsset from '@/assets/angebot-template.jpg.asset.json';
 import logoAsset from '@/assets/alix-logo-gold.png.asset.json';
 import { downloadStampedPdf, openStampedPdf, stampedPdfBlob } from '@/lib/facsimile/jsPdfHelpers';
 import { useOrderVatState } from '@/components/OrderVatPanel';
+import { orderItemDiscount, orderItemDiscountLabel } from '@/lib/sales/line-discount';
 
 interface Props {
   order: any;
@@ -179,9 +180,8 @@ export default function OrderConfirmationTab({ order, customer, items }: Props) 
   const totals = useMemo(() => {
     let net = 0, tax = 0;
     for (const i of items) {
-      const qty = Number(i.quantity) || 0;
-      const rate = Number(i.rate) || 0;
-      const lineNet = qty * rate;
+      // Positionsrabatt (order_items.discount) vom Einzelpreis abziehen
+      const lineNet = orderItemDiscount(i as any).lineTotal;
       const taxAmount = Number((i as any).tax_amount);
       const taxPct = Number((i as any).tax_percentage);
       net += lineNet;
@@ -344,9 +344,10 @@ export default function OrderConfirmationTab({ order, customer, items }: Props) 
       }
 
       // Items table – Preise bleiben unverändert; nur MwSt-Spalte wird ein-/ausgeblendet
-      const tableHead = isNetto
-        ? [['Pos', 'Artikel', 'Menge', 'Einzelpreis', 'Summe']]
-        : [['Pos', 'Artikel', 'Menge', 'Einzelpreis', 'MwSt', 'Summe']];
+      const withDiscount = items.some(i => orderItemDiscount(i as any).hasDiscount);
+      const tableHead = [[
+        'Pos', 'Artikel', 'Menge', 'Einzelpreis', ...(withDiscount ? ['Rabatt'] : []), ...(isNetto ? [] : ['MwSt']), 'Summe',
+      ]];
       autoTable(doc, {
         startY: cy,
         margin: { left: LEFT, right: PAGE_W - RIGHT, top: TOP_CONTENT, bottom: PAGE_H - BOTTOM_LIMIT },
@@ -364,7 +365,8 @@ export default function OrderConfirmationTab({ order, customer, items }: Props) 
           const desc = `${cfg}${i.description ? `\n${i.description}` : ''}`;
           const qty = Number(i.quantity) || 0;
           const rate = Number(i.rate) || 0;
-          const lineNet = qty * rate;
+          const disc = orderItemDiscount(i as any);
+          const lineNet = disc.lineTotal;
           const taxAmount = Number((i as any).tax_amount);
           let taxPct = Number((i as any).tax_percentage);
           if (!Number.isFinite(taxPct) || taxPct <= 0) {
@@ -374,26 +376,32 @@ export default function OrderConfirmationTab({ order, customer, items }: Props) 
               taxPct = 19;
             }
           }
-          const base = [
+          const money = (n: number) => fmtMoney(n, currency);
+          return [
             idx + 1,
             `${name}${sku}${desc}`,
             qty,
-            fmtMoney(rate, currency),
+            money(rate),
+            ...(withDiscount ? [disc.hasDiscount ? `${orderItemDiscountLabel(i as any, money)}\n= ${money(disc.unitPrice)}` : '—'] : []),
+            ...(isNetto ? [] : [`${taxPct}%`]),
+            money(lineNet),
           ];
-          return isNetto
-            ? [...base, fmtMoney(lineNet, currency)]
-            : [...base, `${taxPct}%`, fmtMoney(lineNet, currency)];
         }),
         styles: { fontSize: 9, cellPadding: 2, valign: 'top' },
         headStyles: { fillColor: [183, 217, 255], textColor: [20, 60, 110] },
         alternateRowStyles: { fillColor: [245, 249, 255] },
-        columnStyles: {
-          0: { cellWidth: 10, halign: 'center' },
-          2: { halign: 'right', cellWidth: 16 },
-          3: { halign: 'right', cellWidth: 25 },
-          4: { halign: 'right', cellWidth: isNetto ? 30 : 16 },
-          5: { halign: 'right', cellWidth: 25 },
-        },
+        columnStyles: (() => {
+          const cols: Record<number, any> = {
+            0: { cellWidth: 10, halign: 'center' },
+            2: { halign: 'right', cellWidth: withDiscount ? 14 : 16 },
+            3: { halign: 'right', cellWidth: withDiscount ? 24 : 25 },
+          };
+          let c = 4;
+          if (withDiscount) cols[c++] = { halign: 'right', cellWidth: 24 };
+          if (!isNetto) cols[c++] = { halign: 'right', cellWidth: 14 };
+          cols[c] = { halign: 'right', cellWidth: isNetto && !withDiscount ? 30 : 25 };
+          return cols;
+        })(),
         rowPageBreak: 'auto',
         willDrawPage: () => {
           const pageNo = (doc as any).internal.getCurrentPageInfo().pageNumber;

@@ -2,6 +2,7 @@ import { createOrderOnce, OrderIdentityConflict } from './order-identity.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { ORDER_CONFIRMATION_ROLES } from '../_shared/security-v42-mail.ts';
+import { orderItemDiscountFields } from '../_shared/line-discount.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -122,6 +123,8 @@ Deno.serve(async (req) => {
       const items = lines.map((l, idx) => {
         const qty = Number(l.quantity) || 0;
         const rate = Number(l.rate) || 0;
+        // Positionsrabatt aus dem unterschriebenen Angebot: discount = Rabatt der Position, amount = Summe nach Rabatt
+        const disc = orderItemDiscountFields(l);
         return {
           order_id: order.id,
           item_name: l.name || null,
@@ -129,9 +132,10 @@ Deno.serve(async (req) => {
           sku: l.sku || null,
           quantity: qty,
           rate,
-          amount: qty * rate,
+          discount: disc.discount,
+          amount: disc.amount,
           item_order: idx + 1,
-          tax_amount: qty * rate * ((Number(l.tax_percentage) || 0) / 100),
+          tax_amount: disc.amount * ((Number(l.tax_percentage) || 0) / 100),
           // Gerätekonfiguration aus dem unterschriebenen Angebot übernehmen
           ph_product_id: l.ph_product_id || null,
           ph_product_name: l.ph_product_name || null,
@@ -139,15 +143,16 @@ Deno.serve(async (req) => {
           device_color: l.device_color || null,
           ral_color_code: l.ral_color_code || null,
           laser_module_power: l.laser_module_power || null,
-          raw_data: (l.device_color || l.laser_module_power) ? {
-            device_config: {
+          raw_data: (l.device_color || l.laser_module_power || disc.line_discount) ? {
+            ...((l.device_color || l.laser_module_power) ? { device_config: {
               product_id: l.ph_product_id || null,
               product_name: l.ph_product_name || l.name,
               product_image_url: l.product_image_url || l.image_url || null,
               device_color: l.device_color || null,
               ral_color_code: l.ral_color_code || null,
               laser_module_power: l.laser_module_power || null,
-            },
+            } } : {}),
+            ...(disc.line_discount ? { line_discount: disc.line_discount } : {}),
           } : null,
         };
       });

@@ -1,5 +1,6 @@
 // Builds the final signed Alix Sign PDF (offer + signature page) client-side.
 import jsPDF from 'jspdf';
+import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel } from './sales/line-discount';
 import { createPDF } from '@/lib/pdf-utils';
 import autoTable from 'jspdf-autotable';
 import alixLogo from '@/assets/alix-logo-gold.png';
@@ -70,23 +71,30 @@ export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null): string {
   if (c.email) { doc.text(String(c.email), LEFT, y); y += 5; }
   if (c.phone) { doc.text(String(c.phone), LEFT, y); y += 5; }
 
-  const body = (snap.lines || []).map((l, i) => [
-    String(i + 1),
-    `${l.name || ''}${l.description ? '\n' + l.description : ''}`,
-    String(l.quantity ?? 1),
-    fmtMoney(Number(l.rate || 0)),
-    `${Number(l.tax_percentage || 0)}%`,
-    fmtMoney(Number(l.rate || 0) * Number(l.quantity || 1)),
-  ]);
+  const withDiscount = hasAnyLineDiscount(snap.lines || []);
+  const body = (snap.lines || []).map((l, i) => {
+    const d = calcLineDiscount({ ...l, quantity: l.quantity ?? 1 });
+    return [
+      String(i + 1),
+      `${l.name || ''}${l.description ? '\n' + l.description : ''}`,
+      String(l.quantity ?? 1),
+      fmtMoney(Number(l.rate || 0)),
+      ...(withDiscount ? [d.hasDiscount ? `${lineDiscountLabel(l, fmtMoney)}\n= ${fmtMoney(d.unitPrice)}` : '—'] : []),
+      `${Number(l.tax_percentage || 0)}%`,
+      fmtMoney(d.lineTotal),
+    ];
+  });
 
   autoTable(doc, {
     startY: y + 6,
-    head: [['#', 'Position', 'Menge', 'Preis', 'MwSt', 'Summe']],
+    head: [['#', 'Position', 'Menge', 'Preis', ...(withDiscount ? ['Rabatt'] : []), 'MwSt', 'Summe']],
     body,
     theme: 'grid',
     headStyles: { fillColor: [183, 217, 255], textColor: [20, 60, 110], fontStyle: 'bold' },
     styles: { fontSize: 9, cellPadding: 2 },
-    columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 2: { halign: 'right', cellWidth: 16 }, 3: { halign: 'right', cellWidth: 25 }, 4: { halign: 'right', cellWidth: 16 }, 5: { halign: 'right', cellWidth: 25 } },
+    columnStyles: withDiscount
+      ? { 0: { cellWidth: 10, halign: 'center' }, 2: { halign: 'right', cellWidth: 14 }, 3: { halign: 'right', cellWidth: 24 }, 4: { halign: 'right', cellWidth: 24 }, 5: { halign: 'right', cellWidth: 14 }, 6: { halign: 'right', cellWidth: 24 } }
+      : { 0: { cellWidth: 10, halign: 'center' }, 2: { halign: 'right', cellWidth: 16 }, 3: { halign: 'right', cellWidth: 25 }, 4: { halign: 'right', cellWidth: 16 }, 5: { halign: 'right', cellWidth: 25 } },
     margin: { left: LEFT, right: PAGE_W - RIGHT },
   });
 

@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label';
 import { Loader2, Save, Trash2, Plus, X, BookOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import { KatalogPickerDialog, type KatalogPickResult } from '@/components/catalog/KatalogPickerDialog';
+import LineDiscountInput from '@/components/sales/LineDiscountInput';
+import { calcLineDiscount, orderItemDiscount, orderItemDiscountFields, type LineDiscountMode } from '@/lib/sales/line-discount';
 
 interface Props {
   orderId: string;
@@ -23,8 +25,15 @@ interface Item {
   rate: number | null;
   amount: number | null;
   item_order?: number | null;
+  discount?: number | null;
+  raw_data?: Record<string, any> | null;
+  // Positionsrabatt vom Einzelpreis (Prozent oder Betrag je Stück)
+  discount_mode?: LineDiscountMode;
+  discount_value?: number;
   _isNew?: boolean;
 }
+
+const withAmount = (it: Item): Item => ({ ...it, amount: it.quantity != null && it.rate != null ? calcLineDiscount(it).lineTotal : it.amount });
 
 export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClose, onSaved }: Props) {
   const [items, setItems] = useState<Item[]>([]);
@@ -42,11 +51,14 @@ export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClo
       setLoading(true);
       const { data, error } = await supabase
         .from('order_items')
-        .select('id, item_name, sku, quantity, rate, amount, item_order')
+        .select('id, item_name, sku, quantity, rate, amount, item_order, discount, raw_data')
         .eq('order_id', orderId)
         .order('item_order', { ascending: true });
       if (error) toast.error('Fehler beim Laden: ' + error.message);
-      setItems((data ?? []) as Item[]);
+      setItems(((data ?? []) as Item[]).map(it => {
+        const d = orderItemDiscount(it as any);
+        return { ...it, discount_mode: d.mode, discount_value: d.hasDiscount ? (d.mode === 'pct' ? d.value : d.unitDiscount) : 0 };
+      }));
       setLoading(false);
     })();
   }, [open, orderId]);
@@ -54,11 +66,7 @@ export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClo
   const patchItem = (id: string, patch: Partial<Item>) => {
     setItems(prev => prev.map(it => {
       if (it.id !== id) return it;
-      const next = { ...it, ...patch };
-      const q = next.quantity;
-      const r = next.rate;
-      next.amount = q != null && r != null ? Number(q) * Number(r) : next.amount;
-      return next;
+      return withAmount({ ...it, ...patch });
     }));
   };
 
@@ -76,6 +84,8 @@ export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClo
       rate: 0,
       amount: 0,
       item_order: (prev[prev.length - 1]?.item_order ?? prev.length) + 1,
+      discount_mode: 'pct',
+      discount_value: 0,
       _isNew: true,
     }]);
   };
@@ -112,26 +122,36 @@ export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClo
       // Update existing & insert new
       for (const it of items) {
         if (it._isNew) {
+          const disc = orderItemDiscountFields(it);
           const { error } = await supabase.from('order_items').insert({
             order_id: orderId,
             item_name: it.item_name,
             sku: it.sku,
             quantity: it.quantity,
             rate: it.rate,
-            amount: it.amount,
+            discount: disc.discount,
+            amount: disc.amount,
+            raw_data: disc.line_discount ? { line_discount: disc.line_discount } : null,
             item_order: it.item_order ?? 0,
           });
           if (error) throw error;
         } else {
           const { error } = await supabase
             .from('order_items')
-            .update({
-              item_name: it.item_name,
-              sku: it.sku,
-              quantity: it.quantity,
-              rate: it.rate,
-              amount: it.amount,
-            })
+            .update((() => {
+              const disc = orderItemDiscountFields(it);
+              const { line_discount: _old, ...restRaw } = (it.raw_data ?? {}) as Record<string, any>;
+              const raw = disc.line_discount ? { ...restRaw, line_discount: disc.line_discount } : restRaw;
+              return {
+                item_name: it.item_name,
+                sku: it.sku,
+                quantity: it.quantity,
+                rate: it.rate,
+                discount: disc.discount,
+                amount: disc.amount,
+                raw_data: Object.keys(raw).length ? raw : null,
+              };
+            })())
             .eq('id', it.id);
           if (error) throw error;
         }
@@ -213,6 +233,7 @@ export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClo
                     <th className="text-left px-3 py-2 text-muted-foreground font-medium w-32">SKU</th>
                     <th className="text-right px-3 py-2 text-muted-foreground font-medium w-28">Preis</th>
                     <th className="text-right px-3 py-2 text-muted-foreground font-medium w-24">Menge</th>
+                    <th className="text-left px-3 py-2 text-muted-foreground font-medium w-36">Rabatt</th>
                     <th className="text-right px-3 py-2 text-muted-foreground font-medium w-28">Betrag</th>
                     <th className="w-10"></th>
                   </tr>
@@ -255,6 +276,11 @@ export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClo
                           className="h-8 text-right bg-secondary border-border"
                         />
                       </td>
+                      <td className="px-2 py-1.5">
+                        <LineDiscountInput mode={it.discount_mode} value={it.discount_value}
+                          label={`Rabatt ${it.item_name || 'Position'}`}
+                          onChange={({ mode, value }) => patchItem(it.id, { discount_mode: mode, discount_value: value })} />
+                      </td>
                       <td className="px-3 py-1.5 text-right font-medium text-foreground">
                         {it.amount != null ? Number(it.amount).toFixed(2) : '—'}
                       </td>
@@ -272,12 +298,12 @@ export default function OrderItemsEditDialog({ orderId, orderNumber, open, onClo
                     </tr>
                   ))}
                   {items.length === 0 && (
-                    <tr><td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">Keine Artikel.</td></tr>
+                    <tr><td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">Keine Artikel.</td></tr>
                   )}
                 </tbody>
                 <tfoot>
                   <tr className="bg-secondary/30 border-t border-border">
-                    <td colSpan={4} className="px-3 py-2 text-right text-muted-foreground">Neuer Gesamtbetrag</td>
+                    <td colSpan={5} className="px-3 py-2 text-right text-muted-foreground">Neuer Gesamtbetrag</td>
                     <td className="px-3 py-2 text-right font-display font-bold text-primary">{newTotal.toFixed(2)}</td>
                     <td></td>
                   </tr>

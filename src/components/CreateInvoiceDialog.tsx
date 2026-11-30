@@ -10,6 +10,8 @@ import { toast } from 'sonner';
 import { FileText, Loader2, ExternalLink, X, Plus, Trash2 } from 'lucide-react';
 import { nextNumber } from '@/lib/number-ranges';
 import { generateInvoicePdfBase64 } from '@/lib/finance/invoice-pdf';
+import LineDiscountInput from '@/components/sales/LineDiscountInput';
+import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, orderItemDiscount, type LineDiscountMode } from '@/lib/sales/line-discount';
 
 type Props = {
   order: any;
@@ -24,6 +26,9 @@ type LineItem = {
   description: string;
   quantity: number;
   rate: number;
+  // Positionsrabatt vom Einzelpreis (Prozent oder Betrag je Stück)
+  discount_mode?: LineDiscountMode;
+  discount_value?: number;
 };
 
 function todayISO() {
@@ -167,12 +172,18 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
 
 
     const source = Array.isArray(items) && items.length > 0
-      ? items.map((it) => ({
-          name: it?.item_name || it?.name || 'Position',
-          description: it?.description || '',
-          quantity: Number(it?.quantity ?? 1),
-          rate: Number(it?.rate ?? it?.price ?? 0),
-        }))
+      ? items.map((it) => {
+          const rate = Number(it?.rate ?? it?.price ?? 0);
+          const d = orderItemDiscount({ ...it, rate });
+          return {
+            name: it?.item_name || it?.name || 'Position',
+            description: it?.description || '',
+            quantity: Number(it?.quantity ?? 1),
+            rate,
+            discount_mode: d.mode,
+            discount_value: d.hasDiscount ? (d.mode === 'pct' ? d.value : d.unitDiscount) : 0,
+          };
+        })
       : [{
           name: order?.order_number ? `Auftrag ${order.order_number}` : 'Rechnungsposition',
           description: '',
@@ -205,7 +216,7 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
   }, [open]);
 
   const subtotal = useMemo(
-    () => lineItems.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.rate || 0), 0),
+    () => lineItems.reduce((s, it) => s + calcLineDiscount(it).lineTotal, 0),
     [lineItems]
   );
   const taxAmount = useMemo(() => subtotal * (Number(taxRate) || 0) / 100, [subtotal, taxRate]);
@@ -245,12 +256,15 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
     const displayNumber = legalNumber || invoiceNumber;
 
 
+    const withDiscount = hasAnyLineDiscount(lineItems);
+    const money = (n: number) => `${fmt(n)} ${currency}`;
     const rows = lineItems.map((it) => `
       <tr>
         <td style="padding:6px 8px;border-bottom:1px solid #eee">${it.name}${it.description ? `<br><span style="color:#666;font-size:12px">${it.description}</span>` : ''}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${it.quantity}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${fmt(Number(it.rate) || 0)} ${currency}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${fmt((Number(it.quantity) || 0) * (Number(it.rate) || 0))} ${currency}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${money(Number(it.rate) || 0)}</td>
+        ${withDiscount ? `<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${lineDiscountLabel(it, money) || '—'}</td>` : ''}
+        <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${money(calcLineDiscount(it).lineTotal)}</td>
       </tr>`).join('');
 
     const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
@@ -261,6 +275,7 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
           <th style="text-align:left;padding:6px 8px;border-bottom:2px solid #333">Position</th>
           <th style="text-align:right;padding:6px 8px;border-bottom:2px solid #333">Menge</th>
           <th style="text-align:right;padding:6px 8px;border-bottom:2px solid #333">Preis</th>
+          ${withDiscount ? '<th style="text-align:right;padding:6px 8px;border-bottom:2px solid #333">Rabatt</th>' : ''}
           <th style="text-align:right;padding:6px 8px;border-bottom:2px solid #333">Betrag</th>
         </tr></thead>
         <tbody>${rows}</tbody>
@@ -381,12 +396,18 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
         tax_rate: Number(taxRate),
         tax_amount: Number(taxAmount.toFixed(2)),
         notes,
-        line_items: lineItems.map((it) => ({
-          ...it,
-          quantity: Number(it.quantity),
-          rate: Number(it.rate),
-          amount: Number((Number(it.quantity) * Number(it.rate)).toFixed(2)),
-        })),
+        line_items: lineItems.map((it) => {
+          const d = calcLineDiscount(it);
+          return {
+            ...it,
+            quantity: Number(it.quantity),
+            rate: Number(it.rate),
+            discount: d.hasDiscount ? d.discountTotal : 0,
+            discount_mode: d.mode,
+            discount_value: d.value,
+            amount: d.lineTotal,
+          };
+        }),
       } as any,
       synced_at: new Date().toISOString(),
     };
@@ -533,18 +554,23 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
                 <div className="space-y-2">
                   {lineItems.map((it, idx) => (
                     <div key={idx} className="grid grid-cols-12 gap-2 items-start p-2 rounded-lg border border-border bg-secondary/40">
-                      <div className="col-span-12 md:col-span-5">
+                      <div className="col-span-12 md:col-span-4">
                         <Input placeholder="Bezeichnung" value={it.name} onChange={(e) => updateItem(idx, { name: e.target.value })} className="bg-secondary border-border" />
                         <Input placeholder="Beschreibung (optional)" value={it.description} onChange={(e) => updateItem(idx, { description: e.target.value })} className="mt-1 bg-secondary border-border text-xs" />
                       </div>
-                      <div className="col-span-4 md:col-span-2">
+                      <div className="col-span-3 md:col-span-1">
                         <Input type="number" step="1" placeholder="Menge" value={it.quantity} onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) })} className="bg-secondary border-border font-mono" />
                       </div>
-                      <div className="col-span-4 md:col-span-2">
+                      <div className="col-span-3 md:col-span-2">
                         <Input type="number" step="0.01" placeholder="Preis" value={it.rate} onChange={(e) => updateItem(idx, { rate: Number(e.target.value) })} className="bg-secondary border-border font-mono" />
                       </div>
-                      <div className="col-span-3 md:col-span-2 text-right text-sm font-mono pt-2">
-                        {fmt(Number(it.quantity || 0) * Number(it.rate || 0))}
+                      <div className="col-span-3 md:col-span-2">
+                        <LineDiscountInput mode={it.discount_mode} value={it.discount_value} label={`Rabatt Position ${idx + 1}`}
+                          onChange={({ mode, value }) => updateItem(idx, { discount_mode: mode, discount_value: value })} />
+                      </div>
+                      <div className="col-span-2 md:col-span-2 text-right text-sm font-mono pt-2">
+                        {calcLineDiscount(it).hasDiscount && <div className="text-xs text-muted-foreground line-through">{fmt(Number(it.quantity || 0) * Number(it.rate || 0))}</div>}
+                        {fmt(calcLineDiscount(it).lineTotal)}
                       </div>
                       <div className="col-span-1 flex justify-end">
                         <Button type="button" size="icon" variant="ghost" onClick={() => removeItem(idx)} disabled={lineItems.length <= 1}>

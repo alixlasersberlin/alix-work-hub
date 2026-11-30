@@ -59,6 +59,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { stampExistingPdfBlob } from '@/lib/facsimile/jsPdfHelpers';
 import { createPDF } from '@/lib/pdf-utils';
 import { invoicePdfRequest } from '@/lib/finance/invoice-pdf-request';
+import { calcLineDiscount, lineDiscountLabel } from '@/lib/sales/line-discount';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import autoTable from 'jspdf-autotable';
 import templateAsset from '@/assets/az-rechnung-template.jpg.asset.json';
@@ -1553,31 +1554,47 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       : [{ name: `Auftrag ${full.reference_number ?? ''}`.trim() || 'Rechnungsposition', description: '', quantity: 1, rate: Number(full.total ?? 0), amount: Number(full.total ?? 0) }];
 
     const taxRate = Number(raw.tax_rate ?? 0);
-    const subtotal = Number(raw.subtotal ?? items.reduce((s, it) => s + (Number(it.amount ?? Number(it.quantity ?? 0) * Number(it.rate ?? 0))), 0));
+    const subtotal = Number(raw.subtotal ?? items.reduce((s, it) => s + (Number(it.amount ?? calcLineDiscount(it).lineTotal)), 0));
     const taxAmount = Number(raw.tax_amount ?? subtotal * taxRate / 100);
     const total = Number(full.total ?? subtotal + taxAmount);
 
+    // Positionsrabatt (vom Einzelpreis) – Rabattspalte nur, wenn eine Position rabattiert ist
+    const itemDisc = (it: any) => calcLineDiscount({ ...it, quantity: it.quantity ?? 1 });
+    const withDiscount = items.some((it) => itemDisc(it).hasDiscount);
     autoTable(doc, {
       startY: cy,
       margin: { left: LEFT, right: PAGE_W - RIGHT, top: TOP_CONTENT, bottom: PAGE_H - BOTTOM_LIMIT },
-      head: [['Pos', 'Beschreibung', 'Menge', 'Einzelpreis netto', 'MwSt', 'Summe netto']],
-      body: items.map((it, i) => [
-        i + 1,
-        [it.name, it.description].filter(Boolean).join('\n'),
-        String(it.quantity ?? 1),
-        money(Number(it.rate ?? 0)),
-        `${taxRate}%`,
-        money(Number(it.amount ?? Number(it.quantity ?? 0) * Number(it.rate ?? 0))),
-      ]),
+      head: [['Pos', 'Beschreibung', 'Menge', 'Einzelpreis netto', ...(withDiscount ? ['Rabatt'] : []), 'MwSt', 'Summe netto']],
+      body: items.map((it, i) => {
+        const d = itemDisc(it);
+        return [
+          i + 1,
+          [it.name, it.description].filter(Boolean).join('\n'),
+          String(it.quantity ?? 1),
+          money(Number(it.rate ?? 0)),
+          ...(withDiscount ? [d.hasDiscount ? `${lineDiscountLabel(it, money)}\n= ${money(d.unitPrice)}` : '—'] : []),
+          `${taxRate}%`,
+          money(Number(it.amount ?? d.lineTotal)),
+        ];
+      }),
       styles: { fontSize: 9, cellPadding: 2, valign: 'top' },
       headStyles: { fillColor: [183, 217, 255], textColor: [20, 60, 110] },
-      columnStyles: {
-        0: { cellWidth: 10, halign: 'center' },
-        2: { halign: 'right', cellWidth: 16 },
-        3: { halign: 'right', cellWidth: 30 },
-        4: { halign: 'right', cellWidth: 16 },
-        5: { halign: 'right', cellWidth: 30 },
-      },
+      columnStyles: withDiscount
+        ? {
+            0: { cellWidth: 10, halign: 'center' },
+            2: { halign: 'right', cellWidth: 14 },
+            3: { halign: 'right', cellWidth: 26 },
+            4: { halign: 'right', cellWidth: 24 },
+            5: { halign: 'right', cellWidth: 14 },
+            6: { halign: 'right', cellWidth: 26 },
+          }
+        : {
+            0: { cellWidth: 10, halign: 'center' },
+            2: { halign: 'right', cellWidth: 16 },
+            3: { halign: 'right', cellWidth: 30 },
+            4: { halign: 'right', cellWidth: 16 },
+            5: { halign: 'right', cellWidth: 30 },
+          },
       willDrawPage: () => {
         const pageNo = (doc as any).internal.getCurrentPageInfo().pageNumber;
         if (pageNo > 1) drawTemplate();

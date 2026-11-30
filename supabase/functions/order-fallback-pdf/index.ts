@@ -4,6 +4,7 @@
 // Public access via order_id + HMAC token derived from SUPABASE_SERVICE_ROLE_KEY.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1'
+import { calcLineDiscount, orderItemDiscount, lineDiscountLabel } from '../_shared/line-discount.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -132,6 +133,11 @@ Deno.serve(async (req) => {
           quantity: Number(it.quantity || 0),
           rate: Number(it.rate || 0),
           tax_percentage: 0,
+          // Positionsrabatt des Auftragspostens in die Angebotsform übertragen
+          ...(() => {
+            const d = orderItemDiscount(it)
+            return d.hasDiscount ? { discount_mode: d.mode, discount_value: d.mode === 'pct' ? d.value : d.unitDiscount } : {}
+          })(),
         }))
 
     const currency = order.currency || 'EUR'
@@ -258,7 +264,8 @@ Deno.serve(async (req) => {
       const taxPct = Number(l.tax_percentage ?? 0)
       // Preise bleiben unverändert (keine Umrechnung); nur MwSt-Anzeige ein/aus
       const rateDisp = rateNet
-      const sumDisp = qty * rateDisp
+      const lineDisc = calcLineDiscount({ ...l, quantity: qty })
+      const sumDisp = lineDisc.lineTotal
       page.drawText(String(i++), { x: cols.idx, y, size: 9, font: helv, color: black })
       page.drawText(truncate(name, 45), { x: cols.name, y, size: 9, font: helvB, color: black })
       page.drawText(String(qty), { x: cols.qty, y, size: 9, font: helv, color: black })
@@ -266,6 +273,10 @@ Deno.serve(async (req) => {
       if (!isNetto) page.drawText(`${taxPct}%`, { x: cols.tax, y, size: 9, font: helv, color: black })
       page.drawText(fmt(sumDisp, currency), { x: cols.sum, y, size: 9, font: helv, color: black })
       y -= 12
+      if (lineDisc.hasDiscount) {
+        page.drawText(`Rabatt ${lineDiscountLabel(l, (n) => fmt(n, currency))} · Einzelpreis nach Rabatt ${fmt(lineDisc.unitPrice, currency)}`, { x: cols.name, y, size: 8, font: helv, color: grey })
+        y -= 10
+      }
       if (desc && desc !== name) {
         // Wrap description
         const words = desc.split(/\s+/)

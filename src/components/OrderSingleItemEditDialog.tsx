@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader2, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
+import LineDiscountInput from '@/components/sales/LineDiscountInput';
+import { calcLineDiscount, orderItemDiscount, orderItemDiscountFields, type LineDiscountMode } from '@/lib/sales/line-discount';
 
 interface Item {
   id: string;
@@ -18,6 +20,15 @@ interface Item {
   discount?: number | null;
   tax_amount?: number | null;
   amount?: number | null;
+  raw_data?: Record<string, any> | null;
+  discount_mode?: LineDiscountMode;
+  discount_value?: number;
+}
+
+/** Gespeicherten Positionsrabatt in Eingabeform (Prozent oder Betrag je Stück) bringen. */
+function withDiscountInput(item: Item): Item {
+  const d = orderItemDiscount(item as any);
+  return { ...item, discount_mode: d.mode, discount_value: d.hasDiscount ? (d.mode === 'pct' ? d.value : d.unitDiscount) : 0 };
 }
 
 interface Props {
@@ -29,18 +40,17 @@ interface Props {
 }
 
 export default function OrderSingleItemEditDialog({ item, orderId, open, onClose, onSaved }: Props) {
-  const [form, setForm] = useState<Item>(item);
+  const [form, setForm] = useState<Item>(() => withDiscountInput(item));
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { setForm(item); }, [item]);
+  useEffect(() => { setForm(withDiscountInput(item)); }, [item]);
 
   const patch = (p: Partial<Item>) => {
     setForm(prev => {
       const next = { ...prev, ...p };
-      const q = Number(next.quantity ?? 0);
-      const r = Number(next.rate ?? 0);
-      const d = Number(next.discount ?? 0);
-      next.amount = q * r - d;
+      const d = calcLineDiscount(next);
+      next.discount = d.hasDiscount ? d.discountTotal : null;
+      next.amount = d.lineTotal;
       return next;
     });
   };
@@ -55,9 +65,13 @@ export default function OrderSingleItemEditDialog({ item, orderId, open, onClose
         quantity: form.quantity,
         unit: form.unit,
         rate: form.rate,
-        discount: form.discount,
+        ...(() => {
+          const disc = orderItemDiscountFields(form);
+          const { line_discount: _old, ...restRaw } = (form.raw_data ?? {}) as Record<string, any>;
+          const raw = disc.line_discount ? { ...restRaw, line_discount: disc.line_discount } : restRaw;
+          return { discount: disc.discount, amount: disc.amount, raw_data: Object.keys(raw).length ? raw : null };
+        })(),
         tax_amount: form.tax_amount,
-        amount: form.amount,
       }).eq('id', form.id);
       if (error) throw error;
 
@@ -121,8 +135,10 @@ export default function OrderSingleItemEditDialog({ item, orderId, open, onClose
             <Input type="number" step="0.01" value={form.rate ?? ''} onChange={e => patch({ rate: e.target.value === '' ? null : parseFloat(e.target.value) })} className="bg-secondary border-border mt-1 text-right" />
           </div>
           <div>
-            <Label className="text-xs text-muted-foreground">Rabatt</Label>
-            <Input type="number" step="0.01" value={form.discount ?? ''} onChange={e => patch({ discount: e.target.value === '' ? null : parseFloat(e.target.value) })} className="bg-secondary border-border mt-1 text-right" />
+            <Label className="text-xs text-muted-foreground">Rabatt (vom Einzelpreis)</Label>
+            <LineDiscountInput className="mt-1" mode={form.discount_mode} value={form.discount_value}
+              onChange={({ mode, value }) => patch({ discount_mode: mode, discount_value: value })} />
+            {Number(form.discount) > 0 && <p className="text-[11px] text-muted-foreground mt-1">Rabatt der Position: {Number(form.discount).toFixed(2)}</p>}
           </div>
           <div>
             <Label className="text-xs text-muted-foreground">Steuer</Label>

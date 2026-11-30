@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { calcLineDiscount, lineDiscountLabel } from '@/lib/sales/line-discount';
 import { useParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -324,8 +325,10 @@ export default function AlixSignPublic() {
           <div className="space-y-2 text-sm">
             {(snap.lines || []).map((l: any, i: number) => (
               <div key={i} className="flex justify-between gap-4 py-1 border-b border-slate-100 last:border-0">
-                <div className="text-slate-800">{l.name} <span className="text-slate-400">× {l.quantity}</span></div>
-                <div className="text-slate-900 font-medium whitespace-nowrap">{fmt(Number(l.rate || 0) * Number(l.quantity || 1))}</div>
+                <div className="text-slate-800">{l.name} <span className="text-slate-400">× {l.quantity}</span>
+                  {calcLineDiscount(l).hasDiscount && <span className="ml-2 text-emerald-700">Rabatt {lineDiscountLabel(l, fmt)}</span>}
+                </div>
+                <div className="text-slate-900 font-medium whitespace-nowrap">{fmt(calcLineDiscount({ ...l, quantity: l.quantity ?? 1 }).lineTotal)}</div>
               </div>
             ))}
           </div>

@@ -31,6 +31,8 @@ import { buildOfferPdfBase64 } from '@/lib/alix-sign-pdf';
 import { deviceColorPhoto } from '@/lib/producthub/colorImages';
 import { moveLine } from '@/lib/sales/reorder-lines';
 import { offerFinancePreview } from '@/lib/sales/offer-finance-preview';
+import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, orderItemDiscountFields } from '@/lib/sales/line-discount';
+import LineDiscountInput from '@/components/sales/LineDiscountInput';
 import InstallmentPlanDialog from '@/components/InstallmentPlanDialog';
 import MietkaufDialog from '@/components/MietkaufDialog';
 
@@ -47,6 +49,9 @@ type LineItem = {
   quantity: number;
   rate: number;
   tax_percentage: number;
+  // Positionsrabatt vom Einzelpreis: Prozent oder Betrag je Stück
+  discount_mode?: 'pct' | 'eur';
+  discount_value?: number;
   snapshot_id?: string;
   long_text?: string;
   image_url?: string;
@@ -86,6 +91,8 @@ const newLine = (): LineItem => ({
   quantity: 1,
   rate: 0,
   tax_percentage: 19,
+  discount_mode: 'pct',
+  discount_value: 0,
 });
 
 const LEAD_SOURCES = ['ChatGPT', 'Google', 'Instagram', 'Facebook', 'Empfehlung', 'Vermittlung', 'Sonstiges'];
@@ -436,6 +443,8 @@ export default function AngebotErstellen() {
                 quantity: Number(l.quantity) || 1,
                 rate: Number(l.rate) || 0,
                 tax_percentage: Number(l.tax_percentage) || 0,
+                discount_mode: l.discount_mode === 'eur' ? 'eur' : 'pct',
+                discount_value: Number(l.discount_value) || 0,
                 snapshot_id: l.snapshot_id,
                 long_text: l.long_text,
                 image_url: l.image_url,
@@ -527,6 +536,8 @@ export default function AngebotErstellen() {
               quantity: Number(l.quantity ?? 1),
               rate: Number(l.rate ?? 0),
               tax_percentage: Number(l.tax_percentage ?? 19),
+              discount_mode: l.discount_mode === 'eur' ? 'eur' : 'pct',
+              discount_value: Number(l.discount_value ?? 0),
             })));
           }
           if (Array.isArray(h.snapshot_ids) && h.snapshot_ids.length) {
@@ -1068,7 +1079,8 @@ export default function AngebotErstellen() {
   // Preisbasis wählbar: Einzelpreise sind entweder Brutto (inkl. MwSt) oder Netto.
   const lineCalc = (l: LineItem) => {
     const qty = Number(l.quantity) || 0;
-    const rate = Number(l.rate) || 0;
+    // Positionsrabatt wird vom Einzelpreis abgezogen, bevor Netto/Brutto berechnet wird.
+    const rate = calcLineDiscount(l).unitPrice;
     const tax = Number(l.tax_percentage) || 0;
     if (tax > 0) {
       if (priceMode === 'net') {
@@ -1103,7 +1115,7 @@ export default function AngebotErstellen() {
     total_amount: financePreview.total,
     deposit_amount: financePreview.downPayment,
     preview_term: financePreview.term,
-    items: lines.map(line => ({ item_name: line.name, sku: line.sku, quantity: line.quantity, rate: line.rate })),
+    items: lines.map(line => ({ item_name: line.name, sku: line.sku, quantity: line.quantity, rate: line.rate, discount: calcLineDiscount(line).discountTotal || null })),
   } : null, [offerNumber, selectedCustomer, lines, financePreview?.total, financePreview?.downPayment, financePreview?.term]);
 
   const loadTemplateDataUrl = async (): Promise<string> => {
@@ -1310,44 +1322,44 @@ export default function AngebotErstellen() {
       rowImages.push(u ? await toDataUrl(u) : null);
     }
     const hasImages = rowImages.some(Boolean);
-    const IMG_COL_W = 34;
-    const IMG_SIZE = 30;
+    const hasDiscount = hasAnyLineDiscount(validLines);
+    // Mit Rabattspalte wird die Fotospalte schmaler, damit der Artikeltext lesbar bleibt.
+    const IMG_COL_W = hasDiscount ? 26 : 34;
+    const IMG_SIZE = hasDiscount ? 22 : 30;
 
 
     autoTable(doc, {
       startY: cy,
       margin: { left: LEFT, right: PAGE_W - RIGHT, top: TOP_CONTENT, bottom: PAGE_H - BOTTOM_LIMIT },
-      head: [hasImages
-        ? ['Pos', 'Foto', 'Artikel', 'Menge', 'Einzelpreis', 'Summe']
-        : ['Pos', 'Artikel', 'Menge', 'Einzelpreis', 'Summe']],
+      head: [[
+        'Pos', ...(hasImages ? ['Foto'] : []), 'Artikel', 'Menge', 'Einzelpreis', ...(hasDiscount ? ['Rabatt'] : []), 'Summe',
+      ]],
       body: validLines.map((l, idx) => {
-        const base = [
+        const d = calcLineDiscount(l);
+        return [
           idx + 1,
+          ...(hasImages ? [''] : []),
           `${l.name}${l.sku ? ` (${l.sku})` : ''}${l.description ? `\n${sanitizeDescription(l.description)}` : ''}${deviceConfigLines(l).length ? `\n${deviceConfigLines(l).join('\n')}` : ''}`,
           l.quantity,
           fmtMoney(l.rate),
-          fmtMoney(l.quantity * l.rate),
+          ...(hasDiscount ? [d.hasDiscount ? `${lineDiscountLabel(l, fmtMoney)}\n= ${fmtMoney(d.unitPrice)}` : '—'] : []),
+          fmtMoney(d.lineTotal),
         ];
-        return hasImages ? [base[0], '', ...base.slice(1)] : base;
       }),
       styles: { font: 'Inter', fontStyle: 'normal', fontSize: 9, cellPadding: 2 },
       headStyles: { font: 'Inter', fontStyle: 'bold', fillColor: [183, 217, 255], textColor: [20, 60, 110] },
       bodyStyles: { font: 'Inter', fontStyle: 'normal' },
       alternateRowStyles: { fillColor: [245, 249, 255] },
-      columnStyles: hasImages
-        ? {
-            0: { cellWidth: 10, halign: 'center' },
-            1: { cellWidth: IMG_COL_W, minCellHeight: IMG_SIZE + 3 },
-            3: { halign: 'right', cellWidth: 18 },
-            4: { halign: 'right', cellWidth: 26 },
-            5: { halign: 'right', cellWidth: 26 },
-          }
-        : {
-            0: { cellWidth: 10, halign: 'center' },
-            2: { halign: 'right', cellWidth: 18 },
-            3: { halign: 'right', cellWidth: 28 },
-            4: { halign: 'right', cellWidth: 28 },
-          },
+      columnStyles: (() => {
+        const off = hasImages ? 1 : 0;
+        const cols: Record<number, any> = { 0: { cellWidth: 10, halign: 'center' } };
+        if (hasImages) cols[1] = { cellWidth: IMG_COL_W, minCellHeight: IMG_SIZE + 3 };
+        cols[2 + off] = { halign: 'right', cellWidth: hasDiscount ? 14 : 18 };
+        cols[3 + off] = { halign: 'right', cellWidth: hasDiscount ? 24 : (hasImages ? 26 : 28) };
+        if (hasDiscount) cols[4 + off] = { halign: 'right', cellWidth: 24 };
+        cols[(hasDiscount ? 5 : 4) + off] = { halign: 'right', cellWidth: hasDiscount ? 24 : (hasImages ? 26 : 28) };
+        return cols;
+      })(),
       rowPageBreak: 'auto',
       didDrawCell: (data: any) => {
         if (!hasImages) return;
@@ -1516,7 +1528,12 @@ export default function AngebotErstellen() {
         doc.setFontSize(9);
         doc.setTextColor(90, 90, 90);
         doc.text(
-          `${fmtMoney(l.rate)} · Menge ${l.quantity}`,
+          (() => {
+            const d = calcLineDiscount(l);
+            return d.hasDiscount
+              ? `${fmtMoney(d.unitPrice)} (statt ${fmtMoney(l.rate)}, Rabatt ${lineDiscountLabel(l, fmtMoney)}) · Menge ${l.quantity}`
+              : `${fmtMoney(l.rate)} · Menge ${l.quantity}`;
+          })(),
           textX, ay + 9,
         );
 
@@ -1924,8 +1941,10 @@ export default function AngebotErstellen() {
         sku: l.sku || null,
         quantity: Number(l.quantity) || 0,
         rate: Number(l.rate) || 0,
-        amount: (Number(l.quantity) || 0) * (Number(l.rate) || 0),
-        tax_amount: ((Number(l.quantity) || 0) * (Number(l.rate) || 0)) * ((Number(l.tax_percentage) || 0) / 100),
+        // Positionsrabatt: discount = Rabatt der ganzen Position, amount = Summe nach Rabatt
+        discount: orderItemDiscountFields(l).discount,
+        amount: orderItemDiscountFields(l).amount,
+        tax_amount: orderItemDiscountFields(l).amount * ((Number(l.tax_percentage) || 0) / 100),
         item_order: idx + 1,
         // Gerätekonfiguration als dauerhafter Snapshot der Position
         ph_product_id: l.ph_product_id || null,
@@ -1934,15 +1953,16 @@ export default function AngebotErstellen() {
         device_color: l.device_color || null,
         ral_color_code: l.ral_color_code || null,
         laser_module_power: l.laser_module_power || null,
-        raw_data: (l.device_color || l.laser_module_power) ? {
-          device_config: {
+        raw_data: (l.device_color || l.laser_module_power || orderItemDiscountFields(l).line_discount) ? {
+          ...((l.device_color || l.laser_module_power) ? { device_config: {
             product_id: l.ph_product_id || null,
             product_name: l.ph_product_name || l.name,
             product_image_url: l.product_image_url || l.image_url || null,
             device_color: l.device_color || null,
             ral_color_code: l.ral_color_code || null,
             laser_module_power: l.laser_module_power || null,
-          },
+          } } : {}),
+          ...(orderItemDiscountFields(l).line_discount ? { line_discount: orderItemDiscountFields(l).line_discount } : {}),
         } : null,
       }));
 
@@ -2738,6 +2758,7 @@ export default function AngebotErstellen() {
                 <th className="text-left p-2 font-medium w-24">Menge</th>
                 <th className="text-left p-2 font-medium w-32">Einzelpreis ({priceMode === 'gross' ? 'brutto' : 'netto'})</th>
                 <th className="text-left p-2 font-medium w-20">MwSt %</th>
+                <th className="text-left p-2 font-medium w-40">Rabatt</th>
                 <th className="text-right p-2 font-medium w-32">Summe</th>
                 <th className="w-10"></th>
               </tr>
@@ -2785,11 +2806,29 @@ export default function AngebotErstellen() {
                         className="bg-secondary border-border h-8"
                       />
                     </td>
+                    <td className="p-2">
+                      <LineDiscountInput
+                        mode={l.discount_mode}
+                        value={l.discount_value}
+                        disabled={isLockedForEdit}
+                        label={`Rabatt Position ${index + 1}`}
+                        onChange={({ mode, value }) => updateLine(l.id, { discount_mode: mode, discount_value: value })}
+                      />
+                      {calcLineDiscount(l).hasDiscount && (
+                        <p className="text-[10px] text-emerald-400 mt-0.5">
+                          −{fmtMoney(calcLineDiscount(l).unitDiscount)} je Stück · neu {fmtMoney(calcLineDiscount(l).unitPrice)}
+                        </p>
+                      )}
+                    </td>
                     <td className="p-2 text-right font-medium text-foreground" rowSpan={2}>
                       {(() => {
                         const c = lineCalc(l);
                         const tax = Number(l.tax_percentage) || 0;
-                        return <span>{fmtMoney(tax > 0 ? c.gross : c.net)}</span>;
+                        const d = calcLineDiscount(l);
+                        return <>
+                          {d.hasDiscount && (() => { const o = lineCalc({ ...l, discount_value: 0 }); return <div className="text-xs text-muted-foreground line-through">{fmtMoney(tax > 0 ? o.gross : o.net)}</div>; })()}
+                          <span>{fmtMoney(tax > 0 ? c.gross : c.net)}</span>
+                        </>;
                       })()}
                     </td>
                     <td className="p-2" rowSpan={2}>
@@ -2815,7 +2854,7 @@ export default function AngebotErstellen() {
                     </td>
                   </tr>
                   <tr className="border-b border-border">
-                    <td className="px-2 pb-3" colSpan={4}>
+                    <td className="px-2 pb-3" colSpan={5}>
                       <Textarea
                         value={l.description}
                         placeholder="Beschreibung (optional)"
