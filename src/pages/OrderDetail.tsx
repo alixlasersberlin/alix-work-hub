@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { canCreateNote } from '@/lib/note-access';
+import { canEditOrderAfterInvoice } from '@/lib/order-invoice-edit-access';
 import { withAt } from '@/lib/atSuffix';
 import { sourceLabel, sourceFlag } from '@/lib/source-system';
 import { Button } from '@/components/ui/button';
@@ -87,7 +88,11 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<any>(null);
   const canAddNote = canCreateNote(user?.id, profile, !!order);
   // Österreich darf Anzahlungen nur bei -AT-Aufträgen (zoho_eu_2) erfassen
-  const canWriteDeposit = canWrite || (order?.source_system === 'zoho_eu_2' && hasRole('Österreich'));
+  const canWriteDeposit = canEditOrderAfterInvoice(
+    canWrite || (order?.source_system === 'zoho_eu_2' && hasRole('Österreich')),
+    order?.invoice_sent_at,
+    isAdmin,
+  );
   const [customer, setCustomer] = useState<any>(null);
   const [notes, setNotes] = useState<any[]>([]);
   const [items, setItems] = useState<any[]>([]);
@@ -709,6 +714,12 @@ export default function OrderDetail() {
             {order.order_date ? new Date(order.order_date).toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' }) : '—'}
             {' · '}<span>{sourceFlag(order.source_system)} {sourceLabel(order.source_system)}</span>
           </p>
+          {order.invoice_sent_at && (
+            <p className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+              Rechnung versendet · Auftragsänderungen nur durch Admin oder Super Admin
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {canWrite && order.order_status === 'teilgeliefert' && (

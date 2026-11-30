@@ -2137,6 +2137,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
               .join('')
           }</div>`,
           bcc: bccList.length ? bccList : null,
+          invoice_id: emailRow.id,
           customer_id: isUuid(emailRow.customer_id) ? emailRow.customer_id : null,
           attachments: [{
             filename: `${emailRow.invoice_number ?? 'rechnung'}.pdf`,

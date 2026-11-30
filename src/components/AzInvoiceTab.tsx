@@ -912,6 +912,8 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
       const subject = depositInvoiceSubject(invNo);
       const body = depositInvoiceBody(invNo, orderNo, fmtMoney(gross, currency), fmtDate(dDate));
 
+      // Save any order fields before dispatch; after acceptance the order is locked.
+      if (!isResend) await recordNoteAndOrderDeposit();
       const { data, error } = await supabase.functions.invoke('send-transactional-email', {
         body: {
           templateName: 'customer-shipping-notice',
@@ -932,7 +934,6 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
         throw new Error(data?.message || data?.error || 'Die E-Mail wurde nicht versendet.');
       }
 
-      if (!isResend) await recordNoteAndOrderDeposit();
       try {
         const { data: userData } = await supabase.auth.getUser();
         await supabase.from('order_notes').insert({

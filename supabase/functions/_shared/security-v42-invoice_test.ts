@@ -73,3 +73,43 @@ Deno.test('v4.2 existing private invoice jobs retain trusted dispatch without hu
   try { const response = await invoke(request(body, 'private-invoice')); assertEquals(response.status, 200); await response.body?.cancel(); assertEquals(sends, 1); }
   finally { globalThis.fetch = original; }
 });
+Deno.test('accepted invoice dispatch records its primary invoice identity exactly once', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0; let records = 0;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const response = identity(url); if (response) return response;
+    if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.hostname === 'connector-gateway.lovable.dev') { sends++; return Response.json({ id: 'synthetic-only' }); }
+    if (url.pathname.endsWith('/email_send_log')) {
+      const record = JSON.parse(String(init?.body));
+      assertEquals(record.status, 'sent');
+      assertEquals(record.metadata, { role: 'primary', invoice_number: 'INV-2026-TEST' });
+      assertEquals(record.recipient_email, body.to_email);
+      records++; return new Response(null, { status: 201 });
+    }
+    throw new Error(`Unexpected isolated request: ${url.pathname}`);
+  };
+  try {
+    const response = await invoke(request({ ...body, invoice_number: 'INV-2026-TEST' }));
+    assertEquals(response.status, 200); await response.body?.cancel();
+    assertEquals(sends, 1); assertEquals(records, 1);
+  } finally { globalThis.fetch = original; }
+});
+Deno.test('failed invoice dispatch records no successful evidence and does not retry', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0; let records = 0;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const response = identity(url); if (response) return response;
+    if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.hostname === 'connector-gateway.lovable.dev') { sends++; return Response.json({ error: 'synthetic refusal' }, { status: 422 }); }
+    if (url.pathname.endsWith('/email_send_log')) { records++; return new Response(null, { status: 201 }); }
+    throw new Error(`Unexpected isolated request: ${url.pathname}`);
+  };
+  try {
+    const response = await invoke(request({ ...body, invoice_number: 'INV-2026-TEST' }));
+    assertEquals(response.status, 422); await response.body?.cancel();
+    assertEquals(sends, 1); assertEquals(records, 0);
+  } finally { globalThis.fetch = original; }
+});

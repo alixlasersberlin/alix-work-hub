@@ -28,6 +28,22 @@ Deno.serve(async (req) => {
   const parsed = InvoiceMailBody.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return new Response(JSON.stringify({ error: parsed.error.flatten().fieldErrors }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   const body = parsed.data
+  // Persist accepted primary delivery, so the database can lock linked orders.
+  // The database resolves the number against the recipient and source-scoped invoice.
+  const dispatchClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+  async function recordDispatch(): Promise<boolean> {
+    if (!body.invoice_number) return true;
+    const { error } = await dispatchClient.from('email_send_log').insert({
+      source_id: `invoice-mail-${crypto.randomUUID()}`,
+      recipient_email: body.to_email,
+      subject: body.subject,
+      template: 'invoice-mail',
+      status: 'sent',
+      sent_at: new Date().toISOString(),
+      metadata: { role: 'primary', invoice_number: body.invoice_number },
+    });
+    return !error;
+  }
   const {
     to_email, to_name, subject, body_text, body_html,
     bcc, attachments, invoice_number,
@@ -121,7 +137,8 @@ Deno.serve(async (req) => {
       })
     }
     console.log('send-invoice-mail via resend accepted')
-    return new Response(JSON.stringify({ success: true, provider: 'resend', results: [{ to: to_email, status: 'sent', attachments: attachments.map((a: any) => a.filename) }] }), {
+    const recorded = await recordDispatch();
+    return new Response(JSON.stringify({ success: true, provider: 'resend', ...(!recorded ? { archive_warning: 'Rechnung versendet; Versandbeleg konnte nicht gespeichert werden. Nicht erneut senden.' } : {}), results: [{ to: to_email, status: 'sent', attachments: attachments.map((a: any) => a.filename) }] }), {
       status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
@@ -157,8 +174,10 @@ Deno.serve(async (req) => {
     }
   }
 
+  const primaryOk = results.some((r) => r.to === to_email && r.status === 'sent');
+  const recorded = !primaryOk || await recordDispatch();
   const anyOk = results.some((r) => r.status === 'sent')
-  return new Response(JSON.stringify({ success: anyOk, results }), {
+  return new Response(JSON.stringify({ success: anyOk, ...(!recorded ? { archive_warning: 'Rechnung versendet; Versandbeleg konnte nicht gespeichert werden. Nicht erneut senden.' } : {}), results }), {
     status: anyOk ? 200 : 500,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })

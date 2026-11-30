@@ -36719,6 +36719,7 @@ export type Database = {
           id: string
           imported_via_reconcile_at: string | null
           internal_number: string | null
+          invoice_sent_at: string | null
           invoiced_flag: boolean
           is_mietkauf: boolean
           is_vip: boolean
@@ -36770,6 +36771,7 @@ export type Database = {
           id?: string
           imported_via_reconcile_at?: string | null
           internal_number?: string | null
+          invoice_sent_at?: string | null
           invoiced_flag?: boolean
           is_mietkauf?: boolean
           is_vip?: boolean
@@ -36821,6 +36823,7 @@ export type Database = {
           id?: string
           imported_via_reconcile_at?: string | null
           internal_number?: string | null
+          invoice_sent_at?: string | null
           invoiced_flag?: boolean
           is_mietkauf?: boolean
           is_vip?: boolean
@@ -58813,6 +58816,7 @@ export type Database = {
         Returns: undefined
       }
       op_light_norm_ref: { Args: { p: string }; Returns: string }
+      order_first_invoice_sent: { Args: { p_order: string }; Returns: string }
       order_status_counts: { Args: { p_order_id: string }; Returns: Json }
       order_tenant_scope_ok: { Args: { _order_id: string }; Returns: boolean }
       page_usage_top: {
