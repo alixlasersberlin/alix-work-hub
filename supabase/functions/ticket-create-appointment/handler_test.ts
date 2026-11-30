@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1';
-import { handleAppointment, ticketPatchFor, type AppointmentDeps } from './handler.ts';
+import { AppointmentInput, handleAppointment, ticketPatchFor, type AppointmentDeps } from './handler.ts';
 
 const TICKET = '11111111-1111-4111-8111-111111111111';
 const cors = {};
@@ -69,4 +69,28 @@ Deno.test('event kinds map to the documented ticket fields', () => {
   assertEquals(Object.keys(ticketPatchFor('rueckruf', 'x')), ['due_at']);
   assertEquals(Object.keys(ticketPatchFor('wiedervorlage', 'x')), ['follow_up_at']);
   assertEquals(ticketPatchFor('kundentermin', 'x').status, 'Termin vereinbart');
+});
+
+for (const kind of ['Beratung', 'Service', 'Online Demo', 'Geräteeinweisung', 'Erinnerung', 'Wiedervorlage']) {
+  Deno.test(`ticket appointment accepts and saves selected kind ${kind}`, async () => {
+    const { d, log, mails } = deps();
+    const res = await handleAppointment(req({ ticket_id: TICKET, start_at: '2026-12-01T10:00:00Z', event_kind: kind }), cors, d);
+    assertEquals(res.status, 200);
+    assertEquals((await res.json()).event_id, 'ev1');
+    const insert = log.find(l => l.startsWith('admin:esc_events:insert:'));
+    assertEquals(insert !== undefined, true);
+    const event = JSON.parse(insert?.slice('admin:esc_events:insert:'.length) ?? '{}');
+    assertEquals(event.event_kind, kind);
+    assertEquals(mails.length, 1);
+  });
+}
+
+Deno.test('display-name Wiedervorlage updates the follow-up date', () => {
+  assertEquals(ticketPatchFor('Wiedervorlage', '2026-12-01T10:00:00Z'), { follow_up_at: '2026-12-01T10:00:00Z' });
+});
+
+Deno.test('appointment kind rejects blank, oversized and control-character input', () => {
+  for (const kind of ['', '  ', 'x'.repeat(101), 'Beratung\nService', 'Service\u0000']) {
+    assertEquals(AppointmentInput.safeParse({ ticket_id: TICKET, start_at: '2026-12-01T10:00:00Z', event_kind: kind }).success, false);
+  }
 });

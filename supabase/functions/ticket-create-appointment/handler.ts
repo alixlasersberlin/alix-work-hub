@@ -10,7 +10,7 @@ export const AppointmentInput = z.object({
   ticket_id: z.string().uuid(),
   start_at: z.string().refine(v => !Number.isNaN(Date.parse(v)), 'Ungültiges Datum'),
   end_at: z.string().refine(v => !Number.isNaN(Date.parse(v)), 'Ungültiges Datum').optional().nullable(),
-  event_kind: z.string().regex(/^[a-z_]{2,40}$/).default('kundentermin'),
+  event_kind: z.string().max(100).regex(/^[^\u0000-\u001f\u007f]+$/).trim().min(2).default('kundentermin'),
   title: text(300), description: text(4000), requires_confirmation: z.boolean().default(true),
   department_id: text(200), assigned_user_id: text(64), resource_id: text(64),
   customer_name: text(300), customer_email: text(320), customer_phone: text(64), address: text(500),
@@ -26,6 +26,7 @@ export function normalizePriority(value: unknown): 'low' | 'normal' | 'high' | '
 }
 
 export function ticketPatchFor(kind: string, startIso: string): Record<string, unknown> {
+  kind = kind.trim().toLowerCase();
   if (['frist', 'rueckruf', 'eskalation'].includes(kind)) return { due_at: startIso };
   if (kind === 'wiedervorlage') return { follow_up_at: startIso };
   return { appointment_at: startIso, status: 'Termin vereinbart' };
