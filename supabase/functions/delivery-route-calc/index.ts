@@ -1,11 +1,10 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
-import { geocodeAddress } from '../_shared/geocode.ts';
+import { geocodeAddress, ORS_BASE } from '../_shared/geocode.ts';
 import { DeliveryRouteBody, DELIVERY_ROUTE_ROLES } from '../_shared/security-v42-scope.ts';
 
 const DEFAULT_START = "Zeppelinstraße 3, 12529 Schönefeld, Germany";
 const DEFAULT_START_COORDS: [number, number] = [13.5236, 52.3705];
-const ORS_BASE = "https://api.openrouteservice.org";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

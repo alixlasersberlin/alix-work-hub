@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { geocodeAddress } from "../_shared/geocode.ts";
+import { geocodeAddress, ORS_BASE } from "../_shared/geocode.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,7 +11,6 @@ const ORIGIN_ADDRESS = "Zeppelinstraße 3, 12529 Schönefeld, Germany";
 // Pre-known coordinates for the origin (lon, lat) to save geocoding calls
 const ORIGIN_COORDS: [number, number] = [13.5236, 52.3705];
 
-const ORS_BASE = "https://api.openrouteservice.org";
 
 function formatDuration(seconds: number): string {
   const mins = Math.round(seconds / 60);

@@ -13,13 +13,13 @@ Deno.test("uses OpenRouteService first when a key is present", async () => {
   const res = await geocodeAddress("Alexanderplatz 1, Berlin", { orsApiKey: "k", fetchFn });
   assertEquals(res, [13.4, 52.5]);
   assertEquals(calls.length, 1);
-  assertEquals(calls[0].startsWith("https://api.openrouteservice.org/geocode/search"), true);
+  assertEquals(calls[0].startsWith("https://api.heigit.org/pelias/v1/search"), true);
 });
 
 Deno.test("falls back to Photon when OpenRouteService refuses", async () => {
   const fetchFn = ((url: string) =>
     Promise.resolve(
-      url.includes("openrouteservice")
+      url.includes("api.heigit.org")
         ? json({ error: "forbidden" }, 403)
         : json({ features: [{ geometry: { coordinates: [11.5, 48.1] }, properties: { type: "house" } }] }),
     )) as unknown as typeof fetch;

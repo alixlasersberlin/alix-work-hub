@@ -7,6 +7,13 @@
  */
 export type LonLat = [number, number];
 
+/**
+ * HeiGIT hat api.openrouteservice.org am 24.11.2026 abgeschaltet (HTTP 410).
+ * Gleicher Schlüssel, neue Pfade: Routing unter /openrouteservice, Geokodierung unter /pelias/v1.
+ */
+export const ORS_BASE = "https://api.heigit.org/openrouteservice";
+export const ORS_GEOCODE_SEARCH = "https://api.heigit.org/pelias/v1/search";
+
 /** Zu ungenaue Treffer (Land/Bundesland/Region) sind für Routen unbrauchbar. */
 const COARSE = new Set([
   "country", "state", "region", "county", "continent",
@@ -29,7 +36,7 @@ export function parseFeature(json: unknown, rejectCoarse: boolean): LonLat | nul
 }
 
 async function orsOnce(address: string, apiKey: string, rejectCoarse: boolean, fetchFn: typeof fetch): Promise<Attempt> {
-  const url = `https://api.openrouteservice.org/geocode/search?size=1&text=${encodeURIComponent(address)}`;
+  const url = `${ORS_GEOCODE_SEARCH}?size=1&text=${encodeURIComponent(address)}`;
   try {
     const r = await fetchFn(url, {
       headers: { Authorization: apiKey, Accept: "application/json" },
