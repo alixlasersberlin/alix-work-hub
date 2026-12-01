@@ -277,7 +277,7 @@ export const navItems: NavItem[] = [
           { path: '/vertrieb/meine-leads', label: 'Meine Leads', icon: Users, roles: null },
           { path: '/verkauf/angebot/neu', label: 'Angebot erstellen', icon: FilePlus, roles: ['Angebotsersteller', 'Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/angebote', label: 'Angebote', icon: FileText, roles: ['Angebotsersteller', 'Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'SACHBEARBEITUNG'] },
-          { path: '/verkauf/auftrag-unterzeichnet', label: 'Auftrag unterzeichnet', icon: FileSignature, roles: ['Angebotsersteller', 'Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'SACHBEARBEITUNG'] },
+          { path: '/verkauf/auftrag-unterzeichnet', label: 'Aufträge unterzeichnet', icon: FileSignature, roles: ['Angebotsersteller', 'Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/angebotsanalyse', label: 'Angebotsanalyse', icon: BarChart3, roles: ['Admin', 'Super Admin', 'Vertrieb', 'Vertriebsleitung', 'Order', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/nachfassen', label: 'Nachfassen', icon: CalendarClock, roles: ['Admin', 'Super Admin', 'Vertrieb', 'Vertriebsleitung', 'Order', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/verkaufsfuehrer', label: 'Verkaufsführer', icon: LineChart, roles: ['Admin', 'Super Admin', 'Vertriebsleitung', 'Finance'] },
@@ -292,6 +292,7 @@ export const navItems: NavItem[] = [
           { path: '/auftraege/gesucht', label: 'Aufträge gesucht', icon: AlertTriangle, roles: ['Admin', 'Super Admin', 'Order'] },
 
           { path: '/auftraege', label: 'Aufträge', icon: ClipboardList, roles: ['Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'SACHBEARBEITUNG'] },
+          { path: '/verkauf/auftrag-unterzeichnet', label: 'Aufträge unterzeichnet', icon: FileSignature, roles: ['Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'SACHBEARBEITUNG'] },
           { path: '/auftraege-at', label: 'Aufträge AT', icon: ClipboardList, roles: ['Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'Finanzierungen', 'FACTORY INVOICE', 'Lieferant', 'Read Only Audit', 'SACHBEARBEITUNG'] },
           { path: '/auftraege-ch', label: 'Aufträge CH', icon: ClipboardList, roles: ['Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Finanzierungen', 'FACTORY INVOICE', 'Lieferant', 'Read Only Audit', 'SACHBEARBEITUNG', 'Österreich'] },
           
