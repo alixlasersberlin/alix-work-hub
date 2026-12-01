@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, FileSignature, RefreshCw, Search } from 'lucide-react';
 import { PageHeader } from '@/components/infinity/PageHeader';
@@ -9,6 +9,7 @@ import { listSignedOffers, type OfferSnapshot } from '@/lib/offers-store';
 import { matchesOfferSearch } from '@/lib/sales/offer-search';
 import { offerSalesAdvisor } from '@/lib/sales/offer-advisor';
 import { sortSignedOffers } from '@/lib/sales/signed-offer-list';
+import { SignedOfferDocumentActions } from '@/components/sales/SignedOfferDocumentActions';
 
 const date = (value?: string) => value ? new Date(value).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
@@ -55,7 +56,7 @@ export default function AuftragUnterzeichnet() {
         </TableRow></TableHeader>
         <TableBody>
           {loading ? <TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Angebote werden geladen…</TableCell></TableRow> : visible.length === 0 ?
-            <TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Keine unterzeichneten Angebote gefunden.</TableCell></TableRow> : visible.map(o => <TableRow key={o.offerNumber}>
+            <TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Keine unterzeichneten Angebote gefunden.</TableCell></TableRow> : visible.map(o => <Fragment key={o.offerNumber}><TableRow className="border-b-0">
               <TableCell className="whitespace-nowrap">{date(o.signedAt)}</TableCell>
               <TableCell><Button asChild variant="link" className="h-auto p-0"><Link to={`/verkauf/angebot/neu?edit=${encodeURIComponent(o.offerNumber)}`}>{o.offerNumber}</Link></Button></TableCell>
               <TableCell className="whitespace-nowrap">{o.offerDate ? new Date(o.offerDate).toLocaleDateString('de-DE') : '—'}</TableCell>
@@ -63,7 +64,9 @@ export default function AuftragUnterzeichnet() {
               <TableCell>{offerSalesAdvisor(o) || 'Nicht angegeben'}</TableCell>
               <TableCell className="whitespace-nowrap text-right tabular-nums">{(o.totals?.gross || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })}</TableCell>
               <TableCell className="whitespace-nowrap">{o.status === 'order' ? 'Als Auftrag übernommen' : 'Unterzeichnet'}</TableCell>
-            </TableRow>)}
+            </TableRow><TableRow className="hover:bg-transparent"><TableCell colSpan={7} className="pt-0 pb-4">
+              <SignedOfferDocumentActions offerNumber={o.offerNumber} />
+            </TableCell></TableRow></Fragment>)}
         </TableBody>
       </Table>}
     {!loading && !error && <div className="flex items-center justify-end gap-3">

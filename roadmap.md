@@ -1,3 +1,4 @@
+- [x] Unterzeichnete Angebote: zweite Zeile mit Ansicht und PDF-Download über bestehenden geschützten Signatur-PDF-Abruf ergänzt; neun Regressionstests, isolierte Browser-Ansicht und Download bestanden, Build OK. Echter angemeldeter Dokumentabruf mangels verfügbarer externer Supabase-Sitzung nicht geprüft.
 - [x] Verkauf: „Auftrag unterzeichnet“ als rein lesende, vollständig paginierte Übersicht mit Suche und Unterschriftsdatum-Sortierung ergänzt; Regel-/Navigationsprüfungen bestanden. Angemeldete Sichtprüfung wegen externer Supabase-Sitzung nicht verfügbar.
 - [x] 30.11.2026: Umwandlung nach Unterschrift repariert (Serverschlüssel statt Mitarbeiter-Anmeldung), AB-2026-04697 angelegt.
 - [x] ANG-2026-04713 in Auftrag AB-2026-04713 umgewandelt (5 Positionen, 50.300 €).
