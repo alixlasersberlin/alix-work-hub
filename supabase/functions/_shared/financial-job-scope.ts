@@ -8,12 +8,12 @@ export function financialScope(roles: string[], tenants: { id: string }[]): Fina
     : [...(roles.includes('Buchhaltung EU') ? ['EU'] : []), ...(roles.includes('Buchhaltung CH') ? ['CH'] : [])] };
 }
 
-export async function requireFinancialJobScope(req: Request, cors: Record<string, string>) {
+export async function requireFinancialJobScope(req: Request, cors: Record<string, string>, roles = ['Super Admin', 'Admin', 'Buchhaltung Admin', 'Buchhaltung EU', 'Buchhaltung CH']) {
   if (req.method !== 'POST') return { response: new Response('Method not allowed', { status: 405, headers: cors }) };
   if (machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')) {
     return { scope: { machine: true, tenantIds: [], regions: [] } as FinancialScope };
   }
-  const access = await requireCallerAccess(req, cors, ['Super Admin', 'Admin', 'Buchhaltung Admin', 'Buchhaltung EU', 'Buchhaltung CH']);
+  const access = await requireCallerAccess(req, cors, roles);
   if ('response' in access) return access;
   return { scope: financialScope(access.roles, access.tenants) };
 }

@@ -20,7 +20,7 @@ async function loadHandler(path: string): Promise<Handler> {
 }
 
 async function exercise(path: string, options: {
-  roles?: string[]; permission?: boolean; state?: Record<string, unknown>; order?: Record<string, unknown>; machine?: boolean; body?: Record<string, unknown>;
+  roles?: string[]; permission?: boolean; state?: Record<string, unknown>; order?: Record<string, unknown>; customer?: Record<string, unknown>; cases?: Record<string, unknown>[]; machine?: boolean; body?: Record<string, unknown>;
 }) {
   const handler = await loadHandler(path);
   const requests: { url: URL; method: string; body: string }[] = [];
@@ -36,9 +36,13 @@ async function exercise(path: string, options: {
     else if (url.pathname.endsWith('/user_roles')) data = (options.roles ?? ['Buchhaltung EU']).map(name => ({ roles: { name } }));
     else if (url.pathname.endsWith('/user_tenant_access')) data = [{ tenant_id: tenant }];
     else if (url.pathname.endsWith('/tenants')) data = [{ id: tenant, code: 'DE', zoho_source_system: 'zoho_eu_1' }];
+    else if (url.pathname.endsWith('/rpc/collect_security_hold_active')) data = false;
     else if (url.pathname.includes('/rpc/')) data = options.permission ?? true;
     else if (url.pathname.endsWith('/alixdocs_approval_states')) data = options.state ? [options.state] : [];
     else if (url.pathname.endsWith('/orders')) data = options.order ? [options.order] : [];
+    else if (url.pathname.endsWith('/customers')) data = options.customer ? [options.customer] : [];
+    else if (url.pathname.endsWith('/collect_cases')) data = options.cases ?? [];
+    if (request.headers.get('accept')?.includes('application/vnd.pgrst.object+json') && Array.isArray(data) && data.length === 0) return new Response(JSON.stringify({ code: 'PGRST116' }), { status: 406, headers: { 'Content-Type': 'application/json' } });
     if (request.headers.get('accept')?.includes('application/vnd.pgrst.object+json') && Array.isArray(data) && data.length === 1) data = data[0];
     return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
@@ -103,4 +107,35 @@ Deno.test('payment prenotification private dry-run works without a staff session
   assertEquals(response.status, 200);
   assertEquals(requests.some(request => request.url.pathname === '/auth/v1/user'), false);
   assertEquals(requests.some(request => request.url.pathname.endsWith('/send-invoice-mail')), false);
+});
+Deno.test('authorized signature sender still cannot copy an inaccessible document', async () => {
+  const { response, requests } = await exercise('./alixdocs-sign-request/index.ts', { permission: true, roles: ['Order'], body: { document_id: target, signer_email: 'customer@example.test' } });
+  assertEquals(response.status, 404);
+  assertEquals(requests.some(request => /storage|sig_requests/.test(request.url.pathname)), false);
+});
+Deno.test('collection scoring preserves external Zoho customer identity and scopes both reads and writes', async () => {
+  const { response, requests } = await exercise('./collect-ai-score/index.ts', {
+    roles: ['Buchhaltung EU'], body: { use_ai: false },
+    cases: [{ id: target, customer_id: actor, tenant_id: tenant, currency: 'EUR', status: 'open' }],
+    customer: { id: actor, external_customer_id: 'external-customer-123', source_system: 'zoho_eu_1' },
+  });
+  assertEquals(response.status, 200);
+  const invoices = requests.find(request => request.url.pathname.endsWith('/zoho_invoices'));
+  assert(invoices);
+  assertEquals(invoices.url.searchParams.get('tenant_id'), `eq.${tenant}`);
+  assertEquals(invoices.url.searchParams.get('currency'), 'eq.EUR');
+  assertEquals(invoices.url.searchParams.get('source_system'), 'eq.zoho_eu_1');
+  assertEquals(invoices.url.searchParams.get('customer_id'), `in.(${actor},external-customer-123)`);
+  const update = requests.find(request => request.method === 'PATCH');
+  assert(update);
+  assertEquals(update.url.searchParams.get('tenant_id'), `in.(${tenant})`);
+  assertEquals(update.url.searchParams.get('currency'), 'neq.CHF');
+});
+Deno.test('existing Finance role retains scoped manual payment prenotification', async () => {
+  const { response, requests } = await exercise('./recurring-prenotification/index.ts', { roles: ['Finance'], body: { dry_run: true } });
+  assertEquals(response.status, 200);
+  const read = requests.find(request => request.url.pathname.endsWith('/zoho_recurring_profiles'));
+  assert(read);
+  assertEquals(read.url.searchParams.get('tenant_id'), `in.(${tenant})`);
+  assertEquals(read.url.searchParams.get('accounting_region'), 'in.(EU,CH)');
 });

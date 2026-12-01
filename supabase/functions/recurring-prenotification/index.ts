@@ -1,6 +1,7 @@
 // Sendet 5 Tage vor jeder Fälligkeit eine höfliche Vorankündigung an Ratenzahler.
 // Cron-tauglich (CRON_SECRET / Service-Role) und manuell aus dem UI aufrufbar.
 import { requireFinancialJobScope } from '../_shared/financial-job-scope.ts';
+import { financeRoles } from '../_shared/process-access.ts';
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -93,7 +94,7 @@ service@alix-lasers.com`;
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
-  const access = await requireFinancialJobScope(req, corsHeaders);
+  const access = await requireFinancialJobScope(req, corsHeaders, financeRoles);
   if ('response' in access) return access.response;
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? '';
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? '';

@@ -45,12 +45,19 @@ Deno.serve(async (req) => {
     for (const c of cases ?? []) {
       try { await assertCollectActionAllowed(admin, c.id); }
       catch (error) { if (error instanceof CollectSecurityError && error.status === 423) continue; throw error; }
+      // Collection IDs are internal UUIDs; Zoho invoice IDs may be external text.
+      const { data: customer, error: customerError } = await admin.from('customers')
+        .select('id, external_customer_id, source_system').eq('id', c.customer_id).eq('tenant_id', c.tenant_id).maybeSingle();
+      if (customerError) throw customerError;
+      if (!customer?.source_system) continue;
+      const customerKeys = [...new Set([customer.id, customer.external_customer_id].filter((key): key is string => typeof key === 'string' && !!key))];
       const { data: hist, error: historyError } = await admin
         .from('zoho_invoices')
         .select('total, balance, invoice_date, last_payment_date')
         .eq('tenant_id', c.tenant_id)
         .eq('currency', c.currency)
-        .eq('customer_id', c.customer_id)
+        .eq('source_system', customer.source_system)
+        .in('customer_id', customerKeys)
         .limit(400);
       if (historyError) throw historyError;
       const rows = hist ?? [];
