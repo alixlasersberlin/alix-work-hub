@@ -1,4 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
+import termsAsset from '@/assets/alix-lasers-agb-2026-11-01.pdf.asset.json';
+import { appendOfferTerms } from './append-offer-terms';
 
 /** Resolve through caller-scoped RLS before using the existing protected PDF endpoint. */
 export async function loadSignedOfferDocument(offerNumber: string): Promise<Blob> {
@@ -14,5 +16,11 @@ export async function loadSignedOfferDocument(offerNumber: string): Promise<Blob
   if (pdfError || !(data instanceof Blob) || !data.size || !data.type.includes('application/pdf')) {
     throw new Error('Das unterzeichnete PDF ist nicht verfügbar oder der Zugriff wurde abgewiesen.');
   }
-  return data;
+  const terms = await fetch(termsAsset.url);
+  if (!terms.ok) throw new Error('Die AGB konnten nicht geladen werden. Bitte erneut versuchen.');
+  try {
+    return await appendOfferTerms(await data.arrayBuffer(), await terms.arrayBuffer());
+  } catch {
+    throw new Error('Das PDF mit AGB konnte nicht erstellt werden.');
+  }
 }
