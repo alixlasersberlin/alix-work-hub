@@ -1,10 +1,11 @@
 // ALIX COLLECT – KI-Risikobewertung (Zahlungswahrscheinlichkeit & Empfehlung)
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { requireJobAccess } from '../_shared/job-auth.ts';
+import { requireFinancialJobScope, scopedFinancialRead } from '../_shared/financial-job-scope.ts';
+import { assertCollectActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
-const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
 
 function json(b: unknown, status = 200) {
@@ -27,13 +28,14 @@ function baseRisk(c: any, history: { paid: number; total: number; avgDelay: numb
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  { const denied = await requireJobAccess(req, corsHeaders, ["Super Admin", "Admin", "Buchhaltung Admin", "Buchhaltung EU", "Buchhaltung CH"]); if (denied) return denied; }
+  const access = await requireFinancialJobScope(req, corsHeaders);
+  if ('response' in access) return access.response;
   try {
     const admin = createClient(SUPABASE_URL, SERVICE_KEY);
     const body = await req.json().catch(() => ({}));
     const { case_id, limit = 100, use_ai = true } = body as { case_id?: string; limit?: number; use_ai?: boolean };
 
-    let q = admin.from('collect_cases').select('*').neq('status', 'closed');
+    let q = scopedFinancialRead(admin.from('collect_cases').select('*').neq('status', 'closed'), access.scope, 'currency');
     if (case_id) q = q.eq('id', case_id);
     else q = q.order('overdue_amount', { ascending: false }).limit(Math.min(Number(limit) || 100, 500));
     const { data: cases, error } = await q;
@@ -41,11 +43,16 @@ Deno.serve(async (req) => {
 
     let scored = 0;
     for (const c of cases ?? []) {
-      const { data: hist } = await admin
+      try { await assertCollectActionAllowed(admin, c.id); }
+      catch (error) { if (error instanceof CollectSecurityError && error.status === 423) continue; throw error; }
+      const { data: hist, error: historyError } = await admin
         .from('zoho_invoices')
         .select('total, balance, invoice_date, last_payment_date')
-        .eq('customer_name', c.customer_name)
+        .eq('tenant_id', c.tenant_id)
+        .eq('currency', c.currency)
+        .eq('customer_id', c.customer_id)
         .limit(400);
+      if (historyError) throw historyError;
       const rows = hist ?? [];
       const paid = rows.filter((r: any) => Number(r.balance ?? 0) <= 0.009).length;
       const delays = rows
@@ -97,14 +104,16 @@ Deno.serve(async (req) => {
         }
       }
 
-      await admin.from('collect_cases').update({
+      await assertCollectActionAllowed(admin, c.id);
+      const { error: updateError } = await scopedFinancialRead(admin.from('collect_cases').update({
         risk_score: risk,
         pay_probability_pct: payProb,
         risk_class: riskClass,
         ai_recommendation: recommendation,
         ai_reasoning: reasoning,
         ai_updated_at: new Date().toISOString(),
-      }).eq('id', c.id);
+      }).eq('id', c.id), access.scope, 'currency');
+      if (updateError) throw updateError;
       scored++;
     }
 

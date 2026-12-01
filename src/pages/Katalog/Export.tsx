@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { FileSpreadsheet, FileText, Info, Loader2 } from 'lucide-react';
+import { csvCell } from '@/lib/csvSafe';
 
 interface Country { id: string; iso_code: string; name: string; }
 interface Language { id: string; code: string; name: string; }
@@ -139,13 +140,7 @@ export default function KatalogExport() {
       descs.forEach((d: any) => { descByItem[d.item_id] = d; });
 
       const headers = ['SKU','Name','Marke','Modell','Status','Kurztext','Langtext','UVP netto','UVP brutto','VK netto','VK brutto','Waehrung','Steuersatz','Preisstatus'];
-      const escape = (v: any) => {
-        const s = v == null ? '' : String(v);
-        if (s.includes(csvSep) || s.includes('"') || s.includes('\n') || s.includes('\r')) {
-          return `"${s.replace(/"/g, '""')}"`;
-        }
-        return s;
-      };
+      const escape = (v: unknown) => csvCell(v, csvSep);
       const lines = [headers.join(csvSep)];
       for (const i of items as any[]) {
         const p = priceByItem[i.id] ?? {};

@@ -17,6 +17,8 @@ Deno.serve(async (req) => {
     if ('response' in access) return access.response;
     const supabase = access.caller;
     const user = access.user;
+    const { data: canAccess, error: permissionError } = await supabase.rpc('can_access_finance');
+    if (permissionError || canAccess !== true) return new Response(JSON.stringify({ error: 'Keine Finanzfreigabeberechtigung' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     const parsed = z.object({approval_id:z.string().uuid(),action:z.enum(['approve','reject','cancel']),comment:z.string().max(2000).optional()}).safeParse(await req.json().catch(()=>({})));
     if (!parsed.success) {
       return new Response(JSON.stringify({ error: "Invalid payload" }), {
@@ -32,6 +34,7 @@ Deno.serve(async (req) => {
         status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    if (!access.tenants.some(tenant => tenant.id === appr.tenant_id)) return new Response(JSON.stringify({ error: 'Freigabe gehört zu einer anderen Firma' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
     if (appr.status !== "pending") {
       return new Response(JSON.stringify({ error: "Approval already processed" }), {

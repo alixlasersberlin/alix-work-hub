@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { exportMediaPackagePdf } from '@/lib/mediapaket/exportPdf';
 import { useTenantFilter } from '@/hooks/useTenantFilter';
 import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
+import { csvCell } from '../../../supabase/functions/_shared/spreadsheet-cell';
 
 const STATUS_LABEL: Record<string, string> = {
   not_started: 'Nicht begonnen',
@@ -103,10 +104,7 @@ export default function MediapaketOverview() {
   const exportCsv = (list: MpRow[]) => {
     if (list.length === 0) { toast.info('Keine Zeilen zum Exportieren'); return; }
     const header = ['Auftrag', 'Kunde', 'Studio', 'Status', 'Fortschritt %', 'Frist', 'Zuständig', 'Ungelesen', 'Aktualisiert'];
-    const esc = (v: any) => {
-      const s = v == null ? '' : String(v);
-      return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
+    const esc = (value: unknown) => csvCell(value);
     const lines = [header.join(';')];
     list.forEach(r => {
       lines.push([

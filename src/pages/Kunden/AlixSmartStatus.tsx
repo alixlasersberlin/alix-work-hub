@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { csvQuoted } from '@/lib/csvSafe';
 
 type Row = {
   customer_id: string;
@@ -144,7 +145,7 @@ export default function AlixSmartStatus() {
       const fname = `alixsmart-geraete-detail-${stamp}`;
       if (fmt === "csv") {
         const csv = [header, ...dataRows]
-          .map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"))
+          .map(r => r.map(csvQuoted).join(";"))
           .join("\n");
         const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);

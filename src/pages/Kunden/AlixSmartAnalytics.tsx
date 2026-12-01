@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { csvQuoted } from '@/lib/csvSafe';
 
 type CustomerLink = {
   id: string;
@@ -174,7 +175,7 @@ export default function AlixSmartAnalytics() {
     const fname = `alixsmart-analytics-${stamp}`;
     if (fmt === "csv") {
       const lines: string[] = [`AlixSmart Analytics Report;${new Date().toLocaleString("de-DE")}`, `Zeitraum;letzte ${range} Tage`, ""];
-      const toCsv = (rows: any[][]) => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
+      const toCsv = (rows: any[][]) => rows.map(r => r.map(csvQuoted).join(";")).join("\n");
       lines.push(toCsv(kpiRows), "", "Registrierungs-Trend", toCsv(trendRows), "", "Reminder-Wirksamkeit", toCsv(reminderRows), "", "Top 20 Nicht-Registrierte", toCsv(topRows));
       const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);

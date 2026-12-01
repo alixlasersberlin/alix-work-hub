@@ -12,6 +12,7 @@ import { FeedbackHeader, Kpi } from './_shared';
 import { Ticket, Plus, Upload, Download, Trash2, Search, CheckCircle2, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCanDelete } from '@/hooks/useCanDelete';
+import { csvQuoted } from '@/lib/csvSafe';
 
 const STATUS_LABEL: Record<string, string> = {
   frei: 'Frei', zugewiesen: 'Zugewiesen', eingeloest: 'Eingelöst', abgelaufen: 'Abgelaufen', gesperrt: 'Gesperrt',
@@ -127,7 +128,7 @@ export default function FeedbackRewardCodes() {
       c.redeemed_at ? new Date(c.redeemed_at).toLocaleString('de-DE') : '',
       new Date(c.created_at).toLocaleString('de-DE'),
     ]);
-    const csv = [head, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
+    const csv = [head, ...rows].map(r => r.map(csvQuoted).join(';')).join('\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url; a.download = `gutscheincodes-${new Date().toISOString().slice(0, 10)}.csv`; a.click();

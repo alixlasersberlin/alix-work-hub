@@ -1,5 +1,6 @@
 // AlixDocs — Reporting & Audit Export (CSV)
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { csvCell } from '../_shared/spreadsheet-cell.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,10 +9,7 @@ const corsHeaders = {
 };
 
 function csvEscape(v: unknown): string {
-  if (v === null || v === undefined) return '';
-  const s = typeof v === 'string' ? v : (v instanceof Date ? v.toISOString() : JSON.stringify(v));
-  if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
+  return csvCell(v);
 }
 function toCsv(rows: Record<string, unknown>[], headers: string[]): string {
   const head = headers.join(';');

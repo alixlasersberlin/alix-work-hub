@@ -7,6 +7,9 @@ describe('csvSafe', () => {
     expect(neutralizeFormula('+49 170')).toBe(`'+49 170`);
     expect(neutralizeFormula('@SUM(1)')).toBe(`'@SUM(1)`);
     expect(neutralizeFormula('Max Muster')).toBe('Max Muster');
+    expect(neutralizeFormula(' \t=1+1')).toBe("' \t=1+1");
+    expect(neutralizeFormula('\n@SUM(1)')).toBe("'\n@SUM(1)");
+    expect(neutralizeFormula(-125.5)).toBe('-125.5');
   });
   it('quotes delimiters and neutralised cells', () => {
     expect(csvCell('a;b')).toBe('"a;b"');

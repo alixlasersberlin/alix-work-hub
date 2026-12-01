@@ -1,5 +1,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { signatureSendAllowed } from '../_shared/document-action-guards.ts';
 
 // Erstellt aus einem AlixDocs-Dokument (nur PDF) einen ALIX SIGN PRO sig_request.
 Deno.serve(async (req) => {
@@ -8,31 +10,27 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
   try {
-    const auth = req.headers.get('Authorization') ?? '';
-    if (!auth) return json(401, { error: 'unauthorized' });
-
-    const url = Deno.env.get('SUPABASE_URL')!;
-    const anon = Deno.env.get('SUPABASE_ANON_KEY')!;
-    const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-
-    const asUser = createClient(url, anon, { global: { headers: { Authorization: auth } } });
-    const { data: userRes } = await asUser.auth.getUser();
-    const user = userRes?.user;
-    if (!user) return json(401, { error: 'unauthorized' });
+    if (req.method !== 'POST') return json(405, { error: 'method not allowed' });
+    const access = await requireCallerAccess(req, corsHeaders);
+    if ('response' in access) return access.response;
+    const { caller: asUser, user } = access;
+    if (!await signatureSendAllowed(asUser)) return json(403, { error: 'signature sending not permitted' });
+    const url = Deno.env.get('SUPABASE_URL') ?? '';
+    const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 
     const { document_id, signer_email, signer_name, subject, message } = await req.json();
     if (!document_id || !signer_email) return json(400, { error: 'document_id + signer_email required' });
 
     const svc = createClient(url, service);
-    const { data: doc, error: dErr } = await svc.from('alixdocs_documents').select('*').eq('id', document_id).single();
+    const { data: doc, error: dErr } = await asUser.from('alixdocs_documents').select('*').eq('id', document_id).is('deleted_at', null).single();
     if (dErr || !doc) return json(404, { error: 'document not found' });
     if (doc.mime_type !== 'application/pdf') return json(400, { error: 'nur PDF-Dokumente können signiert werden' });
 
     // Copy latest version into sig-documents bucket
-    const { data: ver } = await svc.from('alixdocs_versions').select('storage_path').eq('document_id', document_id).eq('version_number', doc.current_version).single();
+    const { data: ver } = await asUser.from('alixdocs_versions').select('storage_path').eq('document_id', document_id).eq('version_number', doc.current_version).single();
     if (!ver) return json(500, { error: 'version not found' });
 
-    const { data: fileBlob, error: dlErr } = await svc.storage.from('alixdocs-private').download(ver.storage_path);
+    const { data: fileBlob, error: dlErr } = await asUser.storage.from('alixdocs-private').download(ver.storage_path);
     if (dlErr) throw dlErr;
 
     const sigDocId = crypto.randomUUID();

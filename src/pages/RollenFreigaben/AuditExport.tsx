@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, FileDown, FileJson, FileSpreadsheet, Printer } from 'lucide-react';
 import { toast } from 'sonner';
+import { csvCell } from '@/lib/csvSafe';
 
 type Row = Record<string, any>;
 
@@ -22,11 +23,7 @@ const SOURCES = [
 function toCsv(rows: Row[]): string {
   if (!rows.length) return '';
   const cols = Object.keys(rows[0]);
-  const esc = (v: any) => {
-    if (v === null || v === undefined) return '';
-    const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  const esc = (v: unknown) => csvCell(v, ',');
   return [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
 }
 

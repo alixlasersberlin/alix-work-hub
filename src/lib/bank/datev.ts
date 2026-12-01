@@ -3,6 +3,8 @@
  * Erzeugt eine CSV-Datei, die im DATEV-Rechnungswesen importiert werden kann.
  */
 
+import { csvQuoted } from '@/lib/csvSafe';
+
 export interface DatevOptions {
   beraterNr: string;
   mandantenNr: string;
@@ -29,7 +31,7 @@ export const DATEV_DEFAULTS: DatevOptions = {
   to: new Date().toISOString().slice(0, 10),
 };
 
-const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const q = csvQuoted;
 const num = (n: number) => Math.abs(Number(n || 0)).toFixed(2).replace('.', ',');
 const ddmm = (d?: string | null) => {
   if (!d) return '';

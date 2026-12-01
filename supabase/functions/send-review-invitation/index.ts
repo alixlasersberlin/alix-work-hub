@@ -1,4 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { requireProcessAccess, tenantObjectAllowed } from '../_shared/process-access.ts'
+import { isUuid } from '../_shared/security-core.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -19,51 +21,41 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   try {
-    const authHeader = req.headers.get('Authorization')
-    if (!authHeader?.startsWith('Bearer ')) {
-      return json({ error: 'Unauthorized' }, 401)
-    }
-
-    const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
-    const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
-
-    const userClient = createClient(SUPABASE_URL, ANON_KEY, {
-      global: { headers: { Authorization: authHeader } },
-    })
-    const { data: claims, error: claimsErr } = await userClient.auth.getClaims(authHeader.replace('Bearer ', ''))
-    if (claimsErr || !claims?.claims) return json({ error: 'Unauthorized' }, 401)
-    const userId = claims.claims.sub as string
+    const access = await requireProcessAccess(req, corsHeaders, [])
+    if ('response' in access) return access.response
+    const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
+    const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    const userClient = access.client
+    const userId = access.userId
 
     const body = await req.json().catch(() => ({}))
     const orderId = String(body?.order_id || '')
     const manual = Boolean(body?.manual)
-    if (!orderId) return json({ error: 'order_id required' }, 400)
+    if (!isUuid(orderId)) return json({ error: 'valid order_id required' }, 400)
 
     const admin = createClient(SUPABASE_URL, SERVICE_KEY)
 
     // Super-Admin-Check für manuelle Versendung
     if (manual) {
-      const { data: rolesRows } = await admin
-        .from('user_roles')
-        .select('roles(name)')
-        .eq('user_id', userId)
-      const roleNames = (rolesRows || []).map((r: any) => r.roles?.name).filter(Boolean)
-      if (!roleNames.includes('Super Admin')) {
+      if (access.machine || !access.roles.includes('Super Admin')) {
         return json({ error: 'Nur Super Admin darf manuell senden' }, 403)
       }
+    } else if (!access.machine) {
+      const { data: canManage, error: permissionError } = await userClient.rpc('can_manage_orders')
+      if (permissionError || canManage !== true) return json({ error: 'Keine Berechtigung für Bewertungseinladungen' }, 403)
     }
 
     // Auftrag laden
-    const { data: order, error: oErr } = await admin
+    const { data: order, error: oErr } = await userClient
       .from('orders')
-      .select('id, order_number, customer_id, order_status, source_system')
+      .select('id, order_number, customer_id, order_status, source_system, tenant_id')
       .eq('id', orderId)
       .maybeSingle()
     if (oErr || !order) return json({ error: 'Auftrag nicht gefunden' }, 404)
+    if (!access.machine && !tenantObjectAllowed(access.tenantIds, order.tenant_id)) return json({ error: 'Auftrag nicht zugänglich' }, 403)
 
     // Kunde
-    const { data: customer } = await admin
+    const { data: customer } = await userClient
       .from('customers')
       .select('email, contact_name, company_name')
       .eq('id', order.customer_id)
@@ -75,7 +67,7 @@ Deno.serve(async (req) => {
     const customerName = customer.contact_name || customer.company_name || ''
 
     // Produkt = erstes order_item
-    const { data: items } = await admin
+    const { data: items } = await userClient
       .from('order_items')
       .select('item_name')
       .eq('order_id', orderId)
@@ -84,7 +76,7 @@ Deno.serve(async (req) => {
     const productName = items?.[0]?.item_name || null
 
     // Lieferdatum = letzter Status-Wechsel auf 'geliefert' oder jetzt
-    const { data: history } = await admin
+    const { data: history } = await userClient
       .from('order_status_history')
       .select('created_at')
       .eq('order_id', orderId)
@@ -153,8 +145,9 @@ Deno.serve(async (req) => {
         .select('id, review_token')
         .single()
       if (insErr) return json({ error: insErr.message }, 500)
-      reviewId = inserted!.id
-      token = inserted!.review_token
+      if (!inserted) return json({ error: 'Bewertungseinladung konnte nicht angelegt werden' }, 500)
+      reviewId = inserted.id
+      token = inserted.review_token
     }
 
     const reviewUrl = `${PUBLIC_BASE}/bewertung/${token}`

@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { csvCell } from '@/lib/csvSafe';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const HEADER = ['Kontakt-E-Mail', 'Vorname', 'Nachname', 'Mobil', 'Opt-in', 'Bestätigungszeit', 'Datenschutzbestimmungen und Bedingungen zugestimmt', 'Opt-In-Typ'];
@@ -12,7 +13,7 @@ function splitName(raw: string): [string, string] {
   return [parts.slice(0, -1).join(' '), parts[parts.length - 1]];
 }
 
-const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const esc = (v: string) => csvCell(v, ',');
 
 /** Exportiert alle Kunden mit gültiger E-Mail im Format der Kontakt-Vorlage (Test2.csv). */
 export async function exportCustomerContactsCsv(): Promise<number> {

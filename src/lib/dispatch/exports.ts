@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { format } from 'date-fns';
+import { csvQuoted, neutralizeFormula } from '@/lib/csvSafe';
 
 /** Gemeinsame Exportfunktionen für das ALIX Dispatch Center (Phase 6). */
 
@@ -17,13 +18,15 @@ function download(blob: Blob, filename: string) {
 export function exportCsv(rows: Record<string, any>[], filename: string) {
   if (!rows.length) return;
   const cols = Object.keys(rows[0]);
-  const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const esc = csvQuoted;
   const csv = [cols.join(';'), ...rows.map(r => cols.map(c => esc(r[c])).join(';'))].join('\n');
   download(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }), `${filename}.csv`);
 }
 
 export function exportXlsx(rows: Record<string, any>[], filename: string, sheet = 'Daten') {
-  const ws = XLSX.utils.json_to_sheet(rows);
+  const safeRows = rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key,
+    typeof value === 'string' ? neutralizeFormula(value) : value])));
+  const ws = XLSX.utils.json_to_sheet(safeRows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheet);
   XLSX.writeFile(wb, `${filename}.xlsx`);

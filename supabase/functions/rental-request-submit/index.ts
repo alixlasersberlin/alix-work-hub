@@ -5,6 +5,7 @@ import "../_shared/global-bcc.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3";
 import { rentalInfo } from "./rental.ts";
+import { escapeHtml } from '../_shared/security-core.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -331,16 +332,16 @@ Deno.serve(async (req) => {
         : `${rental_deposit_snapshot} %`;
       const customerHtml = `
         <p>Vielen Dank für Ihre Anfrage.</p>
-        <p><strong>Gerät:</strong> ${product.name}<br/>
+        <p><strong>Gerät:</strong> ${escapeHtml(product.name)}<br/>
         <strong>Mietpreis:</strong> ${money(rental_price_snapshot)} / Monat<br/>
         <strong>Kaution:</strong> ${depositText}<br/>
         <strong>Gewünschte Mietdauer:</strong> ${input.requested_term_months} Monate<br/>
-        <strong>Mietbeginn:</strong> ${input.requested_start}<br/>
+        <strong>Mietbeginn:</strong> ${escapeHtml(input.requested_start)}<br/>
         <strong>Anfragenummer:</strong> ${requestNumber}</p>
         <p>Dies ist noch keine Annahme und kein Mietvertrag. Das ALIX-Team prüft die Anfrage und meldet sich bei Ihnen.</p>`;
       const internalHtml = `
         <p><strong>Neue Mietanfrage ${requestNumber}</strong></p>
-        <pre style="font-family:inherit;white-space:pre-wrap">${summary}</pre>
+        <pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(summary)}</pre>
         <p><a href="https://alixwork.de/verkauf/anfragen/${lead.id}">MIETANFRAGE ÖFFNEN</a></p>`;
       const send = (to: string, subject: string, html: string) =>
         fetch("https://api.resend.com/emails", {

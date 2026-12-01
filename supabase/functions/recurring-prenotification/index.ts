@@ -1,5 +1,6 @@
 // Sendet 5 Tage vor jeder Fälligkeit eine höfliche Vorankündigung an Ratenzahler.
 // Cron-tauglich (CRON_SECRET / Service-Role) und manuell aus dem UI aufrufbar.
+import { requireFinancialJobScope } from '../_shared/financial-job-scope.ts';
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -92,38 +93,14 @@ service@alix-lasers.com`;
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const cronSecret = Deno.env.get("CRON_SECRET");
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const apiKeyHeader = req.headers.get("apikey") ?? "";
-
-  const isCron =
-    (cronSecret && authHeader === `Bearer ${cronSecret}`) ||
-    authHeader === `Bearer ${serviceKey}` ||
-    apiKeyHeader === serviceKey;
-
-  let userToken: string | null = null;
-  if (!isCron) {
-    if (!authHeader.startsWith("Bearer ")) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    userToken = authHeader.slice(7);
-    const who = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      headers: { Authorization: authHeader, apikey: anonKey },
-    });
-    if (!who.ok) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-  }
+  const access = await requireFinancialJobScope(req, corsHeaders);
+  if ('response' in access) return access.response;
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? '';
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? '';
 
   const body = await req.json().catch(() => ({} as Record<string, unknown>));
   const leadDays = Number(body.lead_days ?? LEAD_DAYS);
+  if (!Number.isInteger(leadDays) || leadDays < 0 || leadDays > 365) return Response.json({ error: 'Ungültiger Vorankündigungszeitraum' }, { status: 400, headers: corsHeaders });
   const dryRun = body.dry_run === true;
 
   const target = new Date();
@@ -141,8 +118,10 @@ Deno.serve(async (req) => {
       },
     });
 
+  const scopeFilter = access.scope.machine ? ''
+    : `&tenant_id=in.(${access.scope.tenantIds.join(',')})&accounting_region=in.(${access.scope.regions.join(',')})`;
   const profRes = await rest(
-    `zoho_recurring_profiles?select=id,zoho_recurring_invoice_id,source_system,customer_name,company_name,email,reference_number,recurrence_name,next_invoice_date,total,currency,status&next_invoice_date=eq.${dueDate}&status=eq.active&email=not.is.null`,
+    `zoho_recurring_profiles?select=id,zoho_recurring_invoice_id,source_system,customer_name,company_name,email,reference_number,recurrence_name,next_invoice_date,total,currency,status&next_invoice_date=eq.${dueDate}&status=eq.active&email=not.is.null${scopeFilter}`,
   );
   if (!profRes.ok) {
     const t = await profRes.text();
