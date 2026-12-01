@@ -232,7 +232,7 @@ export default function AlixConnectTelephony() {
                     </div>
                     <Button variant="outline" size="sm" onClick={async () => {
                       const { data, error } = await supabase.from("tickets").insert({
-                        subject: `Anruf ${c.direction === "inbound" ? "von" : "an"} ${c.from_number ?? c.to_number ?? "unbekannt"}`,
+                        title: `Anruf ${c.direction === "inbound" ? "von" : "an"} ${c.from_number ?? c.to_number ?? "unbekannt"}`,
                         description: c.voicemail_transcript ?? c.notes ?? `Anruf am ${new Date(c.started_at).toLocaleString("de-DE")}`,
                         status: "open", priority: "normal", source: "phone",
                         customer_phone: c.from_number ?? c.to_number,

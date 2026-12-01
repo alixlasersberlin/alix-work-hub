@@ -2,6 +2,7 @@ import { SkeletonForm } from '@/components/infinity/Skeleton';
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import type { TablesUpdate } from '@/integrations/supabase/types';
 import { useAuth } from '@/hooks/useAuth';
 import { canCreateNote } from '@/lib/note-access';
 import { Button } from '@/components/ui/button';
@@ -189,7 +190,7 @@ export default function TicketDetail() {
     // Beim Öffnen automatisch: Status "in Bearbeitung", Priorität "normal",
     // Abteilung "service" und Bearbeiter = aktueller Benutzer
     if (tk && canEdit && user?.id) {
-      const auto: Partial<Ticket> = {};
+      const auto: TablesUpdate<'tickets'> = {};
       const closed = tk.status === 'geschlossen' || tk.status === 'gelöst';
       if (!closed && tk.status !== 'in_bearbeitung' && tk.status !== 'queue') auto.status = 'in_bearbeitung';
       if (!tk.priority) auto.priority = 'normal';
@@ -293,7 +294,7 @@ export default function TicketDetail() {
     return map[key] || `Alix Lasers ${dept || 'Service'}`;
   }
 
-  async function patch(updates: Partial<Ticket>) {
+  async function patch(updates: TablesUpdate<'tickets'>) {
     if (!ticket) return;
     setSaving(true);
     const { error } = await supabase.from('tickets').update(updates).eq('id', ticket.id);
