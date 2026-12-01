@@ -1,5 +1,6 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { geocodeAddress } from '../_shared/geocode.ts';
 import { DeliveryRouteBody, DELIVERY_ROUTE_ROLES } from '../_shared/security-v42-scope.ts';
 
 const DEFAULT_START = "Zeppelinstraße 3, 12529 Schönefeld, Germany";
@@ -18,33 +19,12 @@ function haversineKm(a: [number, number], b: [number, number]) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-/** Zu ungenaue Treffer (Land/Bundesland/Region) sind für Routen unbrauchbar. */
-const COARSE_TYPES = new Set(["country", "state", "region", "county", "continent"]);
-
 async function geocode(address: string): Promise<[number, number] | null> {
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(address)}&limit=1&lang=de`;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const r = await fetch(url, { headers: { "User-Agent": "AlixWork/1.0 dispatch" } });
-      if (r.ok) {
-        const j = await r.json();
-        const f = j?.features?.[0];
-        const c = f?.geometry?.coordinates;
-        const type = String(f?.properties?.type ?? "");
-        if (COARSE_TYPES.has(type)) {
-          console.warn("geocode too coarse", type);
-          return null;
-        }
-        if (Array.isArray(c) && c.length >= 2) return [c[0], c[1]];
-        return null;
-      }
-      if (r.status < 500) return null;
-    } catch (_e) {
-      /* retry */
-    }
-    await sleep(400 * (attempt + 1));
-  }
-  return null;
+  return await geocodeAddress(address, {
+    orsApiKey: Deno.env.get("OPENROUTESERVICE_API_KEY"),
+    userAgent: "AlixWork/1.0 dispatch",
+    rejectCoarse: true,
+  });
 }
 
 /** Ohne Straße + (PLZ oder Ort) ist eine Geokodierung wertlos. */

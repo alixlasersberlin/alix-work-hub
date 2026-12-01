@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { geocodeAddress } from "../_shared/geocode.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,48 +34,16 @@ const geoCache = new Map<string, [number, number] | null>();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function geocodeOnce(address: string): Promise<[number, number] | null | "retry"> {
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(address)}&limit=1&lang=de`;
-  try {
-    const r = await fetch(url, {
-      headers: { "User-Agent": "AlixWork/1.0 route-planning" },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!r.ok) {
-      // 5xx → retry, 4xx → permanent fail
-      if (r.status >= 500) return "retry";
-      console.error("Geocode failed", r.status);
-      return null;
-    }
-    const j = await r.json();
-    const coords = j?.features?.[0]?.geometry?.coordinates;
-    if (Array.isArray(coords) && coords.length >= 2) {
-      return [coords[0], coords[1]];
-    }
-    return null;
-  } catch (e) {
-    console.warn("Geocode exception (will retry)", (e as Error).message);
-    return "retry";
-  }
-}
-
-async function geocode(_apiKey: string, address: string): Promise<[number, number] | null> {
+async function geocode(apiKey: string, address: string): Promise<[number, number] | null> {
   const key = address.trim().toLowerCase();
   if (geoCache.has(key)) return geoCache.get(key)!;
-
-  // Up to 3 attempts with backoff for transient errors
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (Date.now() > deadline) return null;
-    const res = await geocodeOnce(address);
-    if (res !== "retry") {
-      geoCache.set(key, res);
-      return res;
-    }
-    await sleep(500 * (attempt + 1));
-  }
-  console.error("Geocode failed after retries");
-  geoCache.set(key, null);
-  return null;
+  const res = await geocodeAddress(address, {
+    orsApiKey: apiKey,
+    userAgent: "AlixWork/1.0 route-planning",
+    deadline,
+  });
+  geoCache.set(key, res);
+  return res;
 }
 
 // Limit concurrency for Photon to avoid connection-reset errors
