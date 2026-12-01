@@ -1,4 +1,5 @@
-import { verifyMailPayload, sameTicketSender } from "../_shared/provider-auth.ts";
+import { sameTicketSender } from "../_shared/provider-auth.ts";
+import { inboundMailPayload } from './payload.ts';
 // Alix MailCenter – Inbound mail webhook.
 // Eingehende E-Mails landen NICHT mehr im MailCenter-Posteingang, sondern
 // werden direkt als Tickets in der CUSTOMER SERVICE / Ticketliste (/tickets)
@@ -11,7 +12,7 @@ import { maskEmail } from '../_shared/security-core.ts';
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, svix-id, svix-timestamp, svix-signature",
+    "authorization, x-client-info, apikey, content-type, x-cron-secret, svix-id, svix-timestamp, svix-signature",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -51,7 +52,11 @@ serve(async (req) => {
     if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: corsHeaders });
     let payload: any;
     try {
-      payload = verifyMailPayload(await req.text(), req.headers, Deno.env.get('RESEND_WEBHOOK_SECRET') ?? '');
+      payload = inboundMailPayload(req, await req.text(), {
+        cronSecret: Deno.env.get('CRON_SECRET') ?? '',
+        serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+        resendSecret: Deno.env.get('RESEND_WEBHOOK_SECRET') ?? '',
+      });
     } catch {
       return new Response('Unauthorized', { status: 401, headers: corsHeaders });
     }
@@ -68,10 +73,10 @@ serve(async (req) => {
     const department = MAILBOX_TO_DEPARTMENT[toEmail] ?? "Service";
     const forwardTo = FORWARD_MAP[toEmail] ?? null;
 
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    );
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!supabaseUrl || !serviceKey) throw new Error('Mail service configuration unavailable');
+    const supabase = createClient(supabaseUrl, serviceKey);
 
     // Kunden-Zuordnung per Absender-Email (best effort)
     let customerId: string | null = null;
