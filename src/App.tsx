@@ -346,6 +346,7 @@ const PublicMietanfrage = lazy(() => import("./pages/PublicMietanfrage"));
 const PublicMietanfrageErfolg = lazy(() => import("./pages/PublicMietanfrageErfolg"));
 
 const Angebote = lazy(() => import("./pages/Angebote"));
+const AuftragUnterzeichnet = lazy(() => import("./pages/Verkauf/AuftragUnterzeichnet"));
 const Angebotsanalyse = lazy(() => import("./pages/Verkauf/Angebotsanalyse"));
 const AngebotsKalender = lazy(() => import("./pages/Sales/AngebotsKalender"));
 const Anzahlungsrechnung = lazy(() => import("./pages/Anzahlungsrechnung"));
@@ -1634,6 +1635,7 @@ function AppRoutes() {
           <Route path="/verkauf/anfragen/import" element={<ProtectedRoute requiredRoles={['Admin','Super Admin','Vertrieb','Vertriebsleitung','Order','SACHBEARBEITUNG']}><SalesLeadsImport /></ProtectedRoute>} />
 
           <Route path="/verkauf/angebote" element={<ProtectedRoute requiredRoles={[...ORDER_ROLES, 'Angebotsersteller']}><Angebote /></ProtectedRoute>} />
+          <Route path="/verkauf/auftrag-unterzeichnet" element={<ProtectedRoute requiredRoles={[...ORDER_ROLES, 'Angebotsersteller']}><AuftragUnterzeichnet /></ProtectedRoute>} />
           <Route path="/verkauf/angebotsanalyse" element={<ProtectedRoute requiredRoles={ORDER_ROLES}><Angebotsanalyse /></ProtectedRoute>} />
           <Route path="/verkauf/angebotskalender" element={<ProtectedRoute requiredRoles={['Admin','Super Admin','Vertrieb','Vertriebsleitung','Order','SACHBEARBEITUNG']}><AngebotsKalender /></ProtectedRoute>} />
 

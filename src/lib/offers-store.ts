@@ -107,6 +107,23 @@ export async function listOffers(): Promise<OfferSnapshot[]> {
 }
 
 
+/** Read-only, fully paginated signed-offer overview using the existing offer RLS. */
+export async function listSignedOffers(): Promise<OfferSnapshot[]> {
+  const offers: OfferSnapshot[] = [];
+  const size = 250;
+  for (let offset = 0; ; offset += size) {
+    const { data, error } = await supabase.from('offers')
+      .select(LIST_COLUMNS)
+      .or('status.in.(signed,order),signed_at.not.is.null')
+      .order('signed_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + size - 1);
+    if (error) throw error;
+    offers.push(...(data || []).map(rowToSnapshot));
+    if (!data || data.length < size) return offers;
+  }
+}
+
 export async function getOffer(offerNumber: string): Promise<OfferSnapshot | null> {
   const { data, error } = await supabase
     .from('offers')

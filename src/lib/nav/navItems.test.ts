@@ -12,6 +12,7 @@ describe('Angebotsersteller navigation through all ancestors', () => {
 
   it('allows Sanae to reach the offer list', () => {
     expect(paths).toContain('/verkauf/angebote');
+    expect(paths).toContain('/verkauf/auftrag-unterzeichnet');
   });
 
   it('allows Sanae to reach offer creation', () => {

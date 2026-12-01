@@ -13,6 +13,10 @@ describe('isOfferCreatorOnly', () => {
 
 describe('offer creator navigation', () => {
   const roles = ['Angebotsersteller'];
+  it('allows the signed-offer overview without granting customer or order access', () => {
+    expect(offerCreatorRedirect(roles, '/verkauf/auftrag-unterzeichnet')).toBeNull();
+    expect(offerCreatorRedirect(roles, '/auftraege')).toBe('/verkauf/angebote');
+  });
   it('does not bounce Sanae back to welcome after redirecting to offers', () => {
     expect(offerCreatorRedirect(roles, '/willkommen')).toBe('/verkauf/angebote');
     expect(offerCreatorRedirect(roles, '/verkauf/angebote')).toBeNull();
