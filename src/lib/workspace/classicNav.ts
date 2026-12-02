@@ -19,7 +19,6 @@ export const WORKSPACE_CLASSIC_GROUPS: Record<string, string[]> = {
   buchhaltung: [
     'DASHBOARDS',
     'BUCHHALTUNG',
-    'RATENZAHLER',
     'GERÄTESPERREN',
     'ALIXDOCS',
     'TEAMKALENDER',
