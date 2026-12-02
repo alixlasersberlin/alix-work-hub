@@ -57120,6 +57120,7 @@ export type Database = {
           delivery_document_id: string | null
           delivery_source: string | null
           device_name: string | null
+          document_type: string
           email: string | null
           end_date: string | null
           id: string
@@ -57154,6 +57155,7 @@ export type Database = {
           delivery_document_id?: string | null
           delivery_source?: string | null
           device_name?: string | null
+          document_type?: string
           email?: string | null
           end_date?: string | null
           id?: string
@@ -57187,6 +57189,7 @@ export type Database = {
           delivery_document_id?: string | null
           delivery_source?: string | null
           device_name?: string | null
+          document_type?: string
           email?: string | null
           end_date?: string | null
           id?: string
@@ -59904,6 +59907,10 @@ export type Database = {
           _device_id?: string
         }
         Returns: number
+      }
+      monatslauf_claim: {
+        Args: { p_profile: string; p_run: string; p_run_date: string }
+        Returns: Json
       }
       next_backup_window: {
         Args: Record<PropertyKey, never>

@@ -505,7 +505,7 @@ export default function WiederkehrendeZahler() {
         supabase
           .from('zoho_recurring_profiles')
           // Nur benötigte Spalten — spart u. a. das große raw_data-JSON
-          .select('id, zoho_recurring_invoice_id, recurrence_name, reference_number, status, customer_id, customer_name, company_name, recurrence_frequency, repeat_every, start_date, end_date, next_invoice_date, last_sent_date, delivery_date, delivery_source, total, currency, created_at')
+          .select('id, zoho_recurring_invoice_id, recurrence_name, reference_number, status, customer_id, customer_name, company_name, recurrence_frequency, repeat_every, start_date, end_date, next_invoice_date, last_sent_date, delivery_date, delivery_source, total, currency, created_at, document_type')
           .eq('accounting_region', reg)
           // Beendete Verträge liegen unter RATEN ENDE LEGAL
           .neq('status', 'legal_ended')

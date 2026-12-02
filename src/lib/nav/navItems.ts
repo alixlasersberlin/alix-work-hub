@@ -534,6 +534,7 @@ export const navItems: NavItem[] = [
           { path: '/finance/bestandsuebersicht', label: 'Bestandsübersicht', icon: Repeat, roles: ['Admin', 'Super Admin'] },
           { path: '/finance/vertraege', label: 'PRÜFUNG', icon: FileText, roles: ['Admin', 'Super Admin'] },
           { path: '/finance/raten', label: 'Laufende Raten', icon: ScrollText, roles: ['Admin', 'Super Admin'] },
+          { path: '/finance/monatslauf', label: 'Monatslauf (Belege)', icon: Repeat, roles: ['Admin', 'Super Admin'] },
           { path: '/finance/ratenplan-sync', label: 'Ratenplan synchronisieren', icon: Repeat, roles: ['Admin', 'Super Admin'] },
           { path: '/finance/alix-flex', label: 'SEPA MANDAT', icon: Banknote, roles: ['Admin', 'Super Admin'] },
           {

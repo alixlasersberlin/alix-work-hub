@@ -1,3 +1,16 @@
+## Monatslauf ohne Zoho (Spezifikation 01.12.2026)
+- [ ] Belegart je Vertrag + S.Tetik = Rechnung mit MwSt
+- [ ] Eigener Nummernkreis RA-JJJJ-MM-NNNN (lückenlos)
+- [ ] Beleg-PDF (Ratenabrechnung ohne USt / Rechnung mit MwSt)
+- [ ] Monatslauf mit Vorschau, Belegerzeugung, Vorschub Letzte/Nächste, Vertragsende, Protokoll
+- [ ] Versand je Beleg (BCC rde@alix-lasers.com), Fehlerliste, Zusammenfassung an k.trinh@alix-lasers.com
+- [ ] Start: „Nächste“ auf nächsten 1./15. ab 15.12.2026 (keine Nachberechnung)
+- [ ] Automatischen Lauf am 1./15. einschalten — wartet auf Abschaltung der wiederkehrenden Rechnungen in Zoho (Nutzer bestätigt)
+- [ ] Andere Zahltage → nächstliegender 1./15. (Nutzer-Entscheid)
+- [ ] Nur Alix Deutschland (Nutzer-Entscheid)
+- [ ] Erster Lauf nur nach Vorschau-Prüfung (Nutzer-Entscheid)
+- [ ] Offen beim Nutzer: Beleg-Muster
+
 - [x] 01.12.2026: 63 ausdrücklich ausgewählte Sicherheitsmeldungen in elf Gruppen korrigiert/bereitgestellt/als behoben gemeldet (35 kritisch, 28 Warnungen); 48 Server- und fünf Anwendungstests, vollständig zurückgenommene authentifizierte Zahlungsantragsprüfung sowie neun echte 401-Abweisungen bestanden. Private Automatikzugänge, Geschäftsdaten, Zeitpläne und Product-Hub-Betrieb unverändert; keine Kundenmails oder neue Scans. Nachweis: docs/security-selected-2026-12-01.md.
 - [ ] 01.12.2026: 537 weitere ausgewählte Meldungen bleiben aktiv (202 kritisch, 335 Warnungen), nicht vollständig einzeln korrigiert. Eingriffsreiche Fachrollen-/Importquellen-/öffentliche Token- und Kundenmatchingänderungen benötigen bestätigte Geschäftsregeln; echte Mitarbeiterabnahme benötigt eine verfügbare externe Supabase-Sitzung.
 - [ ] 01.12.2026: Historische Fortschrittsanzeige blockiert durch vorbestehenden Ledgergeneratorfehler KeyError 'Uni'; 23 passende Marker gespeichert, weitere 40 aktuelle Identitäten im Teilbericht erhalten. Nicht ausgewählter Generator unverändert, Freigabe für dessen gesonderte Korrektur erforderlich.

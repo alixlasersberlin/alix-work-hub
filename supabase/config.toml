@@ -515,3 +515,6 @@ verify_jwt = false
 
 [functions.ph-status-receipt]
 verify_jwt = false
+
+[functions.monatslauf]
+verify_jwt = false

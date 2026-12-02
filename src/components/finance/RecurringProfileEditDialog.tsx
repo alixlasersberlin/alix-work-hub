@@ -19,6 +19,8 @@ export type EditableProfile = {
   total: number | null;
   repeat_every: number | null;
   recurrence_frequency: string | null;
+  /** Belegart im Monatslauf: Ratenabrechnung (Standard, ohne USt-Ausweis) oder Rechnung mit MwSt. */
+  document_type?: string | null;
 };
 
 type Props = {
@@ -54,6 +56,7 @@ export function RecurringProfileEditDialog({ profile, open, onOpenChange, onSave
         total: form.total,
         repeat_every: form.repeat_every,
         recurrence_frequency: form.recurrence_frequency,
+        document_type: form.document_type === 'rechnung_mwst' ? 'rechnung_mwst' : 'ratenabrechnung',
       } as any)
       .eq('id', form.id);
     setSaving(false);
@@ -129,6 +132,19 @@ export function RecurringProfileEditDialog({ profile, open, onOpenChange, onSave
                 <option value="years">years</option>
               </select>
             </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="document-type">Belegart</Label>
+            <select
+              id="document-type"
+              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              value={form.document_type === 'rechnung_mwst' ? 'rechnung_mwst' : 'ratenabrechnung'}
+              onChange={(e) => set({ document_type: e.target.value })}
+            >
+              <option value="ratenabrechnung">Ratenabrechnung (ohne Steuerausweis)</option>
+              <option value="rechnung_mwst">Rechnung mit MwSt (Betrag ist brutto)</option>
+            </select>
+            <p className="text-xs text-muted-foreground">Gilt für den Monatslauf. Ein Vertrag erzeugt immer nur eine Belegart.</p>
           </div>
         </div>
         <DialogFooter>

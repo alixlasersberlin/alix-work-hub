@@ -1,0 +1,110 @@
+<!--
+  AlixWork Belegvorlage - Rechnung mit MwSt
+  A4-Canvas: 1024 x 1448 px. Nicht skalieren, nicht umbauen.
+  Platzhalter werden vom Monatslauf ersetzt:
+    {KUNDE_NAME}        Name des Kundenkontos
+    {KUNDE_STRASSE}     Strasse und Hausnummer
+    {KUNDE_PLZ_ORT}     PLZ und Ort
+    {KUNDE_LAND}        Land
+    {BELEGNUMMER}       RA-JJJJ-MM-NNNN  bzw.  RE-...
+    {BELEGDATUM}        Lauftag, Format TT.MM.JJJJ
+    {BEDINGUNGEN}       fest: Alix Sofort
+    {FAELLIGKEITSDATUM} Lauftag, Format TT.MM.JJJJ
+    {VERTRAG}           Referenz des Vertrags, z. B. SO-4266
+    {{NETTO}}             Brutto / 1,19, z. B. €1.199,31
+    {{MWST}}              Brutto - Netto, z. B. €227,87
+    {{BRUTTO}}            Monatsbetrag des Vertrags (brutto), z. B. €1.427,18
+  Das Logo oben links ist derzeit Text. Durch die echte Logodatei ersetzen.
+-->
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<style>
+@page { size: A4; margin: 0; }
+html,body { margin:0; padding:0; width:1024px; height:1448px; overflow:hidden; }
+body { font-family:"DejaVu Sans", Arial, sans-serif; font-size:11.0pt; color:#222; }
+.bar { position:absolute; left:0; top:49px; width:49px; height:1350px; background:#3FA2F7; }
+.vt { position:absolute; left:10px; bottom:77px; width:413px; height:31px; line-height:31px;
+  color:#fff; font-size:19.3pt; font-weight:bold; letter-spacing:1px;
+  transform:rotate(-90deg); transform-origin:left bottom; white-space:nowrap; }
+.page { position:absolute; left:107px; top:68px; width:858px; }
+.logo { color:#1C7FD6; font-size:24.5pt; font-weight:bold; letter-spacing:1px; }
+.logo sup { font-size:9.0pt; }
+.titlerow { position:relative; margin-top:19px; height:39px; }
+.titlerow .rule { position:absolute; left:0; top:19px; width:254px; border-top:1px solid #BBB; }
+.titlerow .ti { position:absolute; left:302px; top:0; font-size:17.4pt; color:#333; letter-spacing:1px; }
+.cols { width:100%; margin-top:39px; }
+.cols td { vertical-align:top; }
+.lbl { margin-bottom:10px; }
+.nm { font-weight:bold; }
+table.meta { border-collapse:collapse; width:100%; font-size:10.3pt; }
+table.meta td { border:1px solid #D7D7D7; padding:9px 12px; }
+table.meta td.k { background:#F2F2F2; width:48%; }
+table.items { width:100%; border-collapse:collapse; margin-top:58px; font-size:11.0pt; }
+table.items th { background:#EDEDED; text-align:left; padding:12px 14px; font-weight:bold; border:1px solid #E2E2E2; }
+table.items td { padding:14px; border:1px solid #E2E2E2; border-top:none; color:#555; }
+table.items td.n { width:39px; text-align:center; color:#333; }
+.tot { width:52%; margin-left:48%; margin-top:25px; border-collapse:collapse; font-size:11.0pt; }
+.tot td { padding:10px 14px; }
+.tot td.k { text-align:right; font-weight:bold; }
+.tot td.v { text-align:right; font-weight:bold; width:38%; }
+.tot tr td { border-bottom:1px solid #D7D7D7; }
+.tot tr.b td { font-size:12.9pt; }
+.ust { margin-top:49px; font-size:9.7pt; color:#444; line-height:1.5; width:609px; }
+.ust b { color:#1C7FD6; }
+.sig { margin-top:58px; font-size:11.0pt; }
+.sig .ln { display:block; width:219px; border-bottom:1px solid #999; height:44px; }
+.foot { position:absolute; left:107px; top:1326px; width:858px; border-top:1px solid #CCC; padding-top:10px;
+  font-family:"DejaVu Serif", Georgia, serif; font-size:9.7pt; color:#333; line-height:1.45; }
+.ph { color:#B00020; }
+</style></head><body>
+
+<div class="bar"></div>
+<svg style="position:absolute;left:0;bottom:90px;width:63px;height:420px" viewBox="0 0 63 420"><text x="-410" y="44" transform="rotate(-90)" fill="#ffffff" font-size="30" font-weight="bold" font-family="DejaVu Sans, Arial, sans-serif" letter-spacing="1">ALIX LASERS</text></svg>
+
+<div class="page">
+  <div class="logo">ALIX LASERS<sup>&reg;</sup></div>
+  <div class="titlerow"><div class="rule"></div><div class="ti">RECHNUNG</div></div>
+
+  <table class="cols"><tr>
+    <td style="width:52%">
+      <div class="lbl">Rechnungsadresse</div>
+      <div class="nm">{{KUNDE_NAME}}</div>
+      {{KUNDE_STRASSE}}<br>
+      {{KUNDE_PLZ_ORT}}<br>
+      {{KUNDE_LAND}}
+    </td>
+    <td style="width:48%">
+      <table class="meta">
+        <tr><td class="k">Belegnummer</td><td>{{BELEGNUMMER}}</td></tr>
+        <tr><td class="k">Belegdatum</td><td>{{BELEGDATUM}}</td></tr>
+        <tr><td class="k">Bedingungen</td><td>{{BEDINGUNGEN}}</td></tr>
+        <tr><td class="k">Fälligkeitsdatum</td><td>{{FAELLIGKEITSDATUM}}</td></tr>
+        <tr><td class="k">Vertrag</td><td>{{VERTRAG}}</td></tr>
+      </table>
+    </td>
+  </tr></table>
+
+  <table class="items">
+    <tr><th style="width:39px">#</th><th>Artikel &amp; Beschreibung</th></tr>
+    <tr><td class="n">1</td><td>Monatliche Ratenzahlung aus {{VERTRAG}}<br>Vielen Dank - Alix Lasers</td></tr>
+  </table>
+
+  <table class="tot">
+    <tr class="a"><td class="k">Netto</td><td class="v">{{NETTO}}</td></tr>
+    <tr class="a"><td class="k">MwSt 19 %</td><td class="v">{{MWST}}</td></tr>
+    <tr class="a"><td class="k">Gesamt</td><td class="v">{{BRUTTO}}</td></tr>
+    <tr class="b"><td class="k">Fälliger Saldo</td><td class="v">{{BRUTTO}}</td></tr>
+  </table>
+
+  <div class="sig">
+    <span class="ln"></span>
+    Autorisierte Unterschrift
+  </div>
+</div>
+
+<div class="foot">
+  Alix Lasers GmbH, Zeppelinstraße 3, 12529 Schönefeld, Telefon 030-57712745 . Registergericht: Amtsgericht Berlin<br>
+  Charlottenburg - HRB 245388 - DE 321691012 - Berliner Sparkasse -DE70 1005 0000 0191 1695 95- BELADEBEXXX
+</div>
+
+</body></html>

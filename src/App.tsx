@@ -138,6 +138,7 @@ const Lieferstatus = lazy(() => import("./pages/Dispatch/public/Lieferstatus"));
 const Finance = lazy(() => import("./pages/Finance"));
 const Ratenzahler = lazy(() => import("./pages/Ratenzahler"));
 const WiederkehrendeZahler = lazy(() => import("./pages/Finance/WiederkehrendeZahler"));
+const FinanceMonatslauf = lazy(() => import("./pages/Finance/Monatslauf"));
 const WzErinnerungen = lazy(() => import("./pages/Finance/WiederkehrendeZahlerErinnerungen"));
 const SepaMonatslauf = lazy(() => import("./pages/Finance/SepaMonatslauf"));
 const RatenEndeLegal = lazy(() => import("./pages/Finance/RatenEndeLegal"));
@@ -1882,6 +1883,7 @@ function AppRoutes() {
           <Route path="/finance/bestandsuebersicht" element={<ProtectedRoute requiredRoles={FINANCE_ROLES}><Bestandsuebersicht /></ProtectedRoute>} />
           <Route path="/finance/einstellungen/systemstatus" element={<ProtectedRoute requiredRoles={FINANCE_ROLES}><FinanceSystemstatus /></ProtectedRoute>} />
           <Route path="/finance/raten" element={<ProtectedRoute requiredRoles={FINANCE_ROLES}><FinanceRaten /></ProtectedRoute>} />
+          <Route path="/finance/monatslauf" element={<ProtectedRoute requiredRoles={['Admin', 'Super Admin']}><FinanceMonatslauf /></ProtectedRoute>} />
           <Route path="/finance/ratenplan-sync" element={<ProtectedRoute requiredRoles={['Admin', 'Super Admin']}><FinanceRatenplanSync /></ProtectedRoute>} />
 
           <Route path="/finance/belege" element={<ProtectedRoute requiredRoles={FINANCE_ROLES}><FinanceBelege /></ProtectedRoute>} />
