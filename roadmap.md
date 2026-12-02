@@ -7,7 +7,6 @@
 - [x] Zeitplan am 1./15. eingerichtet (wirkungslos bis zur Freigabe); Zoho-Abgleich überschreibt Verträge nach dem Umstieg nicht mehr
 - [x] 02.12.2026: Zoho-Abschaltung vom Nutzer bestätigt; Starttermine gesetzt (196 × 15.12.2026, 211 × 01.01.2027), alte Termine im Finanzprotokoll gesichert
 - [x] 02.12.2026: Abgleich mit Auftragstext: Belegart-Spalte + Filter in der Vertragstabelle, Knopf „Monatslauf starten“ auf Wiederkehrende Zahler, echtes Logo im Beleg-PDF
-- [ ] Wartet auf Nutzer: Logo-Wahl (gold in Benutzung) bestätigen
 - [ ] Wartet auf Nutzer: erster Lauf am 15.12. mit Vorschau prüfen und ausführen, danach Automatik einschalten
 - [ ] Nicht geprüft: echter Versand und angemeldete Seitenansicht (externe Anmeldung nicht verfügbar)
 
