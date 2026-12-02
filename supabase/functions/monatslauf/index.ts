@@ -1,5 +1,5 @@
 // Monatslauf ohne Zoho: erzeugt am 1. und 15. Ratenabrechnungen bzw. Rechnungen mit MwSt und versendet sie.
-// Mitarbeiter: Vorschau (Admin/Super Admin), Start/Einstellungen (nur Super Admin).
+// Mitarbeiter: ausschließlich Admin und Super Admin (Vorschau, Start, Einstellungen); alle anderen Rollen 403.
 // Maschine: x-cron-secret (Zeitplan und Selbstfortsetzung großer Läufe).
 import '../_shared/global-bcc.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
@@ -321,15 +321,15 @@ Deno.serve(async (req) => {
     if ('response' in access) return access.response;
     if (!access.tenants.some((t: any) => t.code === 'DE')) return json({ error: 'Forbidden' }, 403);
     const uid = access.user.id;
-    const isSuper = access.roles.includes('Super Admin');
-    const superOnly = () => json({ error: 'Nur Super Admin darf den Monatslauf starten oder ändern.' }, 403);
+    const canRun = access.roles.some((r: string) => r === 'Admin' || r === 'Super Admin');
+    const adminOnly = () => json({ error: 'Nur Admin und Super Admin dürfen den Monatslauf starten oder ändern.' }, 403);
 
     if (body.action === 'status') {
       const s = await readSettings(svc);
       const { data: runs } = await svc.from('ratenplan_invoice_runs').select('id, mode, status, scope, stats, created_at, finished_at')
         .in('mode', ['monatslauf_auto', 'monatslauf_manual']).order('created_at', { ascending: false }).limit(20);
       const today = berlinToday();
-      return json({ settings: s, runs: runs ?? [], today, next_run_day: nextRunDay(today), is_super_admin: isSuper });
+      return json({ settings: s, runs: runs ?? [], today, next_run_day: nextRunDay(today), can_run: canRun });
     }
     if (body.action === 'preview') return json(await previewRun(svc, body.run_date));
     if (body.action === 'pdf') {
@@ -351,7 +351,7 @@ Deno.serve(async (req) => {
       return json({ start_date: body.start_date, contracts: changes.length, by_date: byDate, other_payday: otherDay });
     }
 
-    if (!isSuper) return superOnly();
+    if (!canRun) return adminOnly();
 
     if (body.action === 'apply_start') {
       if (!isRunDay(body.start_date) || body.start_date < berlinToday()) return json({ error: 'Starttag muss ein künftiger 1. oder 15. sein.' }, 400);

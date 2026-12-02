@@ -22,7 +22,7 @@ type Settings = {
   first_run_reviewed?: boolean; auto_enabled?: boolean;
 };
 type Run = { id: string; mode: string; status: string; scope: { run_date?: string }; stats: any; created_at: string; finished_at: string | null };
-type StatusData = { settings: Settings; runs: Run[]; today: string; next_run_day: string; is_super_admin: boolean };
+type StatusData = { settings: Settings; runs: Run[]; today: string; next_run_day: string; can_run: boolean };
 type PreviewItem = { profile_id: string; customer: string; contract: string; amount: number; document_type: string; recipient: string | null; problems: string[] };
 type Preview = { run_date: string; count: number; sum: number; without_email: number; overdue_contracts: number; items: PreviewItem[] };
 type StartPreview = { start_date: string; contracts: number; by_date: Record<string, number>; other_payday: { customer: string; contract: string; before: string; after: string }[] };
@@ -82,7 +82,7 @@ export default function Monatslauf() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const isSuper = !!status.data?.is_super_admin;
+  const isSuper = !!status.data?.can_run; // Admin oder Super Admin
   const canExecute = isSuper && !!s.zoho_stopped_confirmed && !!s.start_date && !!runDate && runDate <= (status.data?.today ?? '') && runDate >= s.start_date && !!preview.data;
 
   if (status.isLoading) return <div className="p-6 flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Monatslauf wird geladen…</div>;
