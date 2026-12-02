@@ -142,6 +142,14 @@ Deno.serve(async (req) => {
     let imported = 0, updated = 0, failed = 0, processed = 0;
     let skippedRegion = 0, importedCh = 0, matched = 0;
 
+    // Monatslauf ohne Zoho: Sobald AlixWork die DE-Verträge selbst abrechnet (Starttermine gesetzt),
+    // darf ein Zoho-Abgleich Status, Termine und Beträge dieser Verträge nicht mehr überschreiben –
+    // in Zoho gestoppte Profile würden sonst laufende AlixWork-Verträge stoppen oder Termine zurücksetzen.
+    const { data: mlSetting } = await admin.from("app_settings").select("value").eq("key", "monatslauf").maybeSingle();
+    let monatslaufLive = false;
+    try { monatslaufLive = !!JSON.parse(mlSetting?.value ?? "{}")?.start_date; } catch { monatslaufLive = false; }
+    const protectFromZoho = monatslaufLive && sourceSystem === "zoho_eu_1";
+
     let page = startPage;
     let hasMore = true;
     const startedAt = Date.now();
@@ -219,6 +227,9 @@ Deno.serve(async (req) => {
           // Beendete Verträge (RATEN ENDE LEGAL) niemals durch Zoho reaktivieren
           const upd: Record<string, unknown> = { ...payload };
           if (String((existing as any).status ?? "").toLowerCase() === "legal_ended") delete upd.status;
+          if (protectFromZoho) {
+            for (const k of ["status", "next_invoice_date", "last_sent_date", "end_date", "total", "sub_total"]) delete upd[k];
+          }
           const { error } = await admin.from("zoho_recurring_profiles").update(upd).eq("id", existing.id);
           if (error) failed++; else updated++;
         } else {

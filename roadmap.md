@@ -1,15 +1,12 @@
 ## Monatslauf ohne Zoho (Spezifikation 01.12.2026)
-- [ ] Belegart je Vertrag + S.Tetik = Rechnung mit MwSt
-- [ ] Eigener Nummernkreis RA-JJJJ-MM-NNNN (lückenlos)
-- [ ] Beleg-PDF (Ratenabrechnung ohne USt / Rechnung mit MwSt)
-- [ ] Monatslauf mit Vorschau, Belegerzeugung, Vorschub Letzte/Nächste, Vertragsende, Protokoll
-- [ ] Versand je Beleg (BCC rde@alix-lasers.com), Fehlerliste, Zusammenfassung an k.trinh@alix-lasers.com
-- [ ] Start: „Nächste“ auf nächsten 1./15. ab 15.12.2026 (keine Nachberechnung)
-- [ ] Automatischen Lauf am 1./15. einschalten — wartet auf Abschaltung der wiederkehrenden Rechnungen in Zoho (Nutzer bestätigt)
-- [ ] Andere Zahltage → nächstliegender 1./15. (Nutzer-Entscheid)
-- [ ] Nur Alix Deutschland (Nutzer-Entscheid)
-- [ ] Erster Lauf nur nach Vorschau-Prüfung (Nutzer-Entscheid)
-- [ ] Offen beim Nutzer: Beleg-Muster
+- [x] Belegart je Vertrag (Fenster „Vertrag bearbeiten“), S.Tetik GmbH = Rechnung mit MwSt
+- [x] Eigener lückenloser Nummernkreis RA-JJJJ-MM-NNNN; Rechnung mit MwSt im bestehenden Rechnungskreis (RE-…)
+- [x] Beleg-PDFs nach den gelieferten Mustern (docs/monatslauf/)
+- [x] Seite Finanzen → Monatslauf: Starttermine (ab 15.12.2026, Zahltage auf 1./15.), Vorschau, Ausführen, Protokoll, Automatik-Schalter
+- [x] Versand je Beleg genau einmal, BCC rde@alix-lasers.com, Fehlerliste, Zusammenfassung an k.trinh@alix-lasers.com
+- [x] Zeitplan am 1./15. eingerichtet (wirkungslos bis zur Freigabe); Zoho-Abgleich überschreibt Verträge nach dem Umstieg nicht mehr
+- [ ] Wartet auf Nutzer: Zoho-Abschaltung bestätigen + Starttermine setzen, erster Lauf am 15.12. mit Vorschau, danach Automatik einschalten
+- [ ] Nicht geprüft: echter Versand und angemeldete Seitenansicht (externe Anmeldung nicht verfügbar)
 
 - [x] 01.12.2026: 63 ausdrücklich ausgewählte Sicherheitsmeldungen in elf Gruppen korrigiert/bereitgestellt/als behoben gemeldet (35 kritisch, 28 Warnungen); 48 Server- und fünf Anwendungstests, vollständig zurückgenommene authentifizierte Zahlungsantragsprüfung sowie neun echte 401-Abweisungen bestanden. Private Automatikzugänge, Geschäftsdaten, Zeitpläne und Product-Hub-Betrieb unverändert; keine Kundenmails oder neue Scans. Nachweis: docs/security-selected-2026-12-01.md.
 - [ ] 01.12.2026: 537 weitere ausgewählte Meldungen bleiben aktiv (202 kritisch, 335 Warnungen), nicht vollständig einzeln korrigiert. Eingriffsreiche Fachrollen-/Importquellen-/öffentliche Token- und Kundenmatchingänderungen benötigen bestätigte Geschäftsregeln; echte Mitarbeiterabnahme benötigt eine verfügbare externe Supabase-Sitzung.
