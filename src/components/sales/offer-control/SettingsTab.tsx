@@ -51,6 +51,10 @@ export function SettingsTab({ canEdit, employees }: { canEdit: boolean; employee
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (settings.data) setDraft(settings.data); }, [settings.data]);
   const active = useMemo(() => employees.filter((e) => e.isActive), [employees]);
+  const mappedEmployees = useMemo(() => {
+    const ids = new Set<string>((aliases.data ?? []).map((a: any) => a.employee_id));
+    return employees.filter((e) => ids.has(e.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }, [aliases.data, employees]);
   const nameOf = (id?: string | null) => employees.find((e) => e.id === id)?.name ?? '–';
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['ofc'] });
@@ -87,10 +91,6 @@ export function SettingsTab({ canEdit, employees }: { canEdit: boolean; employee
     toast({ title: employeeId ? `„${advisor}“ → ${nameOf(employeeId)}` : `Zuordnung für „${advisor}“ entfernt` });
     refresh();
   };
-  const mappedEmployees = useMemo(() => {
-    const ids = new Set<string>((aliases.data ?? []).map((a: any) => a.employee_id));
-    return employees.filter((e) => ids.has(e.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
-  }, [aliases.data, employees]);
   const aliasOf = (advisor: string) => (aliases.data ?? []).find((a: any) => a.alias_normalized === normalizeAdvisorName(advisor))?.employee_id ?? '';
 
   const runAction = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
