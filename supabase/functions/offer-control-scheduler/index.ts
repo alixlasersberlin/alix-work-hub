@@ -18,8 +18,9 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const DEFAULT_FROM = 'ALIX OFFER CONTROL <offer-control@alixwork.de>';
 const MAX_ATTEMPTS = 3;
 const Body = z.object({
-  action: z.enum(['run', 'cron', 'preview', 'inventory', 'test_email']).default('run'),
+  action: z.enum(['run', 'cron', 'preview', 'real_preview', 'inventory', 'test_email']).default('run'),
   offerId: z.string().uuid().optional(),
+  employeeId: z.string().uuid().optional(),
 }).strict();
 
 // deno-lint-ignore no-explicit-any
@@ -429,22 +430,79 @@ async function preview(svc: Svc, offerId?: string) {
   return { ok: true, simulation, reminders: reminders.map((m) => ({ subject: m.subject, html: m.html })), escalation: { subject: escalation.subject, html: escalation.html } };
 }
 
+/**
+ * Freigabe-Vorschau mit echten Daten: was ein zugeordneter Mitarbeiter erhalten würde und welche
+ * Angebote ohne Zuordnung gemeldet würden. Erzeugt nichts, versendet nichts, schreibt nichts.
+ */
+async function realPreview(svc: Svc, employeeId?: string) {
+  const { data: cfg } = await svc.from('ofc_settings').select('*').eq('id', 1).single();
+  const s = toSettings(cfg); const now = new Date();
+  const people = await loadPeople(svc);
+  const recipients = escalationRecipients(cfg, people).map((r) => ({ id: r.id, name: r.name, email: r.email }));
+  const states = await pageAll<any>((a, b) => svc.from('ofc_offer_state').select('*').is('closed_at', null).range(a, b));
+  const rows = states.map((st) => ({ st, ...resolveResponsible({ reassignedTo: st.reassigned_to, advisorName: st.advisor_name }, people.aliasMap, people.employees) }));
+
+  const problems = rows.filter((x) => x.problem);
+  const probOffers = await loadOffers(svc, problems.map((x) => x.st.offer_id));
+  const unassignedRows = problems
+    .map((x) => ({ offerNumber: x.st.offer_number, customerName: reportOffer(x.st, probOffers.get(x.st.offer_id)).customerName, advisorName: x.st.advisor_name,
+      problem: x.problem as string, ageHours: ageHours(x.st.offer_created_at, now), value: Number(x.st.offer_value), currency: x.st.currency || 'EUR' }))
+    .sort((a, b) => b.ageHours - a.ageHours);
+  const um = unassignedRows.length ? unassignedMail(unassignedRows) : null;
+  const result: Record<string, unknown> = {
+    ok: true, recipients,
+    unassigned: { count: unassignedRows.length, mail: um ? { subject: um.subject, html: um.html } : null },
+  };
+  if (!employeeId) return result;
+
+  const emp = people.employees.get(employeeId);
+  const mine = rows.filter((x) => !x.problem && x.employeeId === employeeId);
+  const offers = await loadOffers(svc, mine.map((x) => x.st.offer_id));
+  const list = mine.map((x) => ({ st: x.st, o: offers.get(x.st.offer_id), age: ageHours(x.st.offer_created_at, now) })).filter((x) => x.o);
+  const counts = { open: list.length, monitored: list.filter((x) => x.st.monitoring_active).length, legacy: list.filter((x) => x.st.is_legacy && !x.st.legacy_released_at).length };
+  const base = { ok: true, ...result, employee: emp ? { id: emp.id, name: emp.name, email: emp.email, isActive: emp.isActive } : null, counts };
+  if (!emp || !list.length) return { ...base, reminder: null, escalation: null };
+
+  // Erinnerung: jüngstes offenes Angebot mit seiner aktuell fälligen Stufe (mindestens Stufe 1 zur Ansicht).
+  const newest = [...list].sort((a, b) => a.age - b.age)[0];
+  const due = dueReminderStage(newest.age, s);
+  const stage = (due || 1) as 1 | 2 | 3;
+  const rm = reminderMail({
+    stage, employeeName: emp.name, offerNumber: newest.st.offer_number, customerName: reportOffer(newest.st, newest.o).customerName,
+    customerPhone: newest.o.cust?.phone ?? '', customerEmail: newest.o.customer_email ?? newest.o.cust?.email ?? '', device: newest.o.device ?? '',
+    value: Number(newest.st.offer_value), currency: newest.st.currency, createdAt: newest.st.offer_created_at, ageHours: newest.age,
+    lastContactAt: newest.st.last_contact_at, contactCount: newest.st.contact_count,
+  });
+  const firstTenant = list.find((x) => x.st.tenant_id)?.st.tenant_id;
+  const info: EmployeeInfo = { id: emp.id, name: emp.name, department: emp.departmentId ? people.depMap.get(emp.departmentId) ?? '' : '',
+    location: firstTenant ? people.tenantMap.get(firstTenant)?.city ?? '' : '', company: firstTenant ? people.tenantMap.get(firstTenant)?.name ?? '' : '' };
+  const { summary, escalated } = employeeSummary(list.map((x) => reportOffer(x.st, x.o)), now, s);
+  const em = escalated.length ? escalationMail({ kind: 'escalation', employee: info, summary, rows: escalated, escalatedAt: now.toISOString() }) : null;
+  return {
+    ...base,
+    reminder: { subject: rm.subject, html: rm.html, offerNumber: newest.st.offer_number, stage, dueNow: due > 0 },
+    escalation: em ? { subject: em.subject, html: em.html, offers: escalated.length } : null,
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   const access = await requireProcessAccess(req, corsHeaders, ['Super Admin', 'Admin']);
   if ('response' in access) return access.response;
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return jsonResponse(corsHeaders, { error: parsed.error.flatten().fieldErrors }, 400);
-  const { action, offerId } = parsed.data;
+  const { action, offerId, employeeId } = parsed.data;
   const isSuper = access.machine || access.roles.includes('Super Admin');
   if (access.machine && !['run', 'cron'].includes(action)) return jsonResponse(corsHeaders, { error: 'Forbidden' }, 403);
   if (['run', 'cron', 'test_email'].includes(action) && !isSuper) return jsonResponse(corsHeaders, { error: 'Nur Super Admin' }, 403);
+  if (employeeId && !isUuid(employeeId)) return jsonResponse(corsHeaders, { error: 'employeeId' }, 400);
   if (offerId && !isUuid(offerId)) return jsonResponse(corsHeaders, { error: 'offerId' }, 400);
   const svc = svcClient();
   try {
     if (action === 'run' || action === 'cron') return jsonResponse(corsHeaders, await run(svc, access.userId));
     if (action === 'inventory') return jsonResponse(corsHeaders, await inventory(svc));
     if (action === 'preview') return jsonResponse(corsHeaders, await preview(svc, offerId));
+    if (action === 'real_preview') return jsonResponse(corsHeaders, await realPreview(svc, employeeId));
     // test_email: nur an die eigene Adresse des angemeldeten Super Admins
     const { data: me } = await svc.from('user_profiles').select('id, email, full_name, is_active').eq('id', access.userId!).maybeSingle();
     if (!me?.email || !me.is_active) return jsonResponse(corsHeaders, { error: 'Keine E-Mail-Adresse hinterlegt' }, 400);

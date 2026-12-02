@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,13 @@ export function SettingsTab({ canEdit, employees }: { canEdit: boolean; employee
       const { data } = await db.from('user_roles').select('user_id, roles:role_id(name)');
       return new Set<string>((data ?? []).filter((r: any) => r.roles?.name === 'Super Admin').map((r: any) => r.user_id));
     },
+  });
+  const [params, setParams] = useSearchParams();
+  const previewEmployee = params.get('pv') ?? '';
+  const setPreviewEmployee = (v: string) => { const n = new URLSearchParams(params); if (v) n.set('pv', v); else n.delete('pv'); setParams(n, { replace: true }); };
+  const real = useQuery({
+    queryKey: ['ofc', 'real-preview', previewEmployee],
+    queryFn: () => invokeScheduler<any>({ action: 'real_preview', ...(previewEmployee ? { employeeId: previewEmployee } : {}) }),
   });
   const [draft, setDraft] = useState<OfcSettings | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -79,6 +87,10 @@ export function SettingsTab({ canEdit, employees }: { canEdit: boolean; employee
     toast({ title: employeeId ? `„${advisor}“ → ${nameOf(employeeId)}` : `Zuordnung für „${advisor}“ entfernt` });
     refresh();
   };
+  const mappedEmployees = useMemo(() => {
+    const ids = new Set<string>((aliases.data ?? []).map((a: any) => a.employee_id));
+    return employees.filter((e) => ids.has(e.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }, [aliases.data, employees]);
   const aliasOf = (advisor: string) => (aliases.data ?? []).find((a: any) => a.alias_normalized === normalizeAdvisorName(advisor))?.employee_id ?? '';
 
   const runAction = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
@@ -177,6 +189,37 @@ export function SettingsTab({ canEdit, employees }: { canEdit: boolean; employee
           })}>Gruppe übernehmen</Button>
         </div>
       </>}
+    </Section>
+
+    <Section title="E-Mail-Vorschau mit echten Angeboten">
+      <p className="text-sm text-muted-foreground">Zeigt mit den aktuellen Zuordnungen, was nach der Freigabe versendet würde. Es wird dabei nichts versendet oder gespeichert. Altangebote sind eingerechnet, so wie sie nach der Übernahme behandelt würden.</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="space-y-1"><Label>Vorschau für Mitarbeiter</Label>
+          <NativeSelect value={previewEmployee} onChange={setPreviewEmployee} placeholder="– Mitarbeiter wählen –">
+            {mappedEmployees.map((e) => <option key={e.id} value={e.id}>{e.name}{e.isActive ? '' : ' (deaktiviert)'}</option>)}
+          </NativeSelect></div>
+        <div className="space-y-1 text-sm">
+          <div className="text-muted-foreground">Eskalationsberichte gehen an</div>
+          <div>{(real.data?.recipients ?? []).length ? real.data.recipients.map((r: any) => `${r.name} (${r.email})`).join(', ') : (real.isLoading ? 'Wird geladen…' : 'Kein aktiver Empfänger')}</div>
+        </div>
+      </div>
+      {real.isError && <p className="text-sm text-red-400">Vorschau konnte nicht geladen werden.</p>}
+      {previewEmployee && real.data?.employee && <div className="space-y-2 rounded border p-3 text-sm">
+        <div>Erinnerungen gehen an <strong>{real.data.employee.email || 'keine E-Mail-Adresse hinterlegt'}</strong></div>
+        <div className="text-muted-foreground">{real.data.counts.open} offene Angebote · davon {real.data.counts.monitored} bereits überwacht · {real.data.counts.legacy} Altangebote noch nicht übernommen</div>
+        <div className="flex flex-wrap gap-2">
+          {real.data.reminder ? <Button variant="outline" onClick={() => setMail(real.data.reminder)}>{real.data.reminder.stage}. Erinnerung zu {real.data.reminder.offerNumber} ansehen</Button>
+            : <span className="text-muted-foreground">Keine offenen Angebote für eine Erinnerung.</span>}
+          {real.data.escalation ? <Button variant="outline" onClick={() => setMail(real.data.escalation)}>Eskalationsbericht ansehen ({real.data.escalation.offers} Angebote)</Button>
+            : <span className="text-muted-foreground">Derzeit keine Angebote über der Eskalationsfrist.</span>}
+        </div>
+        {real.data.reminder && !real.data.reminder.dueNow && <p className="text-xs text-muted-foreground">Dieses Angebot ist noch keine {d.reminder_hours?.[0] ?? 24} Stunden alt; gezeigt wird die erste Erinnerung, wie sie später käme.</p>}
+      </div>}
+      {previewEmployee && real.isFetching && !real.data?.employee && <p className="text-sm text-muted-foreground">Vorschau wird erstellt…</p>}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {real.data?.unassigned?.mail ? <Button variant="outline" onClick={() => setMail(real.data.unassigned.mail)}>Meldung „ohne Zuordnung“ ansehen ({real.data.unassigned.count} Angebote)</Button>
+          : real.data && <span className="text-muted-foreground">Alle offenen Angebote haben einen zugeordneten Mitarbeiter.</span>}
+      </div>
     </Section>
 
     <Section title="Vorschau und Simulation">
