@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
+import { planReturnDebitReversals, type InvoicePaymentAllocation } from './returnDebitReversal';
 
 const T = (n: string) => supabase.from(n as any);
 
@@ -383,16 +384,43 @@ async function reopenInvoice(invoiceId: string, amount: number, returnDate: stri
   }
   if (!inv) return null;
   const total = Number(inv.total ?? 0);
-  const newBalance = Math.min(total, Number(inv.balance ?? 0) + Math.abs(amount));
+  const oldBalance = Number(inv.balance ?? 0);
+  const newBalance = Math.min(total, oldBalance + Math.abs(amount));
   const fully = newBalance >= total - 0.009;
-  await supabase.from(table).update({
+  const { error } = await supabase.from(table).update({
     balance: newBalance,
     payment_status: fully ? 'unpaid' : 'partially_paid',
     status: 'open',
     last_payment_date: null,
     notes_internal_return_date: undefined,
   } as any).eq('id', invoiceId);
-  return { table, oldBalance: Number(inv.balance ?? 0), newBalance, status: fully ? 'offen' : 'teilbezahlt', total, returnDate };
+  if (error) throw error;
+  // Tatsächlichen Stand nachlesen: der Zahlungsschutz kann den Saldo zurücksetzen.
+  const { data: after } = await supabase.from(table).select('balance').eq('id', invoiceId).maybeSingle();
+  const effective = after ? Number((after as any).balance ?? 0) : newBalance;
+  const reopened = effective > oldBalance + 0.009 || newBalance <= oldBalance + 0.009;
+  const effFully = effective >= total - 0.009;
+  return { table, oldBalance, newBalance: effective, status: effFully ? 'offen' : 'teilbezahlt', total, returnDate, reopened };
+}
+
+/** Lädt alle Bankzuordnungen einer Rechnung samt Buchungsstatus der Banktransaktion. */
+async function loadInvoicePaymentAllocations(invoiceId: string): Promise<InvoicePaymentAllocation[]> {
+  const { data, error } = await T('bank_transaction_allocations')
+    .select('id,bank_transaction_id,allocation_type,allocated_amount,currency,reversal_of')
+    .eq('invoice_id', invoiceId);
+  if (error) throw error;
+  const rows = (data ?? []) as any[];
+  if (!rows.length) return [];
+  const txIds = [...new Set(rows.map(r => r.bank_transaction_id))];
+  const { data: txs, error: txErr } = await T('bank_transactions')
+    .select('id,status,is_return_debit,booking_date')
+    .in('id', txIds);
+  if (txErr) throw txErr;
+  const txMap = new Map(((txs ?? []) as any[]).map(t => [t.id, t]));
+  return rows.map(r => {
+    const t = txMap.get(r.bank_transaction_id) ?? {};
+    return { ...r, tx_status: t.status ?? null, tx_is_return_debit: t.is_return_debit ?? null, tx_booking_date: t.booking_date ?? null };
+  });
 }
 
 /* --------------------------------------------------------- Bestätigung */
@@ -442,39 +470,89 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   const uid = u?.user?.id ?? null;
   const invoiceInfos: any[] = [];
 
-  for (const a of input.allocations) {
-    const { error } = await T('bank_return_debit_allocations').insert({
-      return_debit_id: rd.id,
-      invoice_id: a.invoice_id ?? null,
-      invoice_number: a.invoice_number ?? null,
-      installment_id: a.installment_id ?? null,
-      order_id: a.order_id ?? null,
-      original_payment_allocation_id: a.original_payment_allocation_id ?? null,
-      allocated_amount: Number(a.allocated_amount),
-      created_by: uid,
-    } as any);
-    if (error) throw error;
+  const warnings: string[] = [];
+  let resolvedOriginalTxId: string | null = input.originalPaymentTxId;
+  const currency = rd.currency ?? 'EUR';
+  const reversalNote = `Rücklastschrift ${rd.return_code ?? ''} ${rd.return_reason ?? ''}`.trim();
 
-    // Gegenbuchung auf der ursprünglichen Zahlung (Originalzuordnung bleibt bestehen)
-    if (input.originalPaymentTxId) {
-      await T('bank_transaction_allocations').insert({
+  for (const a of input.allocations) {
+    const amount = Math.abs(Number(a.allocated_amount));
+    let originalAllocationId = a.original_payment_allocation_id ?? null;
+
+    // Gegenbuchung auf der ursprünglichen Zahlung (Originalzuordnung bleibt bestehen).
+    // Ohne Gegenbuchung hält der Zahlungsschutz die Rechnung auf „bezahlt“.
+    if (a.invoice_id && !originalAllocationId) {
+      const plan = planReturnDebitReversals(await loadInvoicePaymentAllocations(a.invoice_id), amount, currency, input.originalPaymentTxId);
+      for (const p of plan) {
+        const { error } = await T('bank_transaction_allocations').insert({
+          bank_transaction_id: p.bankTransactionId,
+          invoice_id: a.invoice_id,
+          invoice_number: a.invoice_number ?? null,
+          customer_id: input.customerId ?? null,
+          order_id: a.order_id ?? null,
+          allocation_type: 'ruecklastschrift',
+          allocated_amount: -p.amount,
+          currency,
+          reversal_of: p.originalAllocationId,
+          note: reversalNote,
+          created_by: uid,
+        } as any);
+        if (error) throw error;
+      }
+      if (plan.length) {
+        originalAllocationId = plan[0].originalAllocationId;
+        resolvedOriginalTxId = resolvedOriginalTxId ?? plan[0].bankTransactionId;
+      } else if (input.originalPaymentTxId) {
+        const { error } = await T('bank_transaction_allocations').insert({
+          bank_transaction_id: input.originalPaymentTxId,
+          invoice_id: a.invoice_id,
+          invoice_number: a.invoice_number ?? null,
+          customer_id: input.customerId ?? null,
+          order_id: a.order_id ?? null,
+          allocation_type: 'ruecklastschrift',
+          allocated_amount: -amount,
+          currency,
+          reversal_of: null,
+          note: reversalNote,
+          created_by: uid,
+        } as any);
+        if (error) throw error;
+      }
+    } else if (input.originalPaymentTxId) {
+      const { error } = await T('bank_transaction_allocations').insert({
         bank_transaction_id: input.originalPaymentTxId,
         invoice_id: a.invoice_id ?? null,
         invoice_number: a.invoice_number ?? null,
         customer_id: input.customerId ?? null,
         order_id: a.order_id ?? null,
         allocation_type: 'ruecklastschrift',
-        allocated_amount: -Math.abs(Number(a.allocated_amount)),
-        currency: rd.currency ?? 'EUR',
-        reversal_of: a.original_payment_allocation_id ?? null,
-        note: `Rücklastschrift ${rd.return_code ?? ''} ${rd.return_reason ?? ''}`.trim(),
+        allocated_amount: -amount,
+        currency,
+        reversal_of: originalAllocationId,
+        note: reversalNote,
         created_by: uid,
       } as any);
+      if (error) throw error;
     }
+
+    const { error } = await T('bank_return_debit_allocations').insert({
+      return_debit_id: rd.id,
+      invoice_id: a.invoice_id ?? null,
+      invoice_number: a.invoice_number ?? null,
+      installment_id: a.installment_id ?? null,
+      order_id: a.order_id ?? null,
+      original_payment_allocation_id: originalAllocationId,
+      allocated_amount: Number(a.allocated_amount),
+      created_by: uid,
+    } as any);
+    if (error) throw error;
 
     if (a.invoice_id) {
       const info = await reopenInvoice(a.invoice_id, Number(a.allocated_amount), rd.booking_date ?? null);
-      if (info) invoiceInfos.push({ invoice_id: a.invoice_id, invoice_number: a.invoice_number, ...info });
+      if (info) {
+        invoiceInfos.push({ invoice_id: a.invoice_id, invoice_number: a.invoice_number, ...info });
+        if (!info.reopened) warnings.push(`Rechnung ${a.invoice_number ?? ''} konnte nicht wieder geöffnet werden – bitte die ursprüngliche Zahlung prüfen.`.replace('  ', ' '));
+      }
     }
   }
 
@@ -495,7 +573,7 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   const fullyReturned = invoiceInfos.every(i => i.status === 'offen');
   const newStatus = 'bestaetigt';
   await updateReturnDebit(rd.id, {
-    original_payment_transaction_id: input.originalPaymentTxId,
+    original_payment_transaction_id: resolvedOriginalTxId,
     customer_id: input.customerId,
     invoice_id: input.allocations[0]?.invoice_id ?? null,
     invoice_number: input.allocations[0]?.invoice_number ?? null,
@@ -547,7 +625,6 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   }
 
   // Gerätesperre aus der Rückbuchung erzeugen (Übersicht "Gerätesperren")
-  const warnings: string[] = [];
   try { await createDeviceLockFromReturnDebit(rd, input.customerId ?? null, invoiceInfos, total, fee, tx); }
   catch (e: any) {
     console.error('Gerätesperre konnte nicht angelegt werden', e);
@@ -588,7 +665,7 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   await logBank({
     action: 'ruecklastschrift_bestaetigt',
     bank_transaction_id: tx.id,
-    old_value: { original_payment_transaction_id: input.originalPaymentTxId, invoices: invoiceInfos.map(i => ({ id: i.invoice_id, balance_vorher: i.oldBalance })) },
+    old_value: { original_payment_transaction_id: resolvedOriginalTxId, invoices: invoiceInfos.map(i => ({ id: i.invoice_id, balance_vorher: i.oldBalance })) },
     new_value: {
       return_debit_id: rd.id, amount: total, fee, charge_customer: input.chargeCustomer,
       invoices: invoiceInfos.map(i => ({ id: i.invoice_id, balance_neu: i.newBalance, status: i.status })),
