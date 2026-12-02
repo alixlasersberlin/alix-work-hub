@@ -1,11 +1,12 @@
 ## ALIX OFFER CONTROL V2.0 (Auftrag 02.12.2026)
 - [x] Reine Regeln + 22 Tests (Fristen, Abschluss, Farben, Sortierung, Sammelbericht, Versandkennungen, Bestandsanalyse)
-- [ ] Eigene Tabellen (ofc_*), Zugriffsregeln, Auslöser für Aktivierung/Abschluss
-- [ ] Zentraler Scheduler (5 Min.), E-Mails Stufe 1–3, Sammeleskalation, Tagesbericht, Versandprotokoll, interne Benachrichtigungen
-- [ ] Oberfläche: Angebotsmonitor, Meine Angebote, Fällige Kontakte, Eskaliert, Mitarbeiterübersicht, Kontakthistorie, Versandprotokoll, Einstellungen
-- [ ] Beraterzuordnung, Bestandsanalyse/Altangebote, Testmodus-Vorschau und Simulation
-- [ ] Alte Nachfass-Automatik stoppt automatisch bei produktiver Freigabe
-- [ ] Wartet auf Nutzer: Vorschau prüfen und produktiv freigeben
+- [x] Eigene Tabellen (ofc_*), Zugriffsregeln, Auslöser für Aktivierung/Abschluss; 508 Altangebote ohne Versand übernommen
+- [x] Zentraler Scheduler (5 Min.), E-Mails Stufe 1–3, Sammeleskalation, Tagesbericht, Versandprotokoll, interne Benachrichtigungen
+- [x] Oberfläche: Angebotsmonitor, Meine Angebote, Fällige Kontakte, Eskaliert, Mitarbeiterübersicht, Kontakthistorie, Versandprotokoll, Einstellungen
+- [x] Beraterzuordnung, Bestandsanalyse/Altangebote, Testmodus-Vorschau und Simulation
+- [x] Alte Nachfass-Automatik stoppt automatisch bei produktiver Freigabe
+- [ ] Wartet auf Nutzer: Beraternamen zuordnen, Vorschau prüfen, Altangebote in Gruppen übernehmen, produktiv freigeben
+- [ ] Nicht geprüft: angemeldete Seitenansicht und echter Versand (keine Sitzung für externes Backend)
 
 ## Monatslauf ohne Zoho (Spezifikation 01.12.2026)
 - [x] Belegart je Vertrag (Fenster „Vertrag bearbeiten“), S.Tetik GmbH = Rechnung mit MwSt

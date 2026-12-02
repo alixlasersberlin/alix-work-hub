@@ -4,3 +4,8 @@
 - Mobile aggregate/search readers use invoker rights and forecasts explicitly filter assigned active tenants; escalation policies require readable parent conversations so aggregates cannot bypass record access.
 - Authentication codes use cryptographic, rejection-sampled six-digit generation; predictable or biased random sources must not issue authentication secrets.
 - Collection protection uses service-only hold checks before providers plus database write guards in existing collect_blocks; this preserves the hold through synchronization and rejects bypasses without creating another security module.- line-discount.ts is the single per-line discount rule (offer, order items, invoices, PDFs; src imports it via src/lib/sales/line-discount): discount comes off the unit price (% or amount per unit); order_items.discount holds the whole-line amount, mode/value in raw_data.line_discount.
+
+- offer-control-rules.ts is the single source for offer reminder stages, closure, colours, sorting and send keys (src re-exports via src/lib/sales/offer-control); SQL ofc_closure_reason mirrors closureReason, so change both together.
+- ofc_* state changes only via definer triggers on offers/offer_outcomes (never blocking offer saves) and the service-role scheduler; ofc_send_log.idempotency_key is the exactly-once claim, test mode writes preview:-prefixed rows, and uncertain sends are never retried.
+- Offer responsibility is the saved salesAdvisor name mapped through Super-Admin ofc_advisor_aliases (or an explicit reassignment), never the creator; unmapped/inactive cases are reported to Super Admins.
+- Super-Admin ofc actions are SECURITY DEFINER in the unexposed ofc_private schema behind public invoker wrappers, keeping definer RPCs off the API surface.

@@ -1,6 +1,6 @@
 /** Rolle, die ausschließlich Angebote erstellen und eigene Angebote sehen darf. */
 export const OFFER_CREATOR_ROLE = 'Angebotsersteller';
-export const OFFER_CREATOR_PATHS = ['/verkauf/angebote', '/verkauf/auftrag-unterzeichnet', '/verkauf/angebot/neu', '/mfa-setup', '/mfa-challenge', '/mfa-recovery', '/passwort-setzen'];
+export const OFFER_CREATOR_PATHS = ['/verkauf/angebote', '/verkauf/auftrag-unterzeichnet', '/verkauf/angebotsueberwachung', '/verkauf/angebot/neu', '/mfa-setup', '/mfa-challenge', '/mfa-recovery', '/passwort-setzen'];
 
 export function isOfferCreatorOnly(roles: readonly string[]): boolean {
   return roles.length > 0 && roles.every((r) => r === OFFER_CREATOR_ROLE);

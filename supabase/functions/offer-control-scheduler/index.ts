@@ -202,6 +202,8 @@ async function run(svc: Svc, actor: string | null) {
   const { data: cfg } = await svc.from('ofc_settings').select('*').eq('id', 1).single();
   if (!cfg) throw new Error('Einstellungen fehlen');
   if (cfg.emergency_stop || !cfg.service_active) return { ok: true, skipped: cfg.emergency_stop ? 'emergency_stop' : 'service_inactive' };
+  const { count: activeCount } = await svc.from('ofc_offer_state').select('offer_id', { count: 'exact', head: true }).eq('monitoring_active', true).is('closed_at', null);
+  if (!activeCount && !actor) return { ok: true, monitored: 0, skipped: 'nothing_monitored' };
   const now = new Date();
   const ctx: Ctx = { svc, cfg, s: toSettings(cfg), now, runId: crypto.randomUUID(), live: cfg.production_released === true && cfg.test_mode === false, sent: 0, previews: 0, skipped: 0, failed: 0 };
   const people = await loadPeople(svc);
