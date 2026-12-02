@@ -51,6 +51,8 @@ type Profile = {
   last_sent_date: string | null;
   delivery_date?: string | null;
   delivery_source?: string | null;
+  /** Belegart im Monatslauf: 'ratenabrechnung' (Standard) oder 'rechnung_mwst'. */
+  document_type?: string | null;
 
   total: number | null;
   currency: string | null;
@@ -137,6 +139,10 @@ const profileDay = (p: Profile): number | null => {
 };
 
 
+/** Belegart im Monatslauf; fehlender Wert gilt als Ratenabrechnung (Standard). */
+const docTypeOf = (p: Profile) => (p.document_type === 'rechnung_mwst' ? 'rechnung_mwst' : 'ratenabrechnung');
+const DOC_TYPE_LABEL = { ratenabrechnung: 'Ratenabrechnung', rechnung_mwst: 'Rechnung mit MwSt' } as const;
+
 /** Restsumme = offene Raten × Ratenbetrag */
 const remainingAmount = (p: Profile) => remainingCount(p) * Number(p.total || 0);
 
@@ -189,6 +195,8 @@ export default function WiederkehrendeZahler() {
   const [sortBy, setSortBy] = useState<SortKey>('recent_added');
   type DayFilter = 'all' | '1' | '15' | 'other';
   const [dayFilter, setDayFilter] = useState<DayFilter>('all');
+  type DocTypeFilter = 'all' | 'ratenabrechnung' | 'rechnung_mwst';
+  const [docTypeFilter, setDocTypeFilter] = useState<DocTypeFilter>('all');
 
   const [editProfile, setEditProfile] = useState<EditableProfile | null>(null);
   const [bookInvoice, setBookInvoice] = useState<BookableInvoice | null>(null);
@@ -625,6 +633,9 @@ export default function WiederkehrendeZahler() {
         return d !== 1 && d !== 15;
       }));
     }
+    if (docTypeFilter !== 'all') {
+      arr = arr.filter(g => g.profiles.some(p => docTypeOf(p) === docTypeFilter));
+    }
     if (!search.trim()) return arr;
     const s = search.toLowerCase();
     return arr.filter(g =>
@@ -632,7 +643,7 @@ export default function WiederkehrendeZahler() {
       g.profiles.some(p => (p.recurrence_name ?? '').toLowerCase().includes(s) || (p.reference_number ?? '').toLowerCase().includes(s)) ||
       g.invoices.some(i => (i.invoice_number ?? '').toLowerCase().includes(s))
     );
-  }, [groups, search, dayFilter]);
+  }, [groups, search, dayFilter, docTypeFilter]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
@@ -825,6 +836,11 @@ export default function WiederkehrendeZahler() {
         meta={<InfinityStatusBadge kind="done" label={`${profiles.length}`} dotOnly />}
         actions={
           <div className="flex items-center gap-2">
+            {isAdmin && (
+              <Button asChild size="sm">
+                <Link to="/finance/monatslauf"><Repeat className="w-4 h-4 mr-2" />Monatslauf starten</Link>
+              </Button>
+            )}
             <Button asChild size="sm" variant="outline">
               <a href="/finance/wz-erinnerungen"><Mail className="w-4 h-4 mr-2" />Erinnerungen</a>
             </Button>
@@ -882,6 +898,18 @@ export default function WiederkehrendeZahler() {
               key={v}
               onClick={() => setDayFilter(v as DayFilter)}
               className={`px-3 py-1 text-xs rounded ${dayFilter === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex gap-1 border border-border rounded-md p-1">
+          {([['all', 'Alle Belegarten'], ['ratenabrechnung', 'Ratenabrechnung'], ['rechnung_mwst', 'Rechnung mit MwSt']] as const).map(([v, label]) => (
+            <button
+              key={v}
+              onClick={() => setDocTypeFilter(v)}
+              className={`px-3 py-1 text-xs rounded ${docTypeFilter === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
             >
               {label}
             </button>
@@ -1038,6 +1066,7 @@ export default function WiederkehrendeZahler() {
                             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
                               <tr>
                                 <th className="text-left px-3 py-2">Name / Referenz</th>
+                                <th className="text-left px-3 py-2">Belegart</th>
                                 <th className="text-left px-3 py-2">Erfasst</th>
                                 <th className="text-left px-3 py-2">Frequenz</th>
                                 <th className="text-left px-3 py-2">Lieferung</th>
@@ -1073,6 +1102,9 @@ export default function WiederkehrendeZahler() {
                                     </div>
                                     {p.reference_number && <div className="text-xs text-muted-foreground font-mono">{p.reference_number}</div>}
                                   </td>
+                                  <td className="px-3 py-2 whitespace-nowrap">
+                                    <Badge variant={docTypeOf(p) === 'rechnung_mwst' ? 'default' : 'outline'} className="text-[10px]">{DOC_TYPE_LABEL[docTypeOf(p)]}</Badge>
+                                  </td>
                                   <td className="px-3 py-2">{fmtDate(p.created_at)}</td>
                                   <td className="px-3 py-2">{p.repeat_every ?? 1}× {p.recurrence_frequency ?? '—'}</td>
                                   <td className="px-3 py-2">
@@ -1103,7 +1135,7 @@ export default function WiederkehrendeZahler() {
                                   </td>
                                 </tr>
                                 <tr className="bg-muted/20">
-                                  <td className="px-3 pb-3 pt-0" colSpan={12}>
+                                  <td className="px-3 pb-3 pt-0" colSpan={13}>
                                     <div className="flex items-center gap-2">
                                       <Button
                                         size="sm"
@@ -1199,7 +1231,7 @@ export default function WiederkehrendeZahler() {
                             </tbody>
                             <tfoot>
                               <tr className="border-t-2 border-border bg-muted/30 font-semibold">
-                                <td className="px-3 py-2" colSpan={7}>Summe ({g.profiles.length} Verträge, davon {activeP} aktiv)</td>
+                                <td className="px-3 py-2" colSpan={9}>Summe ({g.profiles.length} Verträge, davon {activeP} aktiv)</td>
                                 <td className="px-3 py-2 text-right tabular-nums">
                                   {fmt(g.profiles.reduce((s, p) => s + Number(p.total || 0), 0), g.currency)}
                                 </td>

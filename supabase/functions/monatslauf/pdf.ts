@@ -22,6 +22,17 @@ const SANS_F = 1.1, SERIF_F = 1.25;
 const X = (px: number) => OX + px * S;
 const Y = (px: number) => H - (OY + px * S);
 const hex = (h: string) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+// Echte Logodatei (dieselbe wie auf den Anzahlungsrechnungen); bei Abrufproblemen bleibt der Text-Schriftzug.
+export const LOGO_URL = 'https://alixwork.de/__l5e/assets-v1/62ec35b5-5b0b-42a6-b4cd-28fa1a1135db/alix-logo-gold-pdf.png';
+let logoCache: Promise<Uint8Array | null> | null = null;
+function loadLogo(): Promise<Uint8Array | null> {
+  logoCache ??= fetch(LOGO_URL, { signal: AbortSignal.timeout(8000) })
+    .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null))
+    .catch(() => null)
+    .then((bytes) => { if (!bytes) logoCache = null; return bytes; });
+  return logoCache;
+}
+
 const clean = (v: unknown) => String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/[^\x20-\x7E\xA0-\xFF€]/g, '?').trim();
 
 export function addressLines(addr: any, fallbackCountry = 'Deutschland') {
@@ -60,9 +71,16 @@ export async function createBelegPdf(d: BelegData): Promise<Uint8Array> {
 
   const L = 107, R = 965;
   // Logo und Titel
-  text('ALIX LASERS', L, 99, 24.5, bold, hex('#1C7FD6'), 'left', 1 * S);
-  const logoW = (bold.widthOfTextAtSize('ALIX LASERS', 24.5 * PT * SANS_F) + 10 * S) / S;
-  text('®', L + logoW + 3, 86, 9, bold, hex('#1C7FD6'));
+  const logoBytes = await loadLogo();
+  const logo = logoBytes ? await doc.embedPng(logoBytes).catch(() => null) : null;
+  if (logo) {
+    const wPx = 254, hPx = wPx * logo.height / logo.width;
+    page.drawImage(logo, { x: X(L), y: Y(108), width: wPx * S, height: hPx * S });
+  } else {
+    text('ALIX LASERS', L, 99, 24.5, bold, hex('#1C7FD6'), 'left', 1 * S);
+    const logoW = (bold.widthOfTextAtSize('ALIX LASERS', 24.5 * PT * SANS_F) + 10 * S) / S;
+    text('®', L + logoW + 3, 86, 9, bold, hex('#1C7FD6'));
+  }
   hline(L, L + 254, 145, '#BBBBBB');
   text(d.documentType === 'rechnung_mwst' ? 'RECHNUNG' : 'RATENABRECHNUNG', L + 302, 153, 17.4, sans, hex('#333333'), 'left', 1 * S);
 
