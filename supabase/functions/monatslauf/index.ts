@@ -106,6 +106,7 @@ async function previewRun(svc: any, runDate: string) {
     const problems: string[] = [];
     if (!(Number(p.total) > 0)) problems.push('Betrag fehlt');
     if (!String(p.recurrence_frequency ?? 'months').toLowerCase().startsWith('month')) problems.push('Kein Monatsvertrag');
+    if (p.end_date && String(p.end_date).slice(0, 10) < runDate) problems.push('Vertragsende überschritten – kein Beleg');
     if (!recipient) problems.push('Keine E-Mail-Adresse – Beleg wird erstellt, aber nicht versendet');
     return {
       profile_id: p.id, customer: c?.company_name || p.company_name || c?.contact_name || p.customer_name,
@@ -113,7 +114,7 @@ async function previewRun(svc: any, runDate: string) {
       document_type: p.document_type, recipient, problems,
     };
   }).sort((a, b) => String(a.customer).localeCompare(String(b.customer), 'de'));
-  const billable = items.filter((i) => i.amount > 0 && !i.problems.includes('Kein Monatsvertrag'));
+  const billable = items.filter((i) => i.amount > 0 && !i.problems.some((x) => x === 'Kein Monatsvertrag' || x.startsWith('Vertragsende')));
   return {
     run_date: runDate, count: billable.length,
     sum: Math.round(billable.reduce((s, i) => s + i.amount, 0) * 100) / 100,
