@@ -9,3 +9,4 @@
 - ofc_* state changes only via definer triggers on offers/offer_outcomes (never blocking offer saves) and the service-role scheduler; ofc_send_log.idempotency_key is the exactly-once claim, test mode writes preview:-prefixed rows, and uncertain sends are never retried.
 - Offer responsibility is the saved salesAdvisor name mapped through Super-Admin ofc_advisor_aliases (or an explicit reassignment), never the creator; unmapped/inactive cases are reported to Super Admins.
 - Super-Admin ofc actions are SECURITY DEFINER in the unexposed ofc_private schema behind public invoker wrappers, keeping definer RPCs off the API surface.
+- Service-role writers of user_roles/user accounts call super-admin-guard first: only Super Admins grant the Super Admin role or change an existing Super Admin, because service-role writes bypass the RLS rule.

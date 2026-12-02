@@ -24,7 +24,8 @@ Deno.serve(async (req) => {
     const { report_id } = await req.json();
     if (!report_id) return new Response(JSON.stringify({ error: 'report_id required' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
-    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    // Report and transactions are read with the caller's permissions (company/region scope).
+    const supabase = userClient;
     const { data: report, error } = await supabase.from('finance_reports').select('*').eq('id', report_id).single();
     if (error || !report) throw new Error('Bericht nicht gefunden');
 

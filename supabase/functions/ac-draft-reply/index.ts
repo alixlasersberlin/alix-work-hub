@@ -21,10 +21,24 @@ Deno.serve(async (req) => {
     const { data: userRes } = await supa.auth.getUser(authHeader.replace('Bearer ', ''));
     if (!userRes?.user) return j({ error: 'unauthorized' }, 401);
 
-    const { conversation_id, hint, tone = 'freundlich, professionell', locale = 'de' } = await req.json();
+    const reqBody = await req.json();
+    const conversation_id = typeof reqBody?.conversation_id === 'string' ? reqBody.conversation_id : '';
+    const hint = typeof reqBody?.hint === 'string' ? reqBody.hint.slice(0, 2000) : '';
+    // Tone and language come from fixed server-side options, never free text in the system prompt.
+    const TONES: Record<string, string> = { freundlich: 'freundlich, professionell', formell: 'formell, sachlich', kurz: 'kurz, sachlich' };
+    const tone = TONES[String(reqBody?.tone ?? '')] ?? TONES.freundlich;
+    const locale = reqBody?.locale === 'en' ? 'en' : 'de';
     if (!conversation_id) return j({ error: 'conversation_id required' }, 400);
 
-    const { data: hist } = await supa
+    // Read with the caller's own permissions so only conversations they may see are used.
+    const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false },
+    });
+    const { data: conv } = await caller.from('ac_conversations').select('id').eq('id', conversation_id).maybeSingle();
+    if (!conv) return j({ error: 'Konversation nicht gefunden oder kein Zugriff' }, 404);
+
+    const { data: hist } = await caller
       .from('ac_messages')
       .select('body, direction, sender_name, is_internal_note, created_at')
       .eq('conversation_id', conversation_id)

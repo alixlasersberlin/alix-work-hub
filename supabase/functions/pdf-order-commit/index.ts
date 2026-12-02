@@ -1,5 +1,6 @@
 // PDF-Auftragsimport – Commit: Kunde matchen/anlegen, Auftrag anlegen, Positionen anlegen
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { requireJobAccess } from "../_shared/job-auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -47,6 +48,8 @@ function j(body: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  // Same roles as the PDF import review page; only they may create orders from an import.
+  { const denied = await requireJobAccess(req, corsHeaders, ["Admin", "Super Admin", "Auftragsverwaltung", "Order", "Tourenplanung", "Finance", "Österreich", "Geschäftsführung"]); if (denied) return denied; }
 
   try {
     const body = (await req.json()) as Body;

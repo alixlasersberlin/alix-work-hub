@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { loadSuperAdminContext, superAdminRoleViolation } from "../_shared/super-admin-guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,6 +36,12 @@ Deno.serve(async (req) => {
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
+    {
+      const { data: { user: callerIdentity } } = await callerClient.auth.getUser();
+      const ctx = await loadSuperAdminContext(admin, callerIdentity?.id ?? null, String(user_id));
+      const violation = superAdminRoleViolation({ ...ctx, requestedRoleIds: role_ids.map(String) });
+      if (violation) return json({ error: violation }, 403);
+    }
 
     // Replace roles
     const { error: delErr } = await admin.from("user_roles").delete().eq("user_id", user_id);

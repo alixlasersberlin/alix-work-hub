@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sendUserInvitationEmail } from "../_shared/send-user-invitation.ts";
 import { normalizeUserEmail, userCreationAuthError } from "../_shared/user-email.ts";
+import { loadSuperAdminContext, superAdminRoleViolation } from "../_shared/super-admin-guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -41,6 +42,13 @@ Deno.serve(async (req) => {
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const { data: { user: callerIdentity } } = await callerClient.auth.getUser();
+    const requestedRoleIds = Array.isArray(role_ids) ? role_ids.map(String) : [];
+    {
+      const ctx = await loadSuperAdminContext(adminClient, callerIdentity?.id ?? null, null);
+      const violation = superAdminRoleViolation({ ...ctx, requestedRoleIds });
+      if (violation) return json({ success: false, error: violation }, 403);
+    }
 
     // 1. Create auth user (or reuse if already registered)
     let userId: string;
@@ -69,6 +77,10 @@ Deno.serve(async (req) => {
       if (!foundId) {
         return json({ success: false, error: userCreationAuthError(msg) });
       }
+      // An ordinary Admin must not take over an existing Super Admin account.
+      const ctx = await loadSuperAdminContext(adminClient, callerIdentity?.id ?? null, foundId);
+      const violation = superAdminRoleViolation({ ...ctx, requestedRoleIds });
+      if (violation) return json({ success: false, error: violation }, 403);
       userId = foundId;
     } else {
       userId = authUser.user.id;

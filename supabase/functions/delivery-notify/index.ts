@@ -78,6 +78,8 @@ Deno.serve(async (req) => {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader?.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
     const isService = authHeader.includes(SERVICE_ROLE);
+    // deno-lint-ignore no-explicit-any
+    let callerClient: any = null;
     if (!isService) {
       const userClient = createClient(SUPABASE_URL, ANON, {
         global: { headers: { Authorization: authHeader } },
@@ -85,11 +87,19 @@ Deno.serve(async (req) => {
       });
       const { data: u } = await userClient.auth.getUser();
       if (!u?.user) return json({ error: "Unauthorized" }, 401);
+      callerClient = userClient;
     }
 
     const body = await req.json().catch(() => ({}));
     const orderId = body?.order_id as string | undefined;
     if (!orderId) return json({ error: "order_id fehlt" }, 400);
+    // Staff may only notify for orders they can already see; the recipient is always the
+    // customer on file unless a trusted background job supplies it.
+    if (callerClient) {
+      const { data: visible } = await callerClient.from("orders").select("id").eq("id", orderId).maybeSingle();
+      if (!visible) return json({ error: "Auftrag nicht gefunden oder kein Zugriff" }, 404);
+      if (body) { delete (body as any).to; delete (body as any).sms_to; }
+    }
 
     const [{ data: order }, { data: status }, { data: setting }] = await Promise.all([
       admin.from("orders").select("id, order_number, customer_id, expected_shipment_date").eq("id", orderId).maybeSingle(),

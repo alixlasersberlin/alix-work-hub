@@ -1,6 +1,7 @@
 // ALIX – PRÜFUNG freigeben: versendet alle während der Prüfung zurückgehaltenen
 // Ratenrechnungen eines Vertrags an den Kunden und setzt sie auf "offen".
 import "../_shared/global-bcc.ts";
+import { requireJobAccess } from "../_shared/job-auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -24,6 +25,8 @@ const fmtAmount = (v: number | null, cur: string) =>
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  // Same roles as the "Raten-Prüfung" page; only they may release held invoices.
+  { const denied = await requireJobAccess(req, corsHeaders, ["Admin", "Super Admin", "Buchhaltung Admin", "Buchhaltung EU", "Buchhaltung CH"]); if (denied) return denied; }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
