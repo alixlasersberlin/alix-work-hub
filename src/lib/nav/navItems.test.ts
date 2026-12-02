@@ -35,3 +35,14 @@ describe('Product Hub Abschaltzugang', () => {
     }
   });
 });
+describe('RATENZAHLER unter FINANCE', () => {
+  it('ist ein eigener Hauptpunkt und nicht mehr unter BUCHHALTUNG verschachtelt', () => {
+    expect(navItems.some(item => item.label === 'RATENZAHLER')).toBe(true);
+    const buchhaltung = navItems.find(item => item.label === 'BUCHHALTUNG');
+    expect(buchhaltung?.children?.some(child => child.label === 'RATENZAHLER')).toBe(false);
+  });
+  it('bleibt auf die bisherigen Rollen beschränkt', () => {
+    expect(reachablePaths(navItems, ['Super Admin'])).toContain('/finance/wiederkehrende-zahler');
+    expect(reachablePaths(navItems, ['Vertrieb'])).not.toContain('/finance/wiederkehrende-zahler');
+  });
+});
