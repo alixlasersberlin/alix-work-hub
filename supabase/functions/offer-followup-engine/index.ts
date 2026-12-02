@@ -37,6 +37,13 @@ Deno.serve(async (req) => {
   const scopedIds = access.machine ? null : access.tenantIds;
 
   try {
+    // Nutzerentscheid 02.12.2026: Nach produktiver Freigabe von ALIX OFFER CONTROL stoppt diese alte Automatik vollständig
+    // (keine Aufgaben, keine Digest-Mails, keine automatische „inaktiv“-Markierung).
+    const { data: ofc } = await createClient(SUPABASE_URL, SERVICE_KEY)
+      .from('ofc_settings').select('production_released').eq('id', 1).maybeSingle();
+    if (ofc?.production_released) {
+      return new Response(JSON.stringify({ ok: true, skipped: 'replaced_by_offer_control' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
     const { data: settings } = await admin
       .from('offer_followup_settings').select('*').eq('id', 1).maybeSingle();
     const stageDays: number[] = settings?.stage_days || [2, 4, 7, 14, 21];

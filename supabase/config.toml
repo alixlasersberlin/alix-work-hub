@@ -518,3 +518,6 @@ verify_jwt = false
 
 [functions.monatslauf]
 verify_jwt = false
+
+[functions.offer-control-scheduler]
+verify_jwt = false

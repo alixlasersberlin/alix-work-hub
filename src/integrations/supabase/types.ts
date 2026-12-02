@@ -35641,6 +35641,398 @@ export type Database = {
         }
         Relationships: []
       }
+      ofc_advisor_aliases: {
+        Row: {
+          alias: string
+          alias_normalized: string
+          created_at: string
+          created_by: string | null
+          employee_id: string
+          id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          alias: string
+          alias_normalized: string
+          created_at?: string
+          created_by?: string | null
+          employee_id: string
+          id?: string
+          updated_at?: string
+        }
+        Update: {
+          alias?: string
+          alias_normalized?: string
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string
+          id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ofc_contacts: {
+        Row: {
+          callback_at: string | null
+          callback_notified_at: string | null
+          contact_type: string
+          contacted_at: string
+          created_at: string
+          edited_at: string | null
+          edited_by: string | null
+          employee_id: string
+          employee_name: string | null
+          id: string
+          next_action: string | null
+          note: string | null
+          offer_id: string
+          result: string | null
+          revisions: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          callback_at?: string | null
+          callback_notified_at?: string | null
+          contact_type: string
+          contacted_at?: string
+          created_at?: string
+          edited_at?: string | null
+          edited_by?: string | null
+          employee_id?: string
+          employee_name?: string | null
+          id?: string
+          next_action?: string | null
+          note?: string | null
+          offer_id: string
+          result?: string | null
+          revisions?: NonNullable<Json>
+        }
+        Update: {
+          callback_at?: string | null
+          callback_notified_at?: string | null
+          contact_type?: string
+          contacted_at?: string
+          created_at?: string
+          edited_at?: string | null
+          edited_by?: string | null
+          employee_id?: string
+          employee_name?: string | null
+          id?: string
+          next_action?: string | null
+          note?: string | null
+          offer_id?: string
+          result?: string | null
+          revisions?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ofc_contacts_offer_id_fkey"
+            columns: ["offer_id"]
+            isOneToOne: false
+            referencedRelation: "ofc_offer_state"
+            referencedColumns: ["offer_id"]
+          },
+        ]
+      }
+      ofc_events: {
+        Row: {
+          actor: string | null
+          created_at: string
+          details: NonNullable<Json>
+          employee_id: string | null
+          event_type: string
+          id: string
+          offer_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          employee_id?: string | null
+          event_type: string
+          id?: string
+          offer_id?: string | null
+        }
+        Update: {
+          actor?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          employee_id?: string | null
+          event_type?: string
+          id?: string
+          offer_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ofc_events_offer_id_fkey"
+            columns: ["offer_id"]
+            isOneToOne: false
+            referencedRelation: "ofc_offer_state"
+            referencedColumns: ["offer_id"]
+          },
+        ]
+      }
+      ofc_offer_state: {
+        Row: {
+          activated_at: string
+          advisor_name: string | null
+          callback_at: string | null
+          closed_at: string | null
+          closure_reason: string | null
+          contact_count: number
+          currency: string
+          current_stage: number
+          employee_id: string | null
+          escalated_at: string | null
+          first_contact_at: string | null
+          is_legacy: boolean
+          last_contact_at: string | null
+          legacy_released_at: string | null
+          legacy_released_by: string | null
+          monitoring_active: boolean
+          next_reminder_at: string | null
+          offer_created_at: string
+          offer_id: string
+          offer_number: string | null
+          offer_value: number
+          reassigned_to: string | null
+          responsibility_problem: string | null
+          tenant_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          activated_at?: string
+          advisor_name?: string | null
+          callback_at?: string | null
+          closed_at?: string | null
+          closure_reason?: string | null
+          contact_count?: number
+          currency?: string
+          current_stage?: number
+          employee_id?: string | null
+          escalated_at?: string | null
+          first_contact_at?: string | null
+          is_legacy?: boolean
+          last_contact_at?: string | null
+          legacy_released_at?: string | null
+          legacy_released_by?: string | null
+          monitoring_active?: boolean
+          next_reminder_at?: string | null
+          offer_created_at: string
+          offer_id: string
+          offer_number?: string | null
+          offer_value?: number
+          reassigned_to?: string | null
+          responsibility_problem?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          activated_at?: string
+          advisor_name?: string | null
+          callback_at?: string | null
+          closed_at?: string | null
+          closure_reason?: string | null
+          contact_count?: number
+          currency?: string
+          current_stage?: number
+          employee_id?: string | null
+          escalated_at?: string | null
+          first_contact_at?: string | null
+          is_legacy?: boolean
+          last_contact_at?: string | null
+          legacy_released_at?: string | null
+          legacy_released_by?: string | null
+          monitoring_active?: boolean
+          next_reminder_at?: string | null
+          offer_created_at?: string
+          offer_id?: string
+          offer_number?: string | null
+          offer_value?: number
+          reassigned_to?: string | null
+          responsibility_problem?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ofc_offer_state_offer_id_fkey"
+            columns: ["offer_id"]
+            isOneToOne: true
+            referencedRelation: "offers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ofc_send_log: {
+        Row: {
+          attempts: number
+          created_at: string
+          employee_id: string | null
+          html: string | null
+          id: string
+          idempotency_key: string
+          kind: string
+          last_error: string | null
+          offer_id: string | null
+          offers_snapshot: NonNullable<Json>
+          provider_id: string | null
+          reason: string | null
+          recipient_email: string | null
+          recipient_user_id: string | null
+          run_id: string | null
+          sent_at: string | null
+          status: string
+          subject: string | null
+          summary: NonNullable<Json>
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          employee_id?: string | null
+          html?: string | null
+          id?: string
+          idempotency_key: string
+          kind: string
+          last_error?: string | null
+          offer_id?: string | null
+          offers_snapshot?: NonNullable<Json>
+          provider_id?: string | null
+          reason?: string | null
+          recipient_email?: string | null
+          recipient_user_id?: string | null
+          run_id?: string | null
+          sent_at?: string | null
+          status?: string
+          subject?: string | null
+          summary?: NonNullable<Json>
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          employee_id?: string | null
+          html?: string | null
+          id?: string
+          idempotency_key?: string
+          kind?: string
+          last_error?: string | null
+          offer_id?: string | null
+          offers_snapshot?: NonNullable<Json>
+          provider_id?: string | null
+          reason?: string | null
+          recipient_email?: string | null
+          recipient_user_id?: string | null
+          run_id?: string | null
+          sent_at?: string | null
+          status?: string
+          subject?: string | null
+          summary?: NonNullable<Json>
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ofc_send_log_offer_id_fkey"
+            columns: ["offer_id"]
+            isOneToOne: false
+            referencedRelation: "ofc_offer_state"
+            referencedColumns: ["offer_id"]
+          },
+        ]
+      }
+      ofc_settings: {
+        Row: {
+          callback_notifications_enabled: boolean
+          collective_reports_enabled: boolean
+          customer_emails_enabled: boolean
+          daily_report_enabled: boolean
+          daily_report_hour: number
+          emergency_stop: boolean
+          escalation_hours: number
+          escalation_recipient_ids: string[]
+          escalation_recipient_mode: string
+          id: number
+          installed_at: string
+          internal_notifications_enabled: boolean
+          max_emails_per_run: number
+          production_released: boolean
+          production_released_at: string | null
+          production_released_by: string | null
+          reminder_hours: number[]
+          reply_to: string | null
+          scheduler_interval_minutes: number
+          sender_email: string | null
+          service_active: boolean
+          test_mode: boolean
+          timezone: string
+          treat_inactive_as_closed: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          callback_notifications_enabled?: boolean
+          collective_reports_enabled?: boolean
+          customer_emails_enabled?: boolean
+          daily_report_enabled?: boolean
+          daily_report_hour?: number
+          emergency_stop?: boolean
+          escalation_hours?: number
+          escalation_recipient_ids?: string[]
+          escalation_recipient_mode?: string
+          id?: number
+          installed_at?: string
+          internal_notifications_enabled?: boolean
+          max_emails_per_run?: number
+          production_released?: boolean
+          production_released_at?: string | null
+          production_released_by?: string | null
+          reminder_hours?: number[]
+          reply_to?: string | null
+          scheduler_interval_minutes?: number
+          sender_email?: string | null
+          service_active?: boolean
+          test_mode?: boolean
+          timezone?: string
+          treat_inactive_as_closed?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          callback_notifications_enabled?: boolean
+          collective_reports_enabled?: boolean
+          customer_emails_enabled?: boolean
+          daily_report_enabled?: boolean
+          daily_report_hour?: number
+          emergency_stop?: boolean
+          escalation_hours?: number
+          escalation_recipient_ids?: string[]
+          escalation_recipient_mode?: string
+          id?: number
+          installed_at?: string
+          internal_notifications_enabled?: boolean
+          max_emails_per_run?: number
+          production_released?: boolean
+          production_released_at?: string | null
+          production_released_by?: string | null
+          reminder_hours?: number[]
+          reply_to?: string | null
+          scheduler_interval_minutes?: number
+          sender_email?: string | null
+          service_active?: boolean
+          test_mode?: boolean
+          timezone?: string
+          treat_inactive_as_closed?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       offer_activities: {
         Row: {
           created_at: string
@@ -59949,6 +60341,27 @@ export type Database = {
         Returns: number
       }
       ods_default_row: { Args: { _order_id: string }; Returns: undefined }
+      ofc_closure_reason: {
+        Args: {
+          _accepted: string
+          _approval: string
+          _declined: string
+          _inactive_closed: boolean
+          _outcome: string
+          _signed: string
+          _status: string
+        }
+        Returns: string
+      }
+      ofc_reassign_offer: {
+        Args: { _employee_id: string; _offer_id: string }
+        Returns: undefined
+      }
+      ofc_release_legacy: {
+        Args: { _employee_id?: string; _limit: number }
+        Returns: number
+      }
+      ofc_sync_offer: { Args: { _offer_id: string }; Returns: undefined }
       offboard_user: {
         Args: { _reason: string; _user_id: string }
         Returns: Json
