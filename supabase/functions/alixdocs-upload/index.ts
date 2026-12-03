@@ -5,6 +5,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { z } from 'npm:zod@3.25.76';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -91,7 +92,7 @@ Deno.serve(async (req) => {
   for (const [table, parentId] of [['orders', existing ? existing.order_id : order_id], ['customers', existing ? existing.customer_id : customer_id], ['lager_devices', existing ? existing.device_id : device_id]] as const) {
     if (!parentId) continue;
     const { data: parent, error } = await admin.from(table).select('id,source_system').eq('id', parentId).maybeSingle();
-    const tenant = access.tenants.find((t: any) => t.zoho_source_system && t.zoho_source_system === parent?.source_system);
+    const tenant = tenantForSource(access.tenants as any[], parent?.source_system);
     if (error || !parent || !tenant || (tenantId && tenantId !== tenant.id)) return json(403, { error: 'document_parent_scope_denied' });
     tenantId = tenant.id;
   }

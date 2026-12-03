@@ -3,6 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { documentOperationAllowed, ownDocumentStorage } from '../_shared/document-operation.ts';
 import { z } from 'npm:zod@3';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -34,7 +35,7 @@ Deno.serve(async (req) => {
   for (const [table, id] of [['orders', doc.order_id], ['customers', doc.customer_id]] as const) {
     if (!id) continue;
     const { data: parent, error } = await userClient.from(table).select('id,source_system').eq('id', id).maybeSingle();
-    if (error || !parent || !access.tenants.some(t => t.zoho_source_system === parent.source_system)) return json(403, { error: 'document_parent_denied' });
+    if (error || !parent || !tenantForSource(access.tenants as any[], parent.source_system)) return json(403, { error: 'document_parent_denied' });
     companyConfirmed = true;
   }
   if (!companyConfirmed && doc.uploaded_by !== userId) return json(403, { error: 'document_scope_unconfirmed' });

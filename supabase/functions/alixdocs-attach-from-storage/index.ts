@@ -3,6 +3,7 @@
 //               confidentiality_level?, source? ('mail_attachment' | 'auto_pdf' | 'zoho' | 'signature') }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -70,13 +71,13 @@ Deno.serve(async (req) => {
   let tenantId: string | null = null;
   if (caller && order_id) {
     const { data: order, error } = await caller.from('orders').select('id,customer_id,source_system').eq('id', order_id).maybeSingle();
-    const tenant = allowedTenants.find((t) => t.zoho_source_system === order?.source_system);
+    const tenant = tenantForSource(allowedTenants, order?.source_system);
     if (error || !order || !tenant || (customer_id && customer_id !== order.customer_id)) return json(403, { error: 'order_scope_denied' });
     tenantId = tenant.id;
   }
   if (caller && customer_id) {
     const { data: customer, error } = await caller.from('customers').select('id,source_system').eq('id', customer_id).maybeSingle();
-    const tenant = allowedTenants.find((t) => t.zoho_source_system === customer?.source_system);
+    const tenant = tenantForSource(allowedTenants, customer?.source_system);
     if (error || !customer || !tenant || (tenantId && tenantId !== tenant.id)) return json(403, { error: 'customer_scope_denied' });
     tenantId = tenant.id;
   }

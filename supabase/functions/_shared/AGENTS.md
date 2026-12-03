@@ -10,3 +10,5 @@
 - Offer responsibility is the saved salesAdvisor name mapped through Super-Admin ofc_advisor_aliases (or an explicit reassignment), never the creator; unmapped/inactive cases are reported to Super Admins.
 - Super-Admin ofc actions are SECURITY DEFINER in the unexposed ofc_private schema behind public invoker wrappers, keeping definer RPCs off the API surface.
 - Service-role writers of user_roles/user accounts call super-admin-guard first: only Super Admins grant the Super Admin role or change an existing Super Admin, because service-role writes bypass the RLS rule.
+
+- parent-tenant.ts (tenantForSource) is the single source→company rule for document functions, mirroring SQL source_to_tenant_code: non-Zoho sources (internal, manual, …) belong to DE; matching zoho_source_system alone blocks uploads to orders created in AlixWork.
