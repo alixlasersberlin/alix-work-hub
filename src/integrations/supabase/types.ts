@@ -58888,6 +58888,23 @@ export type Database = {
           net_paid: number
         }[]
       }
+      bank_invoice_return_debit_evidence: {
+        Args: {
+          p_currency: string
+          p_external: string
+          p_id: string
+          p_since: string
+          p_source: string
+          p_tenant: string
+        }
+        Returns: {
+          gegen: number
+          last_paid: string
+          pos_paid: number
+          rd_total: number
+          rl_reversed: number
+        }[]
+      }
       calc_media_package_progress: { Args: { _mp_id: string }; Returns: number }
       can_access_ai_service: {
         Args: Record<PropertyKey, never>
