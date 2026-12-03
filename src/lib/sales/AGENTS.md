@@ -1,1 +1,2 @@
 - Offer payment figures on the signing page and its PDF come from offer-payment-summary; for rent the saved monthly rent is shown as entered and never derived from price and term, so customers sign the amount the advisor quoted.
+- Alix Sign shows and signs the editor's full offer PDF stored per request: only the offer editor creates links, each save replaces the stored PDF of open requests, and the signed document appends the acceptance page to that PDF; the simplified form is a fallback only, so customers never sign a different layout than the offer they received.

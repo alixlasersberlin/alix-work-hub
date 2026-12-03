@@ -1,4 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { z } from 'npm:zod@3'
+
+const RefreshSchema = z.object({
+  offer_number: z.string().min(1).max(64),
+  pdf_base64: z.string().min(100).max(30_000_000),
+})
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -54,6 +60,59 @@ Deno.serve(async (req) => {
   try { body = await req.json() } catch {
     return new Response(JSON.stringify({ error: 'Invalid JSON' }), {
       status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Hinterlegtes Angebots-PDF offener Links durch den aktuellen Stand ersetzen.
+  // Kein neuer Link, keine E-Mail; nur Anfragen, die der Aufrufer selbst sehen darf (RLS).
+  if (body?.action === 'refresh_pdf') {
+    const parsed = RefreshSchema.safeParse(body)
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ error: parsed.error.flatten().fieldErrors }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    const { data: open, error: openErr } = await userClient
+      .from('alix_sign_requests')
+      .select('id')
+      .eq('offer_number', parsed.data.offer_number)
+      .in('status', ['gesendet', 'geöffnet'])
+      .gt('expires_at', new Date().toISOString())
+    if (openErr) {
+      return new Response(JSON.stringify({ error: openErr.message }), {
+        status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    let bytes: Uint8Array
+    try {
+      const bin = atob(parsed.data.pdf_base64)
+      bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    } catch {
+      return new Response(JSON.stringify({ error: 'pdf_base64 invalid' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    if (bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
+      return new Response(JSON.stringify({ error: 'pdf_base64 is not a PDF' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    let refreshed = 0
+    for (const row of open ?? []) {
+      const { error: upErr } = await adminClient.storage.from('sig-documents')
+        .upload(`alix-sign/${row.id}/angebot.pdf`, bytes, { contentType: 'application/pdf', upsert: true })
+      if (upErr) { console.error('alix-sign-create pdf refresh', upErr.message); continue }
+      refreshed++
+      await adminClient.from('alix_sign_audit_log').insert({
+        sign_request_id: row.id,
+        action: 'offer_pdf_refreshed',
+        details: { offer_number: parsed.data.offer_number, by: userData.user.email },
+      })
+    }
+    return new Response(JSON.stringify({ refreshed }), {
+      status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
 

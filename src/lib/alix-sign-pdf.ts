@@ -35,7 +35,8 @@ type Sig = {
 const fmtMoney = (n: number) =>
   new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n || 0);
 
-export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null): string {
+export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null, opts?: { signatureOnly?: boolean }): string {
+  const signatureOnly = !!(opts?.signatureOnly && sig);
   const doc = createPDF({ unit: 'mm', format: 'a4' });
   const PAGE_W = doc.internal.pageSize.getWidth();
   const PAGE_H = doc.internal.pageSize.getHeight();
@@ -46,6 +47,7 @@ export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null): string {
   const logoH = 11;
 
   // ---------- Page 1+: Offer content ----------
+  if (!signatureOnly) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(20, 60, 110);
@@ -159,9 +161,11 @@ export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null): string {
     });
   }
 
+  }
+
   // ---------- Signature page (nur beim signierten PDF) ----------
   if (sig) {
-  doc.addPage();
+  if (!signatureOnly) doc.addPage();
   let sy = 25;
   try {
     doc.addImage(alixLogo, 'PNG', RIGHT - logoW, 14, logoW, logoH);
@@ -231,7 +235,9 @@ export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null): string {
   for (let i = 1; i <= total; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120, 120, 120);
-    doc.text(`Angebot ${snap.offerNumber}  ·  Seite ${i} von ${total}  ·  Alix Sign`, RIGHT, PAGE_H - 4, { align: 'right' });
+    doc.text(signatureOnly
+      ? `Angebot ${snap.offerNumber}  ·  Annahmeerklärung  ·  Alix Sign`
+      : `Angebot ${snap.offerNumber}  ·  Seite ${i} von ${total}  ·  Alix Sign`, RIGHT, PAGE_H - 4, { align: 'right' });
   }
 
   const dataUri = doc.output('datauristring');
@@ -242,4 +248,18 @@ export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null): string {
 /** Angebots-PDF ohne Signaturseite – wird der Signatur-Einladung angehängt. */
 export function buildOfferPdfBase64(snap: Snapshot): string {
   return buildSignedPdfBase64(snap, null);
+}
+
+
+/**
+ * Unterschriebenes Dokument aus dem Original-Angebots-PDF (identisch zum
+ * Angebotseditor) plus Annahmeerklärung – das Angebotsformular wird nicht neu gesetzt.
+ */
+export async function buildSignedPdfOnOfferBase64(offerPdf: ArrayBuffer, snap: Snapshot, sig: Sig): Promise<string> {
+  const { PDFDocument } = await import('pdf-lib');
+  const output = await PDFDocument.load(new Uint8Array(offerPdf));
+  const signature = await PDFDocument.load(buildSignedPdfBase64(snap, sig, { signatureOnly: true }));
+  const pages = await output.copyPages(signature, signature.getPageIndices());
+  pages.forEach((page) => output.addPage(page));
+  return output.saveAsBase64();
 }

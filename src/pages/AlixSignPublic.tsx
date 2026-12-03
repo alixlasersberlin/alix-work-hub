@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, CheckCircle2, ShieldCheck, FileSignature, Eraser } from 'lucide-react';
 import { toast } from 'sonner';
-import { buildSignedPdfBase64, buildOfferPdfBase64 } from '@/lib/alix-sign-pdf';
+import { buildSignedPdfBase64, buildOfferPdfBase64, buildSignedPdfOnOfferBase64 } from '@/lib/alix-sign-pdf';
 import { offerPaymentSummary } from '@/lib/sales/offer-payment-summary';
 import alixLogo from '@/assets/alix-lasers-logo.png.asset.json';
 
@@ -175,7 +175,7 @@ export default function AlixSignPublic() {
       const signatureDataUrl = canvasRef.current!.toDataURL('image/png');
       const signerName = `${firstName.trim()} ${lastName.trim()}`;
       const signedAt = new Date();
-      const pdfBase64 = buildSignedPdfBase64(snap, {
+      const sig = {
         signerName,
         signerEmail: email,
         signerLocation: city,
@@ -188,7 +188,32 @@ export default function AlixSignPublic() {
         acceptedElectronicSignature: chkSign,
         acceptedCreditCheck: requiresCredit ? true : null,
         requestId: data.id,
-      });
+      };
+      // Unterschrift an das Original-Angebot anhängen, das der Kunde gesehen hat.
+      // Nur wenn dieses nicht abrufbar ist, das vereinfachte Formular verwenden.
+      let pdfBase64: string | null = null;
+      if (data.offer_pdf_url) {
+        const loadOffer = async (pdfUrl: string) => {
+          const r = await fetch(pdfUrl);
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.arrayBuffer();
+        };
+        try {
+          let bytes: ArrayBuffer;
+          try {
+            bytes = await loadOffer(data.offer_pdf_url);
+          } catch {
+            // Abruflink abgelaufen (Seite lange offen): frischen Link holen.
+            const fresh = await fetch(
+              `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/alix-sign-get?token=${encodeURIComponent(token || '')}`,
+              { headers: { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string } },
+            ).then((r) => r.json());
+            bytes = await loadOffer(fresh.offer_pdf_url);
+          }
+          pdfBase64 = await buildSignedPdfOnOfferBase64(bytes, snap, sig);
+        } catch { pdfBase64 = null; }
+      }
+      if (!pdfBase64) pdfBase64 = buildSignedPdfBase64(snap, sig);
 
       const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/alix-sign-submit`;
       const res = await fetch(url, {

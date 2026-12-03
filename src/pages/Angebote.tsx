@@ -26,10 +26,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { InfinityStatusBadge } from '@/components/infinity/StatusBadge';
 import { OfferCreatorChart } from '@/components/sales/OfferCreatorChart';
-import { buildOfferPdfBase64 } from '@/lib/alix-sign-pdf';
 import {
   listOffers,
-  getOffer,
   deleteOffer as deleteOfferDb,
   duplicateOffer,
   updateOfferStatus,
@@ -264,39 +262,10 @@ export default function Angebote() {
         .maybeSingle();
       if (error) throw error;
       if (!data?.token) {
-        // Vollständiges Angebot inkl. Positionen/Zahlung laden – die Liste
-        // enthält nur Summenspalten (ohne payload.lines).
-        const full = await getOffer(offerNumber);
-        const offer = full || offers.find((o) => o.offerNumber === offerNumber);
-        const customerEmail = offer?.customer?.email;
-        if (!offer || !customerEmail) {
-          setSignLinkError('Für dieses Angebot wurde noch kein Unterschriftslink erstellt und es fehlt eine Kunden-E-Mail-Adresse.');
-          return;
-        }
-
-
-        const { data: created, error: createError } = await supabase.functions.invoke('alix-sign-create', {
-          body: {
-            offer_number: offerNumber,
-            offer_payload: offer,
-            pdf_base64: (() => { try { return buildOfferPdfBase64(offer as any); } catch { return null; } })(),
-            customer_id: offer.customer?.id || null,
-            customer_email: customerEmail,
-            customer_name: offer.customer?.contact_name || offer.customer?.company_name || null,
-            base_url: 'https://alixwork.de',
-            expires_days: 14,
-          },
-        });
-        if (createError || (created as any)?.error) {
-          throw new Error(createError?.message || (created as any)?.error || 'Link konnte nicht erstellt werden.');
-        }
-
-        const createdUrl = (created as any)?.sign_url || ((created as any)?.token ? `https://alixwork.de/sign/${(created as any).token}` : null);
-        if (!createdUrl) throw new Error('Link konnte nicht erstellt werden.');
-        setSignLinkUrl(createdUrl);
-        setSignLinkExpires((created as any)?.expires_at || null);
-        toast.success('Neuer Unterschriftslink wurde erstellt.');
-        if (popup) popup.location.href = createdUrl;
+        // Kein Link vorhanden: Der Link wird im Angebot selbst erstellt, weil nur
+        // dort das vollständige Angebotsformular (wie Druck/Download) entsteht.
+        if (popup) popup.location.href = `/verkauf/angebot/neu?edit=${encodeURIComponent(offerNumber)}`;
+        setSignLinkError('Für dieses Angebot gibt es noch keinen Unterschriftslink. Bitte im geöffneten Angebot auf „Alix Sign" klicken – so erhält der Kunde das vollständige Angebotsformular.');
       } else {
         const url = `https://alixwork.de/sign/${data.token}`;
         setSignLinkUrl(url);

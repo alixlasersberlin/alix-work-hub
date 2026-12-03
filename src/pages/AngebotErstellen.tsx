@@ -1796,6 +1796,26 @@ export default function AngebotErstellen() {
     createdAt: new Date().toISOString(),
   });
 
+  // Offene Unterschriftslinks zeigen immer das aktuelle, vollständige Angebots-PDF:
+  // nach jedem Speichern wird das hinterlegte Dokument ersetzt (kein neuer Link, keine E-Mail).
+  const refreshOpenSignPdfs = async (number: string) => {
+    try {
+      const { data: open } = await (supabase as any)
+        .from('alix_sign_requests')
+        .select('id')
+        .eq('offer_number', number)
+        .in('status', ['gesendet', 'geöffnet'])
+        .limit(1);
+      if (!open?.length) return;
+      const fullDoc = await buildPDF();
+      const pdf = fullDoc?.output('datauristring').split(',')[1];
+      if (!pdf) return;
+      await supabase.functions.invoke('alix-sign-create', {
+        body: { action: 'refresh_pdf', offer_number: number, pdf_base64: pdf },
+      });
+    } catch { /* nicht blockierend */ }
+  };
+
   const saveOffer = async (silent = false): Promise<boolean> => {
     if (isLockedForEdit) { toast.error('Bereits erstelltes Angebot – Änderungen benötigen Freigabe durch Admin oder Super Admin.'); return false; }
     if (!leadSource) { toast.error('Bitte die Herkunft des Angebots auswählen.'); setStep(1); return false; }
@@ -1850,6 +1870,7 @@ export default function AngebotErstellen() {
           setPendingSnapshotIds([]);
         } catch { /* nicht blockierend */ }
       }
+      void refreshOpenSignPdfs(effectiveOfferNumber);
       if (!silent) toast.success('Angebot gespeichert. Zu finden unter Sales Management → Angebote.');
       return true;
     } catch (e: any) {
