@@ -549,10 +549,7 @@ export async function confirmReturnDebit(input: ConfirmInput) {
 
     if (a.invoice_id) {
       const info = await reopenInvoice(a.invoice_id, Number(a.allocated_amount), rd.booking_date ?? null);
-      if (info) {
-        invoiceInfos.push({ invoice_id: a.invoice_id, invoice_number: a.invoice_number, ...info });
-        if (!info.reopened) warnings.push(`Rechnung ${a.invoice_number ?? ''} konnte nicht wieder geöffnet werden – bitte die ursprüngliche Zahlung prüfen.`.replace('  ', ' '));
-      }
+      if (info) invoiceInfos.push({ invoice_id: a.invoice_id, invoice_number: a.invoice_number, ...info });
     }
   }
 
@@ -570,7 +567,6 @@ export async function confirmReturnDebit(input: ConfirmInput) {
     } as any);
   }
 
-  const fullyReturned = invoiceInfos.every(i => i.status === 'offen');
   const newStatus = 'bestaetigt';
   await updateReturnDebit(rd.id, {
     original_payment_transaction_id: resolvedOriginalTxId,
@@ -593,6 +589,20 @@ export async function confirmReturnDebit(input: ConfirmInput) {
     confirmed_by: uid,
     confirmed_at: new Date().toISOString(),
   });
+
+  // Erst mit der Bestätigung öffnet die Datenbank die Rechnung (Rücklastschrift hat
+  // Vorrang vor dem Zahlungsschutz) – daher den tatsächlichen Stand jetzt nachlesen.
+  for (const info of invoiceInfos) {
+    const { data: after } = await supabase.from(info.table).select('balance').eq('id', info.invoice_id).maybeSingle();
+    if (after) {
+      const bal = Number((after as any).balance ?? 0);
+      info.newBalance = bal;
+      info.status = bal >= Number(info.total ?? 0) - 0.009 ? 'offen' : 'teilbezahlt';
+      info.reopened = bal > Number(info.oldBalance ?? 0) + 0.009 || bal > 0.009;
+    }
+    if (!info.reopened) warnings.push(`Rechnung ${info.invoice_number ?? ''} konnte nicht wieder geöffnet werden – bitte die ursprüngliche Zahlung prüfen.`.replace('  ', ' '));
+  }
+  const fullyReturned = invoiceInfos.every(i => i.status === 'offen');
 
   await T('bank_transactions').update({
     status: 'verbucht',
