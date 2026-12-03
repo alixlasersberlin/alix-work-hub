@@ -27,7 +27,6 @@ import { downloadStampedPdf } from '@/lib/facsimile/jsPdfHelpers';
 import { DeviceConfigDialog, type DeviceConfigTarget } from '@/components/producthub/DeviceConfigDialog';
 import { deviceConfigLines, deviceConfigComplete, type DeviceConfig } from '@/lib/producthub/deviceConfig';
 import { PH_PRICE_COUNTRIES, readCountryPrice, uvpForPower, type PhCountryPrice } from '@/lib/producthub/countryPricing';
-import { buildOfferPdfBase64 } from '@/lib/alix-sign-pdf';
 import { deviceColorPhoto } from '@/lib/producthub/colorImages';
 import { moveLine } from '@/lib/sales/reorder-lines';
 import { offerFinancePreview } from '@/lib/sales/offer-finance-preview';
@@ -2049,14 +2048,16 @@ export default function AngebotErstellen() {
     try {
       const snap = buildOfferSnapshot();
       // Dasselbe Angebots-PDF wie beim Drucken/Download anhängen (inkl. Rabatt,
-      // Anmerkungen, Farbe/Lasermodul). Nur im Fehlerfall vereinfachtes PDF.
+      // Anmerkungen, Farbe/Lasermodul). Kein Ersatzformular: lieber abbrechen,
+      // als dem Kunden ein anderes Formular zu schicken.
       let signPdfBase64: string | null = null;
       try {
         const fullDoc = await buildPDF();
         if (fullDoc) signPdfBase64 = fullDoc.output('datauristring').split(',')[1] || null;
-      } catch { /* fallback below */ }
+      } catch { signPdfBase64 = null; }
       if (!signPdfBase64) {
-        try { signPdfBase64 = buildOfferPdfBase64(snap as any); } catch { signPdfBase64 = null; }
+        toast.error('Das Angebots-PDF konnte nicht erstellt werden. Es wurde kein Unterschriftslink versendet.', { id: t });
+        return;
       }
       const { data, error } = await supabase.functions.invoke('alix-sign-create', {
         body: {
