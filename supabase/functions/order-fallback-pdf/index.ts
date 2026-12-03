@@ -329,6 +329,14 @@ Deno.serve(async (req) => {
     if (!payment.type || payment.type === 'Direktkauf') {
       if (down > 0) { page.drawText(`Anzahlung: ${fmt(down, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12 }
       page.drawText(`Einmalzahlung: ${fmt(base > 0 ? base : totals.gross, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12
+    } else if (payment.type === 'Miete') {
+      // Miete: erfasste monatliche Miete gilt unverändert, nie aus Preis/Laufzeit zurückrechnen.
+      const rent = Math.max(0, Number(payment.rate) || 0)
+      const rest = Math.max(0, price - down - rent * term)
+      if (down > 0) { page.drawText(`Kaution: ${fmt(down, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12 }
+      page.drawText(`Laufzeit: ${term} Monate`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12
+      page.drawText(`Monatliche Miete: ${fmt(rent, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12
+      page.drawText(`Restwert der Maschine: ${fmt(rest, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12
     } else {
       if (down > 0) { page.drawText(`Anzahlung: ${fmt(down, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12 }
       page.drawText(`Basis: ${fmt(base, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12

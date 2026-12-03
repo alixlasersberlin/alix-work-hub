@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, CheckCircle2, ShieldCheck, FileSignature, Eraser } from 'lucide-react';
 import { toast } from 'sonner';
 import { buildSignedPdfBase64, buildOfferPdfBase64 } from '@/lib/alix-sign-pdf';
+import { offerPaymentSummary } from '@/lib/sales/offer-payment-summary';
 import alixLogo from '@/assets/alix-lasers-logo.png.asset.json';
 
 const fmt = (n: number) =>
@@ -258,13 +259,10 @@ export default function AlixSignPublic() {
             <span className="text-slate-900">{payType || '—'}</span>
           </div>
           {(() => {
-            const discount = Number(snap?.payment?.discount) || 0;
-            const price = Number(snap?.payment?.price) || Number(snap?.totals?.gross) || 0;
-            const down = Number(snap?.payment?.down) || 0;
-            const term = Number(snap?.payment?.term) || 0;
-            const base = Math.max(0, price - down - discount);
-            const isDirect = payType === 'Direktkauf' || !payType;
-            const rate = !isDirect && term > 0 ? base / term : 0;
+            const ps = offerPaymentSummary(snap?.payment, snap?.totals?.gross);
+            const { discount, down, term, base, rate } = ps;
+            const isDirect = ps.kind === 'direct';
+            const isRent = ps.kind === 'rent';
             const gross = Number(snap?.totals?.gross || 0);
             const total = Math.max(0, gross - discount);
             return (
@@ -272,7 +270,7 @@ export default function AlixSignPublic() {
                 <div className="space-y-2 pt-2 border-t border-slate-100">
                   {down > 0 && (
                     <div className="flex justify-between text-sm">
-                      <span className="text-slate-500">Anzahlung</span>
+                      <span className="text-slate-500">{isRent ? 'Kaution' : 'Anzahlung'}</span>
                       <span className="text-slate-900 font-medium">{fmt(down)}</span>
                     </div>
                   )}
@@ -281,6 +279,21 @@ export default function AlixSignPublic() {
                       <span className="text-slate-500">Einmalzahlung</span>
                       <span className="text-slate-900 font-medium">{fmt(base > 0 ? base : total)}</span>
                     </div>
+                  ) : isRent ? (
+                    <>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-slate-500">Laufzeit</span>
+                        <span className="text-slate-900 font-medium">{term} Monate</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-slate-500">Monatliche Miete</span>
+                        <span className="text-[#14386e] font-semibold">{fmt(rate)}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-slate-500">Restwert der Maschine</span>
+                        <span className="text-slate-900 font-medium">{fmt(ps.residual)}</span>
+                      </div>
+                    </>
                   ) : (
                     <>
                       <div className="flex justify-between text-sm">

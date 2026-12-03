@@ -132,6 +132,13 @@ export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null): string {
     if (_down > 0) { doc.text(`Anzahlung: ${fmtMoney(_down)}`, LEFT, py); py += 5; }
     if (_disc > 0) { doc.text(`Rabatt: -${fmtMoney(_disc)}`, LEFT, py); py += 5; }
     doc.text(`Einmalzahlung: ${fmtMoney(_base > 0 ? _base : _final)}`, LEFT, py); py += 5;
+  } else if (snap.payment.type === 'Miete') {
+    const _rent = Math.max(0, Number(pay.rate) || 0);
+    const _rest = Math.max(0, _price - _down - _rent * _term);
+    if (_down > 0) { doc.text(`Kaution: ${fmtMoney(_down)}`, LEFT, py); py += 5; }
+    doc.text(`Laufzeit: ${_term} Monate`, LEFT, py); py += 5;
+    doc.text(`Monatliche Miete: ${fmtMoney(_rent)}`, LEFT, py); py += 5;
+    doc.text(`Restwert der Maschine: ${fmtMoney(_rest)}`, LEFT, py); py += 5;
   } else {
     if (_down > 0) { doc.text(`Anzahlung: ${fmtMoney(_down)}`, LEFT, py); py += 5; }
     if (_disc > 0) { doc.text(`Rabatt: -${fmtMoney(_disc)}`, LEFT, py); py += 5; }

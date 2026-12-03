@@ -1,0 +1,1 @@
+- Offer payment figures on the signing page and its PDF come from offer-payment-summary; for rent the saved monthly rent is shown as entered and never derived from price and term, so customers sign the amount the advisor quoted.
