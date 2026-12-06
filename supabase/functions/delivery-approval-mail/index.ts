@@ -1,3 +1,4 @@
+import { escapeHtml } from '../_shared/security-core.ts';
 import "../_shared/global-bcc.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -36,7 +37,7 @@ serve(async (req) => {
     const to: string[] = Array.isArray(body?.to) ? body.to.filter((x: unknown) => typeof x === "string" && /.+@.+\..+/.test(x)) : [];
     const pdfBase64: string = typeof body?.pdf_base64 === "string" ? body.pdf_base64 : "";
     const filename: string = typeof body?.filename === "string" && body.filename ? body.filename : "Freigabeprotokoll.pdf";
-    const orderNumber: string | null = body?.order_number ?? null;
+    const orderNumber: string | null = typeof body?.order_number === "string" && /^[A-Za-z0-9 ._\/-]{1,60}$/.test(body.order_number) ? body.order_number : null;
     const note: string | null = typeof body?.note === "string" ? body.note : null;
 
     if (!to.length) return json({ error: "Keine gültige Empfängeradresse" }, 400);
@@ -46,8 +47,8 @@ serve(async (req) => {
     const html = `
       <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111">
         <p>Guten Tag,</p>
-        <p>anbei erhalten Sie das revisionssichere <strong>Freigabeprotokoll zur Auslieferung</strong> für ${ref}.</p>
-        ${note ? `<p>${String(note).replace(/</g, "&lt;")}</p>` : ""}
+        <p>anbei erhalten Sie das revisionssichere <strong>Freigabeprotokoll zur Auslieferung</strong> für ${escapeHtml(ref)}.</p>
+        ${note ? `<p>${escapeHtml(String(note).slice(0, 2000))}</p>` : ""}
         <p>Das Protokoll dokumentiert alle drei Freigabestufen (Bereitstellung, Buchhaltung, Tourenplanung)
         inklusive Prüfpunkten, Unterschriften und vollständigem Audit-Trail gemäß ISO 13485 / MDR.</p>
         <p>Mit freundlichen Grüßen<br/>Alix Lasers ®</p>

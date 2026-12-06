@@ -49,8 +49,11 @@ Deno.serve(async (req) => {
 
     // ==================== CAPTION + HASHTAGS ====================
     if (action === 'caption') {
-      const { client_id, platform, prompt, tone } = body;
-      if (!prompt) return json({ error: 'prompt required' }, 400);
+      const { client_id, prompt } = body;
+      if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) return json({ error: 'prompt required' }, 400);
+      // Platform and tone are part of the server-owned instruction: fixed platforms, plain short tone words only.
+      const platform = ['instagram', 'facebook', 'linkedin', 'tiktok', 'youtube', 'google', 'x', 'pinterest'].includes(String(body.platform ?? '').toLowerCase()) ? String(body.platform).toLowerCase() : 'instagram';
+      const tone = typeof body.tone === 'string' && /^[\p{L} ,&-]{2,60}$/u.test(body.tone) ? body.tone : '';
       const ctx = await loadContext(client_id);
 
       const system = `Du bist Social-Media-Copywriter für "${ctx.company || 'ein Unternehmen'}"${ctx.industry ? ` (Branche: ${ctx.industry})` : ''}.

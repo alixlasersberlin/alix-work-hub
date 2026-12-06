@@ -39,6 +39,17 @@ Deno.serve(async (req) => {
   const ids: string[] = Array.isArray(body?.document_ids) ? body.document_ids.filter(Boolean) : [];
   if (ids.length === 0 || ids.length > 200) return json(400, { error: 'invalid_document_ids' });
 
+  if (!ids.every((id) => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id))) return json(400, { error: 'invalid_document_ids' });
+  const unique = [...new Set(ids)];
+  // Every document must be visible to the caller (row-level rules incl. company and confidentiality) ...
+  const { data: visible, error: visErr } = await userClient.from('alixdocs_documents').select('id, uploaded_by').in('id', unique);
+  if (visErr || (visible ?? []).length !== unique.length) return json(403, { error: 'forbidden' });
+  // ... and the caller must be allowed to manage it: document manager roles or the uploader of each document.
+  const roleChecks = await Promise.all(['Super Admin', 'Admin', 'Geschäftsführung', 'Buchhaltung', 'Order']
+    .map((r) => userClient.rpc('has_role', { check_role: r })));
+  const manager = roleChecks.some((r) => r.data === true);
+  if (!manager && !(visible ?? []).every((d: any) => d.uploaded_by === u.user!.id)) return json(403, { error: 'forbidden' });
+
   const admin = createClient(url, service);
   const password = typeof body?.password === 'string' && body.password.length > 0 ? body.password : null;
   const password_hash = password ? await sha256Hex(password) : null;

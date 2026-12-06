@@ -461,7 +461,7 @@ Deno.serve(async (req) => {
             body: new URLSearchParams({ To: to, From: from, Body: body }).toString(),
           },
         );
-        if (!res.ok) console.warn("twilio sms failed", to, res.status, await res.text());
+        if (!res.ok) console.warn("twilio sms failed", res.status);
       }
     } else {
       console.warn("twilio sms skipped: secrets missing");

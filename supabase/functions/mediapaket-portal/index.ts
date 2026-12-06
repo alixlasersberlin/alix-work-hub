@@ -12,7 +12,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
-import { sendSystemMail } from '../_shared/system-mail.ts';
+import { escapeHtml, sendSystemMail } from '../_shared/system-mail.ts';
 import { customerSectionPatch, mediaPackagePrefix, packageFilePathAllowed, safeUploadCategory, statusNoticeAllowed } from '../_shared/mediapaket-input.ts';
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '');
@@ -92,7 +92,7 @@ async function notifyStaff(opts: {
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 560px; margin: auto; color:#222">
         <h2 style="color:#111">${opts.headline}</h2>
-        <p><strong>${studioLabel}</strong>${cust?.email ? ` &lt;${cust.email}&gt;` : ''}</p>
+        <p><strong>${escapeHtml(studioLabel)}</strong>${cust?.email ? ` &lt;${escapeHtml(cust.email)}&gt;` : ''}</p>
         ${opts.innerHtml}
         <p style="margin: 24px 0">
           <a href="${orderLink}" style="background:#f97316;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:600">

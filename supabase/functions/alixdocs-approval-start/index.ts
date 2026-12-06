@@ -23,6 +23,13 @@ Deno.serve(async (req) => {
     const { document_id, chain_id } = body as { document_id?: string; chain_id?: string };
     if (!document_id) return json(400, { error: 'document_id required' });
 
+    if (typeof document_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(document_id) || (chain_id != null && (typeof chain_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(chain_id)))) {
+      return json(400, { error: 'invalid input' });
+    }
+    // Approvals may only be started for documents the caller can see (row-level rules incl. company scope).
+    const { data: visibleDoc, error: visibleErr } = await asUser.from('alixdocs_documents').select('id').eq('id', document_id).maybeSingle();
+    if (visibleErr || !visibleDoc) return json(403, { error: 'forbidden' });
+
     const svc = createClient(url, service);
 
     // Resolve chain: explicit or category-default

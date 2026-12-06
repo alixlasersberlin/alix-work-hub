@@ -1,3 +1,4 @@
+import { escapeHtml } from '../_shared/security-core.ts';
 // Server-side offer accept/decline. Idempotent-safe: reads offer, validates
 // state (visible, not expired, not finalized), inserts immutable acceptance,
 // updates official offer status, notifies internal address + customer.
@@ -80,13 +81,13 @@ Deno.serve(async (req) => {
       ? `[Portal] Angebot ${offer.offer_number} wurde ANGENOMMEN`
       : `[Portal] Angebot ${offer.offer_number} wurde abgelehnt`;
     await sendMail(to, subject, `
-      <p><strong>Angebot:</strong> ${offer.offer_number} (v${offer.portal_version ?? 1})</p>
-      <p><strong>Kunde:</strong> ${customerId}</p>
-      <p><strong>Aktion:</strong> ${action}</p>
-      <p><strong>Von:</strong> ${acceptedByName}${acceptedByRole ? ' · ' + acceptedByRole : ''}</p>
-      ${declineReason ? `<p><strong>Grund:</strong> ${declineReason}</p>` : ''}
-      ${declineNote ? `<p>${declineNote}</p>` : ''}
-      <p style="color:#666;font-size:12px">IP ${ip ?? '—'} · ${ua ?? ''}</p>
+      <p><strong>Angebot:</strong> ${escapeHtml(offer.offer_number)} (v${offer.portal_version ?? 1})</p>
+      <p><strong>Kunde:</strong> ${escapeHtml(customerId)}</p>
+      <p><strong>Aktion:</strong> ${escapeHtml(action)}</p>
+      <p><strong>Von:</strong> ${escapeHtml(acceptedByName)}${acceptedByRole ? ' · ' + escapeHtml(acceptedByRole) : ''}</p>
+      ${declineReason ? `<p><strong>Grund:</strong> ${escapeHtml(declineReason)}</p>` : ''}
+      ${declineNote ? `<p>${escapeHtml(declineNote)}</p>` : ''}
+      <p style="color:#666;font-size:12px">IP ${escapeHtml(ip ?? '—')} · ${escapeHtml(ua ?? '')}</p>
     `);
   }
 

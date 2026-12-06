@@ -8,6 +8,7 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const BUCKET = 'alixdocs-private';
+const MAIL_BUCKET = 'order-invoices';
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
@@ -34,9 +35,29 @@ Deno.serve(async (req) => {
   const attId = String(body?.mail_attachment_id || '');
   if (!attId) return json(400, { error: 'missing_attachment' });
 
+  const isUuid = (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+  if (!isUuid(attId)) return json(400, { error: 'missing_attachment' });
   const admin = createClient(url, service);
-  const { data: att, error: attErr } = await admin.from('mail_attachments').select('*').eq('id', attId).maybeSingle();
+  // The attachment is read with the caller's own rights: only mail the caller may access can be imported.
+  const { data: att, error: attErr } = await userClient.from('mail_attachments').select('*').eq('id', attId).maybeSingle();
   if (attErr || !att) return json(404, { error: 'attachment_not_found' });
+  // Attachment rows are editable by mail users, so the stored location is only trusted for the mail bucket
+  // and without path tricks; other private buckets can never be copied through this import.
+  if (att.storage_bucket !== MAIL_BUCKET || typeof att.storage_path !== 'string' || !att.storage_path
+    || att.storage_path.startsWith('/') || att.storage_path.includes('..') || att.storage_path.length > 1024) {
+    return json(403, { error: 'forbidden' });
+  }
+  // A caller-chosen order or customer must also be visible to the caller.
+  if (body?.order_id != null) {
+    if (!isUuid(body.order_id)) return json(400, { error: 'invalid_order' });
+    const { data: o } = await userClient.from('orders').select('id').eq('id', body.order_id).maybeSingle();
+    if (!o) return json(403, { error: 'forbidden' });
+  }
+  if (body?.customer_id != null) {
+    if (!isUuid(body.customer_id)) return json(400, { error: 'invalid_customer' });
+    const { data: c } = await userClient.from('customers').select('id').eq('id', body.customer_id).maybeSingle();
+    if (!c) return json(403, { error: 'forbidden' });
+  }
 
   const { data: blob, error: dlErr } = await admin.storage.from(att.storage_bucket).download(att.storage_path);
   if (dlErr || !blob) return json(500, { error: 'download_failed', detail: dlErr?.message });
@@ -44,7 +65,7 @@ Deno.serve(async (req) => {
   const hash = await sha256(ab);
 
   // Category resolution
-  const catCode = body?.category_code || 'sonstiges';
+  const catCode = typeof body?.category_code === 'string' && /^[a-z0-9_-]{1,60}$/i.test(body.category_code) ? body.category_code : 'sonstiges';
   const { data: cat } = await admin.from('alixdocs_categories').select('id, code').eq('code', catCode).maybeSingle();
 
   // Storage path in alixdocs bucket
@@ -56,7 +77,7 @@ Deno.serve(async (req) => {
   if (up.error) return json(500, { error: 'upload_failed', detail: up.error.message });
 
   const { data: doc, error: docErr } = await admin.from('alixdocs_documents').insert({
-    title: body?.title || att.file_name || 'Mailanhang',
+    title: (typeof body?.title === 'string' ? body.title.slice(0, 250) : '') || att.file_name || 'Mailanhang',
     original_filename: att.file_name,
     mime_type: att.mime_type || 'application/octet-stream',
     file_size: att.file_size ?? ab.byteLength,

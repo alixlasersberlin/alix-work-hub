@@ -1,0 +1,247 @@
+# Ausgewählte Sicherheitsbefunde – Durchgang 06.12.2026
+
+Ausgewählt: 312 · behoben und eingetragen: 111 · offen: 201
+
+## Behoben
+
+- Mahnlauf nur für eigene Firmen: 15
+- Auswertungen folgen den Leserechten: 13
+- KI-Anweisungen bleiben serverseitig: 11
+- E-Mail-Texte sind jetzt abgesichert: 9
+- Anrufe nur für eigene Kontakte: 8
+- Protokolle ohne persönliche Daten: 8
+- Umfrageversand nur für Berechtigte: 7
+- Nur echte PDFs werden angenommen: 7
+- Mailanhänge nur mit Mailzugriff: 6
+- Dokumentverknüpfung nur für Admins: 5
+- Freigaben nur für sichtbare Dokumente: 4
+- Vorschau nur für sichtbare Gespräche: 3
+- Mediapaket-Fortschritt ist geschützt: 2
+- Freigabelinks nur für eigene Dokumente: 2
+- Rechnungsnummern nur durch Admins: 2
+- Inkassoassistent nur für Finanzrollen: 2
+- Kalenderlinks nur für sichtbare Termine: 2
+- Terminassistent nur für Planungsnutzer: 1
+- Ankündigungsdienst wurde entfernt: 1
+- Nur Bilder werden übernommen: 1
+- Auftragsdateien nur mit eigenem Zugriff: 1
+- Löschen nur in eigenen Firmen: 1
+
+## Offen nach Art
+
+- EP.OUTBOUND_ACTION_ABUSE_PROTECTION: 123
+- AC.DATABASE_OWNERSHIP_ENFORCEMENT: 45
+- EP.PRIVATE_DATA_CALLER_AUTH: 8
+- AC.IMMEDIATE_ACCESS_REVOCATION: 6
+- AC.SERVER_DERIVED_PRIVILEGE_DECISIONS: 5
+- IN.QUERY_COMMAND_PATH_INJECTION: 5
+- AUTH.SERVER_ENFORCED_SHARED_PASSWORD: 4
+- EP.FILE_UPLOAD_VALIDATION: 1
+- SEC.UNPREDICTABLE_ACCESS_TOKENS: 1
+- AC.PRIVILEGED_ACTION_ROLE_CHECK: 1
+- AUTH.VERIFIED_EMAIL_PRIVILEGE: 1
+- AC.WRITE_FIELD_ALLOWLIST: 1
+
+## Offene Befunde
+
+- lov_finding_70c84e6ba8f516cf · warn · A member can point a document to another user's file
+- lov_finding_5422295243c00d10 · warn · A partner can read another partner's signing request
+- lov_finding_3ea021c1d0b82932 · error · Admin SMS test can message any caller-chosen number
+- lov_finding_535486a5042bfed2 · warn · Admin document search bypasses assigned tenant scope
+- lov_finding_5fe19450fe1b28d6 · warn · Admin-configured automation can POST to an arbitrary destination
+- lov_finding_cd3907182d05bc29 · warn · Admins can fetch arbitrary Zoho estimates by ID
+- lov_finding_b12253ca842f6b1d · warn · Admins can make the server POST to arbitrary public URLs
+- lov_finding_b143826790bf7b30 · warn · Admins can make the server POST to arbitrary public URLs
+- lov_finding_d4eaecc88ffdf1d2 · warn · Admins can make the server POST to arbitrary public URLs
+- lov_finding_df7b78d836f4ca84 · warn · Admins can send arbitrary SMS or WhatsApp messages
+- lov_finding_d86e3d3e3deb87d6 · warn · Admins can send arbitrary emails to any address
+- lov_finding_840f31fb29294dc7 · error · Admins can send arbitrary test SMS messages to any number
+- lov_finding_c533abdf8099822e · warn · Admins can send test email to arbitrary recipients
+- lov_finding_f0b428fcfe8c9417_3b7ec601 · warn · Admins can send test email to arbitrary recipients
+- lov_finding_3defacc3a365edd2_88f0338e · error · Allowed mail senders can choose recipients and message content
+- lov_finding_9dba44d0fdbab251 · error · An admin with SMS override can text arbitrary numbers
+- lov_finding_86e7e601c585a44e · error · Any Admin can alter another company's document links
+- lov_finding_6d7c8f1b46a05d4d · warn · Any Admin can change another company's documents
+- lov_finding_4960786020b39244 · error · Any Admin can download another company's documents
+- lov_finding_4d2c1224f15e3d11 · error · Any Admin can export every company's documents
+- lov_finding_5a9c8ae9c3812c8a · error · Any Admin can import another company's files
+- lov_finding_ebc456ab70f6fcf6 · error · Any Swiss finance user can change every company's payment status
+- lov_finding_bca1ad19d7647c3b · warn · Any admin can message any recipient
+- lov_finding_5815675e82477a6d · warn · Any delivery admin can email test appointments anywhere
+- lov_finding_ea687454d1d3d033_01ccb48f · warn · Any delivery admin can email test appointments anywhere
+- lov_finding_93b12ef31e7a012a · warn · Any finance user can falsely settle collections
+- lov_finding_950e4d36fbffec94 · error · Any finance user can see admin-only billing records
+- lov_finding_5e865420cc71ba0c · error · Any finance user can send custom texts to customers
+- lov_finding_57c6841e3d97aef3 · error · Any mail user can attach messages to another customer's account
+- lov_finding_5df439c668b04931 · warn · Any planning user can see every technician’s route plan
+- lov_finding_81bdd37afb94b959 · error · Any product editor can mark queued changes approved
+- lov_finding_a09e1af924b1e7b5 · error · Any product editor can publish unreviewed translations
+- lov_finding_e34d218037cc26e0 · warn · Any sender can attach documents to another customer's record
+- lov_finding_d622c4a54c5625f0 · warn · Any service user can widen repair-guidance searches
+- lov_finding_c94d2ebc56e8c428_16da9312 · warn · Any signed-in After Sales user can text customers freely
+- lov_finding_e8757fcbf28dd1b6_508240c1 · error · Any signed-in CMR user can send documents to any address
+- lov_finding_e8757fcbf28dd1b6_508240c1_508240c1 · error · Any signed-in CMR user can send documents to any address
+- lov_finding_e8757fcbf28dd1b6_508240c1_508240c1_1 · error · Any signed-in CMR user can send documents to any address
+- lov_finding_e8757fcbf28dd1b6_c7fec3f1 · error · Any signed-in CMR user can send documents to any address
+- lov_finding_c7b7693f8d717a79 · error · Any signed-in admin can skip device reauthentication
+- lov_finding_093cf61e30afbf30 · warn · Any signed-in administrator can send invites to any address
+- lov_finding_4329f15ed75c1d5a · warn · Any signed-in administrator can send invites to any address
+- lov_finding_de2309c2d5bdcd02 · warn · Any signed-in campaign manager can email an unrestricted list
+- lov_finding_2cda12758b491ae3 · warn · Any signed-in catalog user can send custom messages to customers
+- lov_finding_3b5015328924feec · warn · Any signed-in customer can guess a contract signing code
+- lov_finding_61a0f4fc5691dc0c · warn · Any signed-in messaging user can send any text to customers
+- lov_finding_8492bfe15e62d299 · warn · Any signed-in user can alter others' document indexes
+- lov_finding_abc2f9faaa28656b · warn · Any signed-in user can attach an email to any event
+- lov_finding_9b4414a23af57e9f · warn · Any signed-in user can attach mail to any appointment
+- lov_finding_36b05dc3eae268c4 · warn · Any signed-in user can broaden the knowledge search
+- lov_finding_6be1a1f1f3b51f4c · error · Any signed-in user can bypass the mobile PIN lock
+- lov_finding_3bd8fe5ee341588d_be6a0032 · error · Any signed-in user can change others' document details
+- lov_finding_66ff4724117f7742 · error · Any signed-in user can change others' document details
+- lov_finding_274746008eddd8d1_118503e3 · warn · Any signed-in user can manipulate sales-lead searches
+- lov_finding_eb30b4530b5fe223 · warn · Any signed-in user can process another user's private document
+- lov_finding_8bdc85f5f83cc25e · warn · Any signed-in user can reach factory invoicing by email
+- lov_finding_0f377c8d465e69e6 · warn · Any signed-in user can search other customers' documents
+- lov_finding_e9b7f993fb92aa74 · warn · Any signed-in user can see documents after access is disabled
+- lov_finding_ff271ba19700e47f · error · Any signed-in user can send arbitrary approval PDFs to anyone
+- lov_finding_6cdb90a4e4b3d4f9 · error · Any super admin can email reports to anyone
+- lov_finding_8deae0c69b850acd · warn · Any workspace member can make the copilot visit any public website
+- lov_finding_63ddeb615251f231 · warn · Any workspace member can make the server fetch any public website
+- lov_finding_d1d0e8fe336ec6f2 · warn · Any workspace member can message arbitrary WhatsApp numbers
+- lov_finding_e8757fcbf28dd1b6_112c9f16 · error · Any workspace member can send arbitrary emails to any recipient
+- lov_finding_22c0f6308817b8b5 · warn · Any workspace member can store files without a file-type check
+- lov_finding_274746008eddd8d1_52f768d4 · warn · Any workspace member can widen production searches
+- lov_finding_e8757fcbf28dd1b6_ec6778aa · error · Any workspace member with a CMR role can send arbitrary emails
+- lov_finding_d5f7c5cf72674fcc · warn · Anyone can check whether an email address is unsubscribed
+- lov_finding_a903baba74622f9c · warn · Anyone can download shared files after you revoke a link
+- lov_finding_0aaa95335930b95f · warn · Anyone can link rental requests to another customer's account
+- lov_finding_b58065ea66d180e4 · warn · Anyone can mark another person's mail messages as unsubscribed
+- lov_finding_222ce1525e640689_da42f255 · warn · Anyone can probe customer existence via lead submission
+- lov_finding_5d6fbfeb3491514f · warn · Anyone can probe customer existence via lead submission
+- lov_finding_5374119f29248b31 · warn · Anyone can trigger metered AI completion requests
+- lov_finding_0457a756ecaab53d · warn · Anyone can unsubscribe another person's email
+- lov_finding_6b93d646bfffded2 · warn · Anyone can use the sales form to probe customer records
+- lov_finding_2eef40e3743df50d · warn · Anyone with a catalog link can keep viewing photos
+- lov_finding_41547ff05ec501fa · warn · Anyone with a file link can view it after revocation
+- lov_finding_cdf16f54d9746d31 · warn · Anyone with the import key can store unrestricted form details
+- lov_finding_4d15344c80b14353 · warn · Appointment ID lets authorized roles act on any appointment
+- lov_finding_e8757fcbf28dd1b6 · error · Authorized CMR users can send arbitrary emails to any recipient
+- lov_finding_e8757fcbf28dd1b6_06c49c71 · error · Authorized CMR users can send arbitrary emails to any recipient
+- lov_finding_e8757fcbf28dd1b6_3be70c29 · error · Authorized CMR users can send arbitrary emails to any recipient
+- lov_finding_3defacc3a365edd2 · error · Authorized mail callers can send arbitrary email to any address
+- lov_finding_3defacc3a365edd2_b824e827 · error · Authorized mail senders can email anyone
+- lov_finding_3defacc3a365edd2_e669c240 · error · Authorized mail senders can email anyone
+- lov_finding_3defacc3a365edd2_f27aca6d · error · Authorized mail senders can email anyone
+- lov_finding_3f531b21758d8b2f · error · Authorized mail senders can email anyone
+- lov_finding_9ed2025a8ee01c37 · error · Batch push lets writable mappings select remote records
+- lov_finding_e8757fcbf28dd1b6_cd57dd8c · warn · CMR Resend sends caller-chosen content to any recipient
+- lov_finding_e8757fcbf28dd1b6_a26d0fbf · warn · CMR SMTP sends caller-chosen content to any recipient
+- lov_finding_e8757fcbf28dd1b6_6ae2a7b6 · error · CMR users can send arbitrary emails to any recipient
+- lov_finding_86a979bd8688c2a0 · error · CMR users can send arbitrary invoice emails to any address
+- lov_finding_e8757fcbf28dd1b6_264b232b · error · CMR users can send arbitrary invoice emails to any address
+- lov_finding_e8757fcbf28dd1b6_264b232b_264b232b · error · CMR users can send arbitrary invoice emails to any address
+- lov_finding_e8757fcbf28dd1b6_394edda4 · error · CMR users can send arbitrary invoice emails to any address
+- lov_finding_fcc29527a32c923f · error · CMR users can send arbitrary invoice emails to any address
+- lov_finding_259ddb083fb02307 · error · Caller controls reminder email content
+- lov_finding_97296d0b14c88daf_82e2f9b1 · error · Caller controls reminder email content
+- lov_finding_97296d0b14c88daf_aaf24a4d · error · Caller controls reminder email content
+- lov_finding_c4bcebcef88683c2 · error · Caller controls reminder email content
+- lov_finding_1625707491741b2e · error · Caller-controlled invoice content is emailed to customers
+- lov_finding_409c0384a119248d_fd0402b7 · error · Caller-controlled text is sent to customers by SMS
+- lov_finding_9a8096a5dd25148d · warn · Caller-controlled text is sent to customers by SMS
+- lov_finding_b59f50206d13ea0b · error · Caller-controlled text is sent to customers by SMS
+- lov_finding_409c0384a119248d_f059a5e9 · error · Caller-written SMS text is sent to customers
+- lov_finding_bc28dcd9d7d921bd · warn · Caller-written text is sent through Messenger
+- lov_finding_9fa60432664c66ba_50dd7be3 · error · Campaign admins can send WhatsApp messages to arbitrary numbers
+- lov_finding_9fa60432664c66ba_1142587c · error · Campaign runner sends SMS to unbounded stored numbers
+- lov_finding_1203f9e582483867 · warn · Catalog imports scrape caller-selected external URLs
+- lov_finding_367456709949d600 · warn · Catalog or sales users can email chosen recipients
+- lov_finding_367456709949d600_3be70c29 · warn · Catalog or sales users can email chosen recipients
+- lov_finding_3defacc3a365edd2_74bf173c · warn · Catalog or sales users can email chosen recipients
+- lov_finding_3defacc3a365edd2_8efa0d74 · warn · Catalog or sales users can email chosen recipients
+- lov_finding_47008b040e014166_696ebfbe_696ebfbe · warn · Catalog share sender sends caller-written WhatsApp text
+- lov_finding_47008b040e014166_696ebfbe_696ebfbe_1 · warn · Catalog share sender sends caller-written WhatsApp text
+- lov_finding_47008b040e014166_97ec5a55 · warn · Catalog share sender sends caller-written WhatsApp text
+- lov_finding_ac938286aeb6273a · warn · Catalog users choose URLs for Firecrawl mapping
+- lov_finding_7499e1c0b5b5eab0 · error · Compliance export bypasses document tenant scope
+- lov_finding_25e3a554f93d7a76 · warn · Copilot exposes role-restricted repair knowledge
+- lov_finding_74e43b7ec94e2367_a4e4a3ec · warn · Customer export trusts caller-writable storage paths
+- lov_finding_2bcc48cd6b374a60 · error · Dunning email recipient is caller-controlled
+- lov_finding_cf3507ea8eab1d3c · error · Dunning endpoint sends caller-written email content
+- lov_finding_1820f33971a059e3 · error · Editable journey webhooks send contact data to arbitrary URLs
+- lov_finding_834103d6b724468c · warn · Fallback email sending also delivers to caller-chosen recipients
+- lov_finding_f0b428fcfe8c9417_437bbe41 · warn · Fallback sender accepts any test-email recipient
+- lov_finding_337968c6b05c6bb6 · warn · Fee-invoice email recipient is caller-controlled
+- lov_finding_995468adf152071d · error · File proxy does not bind the document to caller tenant
+- lov_finding_688c18e601b72a3c · warn · File-link holders can view documents after access removal
+- lov_finding_9575d8bb0bff33a6 · warn · Finance users can approve their own payment requests
+- lov_finding_1c474bcf3698135a · warn · Finance users can view every customer's regional finances
+- lov_finding_1382542329486a36 · warn · Firecrawl destination is caller-selected
+- lov_finding_1525b9bc406e203a · error · Import upsert lets sales users overwrite an existing lead
+- lov_finding_6bf66f4d2a40e78a · error · Invite permission can grant admin app access
+- lov_finding_312fcf7bf6edca18_3be70c29 · error · Invoice attachment path sends caller-controlled content
+- lov_finding_20215332d8071427 · warn · Invoice lookup is not bound to the authenticated caller
+- lov_finding_d73d2342e76a806c_b7f288c1 · warn · Notifications can be written to any user
+- lov_finding_e2f71dd9ddc9da59 · error · Operators can email appointment details to arbitrary recipients
+- lov_finding_9abfa911c384dd30 · warn · Operators can email delivery details anywhere
+- lov_finding_e89e49121b9f1117 · warn · PLM writers can redirect purchase order emails to any address
+- lov_finding_3defacc3a365edd2_3be70c29 · error · Permitted mail senders can choose recipients and message content
+- lov_finding_6ef683d6d6a2635f · warn · Portal admins can send customer invites to arbitrary addresses
+- lov_finding_0e35d4b5ea29a4b5 · warn · Portal users can view withdrawn documents for ten minutes
+- lov_finding_1794cebaf2967832 · error · Production staff can grant their own QM approvals
+- lov_finding_d6353a2b08e1aff1 · warn · Public booking reads protected customer records by email
+- lov_finding_222ce1525e640689_11139168 · warn · Public lead submissions trigger privileged customer lookups
+- lov_finding_1c1c62459c74e00e · warn · Public lookup reveals unsubscribe status by email
+- lov_finding_90686d94d031b2cd · warn · Public rental intake queries protected customer records
+- lov_finding_44851e3d5e229a61 · warn · Public transcription endpoint exposes paid AI results
+- lov_finding_57078b9f2976d4bf · warn · QR invoice reads bypass the caller’s region scope
+- lov_finding_8ae04f1731d06cca · warn · Regional finance users can read QR invoices outside their region
+- lov_finding_8bbd440488ec9ff0 · warn · Regional finance users can read QR invoices outside their region
+- lov_finding_89e0261f504376eb · warn · Regional finance users can update QR invoices cross-region
+- lov_finding_c2b7b08dda07b414 · warn · Regional finance users can update QR invoices cross-region
+- lov_finding_8e7966c77c5efbe1 · error · Reminder override allows arbitrary recipients
+- lov_finding_5c7be8cb8b467dc0 · warn · Request text is sent to customers in the company’s name
+- lov_finding_c94d2ebc56e8c428_6e450a33 · warn · SMS reminder can deliver caller-written text as Alix
+- lov_finding_c94d2ebc56e8c428_d15e06f5 · warn · SMS reminder can deliver caller-written text as Alix
+- lov_finding_47008b040e014166_521b9608 · warn · Share sender emails caller-written content
+- lov_finding_47008b040e014166_696ebfbe · warn · Share sender sends caller-written WhatsApp text
+- lov_finding_47008b040e014166_696ebfbe_696ebfbe_2 · warn · Share sender sends caller-written WhatsApp text
+- lov_finding_47008b040e014166_696ebfbe_696ebfbe_3 · warn · Share sender sends caller-written WhatsApp text
+- lov_finding_47008b040e014166_696ebfbe_696ebfbe_4 · warn · Share sender sends caller-written WhatsApp text
+- lov_finding_f5165bc5e00c233a · warn · Share sender sends caller-written WhatsApp text
+- lov_finding_cd2ce2ad522f11c1 · warn · Signature invitations target arbitrary recipients
+- lov_finding_d4eaecc88ffdf1d2_2b8ae78b · warn · Signed-in users can make the server POST to any HTTPS URL
+- lov_finding_3d0750ef40af4c63 · warn · Signed-in users can send SMS codes to arbitrary numbers
+- lov_finding_3e98351e84204cdc · error · Signed-in users can send arbitrary branded appointment emails
+- lov_finding_add1d8017d448ff5 · warn · Signed-in users can send arbitrary emails
+- lov_finding_e7e8c924ca06a7f7 · warn · Signed-in users can send invites to arbitrary addresses
+- lov_finding_18e595aa07a561bd · warn · Signing invites can be sent to a caller-chosen email address
+- lov_finding_de6f75dacd91237b · warn · Signing users can fetch PDFs by arbitrary request ID
+- lov_finding_6eb5a3fe59d356e3 · error · Staff can copy arbitrary stored objects into AlixDocs
+- lov_finding_4bd5ac08511c8e04 · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_1e45d5e0 · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_74c2d8bb · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_74c2d8bb_74c2d8bb · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_8c2e74da · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_b177c1dd_b177c1dd · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_b177c1dd_b177c1dd_1 · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_e7a023f2 · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_c94d2ebc56e8c428_efb80f51 · warn · Staff can send arbitrary SMS messages to customers
+- lov_finding_b4deaaa277c70ff4 · error · Staff can send onboarding invitation links to any email address
+- lov_finding_350c168072380016 · warn · Staff can send unbounded message text to ticket customers
+- lov_finding_3c5d483058625bb9 · warn · Staff with invoice roles can send emails to arbitrary recipients
+- lov_finding_d89c2a6d1abf7857 · error · Super Admin users can send arbitrary payloads to registry
+- lov_finding_e9bbf4a68ab93184 · warn · Tax export lets EU Finance access Swiss transactions
+- lov_finding_ea687454d1d3d033_3be70c29 · warn · Test mode emails appointment details to arbitrary addresses
+- lov_finding_ea687454d1d3d033_339c58d9 · warn · Test mode sends appointment data to arbitrary recipients
+- lov_finding_aceeec20f4a19a1d · warn · The scanner sends Nextcloud credentials to an Admin-chosen host
+- lov_finding_d73d2342e76a806c_30da19e3 · warn · Ticket creation can target any customer record
+- lov_finding_f8d6eca79ee03fea · warn · Unauthenticated callers can consume the paid mail AI service
+- lov_finding_6d52198b70eb0d66 · warn · Unauthenticated visitors can use the paid AI chat endpoint
+- lov_finding_1c956e36d7582f9d · error · Uploaded document can be attached to any customer or order
+- lov_finding_a11f999fb688bec4 · error · Uploaded document can be attached to any customer or order
+- lov_finding_3bd8fe5ee341588d · warn · User-controlled version paths reach service-role storage reads
+- lov_finding_3bd8fe5ee341588d_03d6aa54 · warn · User-controlled version paths reach service-role storage reads
+- lov_finding_35f07aac3006ae6a · warn · Users can access restricted knowledge-base entries via copilot
+- lov_finding_cacf7e8bb61ead02 · warn · Users can send recurring notices to arbitrary recipients
+- lov_finding_13baa7a6ddbc5ba1 · warn · Workforce reviewers can alter their own adherence score
+- lov_finding_5a4b77537eec8b00 · warn · ZIP download trusts caller-writable version storage paths

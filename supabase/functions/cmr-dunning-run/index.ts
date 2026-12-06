@@ -4,7 +4,8 @@ import "../_shared/global-bcc.ts";
 // Rein additiv: betrifft ausschließlich den Mandanten CMR.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { requireJobAccess } from '../_shared/job-auth.ts';
+import { machineAuthorized } from '../_shared/job-auth.ts';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,11 +35,29 @@ const days = (ms: number) => Math.floor(ms / 86400000);
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
-  { const denied = await requireJobAccess(req, corsHeaders, ["Super Admin", "Admin", "CMR"]); if (denied) return denied; }
+  if (req.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+  // Scheduled runs use the private machine key. Employees need a CMR write role and are limited
+  // to the companies their own row-level rules let them see.
+  let allowedTenantIds: string[] | null = null;
+  if (!machineAuthorized(req, Deno.env.get("CRON_SECRET") ?? "", SERVICE_ROLE)) {
+    const access = await requireCallerAccess(req, corsHeaders, ["Super Admin", "Admin", "CMR"]);
+    if ("response" in access) return access.response;
+    const { data: canWrite, error: writeError } = await access.caller.rpc("cmr_can_write");
+    const { data: visible, error: visibleError } = await access.caller.from("cmr_settings").select("tenant_id");
+    if (writeError || canWrite !== true || visibleError) return Response.json({ error: "Forbidden" }, { status: 403, headers: corsHeaders });
+    const assigned = new Set(access.tenants.map((t: any) => t.id));
+    allowedTenantIds = (visible ?? []).map((r: any) => r.tenant_id).filter((id: string) => assigned.has(id));
+  }
 
   try {
     const body = await req.json().catch(() => ({}));
     const tenantId: string | null = body?.tenantId ?? null;
+    if (tenantId !== null && (typeof tenantId !== "string" || !/^[0-9a-f-]{36}$/i.test(tenantId))) {
+      return Response.json({ error: "tenantId ungültig" }, { status: 400, headers: corsHeaders });
+    }
+    if (allowedTenantIds && (tenantId ? !allowedTenantIds.includes(tenantId) : allowedTenantIds.length === 0)) {
+      return Response.json({ error: "Forbidden" }, { status: 403, headers: corsHeaders });
+    }
 
     const sb = createClient(SUPABASE_URL, SERVICE_ROLE);
     const today = new Date().toISOString().slice(0, 10);
@@ -67,6 +86,7 @@ Deno.serve(async (req) => {
       .not("status", "in", '("storniert","abgeschlossen")')
       .limit(500);
     if (tenantId) q = q.eq("tenant_id", tenantId);
+    else if (allowedTenantIds) q = q.in("tenant_id", allowedTenantIds);
 
     const { data: invoices, error } = await q;
     if (error) throw error;

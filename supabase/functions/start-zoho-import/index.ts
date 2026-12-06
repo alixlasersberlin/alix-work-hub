@@ -411,7 +411,7 @@ Deno.serve(async (req: Request) => {
               const detailJson = await detailRes.json();
               if (detailJson.contact) {
                 contactDetail = detailJson.contact;
-                console.log(`Contact ${externalId} has billing_address: ${JSON.stringify(contactDetail.billing_address ?? null)}`);
+                console.log(`Contact ${externalId} billing_address present: ${contactDetail.billing_address ? 'yes' : 'no'}`);
               } else {
                 console.warn(`Detail response for ${externalId} has no contact key. Keys: ${Object.keys(detailJson).join(", ")}`);
               }

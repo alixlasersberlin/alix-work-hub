@@ -1,3 +1,4 @@
+import { escapeHtml } from '../_shared/security-core.ts';
 import "../_shared/global-bcc.ts";
 // Public Endpoint: zeigt KV-Daten an / nimmt Annahme oder Ablehnung entgegen.
 // Eingabe: { token, action: 'view' | 'accept' | 'reject', email?, note? }
@@ -63,7 +64,7 @@ Deno.serve(async (req) => {
             to: ['service@alix-lasers.com'],
             bcc: [...([] as string[]).concat(['rde@alix-lasers.com'] as any), "service@alix-lasers.com"],
             subject: `KV ${q.quote_number} ${newStatus} – ${r?.repair_number || ''}`,
-            html: `<p>Kunde <b>${email}</b> hat den Kostenvoranschlag <b>${q.quote_number}</b> (Reparatur ${r?.repair_number}) <b>${newStatus}</b>.</p>${body.note ? `<p>Anmerkung:<br>${String(body.note).replace(/</g, '&lt;')}</p>` : ''}`,
+            html: `<p>Kunde <b>${escapeHtml(email)}</b> hat den Kostenvoranschlag <b>${escapeHtml(q.quote_number)}</b> (Reparatur ${escapeHtml(r?.repair_number)}) <b>${escapeHtml(newStatus)}</b>.</p>${body.note ? `<p>Anmerkung:<br>${escapeHtml(String(body.note).slice(0, 2000))}</p>` : ''}`,
           }),
         });
       } catch {/* ignore */}

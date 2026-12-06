@@ -1,7 +1,8 @@
 import { z } from 'npm:zod@3';
 export const TicketAiInput = z.object({
   ticket_id: z.string().uuid(), mode: z.enum(['reply', 'insights']).default('reply'),
-  tone: z.string().trim().min(1).max(100).default('freundlich, professionell, lösungsorientiert'),
+  // Fixed choices only: the tone is embedded in the server-owned system instruction.
+  tone: z.enum(['freundlich, professionell, lösungsorientiert', 'sehr kurz und sachlich', 'ausführlich erklärend, technisch präzise', 'deeskalierend, entschuldigend, sehr empathisch']).default('freundlich, professionell, lösungsorientiert'),
   hint: z.string().max(500).default(''),
 });
 export const TicketSyncInput = z.object({

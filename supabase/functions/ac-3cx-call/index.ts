@@ -1,5 +1,6 @@
 // Click-to-Call - initiates a call via 3CX Call Control API
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -9,20 +10,32 @@ const corsHeaders = {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
-    const auth = req.headers.get('Authorization');
-    if (!auth) return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    // Active internal account with an assigned role and company; never a bare sign-in.
+    const access = await requireCallerAccess(req, corsHeaders);
+    if ('response' in access) return access.response;
+    const user = access.user;
+    const { data: staff, error: staffError } = await access.caller.rpc('is_internal_staff');
+    if (staffError || staff !== true) return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
-    const supabase = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-      { global: { headers: { Authorization: auth } } }
-    );
-    const { data: userData } = await supabase.auth.getUser();
-    const user = userData?.user;
-    if (!user) return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-
-    const { to, contact_id, conversation_id } = await req.json();
-    if (!to) return new Response(JSON.stringify({ error: 'missing to' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const body = await req.json().catch(() => ({}));
+    const isUuid = (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+    const to = typeof body?.to === 'string' ? body.to.replace(/[\s()\/.-]/g, '') : '';
+    const contact_id = body?.contact_id ?? null;
+    const conversation_id = body?.conversation_id ?? null;
+    // Only plain phone numbers or internal extensions can be dialled.
+    if (!/^\+?[0-9]{2,16}$/.test(to)) return new Response(JSON.stringify({ error: 'invalid to' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    if ((contact_id !== null && !isUuid(contact_id)) || (conversation_id !== null && !isUuid(conversation_id))) {
+      return new Response(JSON.stringify({ error: 'invalid reference' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    // A call can only be attached to a contact or conversation the caller can see (row-level rules incl. company scope).
+    if (contact_id) {
+      const { data: c, error } = await access.caller.from('ac_contacts').select('id').eq('id', contact_id).maybeSingle();
+      if (error || !c) return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    if (conversation_id) {
+      const { data: c, error } = await access.caller.from('ac_conversations').select('id').eq('id', conversation_id).maybeSingle();
+      if (error || !c) return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
 
     // Prefer user-specific settings, fallback to global (user_id null)
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -66,6 +79,6 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ ok: true, call, tel_uri: `tel:${to}` }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   } catch (e) {
     console.error('ac-3cx-call error', e);
-    return new Response(JSON.stringify({ error: String(e) }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ error: 'call failed' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 });

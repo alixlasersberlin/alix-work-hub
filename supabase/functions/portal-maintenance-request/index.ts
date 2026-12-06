@@ -1,3 +1,4 @@
+import { escapeHtml } from '../_shared/security-core.ts';
 // Create a maintenance/service request from portal.
 import { authPortalUser, audit, json, corsHeaders, sendMail } from '../_shared/portal-auth.ts';
 
@@ -31,10 +32,10 @@ Deno.serve(async (req) => {
   });
 
   const to = Deno.env.get('SUPPORT_NOTIFY_EMAIL');
-  if (to) await sendMail(to, `[Portal] Neue Wartungsanfrage (${kind})`,
-    `<p>Kunde: ${customerId}</p>${deviceId ? `<p>Gerät: ${deviceId}</p>` : ''}
-     ${preferredDate ? `<p>Wunschtermin: ${preferredDate}</p>` : ''}
-     <blockquote>${description.replace(/</g,'&lt;')}</blockquote>`);
+  if (to) await sendMail(to, `[Portal] Neue Wartungsanfrage (${String(kind).replace(/[\r\n<>]/g, ' ').slice(0, 60)})`,
+    `<p>Kunde: ${escapeHtml(customerId)}</p>${deviceId ? `<p>Gerät: ${escapeHtml(deviceId)}</p>` : ''}
+     ${preferredDate ? `<p>Wunschtermin: ${escapeHtml(preferredDate)}</p>` : ''}
+     <blockquote>${escapeHtml(description)}</blockquote>`);
 
   return json({ ok: true, id: row.id });
 });

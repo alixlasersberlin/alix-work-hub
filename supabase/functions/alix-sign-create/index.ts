@@ -122,7 +122,7 @@ Deno.serve(async (req) => {
   const customerEmail: string | undefined = body?.customer_email
   const customerName: string | undefined = body?.customer_name
   const baseUrl: string = body?.base_url || 'https://alixwork.de'
-  const pdfBase64: string | null = typeof body?.pdf_base64 === 'string' && body.pdf_base64.length > 100 ? body.pdf_base64 : null
+  const pdfBase64: string | null = typeof body?.pdf_base64 === 'string' && body.pdf_base64.length > 100 && body.pdf_base64.length <= 30_000_000 && body.pdf_base64.startsWith('JVBERi0') ? body.pdf_base64 : null
   const expiresDays: number = Math.min(Math.max(Number(body?.expires_days) || 14, 1), 60)
 
   if (!offerNumber || !offerPayload || !customerEmail) {

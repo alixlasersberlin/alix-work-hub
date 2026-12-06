@@ -109,10 +109,15 @@ Deno.serve(async (req) => {
     // --- Conversation-Kontext (serverseitige Wahrheit) ---
     let conv: any = null;
     if (p.conversation_id) {
-      const { data } = await admin.from('ac_conversations')
+      // Client callers read the conversation with their own rights; only private machine calls use the service client.
+      const reader = isInternal ? admin : createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+        global: { headers: { Authorization: `Bearer ${bearer}` } }, auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data } = await reader.from('ac_conversations')
         .select('id, assigned_to, assigned_department, category, priority, inbox_status, channel_id, customer_id, contact_id, last_message_preview, is_test, ac_contacts(full_name), customers(company_name)')
         .eq('id', p.conversation_id).maybeSingle();
       conv = data ?? null;
+      if (!isInternal && !conv) return json({ error: 'forbidden' }, 403);
     }
     const priority = (p.priority || conv?.priority || 'P3').toUpperCase();
     const dept = (conv?.assigned_department || conv?.category || 'ZENTRALE').toUpperCase();

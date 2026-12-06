@@ -1,3 +1,4 @@
+import { escapeHtml } from '../_shared/security-core.ts';
 // Verifies OTP, writes immutable signature row, marks contract signed.
 import { authPortalUser, audit, json, corsHeaders, sendMail } from '../_shared/portal-auth.ts';
 
@@ -81,8 +82,8 @@ Deno.serve(async (req) => {
   const to = Deno.env.get('SUPPORT_NOTIFY_EMAIL');
   if (to) {
     await sendMail(to, `[Portal] Vertrag signiert`,
-      `<p>Vertrag <code>${contractId}</code> (v${c.contract_version ?? 1}) wurde durch <strong>${signedByName}</strong>${signedByRole ? ' · ' + signedByRole : ''} rechtsverbindlich signiert.</p>
-       <p>Kunde: ${customerId} · Signature-ID: ${sig.id}</p>`);
+      `<p>Vertrag <code>${escapeHtml(contractId)}</code> (v${c.contract_version ?? 1}) wurde durch <strong>${escapeHtml(signedByName)}</strong>${signedByRole ? ' · ' + escapeHtml(signedByRole) : ''} rechtsverbindlich signiert.</p>
+       <p>Kunde: ${escapeHtml(customerId)} · Signature-ID: ${escapeHtml(sig.id)}</p>`);
   }
   return json({ ok: true, signature_id: sig.id });
 });

@@ -214,7 +214,8 @@ Deno.serve(async (req) => {
 
     // ---------- Übrige Analysearten ----------
     const tone = TONES[String(body.tone ?? 'PROFESSIONELL').toUpperCase()] ? String(body.tone).toUpperCase() : 'PROFESSIONELL';
-    const language = body.language ? String(body.language).slice(0, 30) : null;
+    // Language names only (letters, spaces, hyphen): the value is embedded in the server-owned instruction.
+    const language = typeof body.language === 'string' && /^[\p{L} -]{2,30}$/u.test(body.language.trim()) ? body.language.trim() : null;
 
     let system = '';
     let user = contextText;

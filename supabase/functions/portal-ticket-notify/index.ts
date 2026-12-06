@@ -1,3 +1,4 @@
+import { escapeHtml } from '../_shared/security-core.ts';
 import "../_shared/global-bcc.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 
@@ -68,11 +69,11 @@ Deno.serve(async (req) => {
         ? `[Portal] Neues Ticket: ${t.subject}`
         : `[Portal] Antwort im Ticket: ${t.subject}`;
       const html = `
-        <p><strong>Kunde:</strong> ${c.company_name ?? c.contact_name ?? '—'} (${c.external_customer_id ?? '—'})</p>
-        <p><strong>Kontakt:</strong> ${c.email ?? '—'}</p>
-        <p><strong>Kategorie:</strong> ${t.category ?? '—'}</p>
-        <p><strong>Betreff:</strong> ${t.subject}</p>
-        <p>Bitte im AlixWork Admin öffnen: /kunden/${t.customer_id}</p>
+        <p><strong>Kunde:</strong> ${escapeHtml(c.company_name ?? c.contact_name ?? '—')} (${escapeHtml(c.external_customer_id ?? '—')})</p>
+        <p><strong>Kontakt:</strong> ${escapeHtml(c.email ?? '—')}</p>
+        <p><strong>Kategorie:</strong> ${escapeHtml(t.category ?? '—')}</p>
+        <p><strong>Betreff:</strong> ${escapeHtml(t.subject)}</p>
+        <p>Bitte im AlixWork Admin öffnen: /kunden/${escapeHtml(t.customer_id)}</p>
       `;
       await fetch('https://api.resend.com/emails', {
         method: 'POST',

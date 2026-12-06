@@ -155,6 +155,12 @@ Deno.serve(async (req) => {
   }
   body.pdf_base64 = undefined
   pdfBase64 = undefined
+  // Only real PDF files are stored as the signed document.
+  if (pdfBytes.length < 5 || pdfBytes[0] !== 0x25 || pdfBytes[1] !== 0x50 || pdfBytes[2] !== 0x44 || pdfBytes[3] !== 0x46 || pdfBytes[4] !== 0x2d) {
+    return new Response(JSON.stringify({ error: 'Ungültiges PDF' }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
   if (pdfBytes.length > 10 * 1024 * 1024) {
     return new Response(JSON.stringify({ error: 'PDF zu groß' }), {
       status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' },

@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
     const baseIdTrim = BASE_ID.trim();
     if (!/^app[A-Za-z0-9]{14}$/.test(baseIdTrim)) {
       return jsonResp(400, {
-        error: `AIRTABLE_MODELS_BASE_ID hat ein ungültiges Format ("${baseIdTrim}"). Erwartet wird ein Wert wie "appXXXXXXXXXXXXXX" (17 Zeichen, beginnend mit "app"). Prüfe die URL deiner Base in Airtable.`,
+        error: `AIRTABLE_MODELS_BASE_ID hat ein ungültiges Format. Erwartet wird ein Wert wie "appXXXXXXXXXXXXXX" (17 Zeichen, beginnend mit "app"). Prüfe die URL deiner Base in Airtable.`,
         models: [],
       });
     }
@@ -125,9 +125,9 @@ Deno.serve(async (req) => {
         if (res.status === 401) {
           hint = "Token ungültig oder abgelaufen. Bitte den Airtable-Connector neu verbinden.";
         } else if (res.status === 403 || upstreamType === "INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND") {
-          hint = `Airtable verweigert den Zugriff. Bitte prüfen: (1) Base-ID "${baseIdTrim}" ist korrekt, (2) Tabelle "${tableTrim}" existiert exakt so, (3) der Airtable-Connector hat Zugriff auf diese Base (ggf. neu verbinden und Base auswählen).`;
+          hint = `Airtable verweigert den Zugriff. Bitte prüfen: (1) die hinterlegte Base-ID ist korrekt, (2) die hinterlegte Tabelle existiert exakt so, (3) der Airtable-Connector hat Zugriff auf diese Base (ggf. neu verbinden und Base auswählen).`;
         } else if (res.status === 404) {
-          hint = `Tabelle "${tableTrim}" oder Base "${baseIdTrim}" nicht gefunden.`;
+          hint = "Hinterlegte Tabelle oder Base nicht gefunden.";
         } else if (res.status === 422 && /UNKNOWN_FIELD_NAME/i.test(JSON.stringify(data))) {
           hint = `Feld "${fieldTrim}" existiert nicht in Tabelle "${tableTrim}". AIRTABLE_MODELS_FIELD prüfen.`;
         }

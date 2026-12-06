@@ -92,8 +92,10 @@ Deno.serve(async (req) => {
                 const imgRes = await fetch(first.url);
                 if (imgRes.ok) {
                   const buf = new Uint8Array(await imgRes.arrayBuffer());
-                  const ct = imgRes.headers.get('content-type') || first.type || 'image/jpeg';
-                  const ext = (first.filename?.split('.').pop() || ct.split('/')[1] || 'jpg').toLowerCase();
+                  const ct = (imgRes.headers.get('content-type') || first.type || 'image/jpeg').split(';')[0].trim().toLowerCase();
+                  // Only common image types up to 15 MB are stored as catalog pictures.
+                  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(ct) || buf.byteLength > 15_000_000) throw new Error('Bildtyp oder -größe nicht zulässig');
+                  const ext = ct === 'image/jpeg' ? 'jpg' : ct.split('/')[1];
                   const path = `${itemId}/airtable-${Date.now()}.${ext}`;
                   const { error: upErr } = await supabase.storage.from('catalog-media').upload(path, buf, {
                     contentType: ct, upsert: true,

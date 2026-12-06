@@ -25,7 +25,12 @@ function daysAhead(n: number) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  { const access = await requireCallerAccess(req, corsHeaders, []); if ('response' in access) return access.response; }
+  {
+    const access = await requireCallerAccess(req, corsHeaders, []); if ('response' in access) return access.response;
+    // Same gate as the scheduling module's own read rules.
+    const { data: escAccess, error: escError } = await access.caller.rpc('can_access_esc_module');
+    if (escError || escAccess !== true) return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
   try {
     if (!LOVABLE_API_KEY) throw new Error('LOVABLE_API_KEY missing');
     const body: Body = await req.json();

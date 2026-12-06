@@ -104,7 +104,11 @@ Deno.serve(async (req) => {
     await admin.from("pdf_order_imports").update({ status: "analyzing" }).eq("id", importId);
 
     // Datei aus Storage laden
-    const { data: fileData, error: dlErr } = await admin.storage
+    // Download with the caller's own storage rights: an edited path cannot reach files the caller may not open.
+    if (typeof imp.source_storage_path !== "string" || !imp.source_storage_path || imp.source_storage_path.includes("..")) {
+      return j({ error: "Ungültiger Dateipfad" }, 400);
+    }
+    const { data: fileData, error: dlErr } = await userClient.storage
       .from("order-imports")
       .download(imp.source_storage_path);
     if (dlErr || !fileData) {

@@ -33,6 +33,13 @@ Deno.serve(async (req) => {
 
     const { event_id, action = "view", ttl_hours = 24 * 30 } = await req.json();
     if (!event_id) return new Response(JSON.stringify({ error: "event_id required" }), { status: 400, headers: corsHeaders });
+    if (typeof event_id !== "string" || !/^[0-9a-f-]{36}$/i.test(event_id) || typeof action !== "string" || !/^[a-z_]{1,30}$/.test(action)
+      || !Number.isFinite(ttl_hours) || ttl_hours <= 0 || ttl_hours > 24 * 366) {
+      return new Response(JSON.stringify({ error: "invalid input" }), { status: 400, headers: corsHeaders });
+    }
+    // The link may only be issued for an event the caller can already see (row-level rules of the caller).
+    const { data: visible, error: visibleError } = await supabase.from("esc_events").select("id").eq("id", event_id).maybeSingle();
+    if (visibleError || !visible) return new Response(JSON.stringify({ error: "forbidden" }), { status: 403, headers: corsHeaders });
 
     const secret = Deno.env.get("ESC_TOKEN_SECRET")!;
     const exp = Math.floor(Date.now() / 1000) + ttl_hours * 3600;

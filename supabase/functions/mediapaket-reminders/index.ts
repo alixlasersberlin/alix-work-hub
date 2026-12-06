@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
         const html = `
           <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">
             <h2 style="color:#c00">Mediapaket überfällig</h2>
-            <p><strong>${(mp as any).studio_name || 'Kunde'}</strong></p>
+            <p><strong>${escapeHtml((mp as any).studio_name || 'Kunde')}</strong></p>
             <p>Frist war am <strong>${due.toLocaleDateString('de-DE')}</strong> (${overdueBy} Tag${overdueBy === 1 ? '' : 'e'} überfällig).</p>
             <p>Status: ${(mp as any).status}</p>
             <p style="margin:24px 0">
@@ -201,7 +201,7 @@ Deno.serve(async (req) => {
     const subj = `⏰ SLA überschritten: ${(mp as any).studio_name || 'Kunde'} (${(mp as any).status})`;
     const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#222">
       <h2 style="color:#c60">SLA überschritten</h2>
-      <p><strong>${(mp as any).studio_name || 'Kunde'}</strong></p>
+      <p><strong>${escapeHtml((mp as any).studio_name || 'Kunde')}</strong></p>
       <p>Status: <strong>${(mp as any).status}</strong> seit ${Math.round(ageH)}h (SLA: ${hrs}h).</p>
       <p style="margin:24px 0"><a href="${link}" style="background:#c60;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">Öffnen</a></p>
     </div>`;

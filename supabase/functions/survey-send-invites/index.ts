@@ -1,6 +1,7 @@
 import "../_shared/global-bcc.ts";
 // Versendet Umfrage-Einladungen und Erinnerungen an alle Empfänger einer Umfrage.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { machineAuthorized } from '../_shared/job-auth.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -26,13 +27,14 @@ Deno.serve(async (req) => {
     if (!auth?.startsWith('Bearer ')) return json({ error: 'unauthorized' }, 401);
 
     const token = auth.slice(7);
-    const isSystem = token === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const isSystem = machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+    let userClient: any = null;
 
     let userRes: { user: { id: string; email?: string | null } | null } = { user: null };
     if (isSystem) {
       userRes = { user: { id: '00000000-0000-0000-0000-000000000000', email: 'system@alixwork.de' } };
     } else {
-      const userClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      userClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
         global: { headers: { Authorization: auth } },
       });
       const res = await userClient.auth.getUser();
@@ -41,7 +43,15 @@ Deno.serve(async (req) => {
     if (!userRes?.user) return json({ error: 'unauthorized' }, 401);
 
     const { survey_id, kind = 'einladung' } = await req.json().catch(() => ({}));
-    if (!survey_id || typeof survey_id !== 'string') return json({ error: 'survey_id required' }, 400);
+    if (!survey_id || typeof survey_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(survey_id)) return json({ error: 'survey_id required' }, 400);
+    if (!isSystem) {
+      // Same rule as the survey module itself: only users who may edit surveys can send, and only
+      // for a survey their own row-level rules (incl. company scope) let them see.
+      const { data: canWrite, error: writeErr } = await userClient.rpc('sv_can_write');
+      if (writeErr || canWrite !== true) return json({ error: 'forbidden' }, 403);
+      const { data: visibleSurvey, error: visibleErr } = await userClient.from('surveys').select('id').eq('id', survey_id).maybeSingle();
+      if (visibleErr || !visibleSurvey) return json({ error: 'forbidden' }, 403);
+    }
     if (!['einladung', 'erinnerung'].includes(String(kind))) return json({ error: 'invalid kind' }, 400);
 
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);

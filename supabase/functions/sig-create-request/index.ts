@@ -76,12 +76,32 @@ Deno.serve(async (req) => {
     }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
+  const bad = (error: string, status = 400) => new Response(JSON.stringify({ error }), {
+    status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+  // Only real PDF files up to ~15 MB are accepted (base64 of "%PDF-" starts with JVBERi0).
+  if (typeof pdf_base64 !== 'string' || pdf_base64.length > 20_000_000 || !pdf_base64.startsWith('JVBERi0')) {
+    return bad('pdf_base64 muss ein PDF bis 15 MB sein', pdf_base64?.length > 20_000_000 ? 413 : 400);
+  }
+  if (typeof title !== 'string' || title.length > 250 || typeof document_type !== 'string' || document_type.length > 80 || signers.length > 20) {
+    return bad('Ungültige Angaben');
+  }
+  const isUuid = (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+  // A linked customer must be visible to the sender (row-level rules incl. company scope).
+  if (customer_id != null) {
+    if (!isUuid(customer_id)) return bad('customer_id ungültig');
+    const { data: visibleCustomer } = await userClient.from('customers').select('id').eq('id', customer_id).maybeSingle();
+    if (!visibleCustomer) return bad('Kein Zugriff auf diesen Kunden', 403);
+  }
+  if (entity_id != null && !isUuid(entity_id)) return bad('entity_id ungültig');
+
   const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   const docId = crypto.randomUUID();
   const path = `${ud.user.id}/${docId}/v1.pdf`;
 
   // Upload PDF
-  const bin = atob(pdf_base64);
+  let bin: string;
+  try { bin = atob(pdf_base64); } catch { return bad('pdf_base64 ungültig'); }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const { error: upErr } = await admin.storage.from('sig-documents').upload(path, bytes, {
