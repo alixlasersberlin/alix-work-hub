@@ -1,6 +1,6 @@
 # Ausgewählte Sicherheitsbefunde – Durchgang 06.12.2026
 
-Ausgewählt: 312 · behoben und eingetragen: 111 · offen: 201
+Ausgewählt: 312 · behoben und eingetragen: 118 · offen: 194
 
 ## Behoben
 
@@ -69,7 +69,6 @@ Ausgewählt: 312 · behoben und eingetragen: 111 · offen: 201
 - lov_finding_bca1ad19d7647c3b · warn · Any admin can message any recipient
 - lov_finding_5815675e82477a6d · warn · Any delivery admin can email test appointments anywhere
 - lov_finding_ea687454d1d3d033_01ccb48f · warn · Any delivery admin can email test appointments anywhere
-- lov_finding_93b12ef31e7a012a · warn · Any finance user can falsely settle collections
 - lov_finding_950e4d36fbffec94 · error · Any finance user can see admin-only billing records
 - lov_finding_5e865420cc71ba0c · error · Any finance user can send custom texts to customers
 - lov_finding_57c6841e3d97aef3 · error · Any mail user can attach messages to another customer's account
@@ -77,7 +76,6 @@ Ausgewählt: 312 · behoben und eingetragen: 111 · offen: 201
 - lov_finding_81bdd37afb94b959 · error · Any product editor can mark queued changes approved
 - lov_finding_a09e1af924b1e7b5 · error · Any product editor can publish unreviewed translations
 - lov_finding_e34d218037cc26e0 · warn · Any sender can attach documents to another customer's record
-- lov_finding_d622c4a54c5625f0 · warn · Any service user can widen repair-guidance searches
 - lov_finding_c94d2ebc56e8c428_16da9312 · warn · Any signed-in After Sales user can text customers freely
 - lov_finding_e8757fcbf28dd1b6_508240c1 · error · Any signed-in CMR user can send documents to any address
 - lov_finding_e8757fcbf28dd1b6_508240c1_508240c1 · error · Any signed-in CMR user can send documents to any address
@@ -88,16 +86,13 @@ Ausgewählt: 312 · behoben und eingetragen: 111 · offen: 201
 - lov_finding_4329f15ed75c1d5a · warn · Any signed-in administrator can send invites to any address
 - lov_finding_de2309c2d5bdcd02 · warn · Any signed-in campaign manager can email an unrestricted list
 - lov_finding_2cda12758b491ae3 · warn · Any signed-in catalog user can send custom messages to customers
-- lov_finding_3b5015328924feec · warn · Any signed-in customer can guess a contract signing code
 - lov_finding_61a0f4fc5691dc0c · warn · Any signed-in messaging user can send any text to customers
 - lov_finding_8492bfe15e62d299 · warn · Any signed-in user can alter others' document indexes
 - lov_finding_abc2f9faaa28656b · warn · Any signed-in user can attach an email to any event
 - lov_finding_9b4414a23af57e9f · warn · Any signed-in user can attach mail to any appointment
-- lov_finding_36b05dc3eae268c4 · warn · Any signed-in user can broaden the knowledge search
 - lov_finding_6be1a1f1f3b51f4c · error · Any signed-in user can bypass the mobile PIN lock
 - lov_finding_3bd8fe5ee341588d_be6a0032 · error · Any signed-in user can change others' document details
 - lov_finding_66ff4724117f7742 · error · Any signed-in user can change others' document details
-- lov_finding_274746008eddd8d1_118503e3 · warn · Any signed-in user can manipulate sales-lead searches
 - lov_finding_eb30b4530b5fe223 · warn · Any signed-in user can process another user's private document
 - lov_finding_8bdc85f5f83cc25e · warn · Any signed-in user can reach factory invoicing by email
 - lov_finding_0f377c8d465e69e6 · warn · Any signed-in user can search other customers' documents
@@ -108,8 +103,6 @@ Ausgewählt: 312 · behoben und eingetragen: 111 · offen: 201
 - lov_finding_63ddeb615251f231 · warn · Any workspace member can make the server fetch any public website
 - lov_finding_d1d0e8fe336ec6f2 · warn · Any workspace member can message arbitrary WhatsApp numbers
 - lov_finding_e8757fcbf28dd1b6_112c9f16 · error · Any workspace member can send arbitrary emails to any recipient
-- lov_finding_22c0f6308817b8b5 · warn · Any workspace member can store files without a file-type check
-- lov_finding_274746008eddd8d1_52f768d4 · warn · Any workspace member can widen production searches
 - lov_finding_e8757fcbf28dd1b6_ec6778aa · error · Any workspace member with a CMR role can send arbitrary emails
 - lov_finding_d5f7c5cf72674fcc · warn · Anyone can check whether an email address is unsubscribed
 - lov_finding_a903baba74622f9c · warn · Anyone can download shared files after you revoke a link
@@ -245,3 +238,13 @@ Ausgewählt: 312 · behoben und eingetragen: 111 · offen: 201
 - lov_finding_cacf7e8bb61ead02 · warn · Users can send recurring notices to arbitrary recipients
 - lov_finding_13baa7a6ddbc5ba1 · warn · Workforce reviewers can alter their own adherence score
 - lov_finding_5a4b77537eec8b00 · warn · ZIP download trusts caller-writable version storage paths
+
+## Nachtrag 06.12.2026 (zweiter Durchgang, ohne Rechteänderungen)
+
+Vorgabe des Nutzers: keine eigenmächtigen Änderungen an Zugriffsrechten. Daher nur rein technische Korrekturen:
+
+- Suchfilter nehmen keine Filtersyntax mehr an (Assistenten, Reparaturwissen, Schweizer Zahlungsabgleich): 5
+- Vertrags-Bestätigungscode aus sicherem Zufall: 1
+- Dokumentübernahme nur für zugelassene Dateiarten: 1
+
+Die übrigen 194 Befunde würden Rollen, Firmen-/Datensatzgrenzen, freie Empfängerwahl oder öffentliche Formulare einschränken und warten auf ausdrückliche Freigabe.

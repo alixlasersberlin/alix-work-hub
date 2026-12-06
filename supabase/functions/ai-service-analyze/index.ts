@@ -1,3 +1,4 @@
+import { filterTerm } from "../_shared/postgrest-filter.ts";
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -96,7 +97,7 @@ Deno.serve(async (req) => {
       const [tk, rp, kb] = await Promise.all([
         admin.from("tickets").select("title,description,status,created_at").eq("serial_number", serial_number).order("created_at", { ascending: false }).limit(10),
         admin.from("repair_orders").select("issue_description,diagnosis,repair_status,created_at").eq("device_serial_number", serial_number).order("created_at", { ascending: false }).limit(10),
-        admin.from("service_knowledge_base").select("*").or(`device_name.ilike.%${device_name ?? ""}%,geraetetyp.ilike.%${device_name ?? ""}%`).limit(8),
+        admin.from("service_knowledge_base").select("*").or(`device_name.ilike.%${filterTerm(device_name)}%,geraetetyp.ilike.%${filterTerm(device_name)}%`).limit(8),
       ]);
       historyTickets = tk.data ?? [];
       historyRepairs = rp.data ?? [];

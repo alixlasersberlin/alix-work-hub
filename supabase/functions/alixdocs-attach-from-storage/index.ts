@@ -1,6 +1,7 @@
 // AlixDocs — Attach an existing storage object (Mail attachment / generated PDF) as an AlixDocs document.
 // Input JSON: { source_bucket, source_path, order_id?, customer_id?, category_code?, title?,
 //               confidentiality_level?, source? ('mail_attachment' | 'auto_pdf' | 'zoho' | 'signature') }
+import { allowedContentType } from './file-type.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { tenantForSource } from '../_shared/parent-tenant.ts';
@@ -87,7 +88,8 @@ Deno.serve(async (req) => {
   if (dlErr || !blob) return json(404, { error: 'source_download_failed', details: dlErr?.message });
 
   const buf = await blob.arrayBuffer();
-  const mime = blob.type || 'application/octet-stream';
+  const mime = allowedContentType(source_path.split('/').pop() ?? '');
+  if (!mime) return json(415, { error: 'file_type_not_allowed' });
   const size = buf.byteLength;
   if (size > 50_000_000) return json(413, { error: 'source_file_too_large' });
   const hash = await sha256(buf);

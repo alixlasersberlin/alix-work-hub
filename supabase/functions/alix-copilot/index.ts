@@ -628,7 +628,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
         }
 
         if (args?.search?.term && Array.isArray(args.search.columns) && args.search.columns.length > 0) {
-          const term = String(args.search.term).replace(/[%,]/g, " ");
+          const term = safeTerm(args.search.term);
           const or = args.search.columns
             .filter((c: any) => typeof c === "string" && /^[a-z_][a-z0-9_]*$/i.test(c))
             .map((c: string) => `${c}.ilike.%${term}%`)

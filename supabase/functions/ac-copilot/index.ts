@@ -1,4 +1,5 @@
 // AI Copilot for agents — next-reply, KB snippet, autocomplete, translation, summary.
+import { filterTerm } from '../_shared/postgrest-filter.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 
 const corsHeaders = {
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
     // Optional KB retrieval (simple keyword search)
     let kb: string[] = [];
     if (input && ['next_reply','kb_snippet'].includes(suggestion_type)) {
-      const words = String(input).split(/\s+/).filter((w) => w.length > 4).slice(0, 3);
+      const words = String(input).split(/\s+/).map((w) => filterTerm(w, 60)).filter((w) => w.length > 4 && !w.includes(' ')).slice(0, 3);
       if (words.length) {
         const { data: kbRows } = await sb.from('service_knowledge_base')
           .select('title, content').or(words.map((w) => `content.ilike.%${w}%`).join(',')).limit(3);

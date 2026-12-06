@@ -84,5 +84,9 @@ export async function sendMail(to: string | string[], subject: string, html: str
 }
 
 export function otp6() {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  // Kryptografisch sicherer Zufall; Werte außerhalb des gleichverteilten Bereichs werden verworfen.
+  const buf = new Uint32Array(1);
+  const limit = Math.floor(0x100000000 / 900000) * 900000;
+  do crypto.getRandomValues(buf); while (buf[0] >= limit);
+  return String(100000 + (buf[0] % 900000));
 }

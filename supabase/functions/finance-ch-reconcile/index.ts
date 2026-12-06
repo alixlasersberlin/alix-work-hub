@@ -1,6 +1,7 @@
 // Phase 6 · Bank-Reconciliation CH
 // 1) QR-Referenz Auto-Matching offener CH-Bankbuchungen gegen finance_qr_invoices
 // 2) LSV+/BDD Status-Loop: finance_ch_dd_run_items anhand von CAMT.054-Entries fortschreiben
+import { quoteFilterValue } from '../_shared/postgrest-filter.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireJobAccess } from '../_shared/job-auth.ts';
@@ -89,7 +90,7 @@ Deno.serve(async (req) => {
       const { data: entries } = await admin
         .from('finance_camt054_entries')
         .select('id, amount, end_to_end_id, reference')
-        .or(keys.map((k: string) => `end_to_end_id.eq.${k},reference.eq.${k}`).join(','))
+        .or(keys.map((k: string) => `end_to_end_id.eq.${quoteFilterValue(k)},reference.eq.${quoteFilterValue(k)}`).join(','))
         .limit(5);
       const hit = (entries ?? [])[0] as any;
       if (!hit) continue;

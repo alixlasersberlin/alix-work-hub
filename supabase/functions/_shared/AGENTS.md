@@ -12,3 +12,4 @@
 - Service-role writers of user_roles/user accounts call super-admin-guard first: only Super Admins grant the Super Admin role or change an existing Super Admin, because service-role writes bypass the RLS rule.
 
 - parent-tenant.ts (tenantForSource) is the single source→company rule for document functions, mirroring SQL source_to_tenant_code: non-Zoho sources (internal, manual, …) belong to DE; matching zoho_source_system alone blocks uploads to orders created in AlixWork.
+- postgrest-filter.ts (filterTerm, quoteFilterValue) sanitizes every value interpolated into a PostgREST .or() string; raw user or stored text there lets callers add filter conditions.
