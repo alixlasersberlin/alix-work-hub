@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { loadTwilioConfig } from '../_shared/twilio-config.ts'
+import { base64ToBytes, bytesToByteaHex, sha256Hex } from './pdf-bytes.ts'
 
 const SITE_NAME = 'Alix Lasers I Datacenter'
 const APP_BASE_URL = 'https://www.alixwork.de'
@@ -64,19 +65,6 @@ async function sendInternalSmsNotification(admin: any, signRequestId: string, of
   }
 }
 
-async function sha256Hex(data: Uint8Array): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', Uint8Array.from(data).buffer)
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-  const clean = b64.replace(/^data:.*;base64,/, '')
-  const bin = atob(clean)
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out
-}
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
   if (req.method !== 'POST') {
@@ -102,7 +90,7 @@ Deno.serve(async (req) => {
   const acceptedElectronicSignature = !!body?.accepted_electronic_signature
   const acceptedCreditCheck = body?.accepted_credit_check === undefined ? null : !!body?.accepted_credit_check
   const signatureImageData: string | undefined = body?.signature_image_data  // PNG data URL
-  const pdfBase64: string | undefined = body?.pdf_base64
+  let pdfBase64: string | undefined = body?.pdf_base64
 
   if (!token || !signerName || !signerEmail || !signatureImageData || !pdfBase64) {
     return new Response(JSON.stringify({ error: 'Missing required fields' }), {
@@ -153,7 +141,20 @@ Deno.serve(async (req) => {
     })
   }
 
-  const pdfBytes = base64ToBytes(pdfBase64)
+  // Größe vor dem Dekodieren prüfen, damit zu große Uploads keinen Speicher belegen.
+  if (pdfBase64.length > 14 * 1024 * 1024) {
+    return new Response(JSON.stringify({ error: 'PDF zu groß' }), {
+      status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+  let pdfBytes: Uint8Array
+  try { pdfBytes = base64ToBytes(pdfBase64) } catch {
+    return new Response(JSON.stringify({ error: 'Ungültiges PDF' }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+  body.pdf_base64 = undefined
+  pdfBase64 = undefined
   if (pdfBytes.length > 10 * 1024 * 1024) {
     return new Response(JSON.stringify({ error: 'PDF zu groß' }), {
       status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -164,11 +165,6 @@ Deno.serve(async (req) => {
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null
   const ua = req.headers.get('user-agent')
   const now = new Date().toISOString()
-
-  // Store base64 of pdf as bytea via PostgREST hex encoding workaround: use rpc? Simpler — store as text base64 in pdf_data
-  // We declared pdf_data as bytea. PostgREST accepts \\x<hex> format. Build hex:
-  let hex = '\\x'
-  for (const b of pdfBytes) hex += b.toString(16).padStart(2, '0')
 
   const { data: sig, error: sigErr } = await admin.from('alix_sign_signatures').insert({
     sign_request_id: r.id,
@@ -185,7 +181,7 @@ Deno.serve(async (req) => {
     accepted_privacy: acceptedPrivacy,
     accepted_electronic_signature: acceptedElectronicSignature,
     accepted_credit_check: acceptedCreditCheck,
-    pdf_data: hex,
+    pdf_data: bytesToByteaHex(pdfBytes),
     pdf_hash: pdfHash,
   }).select('id').single()
 
