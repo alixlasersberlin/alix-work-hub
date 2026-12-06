@@ -1,5 +1,7 @@
 // Phase 7 – KI-Dispatch-Assistent: analysiert die Planung und erzeugt Vorschläge.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { requireCallerAccess } from "../_shared/caller-access.ts";
+import { DELIVERY_ROUTE_ROLES } from "../_shared/security-v42-scope.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,17 +16,18 @@ const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
-  const sb = createClient(SUPABASE_URL, SERVICE_ROLE);
   try {
-    const auth = req.headers.get("Authorization") ?? "";
-    const jwt = auth.replace("Bearer ", "");
-    const { data: userRes } = await sb.auth.getUser(jwt);
-    const user = userRes?.user;
-    if (!user) return Response.json({ error: "Nicht angemeldet" }, { status: 401, headers: corsHeaders });
+    // Only delivery planners; planning data is read with the caller's own rights.
+    const access = await requireCallerAccess(req, corsHeaders, DELIVERY_ROUTE_ROLES);
+    if ("response" in access) return access.response;
+    const sb = access.caller;
+    const user = access.user;
 
     const body = await req.json().catch(() => ({}));
-    const from: string = body?.from ?? new Date().toISOString().slice(0, 10);
-    const to: string = body?.to ?? new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const from: string = isDate(body?.from) ? body.from : new Date().toISOString().slice(0, 10);
+    const to: string = isDate(body?.to) ? body.to : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    if ((Date.parse(to) - Date.parse(from)) / 864e5 > 62 || to < from) return Response.json({ error: "Zeitraum ungültig" }, { status: 400, headers: corsHeaders });
 
     const [tours, appts, unplanned, vehicles, drivers] = await Promise.all([
       sb.from("delivery_tours")
@@ -73,7 +76,7 @@ Deno.serve(async (req) => {
       const text = await res.text();
       console.error("AI gateway error", res.status, text);
       return Response.json(
-        { error: res.status === 429 ? "Zu viele Anfragen – bitte später erneut versuchen." : res.status === 402 ? "KI-Guthaben aufgebraucht." : "KI-Analyse fehlgeschlagen", details: text },
+        { error: res.status === 429 ? "Zu viele Anfragen – bitte später erneut versuchen." : res.status === 402 ? "KI-Guthaben aufgebraucht." : "KI-Analyse fehlgeschlagen" },
         { status: res.status, headers: corsHeaders },
       );
     }
@@ -84,7 +87,7 @@ Deno.serve(async (req) => {
     const suggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 8) : [];
 
     if (suggestions.length) {
-      await sb.from("dispatch_ai_suggestions").insert(
+      await createClient(SUPABASE_URL, SERVICE_ROLE).from("dispatch_ai_suggestions").insert(
         suggestions.map((s: any) => ({
           scope_date: from,
           category: String(s.category ?? "hinweis").slice(0, 60),

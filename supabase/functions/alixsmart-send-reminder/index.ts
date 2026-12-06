@@ -5,6 +5,7 @@ import "../_shared/global-bcc.ts";
 // baut daraus einen Registrierungs-Link. Protokolliert in alixsmart_reminders.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { machineAuthorized } from "../_shared/job-auth.ts";
+import { requireCallerAccess } from "../_shared/caller-access.ts";
 import { loadTwilioConfig } from "../_shared/twilio-config.ts";
 import { toE164 } from "../_shared/phone-e164.ts";
 
@@ -19,7 +20,7 @@ const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: false } });
 
-const ALLOWED = new Set(["Super Admin", "Admin", "Vertrieb", "Kundenservice"]);
+const ALLOWED = ["Super Admin", "Admin", "Vertrieb", "Kundenservice"];
 const INVITE_BASE = Deno.env.get("ALIXSMART_INVITE_BASE_URL") ?? "https://app.alixwork.de/alixsmart/register";
 
 const json = (data: unknown, status = 200) =>
@@ -37,34 +38,29 @@ Deno.serve(async (req) => {
     // The hourly reminder job calls with the private service key; staff keep their role check.
     const machine = machineAuthorized(req, Deno.env.get("CRON_SECRET") ?? "", SERVICE_ROLE);
     let userId: string | null = null;
+    let reader: any = admin;
     if (!machine) {
-      if (!authHeader.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
-      const userClient = createClient(SUPABASE_URL, ANON, {
-        global: { headers: { Authorization: authHeader } }, auth: { persistSession: false },
-      });
-      const token = authHeader.replace("Bearer ", "");
-      const { data: claims } = await userClient.auth.getClaims(token);
-      if (!claims?.claims) return json({ error: "Unauthorized" }, 401);
-      userId = claims.claims.sub as string;
-
-      const { data: roleRows } = await admin
-        .from("user_roles").select("roles!inner(name)").eq("user_id", userId);
-      const names = (roleRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-      if (!names.some((n: string) => ALLOWED.has(n))) return json({ error: "Forbidden" }, 403);
+      // Staff: active account, assigned role and tenant; customers are read with the caller's own rights.
+      const access = await requireCallerAccess(req, corsHeaders, ALLOWED);
+      if ("response" in access) return access.response;
+      userId = access.user.id;
+      reader = access.caller;
     }
 
     const body = await req.json().catch(() => ({}));
     const customer_ids: string[] = Array.isArray(body?.customer_ids) ? body.customer_ids : (body?.customer_id ? [body.customer_id] : []);
     const channel: "email" | "sms" = body?.channel === "sms" ? "sms" : "email";
-    const customText: string | undefined = body?.message;
+    // The reminder text is server-owned; request-supplied text is never sent to customers.
+    const customText = undefined as string | undefined;
     if (!customer_ids.length) return json({ error: "customer_ids fehlt" }, 400);
+    if (customer_ids.length > 100 || customer_ids.some((id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id))) return json({ error: "customer_ids ungültig" }, 400);
 
     const results: any[] = [];
     for (let i = 0; i < customer_ids.length; i++) {
       const cid = customer_ids[i];
       // Throttle: 500ms zwischen den Sends (Resend-Ratelimit ~2/s)
       if (i > 0) await new Promise((r) => setTimeout(r, 500));
-      const { data: cust } = await admin
+      const { data: cust } = await reader
         .from("customers").select("id, email, phone, company_name, contact_name").eq("id", cid).maybeSingle();
       if (!cust) { results.push({ customer_id: cid, ok: false, error: "Kunde nicht gefunden" }); continue; }
 
@@ -185,6 +181,7 @@ Deno.serve(async (req) => {
 
     return json({ ok: true, sent: results.filter(r => r.ok).length, results });
   } catch (e: any) {
-    return json({ error: e?.message ?? "Fehler" }, 500);
+    console.error("alixsmart-send-reminder", e?.message);
+    return json({ error: "Fehler" }, 500);
   }
 });

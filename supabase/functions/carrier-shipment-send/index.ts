@@ -1,6 +1,8 @@
 import "../_shared/global-bcc.ts";
 // Speditionsversand – E-Mail an Spedition (Frachtauftrag) oder an den Kunden (Versandavis).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { requireCallerAccess } from "../_shared/caller-access.ts";
+import { DELIVERY_ROUTE_ROLES } from "../_shared/security-v42-scope.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -10,7 +12,6 @@ const corsHeaders = {
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") || "";
 const BCC = "rde@alix-lasers.com";
@@ -37,10 +38,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const authHeader = req.headers.get("Authorization") || "";
-    const userSb = createClient(SUPABASE_URL, ANON, { global: { headers: { Authorization: authHeader } } });
-    const { data: userData } = await userSb.auth.getUser();
-    if (!userData?.user) return json({ error: "Nicht angemeldet" }, 401);
+    // Only delivery planners may send; the assignment is read with the caller's own rights.
+    const access = await requireCallerAccess(req, corsHeaders, DELIVERY_ROUTE_ROLES);
+    if ("response" in access) return access.response;
 
     const body = await req.json().catch(() => ({}));
     const assignmentId = String(body?.assignment_id ?? "");
@@ -50,14 +50,15 @@ Deno.serve(async (req) => {
     if (!RESEND_API_KEY) return json({ error: "RESEND_API_KEY nicht konfiguriert" }, 500);
     if (!LOVABLE_API_KEY) return json({ error: "LOVABLE_API_KEY nicht konfiguriert" }, 500);
 
+    if (!/^[0-9a-f-]{36}$/i.test(assignmentId)) return json({ error: "assignment_id ungültig" }, 400);
     const sb = createClient(SUPABASE_URL, SERVICE_ROLE);
-    const { data: row, error } = await sb
+    const { data: row, error } = await access.caller
       .from("delivery_carrier_assignments")
       .select("*, carrier:carrier_id(name, contact_name, email, phone), appointment:appointment_id(order_number, customer_name, company_name, device_name, serial_number, contact_name, contact_email, delivery_street, delivery_zip, delivery_city, delivery_country, planned_date), route_plan:route_plan_id(order_id, planned_date, contact_name, contact_email, device_model, device_serial_number, location_address, order:order_id(order_number, customer:customer_id(company_name, contact_name, email)))")
       .eq("id", assignmentId)
       .maybeSingle();
-    if (error) return json({ error: error.message }, 500);
-    if (!row) return json({ error: "Speditionsversand nicht gefunden" }, 404);
+    if (error) return json({ error: "Speditionsversand konnte nicht geladen werden" }, 500);
+    if (!row || (row.appointment_id && !row.appointment)) return json({ error: "Speditionsversand nicht gefunden" }, 404);
 
     const rp: any = (row as any).route_plan ?? {};
     const a: any = {
@@ -166,6 +167,7 @@ Deno.serve(async (req) => {
     if (status === "failed") return json({ error: errText }, 502);
     return json({ ok: true, recipient: to });
   } catch (e) {
-    return json({ error: String((e as Error).message ?? e) }, 500);
+    console.error("carrier-shipment-send", (e as Error)?.message);
+    return json({ error: "Versand fehlgeschlagen" }, 500);
   }
 });

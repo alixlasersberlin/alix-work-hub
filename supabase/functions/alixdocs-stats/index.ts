@@ -1,5 +1,5 @@
 // AlixDocs — Dashboard Aggregate
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -10,17 +10,10 @@ function json(s: number, b: unknown) { return new Response(JSON.stringify(b), { 
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  const authHeader = req.headers.get('Authorization') ?? '';
-  if (!authHeader) return json(401, { error: 'missing_auth' });
-
-  const url = Deno.env.get('SUPABASE_URL')!;
-  const anon = Deno.env.get('SUPABASE_ANON_KEY')!;
-  const userClient = createClient(url, anon, { global: { headers: { Authorization: authHeader } } });
-  const { data: u } = await userClient.auth.getUser();
-  if (!u?.user) return json(401, { error: 'unauthorized' });
-
-  const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-  const admin = createClient(url, service);
+  // Active account required; all figures are read with the caller's own rights (RLS), never with the service key.
+  const access = await requireCallerAccess(req, corsHeaders);
+  if ('response' in access) return access.response;
+  const admin = access.caller;
 
   // Mandanten-Scope: optionaler tenant_id-Filter aus Query/Body
   let tenantId: string | null = null;
@@ -32,6 +25,7 @@ Deno.serve(async (req) => {
       if (body?.tenant_id) tenantId = String(body.tenant_id);
     }
   } catch { /* ignore */ }
+  if (tenantId && (!/^[0-9a-f-]{36}$/i.test(tenantId) || !access.tenants.some((t: any) => t.id === tenantId))) return json(403, { error: 'forbidden' });
   const dq = (q: any) => (tenantId ? q.eq('tenant_id', tenantId) : q);
 
   const nowIso = new Date().toISOString();

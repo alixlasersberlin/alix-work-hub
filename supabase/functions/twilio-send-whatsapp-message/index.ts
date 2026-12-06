@@ -1,5 +1,9 @@
 // Sendet WhatsApp-Nachrichten via Twilio Programmable Messaging API
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireCallerAccess } from "../_shared/caller-access.ts";
+
+// Mirrors the wasc_conv_update / wasc_msg_insert policies: only these roles may write to conversations.
+const SEND_ROLES = ["Super Admin", "Admin", "Kundenservice"];
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -9,7 +13,6 @@ const corsHeaders = {
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 
 const TWILIO_ACCOUNT_SID = Deno.env.get("TWILIO_ACCOUNT_SID") ?? "";
 const TWILIO_AUTH_TOKEN = Deno.env.get("TWILIO_AUTH_TOKEN") ?? "";
@@ -64,18 +67,10 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    // Auth check
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return json({ error: "Unauthorized" }, 401);
-    }
-    const userClient = createClient(SUPABASE_URL, ANON, {
-      global: { headers: { Authorization: authHeader } },
-      auth: { persistSession: false },
-    });
-    const token = authHeader.replace("Bearer ", "");
-    const { data: claims, error: claimsErr } = await userClient.auth.getClaims(token);
-    if (claimsErr || !claims?.claims) return json({ error: "Unauthorized" }, 401);
+    // Active account with a role that may write WhatsApp conversations.
+    const access = await requireCallerAccess(req, corsHeaders, SEND_ROLES);
+    if ("response" in access) return access.response;
+    const senderName = access.user.email ?? "Agent";
 
     const body = await req.json().catch(() => ({}));
     const action = body.action ?? "send";
@@ -99,16 +94,25 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Send via conversation, or via direct "to"
-    let to: string | null = body.to ?? null;
-    let conversationId: string | null = body.conversation_id ?? null;
-    let ticketId: string | null = body.ticket_id ?? null;
+    // Sends only inside a conversation the caller may read; recipient and ticket come from that conversation.
+    const conversationId: string | null = typeof body.conversation_id === "string" ? body.conversation_id : null;
+    if (!conversationId || !/^[0-9a-f-]{36}$/i.test(conversationId)) return json({ error: "conversation_id erforderlich" }, 400);
     const text: string = String(body.message ?? body.text ?? "").trim();
+    if (text.length > 1600) return json({ error: "Nachricht zu lang" }, 400);
 
-    // Template support (backwards compatible with old whatsapp-send)
+    const { data: conv, error: cErr } = await access.caller
+      .from("whatsapp_sc_conversations")
+      .select("id, customer_phone, opt_out, linked_ticket_id")
+      .eq("id", conversationId)
+      .maybeSingle();
+    if (cErr || !conv) return json({ error: "Conversation nicht gefunden" }, 404);
+    if (conv.opt_out) return json({ error: "Opt-out aktiv" }, 400);
+    const to: string | null = conv.customer_phone ?? null;
+    const ticketId: string | null = conv.linked_ticket_id ?? null;
+
     let finalText = text;
-    if (!finalText && body.template_key && conversationId) {
-      const { data: tpl } = await admin
+    if (!finalText && typeof body.template_key === "string") {
+      const { data: tpl } = await access.caller
         .from("whatsapp_sc_templates")
         .select("body")
         .eq("key", body.template_key)
@@ -116,19 +120,7 @@ Deno.serve(async (req) => {
       if (tpl?.body) finalText = tpl.body;
     }
 
-    if (conversationId) {
-      const { data: conv, error: cErr } = await admin
-        .from("whatsapp_sc_conversations")
-        .select("*")
-        .eq("id", conversationId)
-        .maybeSingle();
-      if (cErr || !conv) return json({ error: "Conversation nicht gefunden" }, 404);
-      if (conv.opt_out) return json({ error: "Opt-out aktiv" }, 400);
-      to = to ?? conv.customer_phone;
-      ticketId = ticketId ?? conv.linked_ticket_id ?? null;
-    }
-
-    if (!to || !finalText) return json({ error: "to und message erforderlich" }, 400);
+    if (!to || !finalText) return json({ error: "Empfänger und Nachricht erforderlich" }, 400);
 
     // Send via Twilio
     let twilioSid: string | null = null;
@@ -139,16 +131,16 @@ Deno.serve(async (req) => {
       twilioSid = res.sid;
     } catch (e) {
       sendStatus = "error";
-      errorMessage = String(e?.message ?? e);
+      errorMessage = String((e as Error)?.message ?? e);
     }
 
     // Persist outbound message
-    if (conversationId) {
+    {
       await admin.from("whatsapp_sc_messages").insert({
         conversation_id: conversationId,
         ticket_id: ticketId,
         direction: "out",
-        sender_name: claims.claims.email ?? "Agent",
+        sender_name: senderName,
         sender_phone: normalizePhone(TWILIO_FROM),
         receiver_phone: normalizePhone(to),
         message_text: finalText,
@@ -169,7 +161,7 @@ Deno.serve(async (req) => {
         ticket_id: ticketId,
         external_message_id: twilioSid,
         sender_type: "agent",
-        sender_name: claims.claims.email ?? "Agent",
+        sender_name: senderName,
         message: finalText,
         is_internal: false,
         source_system: "twilio_whatsapp",
@@ -189,6 +181,6 @@ Deno.serve(async (req) => {
     return json({ ok: true, sid: twilioSid });
   } catch (err) {
     console.error("twilio-send error", err);
-    return json({ error: String(err?.message ?? err) }, 500);
+    return json({ error: "Senden fehlgeschlagen" }, 500);
   }
 });

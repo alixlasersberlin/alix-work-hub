@@ -3,6 +3,7 @@ import "../_shared/global-bcc.ts";
 // Rein additiv: betrifft ausschließlich den Mandanten CMR.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { requireCallerAccess } from "../_shared/caller-access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,7 +13,6 @@ const corsHeaders = {
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
 
 function esc(s: unknown) {
@@ -23,33 +23,34 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const authHeader = req.headers.get("Authorization") || "";
-    const userSb = createClient(SUPABASE_URL, ANON, { global: { headers: { Authorization: authHeader } } });
-    const { data: u } = await userSb.auth.getUser();
-    if (!u?.user) return Response.json({ error: "Not authenticated" }, { status: 401, headers: corsHeaders });
-
-    const roleChecks = await Promise.all(
-      ["Super Admin", "Admin", "Geschäftsführung", "CMR"].map((r) => userSb.rpc("has_role", { check_role: r })),
-    );
-    if (!roleChecks.some((r) => !!r.data)) {
-      return Response.json({ error: "Forbidden" }, { status: 403, headers: corsHeaders });
-    }
+    // Active account with a CMR write role; the document is read and updated with the caller's own rights.
+    const access = await requireCallerAccess(req, corsHeaders, ["Super Admin", "Admin", "Geschäftsführung", "CMR"]);
+    if ("response" in access) return access.response;
 
     const body = await req.json().catch(() => ({}));
     const documentId: string = body?.documentId;
-    const to: string[] = (Array.isArray(body?.to) ? body.to : [body?.to]).filter((x: any) => typeof x === "string" && x.includes("@"));
+    const to: string[] = (Array.isArray(body?.to) ? body.to : [body?.to])
+      .filter((x: any) => typeof x === "string" && /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(x.trim()) && x.length <= 254).map((x: string) => x.trim());
     const subjectIn: string | undefined = body?.subject;
     const messageIn: string | undefined = body?.message;
     const pdfBase64: string | undefined = body?.pdfBase64;
-    const filename: string = body?.filename || "beleg.pdf";
+    const filename: string = (typeof body?.filename === "string" ? body.filename : "beleg.pdf").replace(/[^\w.\-äöüÄÖÜß ]/g, "_").slice(0, 120) || "beleg.pdf";
 
     if (!documentId) return Response.json({ error: "documentId fehlt" }, { status: 400, headers: corsHeaders });
+    if (typeof documentId !== "string" || !/^[0-9a-f-]{36}$/i.test(documentId)) return Response.json({ error: "documentId ungültig" }, { status: 400, headers: corsHeaders });
     if (!to.length) return Response.json({ error: "Keine gültige Empfängeradresse" }, { status: 400, headers: corsHeaders });
+    if (to.length > 5) return Response.json({ error: "Maximal 5 Empfänger" }, { status: 400, headers: corsHeaders });
+    if ((subjectIn && (typeof subjectIn !== "string" || subjectIn.length > 200)) || (messageIn && (typeof messageIn !== "string" || messageIn.length > 5000))) {
+      return Response.json({ error: "Betreff oder Nachricht zu lang" }, { status: 400, headers: corsHeaders });
+    }
+    if (pdfBase64 !== undefined && (typeof pdfBase64 !== "string" || pdfBase64.length > 14_000_000 || !pdfBase64.startsWith("JVBERi0"))) {
+      return Response.json({ error: "Anhang ist kein gültiges PDF" }, { status: 400, headers: corsHeaders });
+    }
 
     const sb = createClient(SUPABASE_URL, SERVICE_ROLE);
 
-    const { data: doc, error: docErr } = await sb.from("cmr_documents").select("*").eq("id", documentId).maybeSingle();
-    if (docErr) throw docErr;
+    const { data: doc, error: docErr } = await access.caller.from("cmr_documents").select("*").eq("id", documentId).maybeSingle();
+    if (docErr) return Response.json({ error: "Beleg konnte nicht geladen werden" }, { status: 500, headers: corsHeaders });
     if (!doc) return Response.json({ error: "Beleg nicht gefunden" }, { status: 404, headers: corsHeaders });
 
     const { data: settings } = await sb.from("cmr_settings").select("*").eq("tenant_id", doc.tenant_id).maybeSingle();
@@ -126,10 +127,10 @@ Deno.serve(async (req) => {
         await logSend("failed", "smtp", subject, String((e as Error)?.message || e));
         throw e;
       } finally {
-        await client.close().catch(() => {});
+        try { await client.close(); } catch { /* ignore */ }
       }
 
-      await sb.from("cmr_documents").update({
+      await access.caller.from("cmr_documents").update({
         sent_at: new Date().toISOString(),
         status: doc.status === "entwurf" ? "versendet" : doc.status,
       }).eq("id", documentId);
@@ -148,10 +149,11 @@ Deno.serve(async (req) => {
     const resText = await r.text();
     if (!r.ok) {
       await logSend("failed", "resend", subject, resText);
-      return Response.json({ error: `Versand fehlgeschlagen: ${resText}` }, { status: 502, headers: corsHeaders });
+      console.error("cmr-send-document resend", r.status, resText.slice(0, 300));
+      return Response.json({ error: "Versand fehlgeschlagen" }, { status: 502, headers: corsHeaders });
     }
 
-    await sb.from("cmr_documents").update({
+    await access.caller.from("cmr_documents").update({
       sent_at: new Date().toISOString(),
       status: doc.status === "entwurf" ? "versendet" : doc.status,
     }).eq("id", documentId);
@@ -160,6 +162,7 @@ Deno.serve(async (req) => {
     return Response.json({ ok: true, to, subject }, { headers: corsHeaders });
 
   } catch (e: any) {
-    return Response.json({ error: String(e?.message || e) }, { status: 500, headers: corsHeaders });
+    console.error("cmr-send-document", e?.message);
+    return Response.json({ error: "Versand fehlgeschlagen" }, { status: 500, headers: corsHeaders });
   }
 });
