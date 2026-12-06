@@ -60931,6 +60931,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Database["public"]["Enums"]["accounting_region"][]
       }
+      user_active_tenant_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       user_has_tenant: { Args: { _tenant_id: string }; Returns: boolean }
       user_mailboxes: { Args: Record<PropertyKey, never>; Returns: string[] }
       user_tenant_codes: { Args: Record<PropertyKey, never>; Returns: string[] }
