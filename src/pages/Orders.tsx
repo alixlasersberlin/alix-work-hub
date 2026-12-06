@@ -1,3 +1,4 @@
+import { isDepositInvoiceNumber } from '@/lib/orders/deposit-invoice-number';
 import { loadOrdersProgressively } from '@/lib/orders-progressive-load';
 import { OrderSelectionToolbar } from '@/components/OrderSelectionToolbar';
 import { useEffect, useState, useRef } from 'react';
@@ -474,7 +475,8 @@ export default function Orders({ deliveredOnly = false }: { deliveredOnly?: bool
       const orderNumbers = Array.from(new Set(loaded.map(o => o.order_number).filter(Boolean)));
       if (orderIds.length === 0 && orderNumbers.length === 0) return;
 
-      const [itemsRes, posRes, depRes, depByNumberRes, zohoInvRes, zohoAzRes, addDepRes] = await Promise.all([
+      // Rechnungen je Auftrag nur einmal laden; Anzahlungsrechnungen werden daraus abgeleitet.
+      const [itemsRes, posRes, depRes, depByNumberRes, zohoInvRes, addDepRes] = await Promise.all([
         orderIds.length > 0
           ? supabase
               .from('order_items')
@@ -502,15 +504,8 @@ export default function Orders({ deliveredOnly = false }: { deliveredOnly?: bool
         orderNumbers.length > 0
           ? supabase
               .from('zoho_invoices')
-              .select('invoice_number, reference_number')
-              .in('reference_number', orderNumbers)
-          : Promise.resolve({ data: [] as any[] }),
-        orderNumbers.length > 0
-          ? supabase
-              .from('zoho_invoices')
               .select('invoice_number, reference_number, total, balance, due_date, status')
               .in('reference_number', orderNumbers)
-              .or('invoice_number.ilike.AZ%,invoice_number.ilike.anzahlung%')
           : Promise.resolve({ data: [] as any[] }),
         orderIds.length > 0
           ? supabase
@@ -520,7 +515,8 @@ export default function Orders({ deliveredOnly = false }: { deliveredOnly?: bool
           : Promise.resolve({ data: [] as any[] }),
       ]);
       if (requestId !== loadRequestRef.current) return;
-      const detailError = [itemsRes, posRes, depRes, depByNumberRes, zohoInvRes, zohoAzRes, addDepRes]
+      const zohoAzRes = { data: (zohoInvRes.data || []).filter((z: any) => isDepositInvoiceNumber(z?.invoice_number)) };
+      const detailError = [itemsRes, posRes, depRes, depByNumberRes, zohoInvRes, addDepRes]
         .find(result => 'error' in result && result.error);
       if (detailError && 'error' in detailError && detailError.error) {
         const reason = detailError.error;

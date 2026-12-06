@@ -1,0 +1,1 @@
+- The order list loads invoices per page once and derives deposit invoices via deposit-invoice-number.ts, avoiding a second identical query per page.

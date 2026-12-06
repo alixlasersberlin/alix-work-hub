@@ -15,3 +15,4 @@
 - mail_templates insert/update use can_manage_mail_template_category(category) so editors stay within their own category server-side.
 - Public price lists open only through ph_catalog_open(slug, password); anon has no direct ph_catalogs access and access_password never leaves the database.
 - Public intake forms (sales-wizard-submit) store an email/phone customer match only as metadata.possible_customer_id; never auto-link converted_customer_id from untrusted input.
+- Invoice/deposit read policies compare tenant_id against (SELECT user_active_tenant_ids()) once per statement instead of calling has_tenant_access per row; per-row calls made 1000 invoices take ~2 s for non-admin finance roles.
