@@ -12,6 +12,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 import { escapeHtml, sendSystemMail } from '../_shared/system-mail.ts';
 import { customerSectionPatch, mediaPackagePrefix, packageFilePathAllowed, safeUploadCategory, statusNoticeAllowed } from '../_shared/mediapaket-input.ts';
 
@@ -186,12 +187,12 @@ Deno.serve(async (req) => {
       }
       if (customerId) {
         const { data: customer, error } = await access.caller.from('customers').select('id,source_system').eq('id', customerId).maybeSingle();
-        if (error || !customer || !access.tenants.some(t => t.zoho_source_system === customer.source_system)) return json({ error: 'customer_scope_denied' }, 403);
+        if (error || !customer || !tenantForSource(access.tenants, customer.source_system)) return json({ error: 'customer_scope_denied' }, 403);
       }
       const orderId = parsedBody.target_order_id ?? parsedBody.order_id;
       if (orderId) {
         const { data: order, error } = await access.caller.from('orders').select('id,customer_id,source_system').eq('id', orderId).maybeSingle();
-        if (error || !order || order.customer_id !== customerId || !access.tenants.some(t => t.zoho_source_system === order.source_system)) return json({ error: 'order_scope_denied' }, 403);
+        if (error || !order || order.customer_id !== customerId || !tenantForSource(access.tenants, order.source_system)) return json({ error: 'order_scope_denied' }, 403);
       }
     }
 

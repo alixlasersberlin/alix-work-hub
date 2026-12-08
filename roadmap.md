@@ -1,4 +1,6 @@
 ## ALIX OFFER CONTROL V2.0 (Auftrag 02.12.2026)
+- [x] 08.12.2026: Mediapaket-403: Kunde und Auftrag sind manual und gehören bereits DE; gemeinsame vorhandene Quellenzuordnung statt Zoho-only-Vergleich eingesetzt. Drei Regressionstests und Build bestanden, mediapaket-portal bereitgestellt; Rollen, Firmenmitgliedschaften und Datenrechte unverändert.
+- [ ] Mediapaket erneut zusenden angemeldet prüfen — externe Supabase stellt hier keine Nutzersitzung bereit; kein Testversand an Kunden ausgelöst.
 - [x] Reine Regeln + 22 Tests (Fristen, Abschluss, Farben, Sortierung, Sammelbericht, Versandkennungen, Bestandsanalyse)
 - [x] Eigene Tabellen (ofc_*), Zugriffsregeln, Auslöser für Aktivierung/Abschluss; 508 Altangebote ohne Versand übernommen
 - [x] Zentraler Scheduler (5 Min.), E-Mails Stufe 1–3, Sammeleskalation, Tagesbericht, Versandprotokoll, interne Benachrichtigungen
