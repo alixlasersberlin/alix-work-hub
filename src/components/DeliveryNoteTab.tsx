@@ -21,6 +21,7 @@ import alixLogoGold from '@/assets/alix-logo-gold.png.asset.json';
 import { createRestbestellungMarker } from '@/lib/restbestellung';
 import { DeliveryReleaseGuard, useDeliveryRelease } from '@/components/delivery/DeliveryReleaseGuard';
 import { guardDeliveryExport } from '@/lib/delivery-approval/exportGuard';
+import { lieferscheinSkipsRelease } from '@/lib/delivery-approval/lieferschein-access';
 
 interface Props {
   order: any;
@@ -58,6 +59,7 @@ function fmtAddress(a: any): string[] {
 export default function DeliveryNoteTab({ order, customer, items, onReload }: Props) {
   const { user, hasRole } = useAuth();
   const isSuperAdmin = hasRole('Super Admin');
+  const skipRelease = lieferscheinSkipsRelease(hasRole);
   const { loading: releaseLoading, released, missing } = useDeliveryRelease(order?.id);
   const [allowPartial, setAllowPartial] = useState(true);
   const [deliveryDate, setDeliveryDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
@@ -123,6 +125,7 @@ export default function DeliveryNoteTab({ order, customer, items, onReload }: Pr
       orderId: order?.id,
       orderNumbers: order?.order_number ? [order.order_number] : [],
       isSuperAdmin,
+      skipRelease,
       userId: user?.id ?? null,
       userName: (user as any)?.user_metadata?.full_name || user?.email || null,
       context: 'Lieferschein-PDF',
@@ -305,17 +308,12 @@ export default function DeliveryNoteTab({ order, customer, items, onReload }: Pr
     }
   }
 
-  if (!releaseLoading && !released && !isSuperAdmin) {
+  if (!releaseLoading && !released && !skipRelease) {
     return <DeliveryReleaseGuard missing={missing} />;
   }
 
   return (
     <div className="rounded-xl border border-border bg-card p-6 card-glow">
-      {!releaseLoading && !released && isSuperAdmin && (
-        <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          Keine vollständige Auslieferungsfreigabe ({missing.join(', ')}) – Ausgabe nur als Super Admin möglich.
-        </div>
-      )}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h2 className="text-base font-display font-bold text-foreground flex items-center gap-2">
           <Truck className="w-4 h-4 text-primary" /> Lieferschein

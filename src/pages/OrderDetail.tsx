@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import DeliveryApprovalPanel from '@/components/delivery/DeliveryApprovalPanel';
 import { useDeliveryRelease, DeliveryReleaseGuard } from '@/components/delivery/DeliveryReleaseGuard';
+import { lieferscheinSkipsRelease } from '@/lib/delivery-approval/lieferschein-access';
 import { createRestbestellungMarker, hasPendingRestbestellung } from '@/lib/restbestellung';
 import { sendDepositReceivedNotice } from '@/lib/send-deposit-received-notice';
 import { postPaymentToJournal } from '@/lib/finance/journal';
@@ -1538,9 +1539,9 @@ export default function OrderDetail() {
       )}
 
       {activeTab === 'lieferschein' && (
-        deliveryRelease.loading ? null : deliveryRelease.released ? (
+        lieferscheinSkipsRelease(hasRole) || deliveryRelease.released ? (
           <DeliveryNoteTab order={order} customer={customer} items={items} onReload={loadAll} />
-        ) : (
+        ) : deliveryRelease.loading ? null : (
           <DeliveryReleaseGuard missing={deliveryRelease.missing} onOpenApprovals={() => setActiveTab('freigaben')} />
         )
       )}

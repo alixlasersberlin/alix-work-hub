@@ -1,0 +1,1 @@
+- Lieferschein release exemption (tab + PDF/export) is decided only by delivery-approval/lieferschein-access; other release gates (tour planning, handover protocol, stage approvals) keep their own checks, so the exemption cannot spread unintentionally.

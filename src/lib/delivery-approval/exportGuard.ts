@@ -10,6 +10,8 @@ export interface ExportGuardParams {
   /** Alternative: Auftragsnummer(n), z. B. aus Termintiteln extrahiert. */
   orderNumbers?: string[];
   isSuperAdmin?: boolean;
+  /** Freigabeprüfung entfällt (z. B. Lieferschein für Admin / Super Admin). */
+  skipRelease?: boolean;
   userId?: string | null;
   userName?: string | null;
   /** Kontext für das Audit-Log, z. B. "Lieferschein-PDF". */
@@ -30,6 +32,7 @@ async function resolveOrderId(p: ExportGuardParams): Promise<string | null> {
  * Begründung (min. 5 Zeichen) übersteuern – dies wird revisionssicher protokolliert.
  */
 export async function guardDeliveryExport(p: ExportGuardParams): Promise<boolean> {
+  if (p.skipRelease) return true;
   const orderId = await resolveOrderId(p);
 
   if (!orderId) {

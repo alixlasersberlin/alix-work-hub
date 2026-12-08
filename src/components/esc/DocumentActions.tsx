@@ -4,6 +4,7 @@ import { FileDown, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { DOC_TEMPLATE_LABELS, downloadDocument, type EscDocTemplate, type DocContext } from '@/lib/esc/workflows/documents';
 import { guardDeliveryExport } from '@/lib/delivery-approval/exportGuard';
+import { lieferscheinSkipsRelease } from '@/lib/delivery-approval/lieferschein-access';
 import { extractOrderNumbers } from '@/components/delivery/ReleaseStatusForOrderText';
 
 const KIND_TEMPLATES: Record<string, EscDocTemplate[]> = {
@@ -32,6 +33,7 @@ export function DocumentActions({ kind, context }: { kind?: string | null; conte
         const allowed = await guardDeliveryExport({
           orderNumbers: numbers,
           isSuperAdmin,
+          skipRelease: t === 'lieferschein' && lieferscheinSkipsRelease(hasRole),
           userId: user?.id ?? null,
           userName: (user as any)?.user_metadata?.full_name || user?.email || null,
           context: `${DOC_TEMPLATE_LABELS[t]}-Export`,
