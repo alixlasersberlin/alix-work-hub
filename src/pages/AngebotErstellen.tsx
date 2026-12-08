@@ -21,6 +21,7 @@ import alixLogoAsset from '@/assets/alix-logo-gold-angebot.png.asset.json';
 import { upsertOffer, getOffer, updateOfferStatus } from '@/lib/offers-store';
 import { peekNumber, nextNumber, ensureCaseNumber } from '@/lib/number-ranges';
 import { useAuth } from '@/hooks/useAuth';
+import { useOfferAutosave } from '@/hooks/useOfferAutosave';
 import { KatalogPickerDialog, type KatalogPickResult } from '@/components/catalog/KatalogPickerDialog';
 import { BookOpen } from 'lucide-react';
 import { downloadStampedPdf } from '@/lib/facsimile/jsPdfHelpers';
@@ -183,6 +184,9 @@ export default function AngebotErstellen() {
   const discountApplies = payType === 'Direktkauf' || payType === 'Alix Flex';
   const activeDiscount = discountApplies ? discountAmount : 0;
   const [loading, setLoading] = useState(true);
+  const [editorReady, setEditorReady] = useState(false);
+  const [existingStatus, setExistingStatus] = useState('draft');
+  const saveInFlight = useRef(false);
 
   // ── Automatische Zwischenspeicherung (Entwurf im Browser) ──────────────
   const draftKey = `alix_offer_draft_v1:${searchParams.get('edit') || searchParams.get('lead') || (sofortMode ? 'new-sofort' : 'new')}`;
@@ -418,6 +422,7 @@ export default function AngebotErstellen() {
             snap = list.find((o: any) => o.offerNumber === editKey);
           }
           if (snap) {
+            setExistingStatus(snap.status || 'draft');
             if (typeof snap.lead_id === 'string') setLinkedLeadId(snap.lead_id);
             setOfferNumber(snap.offerNumber);
             if (snap.caseNumber) setCaseNumber(snap.caseNumber);
@@ -545,7 +550,7 @@ export default function AngebotErstellen() {
         }
       } catch { /* ignore */ }
     }
-    load();
+    void load().finally(() => setEditorReady(true));
   }, []);
 
 
@@ -1815,12 +1820,33 @@ export default function AngebotErstellen() {
     } catch { /* nicht blockierend */ }
   };
 
+  const autosaveFingerprint = JSON.stringify({
+    customerId, customerOverride, lines, offerDate, validUntil, salesAdvisor, leadSource,
+    linkedLeadId, deliveryWeek, specialOffer, notes, includeAppendix, payType, payPrice,
+    payDown, payDiscount, payDiscountMode, priceMode, payTerm, payRate,
+  });
+  const markOfferSaved = useOfferAutosave({
+    ready: editorReady && !loading,
+    canSave: !sofortMode && !isLockedForEdit && existingStatus === 'draft' && !confirming
+      && !saveInFlight.current && !!leadSource && !!selectedCustomer
+      && lines.some(line => !!line.name && line.quantity > 0),
+    fingerprint: autosaveFingerprint,
+    initiallyDirty: !searchParams.get('edit'),
+    onSave: async () => {
+      const saved = await saveOffer(true);
+      if (saved) toast.success('Angebot automatisch gespeichert.');
+      return saved;
+    },
+  });
+
   const saveOffer = async (silent = false): Promise<boolean> => {
+    if (saveInFlight.current) return false;
     if (isLockedForEdit) { toast.error('Bereits erstelltes Angebot – Änderungen benötigen Freigabe durch Admin oder Super Admin.'); return false; }
     if (!leadSource) { toast.error('Bitte die Herkunft des Angebots auswählen.'); setStep(1); return false; }
     if (!selectedCustomer) { toast.error('Bitte zuerst einen Kunden auswählen.'); return false; }
     const validLines = lines.filter(l => l.name && l.quantity > 0);
     if (validLines.length === 0) { toast.error('Bitte mindestens eine Position erfassen.'); return false; }
+    saveInFlight.current = true;
     try {
       // Wenn das Angebot neu ist (kein Eintrag in DB), eine "echte" Nummer aus
       // dem zentralen Nummernkreis ziehen (atomar, fortlaufend). Bei aktivem
@@ -1849,6 +1875,7 @@ export default function AngebotErstellen() {
 
       const snap = { ...buildOfferSnapshot(), offerNumber: effectiveOfferNumber, caseNumber: effectiveCaseNumber };
       await upsertOffer(snap as any);
+      markOfferSaved(autosaveFingerprint);
       try { localStorage.removeItem(draftKey); } catch {}
       // Lokale Kopie als Fallback weiter pflegen
       try {
@@ -1875,6 +1902,8 @@ export default function AngebotErstellen() {
     } catch (e: any) {
       toast.error('Speichern fehlgeschlagen: ' + (e?.message || 'Unbekannter Fehler'));
       return false;
+    } finally {
+      saveInFlight.current = false;
     }
   };
 

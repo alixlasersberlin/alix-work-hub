@@ -1,3 +1,8 @@
+## Angebot automatisch speichern (08.12.2026)
+- [x] Ungespeicherte Änderungen alle fünf Minuten über die bestehende Speicherung sichern; manuelles Speichern setzt die Frist zurück, parallele Speicherung verhindern.
+- [x] 15 Tests bestanden (Fünf-Minuten-Frist, Fristneustart nach manuellem Speichern, keine Doppelspeicherung, Änderungen während Speicherung sowie Rabatt-/Zahlungsregeln); Anwendung fehlerfrei geprüft.
+- [ ] Angemeldete Angebotsspeicherung prüfen — für das externe Supabase ist hier keine Nutzersitzung verfügbar.
+
 ## ALIX OFFER CONTROL V2.0 (Auftrag 02.12.2026)
 - [x] 08.12.2026: Mediapaket-403: Kunde und Auftrag sind manual und gehören bereits DE; gemeinsame vorhandene Quellenzuordnung statt Zoho-only-Vergleich eingesetzt. Drei Regressionstests und Build bestanden, mediapaket-portal bereitgestellt; Rollen, Firmenmitgliedschaften und Datenrechte unverändert.
 - [ ] Mediapaket erneut zusenden angemeldet prüfen — externe Supabase stellt hier keine Nutzersitzung bereit; kein Testversand an Kunden ausgelöst.
