@@ -5,7 +5,10 @@
 - [x] Mahnentwurf löschen: Admin und Super Admin (Nutzerentscheid), Dialog in der Anwendung statt Browser-Abfrage
 - [x] Bestandsdaten unverändert; „Inkasso Intern“ ohne Mahnwirkung
 - [ ] Nicht geprüft: angemeldete Bedienung (keine Sitzung für das externe Backend)
-- [ ] Offen/Entscheidung: Mahnwege außerhalb von /finance/mahnwesen (ALIX COLLECT, Offene Posten Light, Anzahlungs- und Rücklastschrift-Mahnungen) beachten das Feld noch nicht
+- [x] 09.12.2026: Sperre auf alle Mahnwege ausgedehnt (ALIX COLLECT, Offene Posten Light, Anzahlungs- und Rücklastschrift-Mahnungen, SMS); bei abgegebener Rechnung keine Rücklastschriftgebühr, keine Gebührenrechnung, keine Gerätesperre. Zurückgenommener Probelauf in der Datenbank bestanden.
+- [x] 09.12.2026: Gegenüberstellung der überfälligen Beträge je Kunde geliefert (Ueberfaellige_Betraege_Gegenueberstellung_2026-12-09.xlsx); nichts umgestellt.
+- [ ] Wartet auf Nutzer: Gegenüberstellung prüfen und Umstellung der überfälligen Beträge freigeben oder ablehnen
+- [ ] Nicht geprüft: echter Versand/Bedienung der Mahnwege mit einer abgegebenen Rechnung (keine Sitzung; derzeit ist keine Rechnung abgegeben)
 
 ## Angebot automatisch speichern (08.12.2026)
 - [x] Ungespeicherte Änderungen alle fünf Minuten über die bestehende Speicherung sichern; manuelles Speichern setzt die Frist zurück, parallele Speicherung verhindern.
