@@ -4,6 +4,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireProcessAccess, financeRoles, financeRegionAllowed } from '../_shared/process-access.ts';
 import { assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { draftStaleReason, normCurrency } from '../_shared/overdue-rules.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -38,6 +39,19 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ ok: true, already_sent: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
+    // Der überfällige Betrag wird nicht gespeichert: vor dem Versand zählt der Live-Stand der offenen Rechnungen.
+    // Weicht der Entwurf davon ab, wird nichts versendet (Entwurf löschen und neu erzeugen).
+    const currency = normCurrency(rem.currency);
+    const { data: live, error: liveErr } = await admin.rpc('finance_overdue_by_customer', { p_customer_ids: [rem.customer_id] });
+    if (liveErr) throw new Error('Aktueller überfälliger Betrag nicht prüfbar');
+    const liveAmount = ((live ?? []) as { currency: string; overdue: number }[])
+      .filter((r) => normCurrency(r.currency) === currency)
+      .reduce((sum, r) => sum + Number(r.overdue ?? 0), 0);
+    const stale = draftStaleReason({ amount: rem.amount, currency }, liveAmount);
+    if (stale) {
+      return new Response(JSON.stringify({ ok: false, error: `${stale}. Bitte den Entwurf löschen und die Mahn-Engine neu starten.` }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
     const { data: items } = await admin.from('finance_reminder_items').select('invoice_number, amount, due_date, days_overdue').eq('reminder_id', reminder_id);
     const { data: cust } = await admin.from('customers').select('id, company_name, contact_name, email').eq('id', rem.customer_id).maybeSingle();
     if (!cust?.email) throw new Error('Kunde hat keine E-Mail-Adresse');
@@ -48,6 +62,7 @@ Deno.serve(async (req) => {
     const templateData = {
       customerName: cust.company_name || cust.contact_name || '',
       level: rem.level,
+      currency,
       amount: Number(rem.amount),
       fee: Number(rem.fee),
       interest: Number(rem.interest),

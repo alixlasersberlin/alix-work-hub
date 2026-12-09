@@ -10,6 +10,8 @@ interface Item { invoice_number?: string; amount?: number; due_date?: string; da
 interface Props {
   customerName?: string
   level?: number
+  /** Währung der Mahnung; EUR und CHF werden getrennt gemahnt */
+  currency?: string
   amount?: number
   fee?: number
   interest?: number
@@ -37,14 +39,14 @@ const LEVEL_INTRO: Record<number, string> = {
   4: 'da unsere bisherigen Mahnungen ohne Reaktion blieben, weisen wir Sie darauf hin, dass wir bei weiterem Verzug die Forderung an unser Inkassobüro übergeben werden. Damit verbundene Kosten gehen zu Ihren Lasten.',
 }
 
-const fmt = (n?: number) => typeof n === 'number'
-  ? new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n)
+const fmt = (n?: number, currency = 'EUR') => typeof n === 'number'
+  ? new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(n)
   : '–'
 
-const Email = ({ customerName, level = 1, amount = 0, fee = 0, interest = 0, total = 0, dueDate, items = [], iban, bic, bankName, note }: Props) => (
+const Email = ({ customerName, level = 1, currency = 'EUR', amount = 0, fee = 0, interest = 0, total = 0, dueDate, items = [], iban, bic, bankName, note }: Props) => (
   <Html lang="de">
     <Head />
-    <Preview>{LEVEL_TITLES[level] ?? 'Mahnung'} – offener Betrag {fmt(total)}</Preview>
+    <Preview>{LEVEL_TITLES[level] ?? 'Mahnung'} – offener Betrag {fmt(total, currency)}</Preview>
     <Body style={main}>
       <Container style={container}>
         <Heading style={h1}>{LEVEL_TITLES[level] ?? 'Mahnung'}</Heading>
@@ -58,7 +60,7 @@ const Email = ({ customerName, level = 1, amount = 0, fee = 0, interest = 0, tot
         <Section style={card}>
           <Text style={cardLabel}>Offene Posten</Text>
           {items.length === 0 ? (
-            <Text style={p}>Betrag: <strong>{fmt(amount)}</strong></Text>
+            <Text style={p}>Betrag: <strong>{fmt(amount, currency)}</strong></Text>
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
               <thead>
@@ -75,7 +77,7 @@ const Email = ({ customerName, level = 1, amount = 0, fee = 0, interest = 0, tot
                     <td style={td}>{it.invoice_number ?? '–'}</td>
                     <td style={td}>{it.due_date ?? '–'}</td>
                     <td style={{ ...td, textAlign: 'right' }}>{it.days_overdue ?? '–'}</td>
-                    <td style={{ ...td, textAlign: 'right' }}>{fmt(it.amount)}</td>
+                    <td style={{ ...td, textAlign: 'right' }}>{fmt(it.amount, currency)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -84,10 +86,10 @@ const Email = ({ customerName, level = 1, amount = 0, fee = 0, interest = 0, tot
           <Hr style={hr} />
           <table style={{ width: '100%', fontSize: 14 }}>
             <tbody>
-              <tr><td style={td}>Offener Betrag</td><td style={{ ...td, textAlign: 'right' }}>{fmt(amount)}</td></tr>
-              {fee > 0 && <tr><td style={td}>Mahngebühr</td><td style={{ ...td, textAlign: 'right' }}>{fmt(fee)}</td></tr>}
-              {interest > 0 && <tr><td style={td}>Verzugszinsen</td><td style={{ ...td, textAlign: 'right' }}>{fmt(interest)}</td></tr>}
-              <tr><td style={{ ...td, fontWeight: 700 }}>Gesamt</td><td style={{ ...td, textAlign: 'right', fontWeight: 700 }}>{fmt(total)}</td></tr>
+              <tr><td style={td}>Offener Betrag</td><td style={{ ...td, textAlign: 'right' }}>{fmt(amount, currency)}</td></tr>
+              {fee > 0 && <tr><td style={td}>Mahngebühr</td><td style={{ ...td, textAlign: 'right' }}>{fmt(fee, currency)}</td></tr>}
+              {interest > 0 && <tr><td style={td}>Verzugszinsen</td><td style={{ ...td, textAlign: 'right' }}>{fmt(interest, currency)}</td></tr>}
+              <tr><td style={{ ...td, fontWeight: 700 }}>Gesamt</td><td style={{ ...td, textAlign: 'right', fontWeight: 700 }}>{fmt(total, currency)}</td></tr>
             </tbody>
           </table>
         </Section>

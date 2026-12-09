@@ -27725,6 +27725,7 @@ export type Database = {
           accounting_region: Database["public"]["Enums"]["accounting_region"]
           amount: number
           created_at: string
+          currency: string
           customer_id: string
           customer_name: string | null
           due_date: string | null
@@ -27747,6 +27748,7 @@ export type Database = {
           accounting_region?: Database["public"]["Enums"]["accounting_region"]
           amount?: number
           created_at?: string
+          currency?: string
           customer_id: string
           customer_name?: string | null
           due_date?: string | null
@@ -27768,6 +27770,7 @@ export type Database = {
           accounting_region?: Database["public"]["Enums"]["accounting_region"]
           amount?: number
           created_at?: string
+          currency?: string
           customer_id?: string
           customer_name?: string | null
           due_date?: string | null
@@ -59751,6 +59754,55 @@ export type Database = {
           p_target: Database["public"]["Enums"]["accounting_region"]
         }
         Returns: Json
+      }
+      finance_overdue_by_customer: {
+        Args: { p_customer_ids?: string[] }
+        Returns: {
+          accounting_region: Database["public"]["Enums"]["accounting_region"]
+          currency: string
+          customer_id: string
+          has_account: boolean
+          invoice_count: number
+          max_days_overdue: number
+          oldest_due: string
+          overdue: number
+          tenant_id: string
+        }[]
+      }
+      finance_overdue_items: {
+        Args: { p_customer_ids?: string[] }
+        Returns: {
+          accounting_region: Database["public"]["Enums"]["accounting_region"]
+          balance: number
+          currency: string
+          customer_id: string
+          customer_name: string
+          days_overdue: number
+          due_date: string
+          has_account: boolean
+          invoice_id: string
+          invoice_number: string
+          invoice_ref: string
+          source_customer_id: string
+          source_system: string
+          source_table: string
+          tenant_id: string
+        }[]
+      }
+      finance_overdue_unassigned: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          accounting_region: Database["public"]["Enums"]["accounting_region"]
+          balance: number
+          currency: string
+          customer_name: string
+          days_overdue: number
+          due_date: string
+          invoice_number: string
+          invoice_ref: string
+          source_customer_id: string
+          source_system: string
+        }[]
       }
       finance_period_is_postable: {
         Args: {

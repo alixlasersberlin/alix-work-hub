@@ -146,7 +146,7 @@ Deno.serve(async (req) => {
         .maybeSingle();
       const patch: Record<string, unknown> = {
         current_balance: bal.open,
-        overdue_balance: bal.overdue,
+        // überfällige Beträge werden nicht mehr gespeichert, sondern live berechnet (finance_overdue_items)
         updated_at: new Date().toISOString(),
       };
       if (lastPay) patch.last_payment_at = lastPay;

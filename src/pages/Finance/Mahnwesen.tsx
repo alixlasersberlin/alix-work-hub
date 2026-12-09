@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, PlayCircle, RefreshCw, Settings as SettingsIcon, Eye, Inbox, Search, X, CheckSquare } from 'lucide-react';
+import { AlertTriangle, PlayCircle, RefreshCw, Settings as SettingsIcon, Eye, Inbox, Search, X, CheckSquare, ChevronDown, ChevronRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { DataCard } from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
@@ -18,18 +18,23 @@ import { StatusBadge as InfinityStatusBadge } from '@/components/infinity/Status
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 import { useTenantFilter } from '@/hooks/useTenantFilter';
 import { RegionChip } from '@/components/finance/RegionChip';
-import { regionCurrency } from '@/lib/finance/region';
+import { draftStaleReason, formatCurrencyTotals, formatMoney, overdueKey, sumByCurrency } from '@/lib/finance/overdue';
+import { fetchCustomersByIds, fetchOverdueByCustomer, fetchOverdueUnassigned, regionsOf, type OverdueUnassignedRow } from '@/lib/finance/overdue-api';
 
+/** Eine Zeile je Kunde und Währung; der Betrag kommt live aus den offenen Rechnungen. */
 type AccRow = {
-  id: string;
+  key: string;
   customer_id: string;
+  currency: string;
+  overdue: number;
+  invoice_count: number;
+  has_account: boolean;
   reminder_level: number | null;
-  overdue_balance: number | null;
   last_reminder_at: string | null;
   customers: { company_name: string | null; contact_name: string | null; email: string | null } | null;
 };
 
-type DraftRow = { id: string; customer_id: string; level: number; total: number; status: string; created_at: string };
+type DraftRow = { id: string; customer_id: string; level: number; total: number; amount: number; currency: string | null; status: string; created_at: string };
 
 const LEVEL_LABEL = ['—', 'Zahlungserinnerung', '1. Mahnung', '2. Mahnung', 'Letzte Mahnung'];
 
@@ -38,11 +43,13 @@ export default function FinanceMahnwesen() {
   const { roles } = useAuth();
   const { region } = useAccountingRegion();
   const { tenantId } = useTenantFilter();
-  const fmt = (n: number | null) => typeof n === 'number'
-    ? new Intl.NumberFormat(region === 'CH' ? 'de-CH' : 'de-DE', { style: 'currency', currency: regionCurrency((region as any)) }).format(n) : '–';
+  const fmt = (n: number | null | undefined, cur: string | null | undefined) => typeof n === 'number' ? formatMoney(n, cur ?? 'EUR') : '–';
   const isSuperAdmin = (roles.includes('Super Admin') || roles.includes('Admin'));
   const [accounts, setAccounts] = useState<AccRow[]>([]);
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
+  const [unassigned, setUnassigned] = useState<OverdueUnassignedRow[]>([]);
+  const [showUnassigned, setShowUnassigned] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('Entwurf');
@@ -90,23 +97,54 @@ export default function FinanceMahnwesen() {
 
   const load = async () => {
     setLoading(true);
+    setLoadError(null);
+    const regions = regionsOf(region);
     let remQ: any = supabase.from('finance_reminders' as any)
-      .select('id, customer_id, level, total, status, created_at')
-      .in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region])
+      .select('id, customer_id, level, total, amount, currency, status, created_at')
+      .in('accounting_region', regions)
       .order('created_at', { ascending: false });
     if (statusFilter !== 'alle') remQ = remQ.eq('status', statusFilter);
     if (tenantId) remQ = remQ.eq('tenant_id', tenantId);
-    const [accRes, draftRes] = await Promise.all([
-      supabase.from('finance_accounts' as any)
-        .select('id, customer_id, reminder_level, overdue_balance, last_reminder_at, customers(company_name, contact_name, email)')
-        .gt('overdue_balance', 0)
-        .in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region])
-        .order('overdue_balance', { ascending: false })
-        .limit(500),
-      remQ,
-    ]);
-    setAccounts(((accRes.data ?? []) as any) as AccRow[]);
-    setDrafts(((draftRes.data ?? []) as any) as DraftRow[]);
+    try {
+      // Überfällige Beträge werden nicht gespeichert: Stand der offenen Rechnungen zum Zeitpunkt des Aufrufs
+      const [live, draftRes, open] = await Promise.all([fetchOverdueByCustomer(), remQ, fetchOverdueUnassigned()]);
+      const rows = live.filter((r) => regions.includes(r.accounting_region));
+      const ids = Array.from(new Set(rows.map((r) => r.customer_id)));
+      const accBy = new Map<string, { reminder_level: number | null; last_reminder_at: string | null }>();
+      const [custBy] = await Promise.all([
+        fetchCustomersByIds(ids),
+        (async () => {
+          for (let i = 0; i < ids.length; i += 150) {
+            const { data, error } = await supabase.from('finance_accounts' as any)
+              .select('customer_id, reminder_level, last_reminder_at').in('customer_id', ids.slice(i, i + 150));
+            if (error) throw error;
+            ((data ?? []) as any[]).forEach((a) => accBy.set(a.customer_id, a));
+          }
+        })(),
+      ]);
+      setAccounts(rows.map((r) => {
+        const c = custBy.get(r.customer_id);
+        const a = accBy.get(r.customer_id);
+        return {
+          key: overdueKey(r.customer_id, r.currency),
+          customer_id: r.customer_id,
+          currency: r.currency,
+          overdue: r.overdue,
+          invoice_count: r.invoice_count,
+          has_account: r.has_account,
+          reminder_level: a?.reminder_level ?? null,
+          last_reminder_at: a?.last_reminder_at ?? null,
+          customers: c ? { company_name: c.company_name, contact_name: c.contact_name, email: c.email } : null,
+        };
+      }).sort((a, b) => b.overdue - a.overdue));
+      setDrafts(((draftRes.data ?? []) as any) as DraftRow[]);
+      setUnassigned(open.filter((r) => regions.includes(r.accounting_region)));
+    } catch (e: any) {
+      setAccounts([]);
+      setDrafts([]);
+      setUnassigned([]);
+      setLoadError(e?.message ?? 'Überfällige Beträge konnten nicht ermittelt werden.');
+    }
     setLoading(false);
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [region, statusFilter, tenantId]);
@@ -130,6 +168,7 @@ export default function FinanceMahnwesen() {
         noItems ? `${noItems} ohne fällige Rechnungsposition` : null,
         Number(data?.skip_reasons?.handed_over ?? 0) ? `${Number(data.skip_reasons.handed_over)} übersprungen (Forderung abgegeben)` : null,
         noLevel ? `${noLevel} noch ohne nächste Mahnstufe` : null,
+        Number(data?.drafts_without_account ?? 0) ? `${Number(data.drafts_without_account)} für Kunden ohne Finanzkonto` : null,
       ].filter(Boolean).join(' • ');
       toast({
         title: created > 0 ? 'Mahn-Engine erfolgreich' : seen > 0 ? 'Keine neue Mahnung erforderlich' : 'Kein passendes Konto verarbeitet',
@@ -142,10 +181,17 @@ export default function FinanceMahnwesen() {
     } finally { setRunning(false); }
   };
 
-  const draftsByCustomer = new Map(drafts.map(d => [d.customer_id, d]));
+  const draftsByKey = new Map(drafts.map(d => [overdueKey(d.customer_id, d.currency), d]));
+  const overdueByKey = new Map(accounts.map(a => [a.key, a.overdue]));
+  /** Entwürfe, deren Betrag nicht mehr zum aktuellen Stand passt – ihr Versand ist gesperrt */
+  const staleDrafts = drafts.filter(d => d.status === 'Entwurf'
+    && draftStaleReason(d, overdueByKey.get(overdueKey(d.customer_id, d.currency))));
+  const overdueTotals = sumByCurrency(accounts, a => a.overdue, a => a.currency);
+  const unassignedTotals = sumByCurrency(unassigned, r => r.balance, r => r.currency);
+  const withoutAccount = new Set(accounts.filter(a => !a.has_account).map(a => a.customer_id)).size;
   const q = search.trim().toLowerCase();
   const visibleAccounts = accounts
-    .filter(a => (onlyWithReminder ? draftsByCustomer.has(a.customer_id) : true))
+    .filter(a => (onlyWithReminder ? draftsByKey.has(a.key) : true))
     .filter(a => {
       if (q.length < 2) return true;
       const c = a.customers;
@@ -233,6 +279,24 @@ export default function FinanceMahnwesen() {
 
       />
 
+      {!loading && loadError && (
+        <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
+          Überfällige Beträge konnten nicht ermittelt werden: {loadError}
+        </div>
+      )}
+      {!loading && !loadError && (
+        <div className="mb-4 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          Stand jetzt, direkt aus den offenen Rechnungen: <strong className="text-foreground">{formatCurrencyTotals(overdueTotals, { fallback: region === 'CH' ? 'CHF' : 'EUR' })}</strong> überfällig
+          {' '}bei {new Set(accounts.map(a => a.customer_id)).size} Kunden. EUR und CHF werden getrennt gemahnt.
+          {withoutAccount > 0 && <> {withoutAccount} Kunden haben kein Finanzkonto und sind in der Liste gekennzeichnet.</>}
+        </div>
+      )}
+      {!loading && staleDrafts.length > 0 && (
+        <div className="mb-4 rounded-lg border border-orange-400/40 bg-orange-400/10 px-4 py-3 text-sm text-orange-300" role="status">
+          {staleDrafts.length} Mahnentwürfe sind veraltet: ihr Betrag passt nicht mehr zu den aktuell überfälligen Rechnungen. Der Versand ist gesperrt – bitte diese Entwürfe löschen und die Mahn-Engine neu starten.
+        </div>
+      )}
+
       <DataCard className="overflow-hidden">
         {loading ? (
           <div className="p-4"><SkeletonTable rows={8} cols={7} /></div>
@@ -257,20 +321,25 @@ export default function FinanceMahnwesen() {
               </thead>
               <tbody>
                 {visibleAccounts.map(a => {
-                  const d = draftsByCustomer.get(a.customer_id);
+                  const d = draftsByKey.get(a.key);
+                  const stale = d && d.status === 'Entwurf' ? draftStaleReason(d, a.overdue) : null;
                   const isSel = selected.has(a.customer_id);
 
                   return (
-                    <tr key={a.id} className={`border-t border-border hover:bg-muted/20 ${isSel ? 'bg-amber-500/5' : ''}`}>
+                    <tr key={a.key} className={`border-t border-border hover:bg-muted/20 ${isSel ? 'bg-amber-500/5' : ''}`}>
                       <td className="px-4 py-3">
                         <Checkbox checked={isSel} onCheckedChange={() => toggleOne(a.customer_id)} aria-label="Auswählen" />
                       </td>
-                      <td className="px-4 py-3">{a.customers?.company_name || a.customers?.contact_name || a.customer_id.slice(0, 8)}</td>
+                      <td className="px-4 py-3">
+                        {a.customers?.company_name || a.customers?.contact_name || a.customer_id.slice(0, 8)}
+                        {!a.has_account && <Badge variant="outline" className="ml-2 border-orange-400/50 text-orange-400" title="Für diesen Kunden ist keine Finanzakte angelegt. Er wird trotzdem gemahnt; die Mahnstufe ergibt sich aus den versendeten Mahnungen.">Kein Finanzkonto</Badge>}
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">{a.customers?.email ?? '–'}</td>
                       <td className="px-4 py-3"><Badge variant="outline">{LEVEL_LABEL[a.reminder_level ?? 0] ?? `Stufe ${a.reminder_level}`}</Badge></td>
-                      <td className="px-4 py-3 text-right tabular-nums text-destructive">{fmt(a.overdue_balance)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-destructive" title={`${a.invoice_count} überfällige Rechnung(en)`}>{fmt(a.overdue, a.currency)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{a.last_reminder_at ? new Date(a.last_reminder_at).toLocaleDateString('de-DE') : '–'}</td>
-                      <td className="px-4 py-3">{d ? <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">Stufe {d.level} • {fmt(d.total)}</Badge> : '–'}</td>
+                      <td className="px-4 py-3">{d ? <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">Stufe {d.level} • {fmt(d.total, d.currency)}</Badge> : '–'}
+                        {stale && <Badge variant="outline" className="ml-2 border-orange-400/50 text-orange-400" title={stale}>veraltet</Badge>}</td>
                       <td className="px-4 py-3 text-right">
                         <Link to={`/finance/mahnwesen/${a.customer_id}`}>
                           <Button size="sm" variant="outline"><Eye className="w-3.5 h-3.5 mr-1" />Detail</Button>
@@ -285,6 +354,52 @@ export default function FinanceMahnwesen() {
           </div>
         )}
       </DataCard>
+
+      {!loading && unassigned.length > 0 && (
+        <DataCard className="overflow-hidden mt-6">
+          <button type="button" onClick={() => setShowUnassigned(v => !v)} aria-expanded={showUnassigned}
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/20">
+            <span className="flex items-center gap-2 font-semibold">
+              {showUnassigned ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              Ohne Kundenzuordnung – nicht im Mahnlauf
+            </span>
+            <span className="text-sm text-muted-foreground">{unassigned.length} Rechnungen • {formatCurrencyTotals(unassignedTotals)}</span>
+          </button>
+          {showUnassigned && (
+            <>
+              <p className="px-4 pb-3 text-sm text-muted-foreground">
+                Diese überfälligen Rechnungen hängen an keinem Kunden und werden deshalb nicht gemahnt. Es wird nichts automatisch zugeordnet – bitte die Rechnung dem richtigen Kunden zuordnen.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/30 text-xs uppercase text-muted-foreground">
+                    <tr>
+                      <th className="text-left px-4 py-3 font-medium">Rechnung</th>
+                      <th className="text-left px-4 py-3 font-medium">Name laut Rechnung</th>
+                      <th className="text-left px-4 py-3 font-medium">Quelle</th>
+                      <th className="text-left px-4 py-3 font-medium">Fällig</th>
+                      <th className="text-right px-4 py-3 font-medium">Tage</th>
+                      <th className="text-right px-4 py-3 font-medium">Offen</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {unassigned.map(r => (
+                      <tr key={r.invoice_ref} className="border-t border-border">
+                        <td className="px-4 py-2">{r.invoice_number ?? '–'}</td>
+                        <td className="px-4 py-2">{r.customer_name || '–'}</td>
+                        <td className="px-4 py-2 text-muted-foreground">{r.source_system ?? '–'}</td>
+                        <td className="px-4 py-2 text-muted-foreground">{r.due_date ? new Date(r.due_date).toLocaleDateString('de-DE') : '–'}</td>
+                        <td className="px-4 py-2 text-right tabular-nums">{r.days_overdue}</td>
+                        <td className="px-4 py-2 text-right tabular-nums text-destructive">{fmt(r.balance, r.currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </DataCard>
+      )}
     </div>
   );
 }

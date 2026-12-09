@@ -12,6 +12,8 @@ import { SkeletonKpiGrid } from '@/components/infinity/Skeleton';
 import { EmptyState } from '@/components/infinity/EmptyState';
 import { StatusBadge as InfinityStatusBadge } from '@/components/infinity/StatusBadge';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
+import { formatCurrencyTotals, formatMoney, sumByCurrency } from '@/lib/finance/overdue';
+import { fetchCustomersByIds, fetchOverdueByCustomer, regionsOf, type OverdueCustomerInfo, type OverdueCustomerRow } from '@/lib/finance/overdue-api';
 
 const _fmtBase = (n: number, cur: string) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n || 0);
 
@@ -25,6 +27,8 @@ export default function FinanceCockpit() {
   const [tx, setTx] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [reminders, setReminders] = useState<any[]>([]);
+  /** Überfällig je Kunde und Währung, live aus den offenen Rechnungen */
+  const [overdueRows, setOverdueRows] = useState<(OverdueCustomerRow & { customer?: OverdueCustomerInfo })[]>([]);
 
 
   useEffect(() => {
@@ -33,12 +37,17 @@ export default function FinanceCockpit() {
       const yearStart = new Date(new Date().getFullYear(), 0, 1).toISOString().slice(0, 10);
       const [t, a, r] = await Promise.all([
         supabase.from('finance_transactions').select('amount, transaction_type, booking_date, customer:customer_id(source_system, company_name, contact_name)').in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any).gte('booking_date', yearStart).order('booking_date'),
-        supabase.from('finance_accounts').select('customer_id, current_balance, overdue_balance, customers:customer_id(company_name, contact_name, source_system)').in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any).order('overdue_balance', { ascending: false }).limit(50),
+        supabase.from('finance_accounts').select('customer_id, current_balance, customers:customer_id(company_name, contact_name, source_system)').in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any).order('current_balance', { ascending: false }).limit(50),
         supabase.from('finance_reminders' as any).select('id, status').in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region]).neq('status', 'erledigt'),
       ]);
       setTx(t.data ?? []);
       setAccounts(a.data ?? []);
       setReminders((r.data ?? []) as any[]);
+      try {
+        const live = (await fetchOverdueByCustomer()).filter((x) => regionsOf(region).includes(x.accounting_region));
+        const custs = await fetchCustomersByIds(live.map((x) => x.customer_id));
+        setOverdueRows(live.map((x) => ({ ...x, customer: custs.get(x.customer_id) })).sort((x, y) => y.overdue - x.overdue));
+      } catch { setOverdueRows([]); }
       setLoading(false);
     })();
   }, [region]);
@@ -51,7 +60,7 @@ export default function FinanceCockpit() {
   const ytd = tx.filter(r => r.transaction_type === 'Rechnung').reduce((s, r) => s + Number(r.amount), 0);
   const paid = tx.filter(r => r.transaction_type === 'Zahlung').reduce((s, r) => s + Number(r.amount), 0);
   const openBalance = accounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
-  const overdueBalance = accounts.reduce((s, a) => s + Number(a.overdue_balance || 0), 0);
+  const overdueTotalsText = (rows: typeof overdueRows) => maskRevenueString(formatCurrencyTotals(sumByCurrency(rows, (x) => x.overdue, (x) => x.currency), { fallback: currency, maximumFractionDigits: 0 }));
 
   // Per month income
   const months: Record<string, { month: string; de: number; at: number }> = {};
@@ -70,7 +79,7 @@ export default function FinanceCockpit() {
   }
   const monthData = Object.values(months);
 
-  const topDebtors = accounts.filter(a => Number(a.overdue_balance) > 0).slice(0, 10);
+  const topDebtors = overdueRows.slice(0, 10);
 
   return (
     <div className="space-y-6">
@@ -89,7 +98,7 @@ export default function FinanceCockpit() {
           <KpiTile label="Umsatz MTD" value={fmt(mtd)} icon={TrendingUp} accent="gold" />
           <KpiTile label="Umsatz YTD" value={fmt(ytd)} icon={Banknote} accent="emerald" />
           <KpiTile label="Offene Forderungen" value={fmt(openBalance)} icon={Users} accent="sky" />
-          <KpiTile label="Überfällig" value={fmt(overdueBalance)} icon={AlertTriangle} accent="rose" />
+          <KpiTile label="Überfällig" value={overdueTotalsText(overdueRows)} icon={AlertTriangle} accent="rose" />
         </div>
       )}
 
@@ -101,7 +110,7 @@ export default function FinanceCockpit() {
             const yTx = tx.filter(r => r.customer?.source_system === src && r.transaction_type === 'Rechnung').reduce((s, r) => s + Number(r.amount), 0);
             const oAcc = accounts.filter(a => a.customers?.source_system === src);
             const openB = oAcc.reduce((s, a) => s + Number(a.current_balance || 0), 0);
-            const overB = oAcc.reduce((s, a) => s + Number(a.overdue_balance || 0), 0);
+            const overB = overdueTotalsText(overdueRows.filter((x) => x.customer?.source_system === src));
             return (
               <button key={code} onClick={() => nav(`/finance/cockpit/mandant/${code}`)}
                 className="text-left border border-border rounded-lg p-5 bg-card hover:border-primary/60 hover:shadow-lg transition-all">
@@ -112,7 +121,7 @@ export default function FinanceCockpit() {
                 <div className="grid grid-cols-3 gap-3 text-sm">
                   <div><div className="text-muted-foreground text-xs">YTD Umsatz</div><div className="font-medium">{fmt(yTx)}</div></div>
                   <div><div className="text-muted-foreground text-xs">Offen</div><div className="font-medium">{fmt(openB)}</div></div>
-                  <div><div className="text-muted-foreground text-xs">Überfällig</div><div className="font-medium text-destructive">{fmt(overB)}</div></div>
+                  <div><div className="text-muted-foreground text-xs">Überfällig</div><div className="font-medium text-destructive">{overB}</div></div>
                 </div>
               </button>
             );
@@ -165,8 +174,8 @@ export default function FinanceCockpit() {
                 <tbody>
                   {topDebtors.map((a, i) => (
                     <tr key={i} className="border-b border-border/50">
-                      <td className="p-2">{a.customers?.company_name || a.customers?.contact_name || a.customer_id}</td>
-                      <td className="p-2 text-right text-destructive font-medium">{fmt(Number(a.overdue_balance))}</td>
+                      <td className="p-2">{a.customer?.company_name || a.customer?.contact_name || a.customer_id}</td>
+                      <td className="p-2 text-right text-destructive font-medium">{maskRevenueString(formatMoney(a.overdue, a.currency, 0))}</td>
                       <td className="p-2"><Button size="sm" variant="ghost" onClick={() => nav(`/finance/mahnwesen/${a.customer_id}`)}><ArrowRight className="h-4 w-4" /></Button></td>
                     </tr>
                   ))}

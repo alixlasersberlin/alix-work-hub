@@ -8,12 +8,16 @@ import { Switch } from '@/components/ui/switch';
 import { useFinancePermissions } from '@/hooks/useFinancePermissions';
 import { getFinanceAccount, createFinanceAccount, updateFinanceAccount } from '@/lib/finance/api';
 import { toast } from 'sonner';
+import { formatCurrencyTotals, sumByCurrency } from '@/lib/finance/overdue';
+import { fetchOverdueByCustomer } from '@/lib/finance/overdue-api';
 
 export default function FinanceAccountTab({ customerId }: { customerId: string }) {
   const { canRead, canWrite } = useFinancePermissions();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [acc, setAcc] = useState<any>(null);
+  /** Überfällig je Währung, live aus den offenen Rechnungen; null = nicht ermittelbar */
+  const [overdue, setOverdue] = useState<Record<string, number> | null>(null);
 
   useEffect(() => {
     if (!canRead) { setLoading(false); return; }
@@ -22,6 +26,10 @@ export default function FinanceAccountTab({ customerId }: { customerId: string }
         const a = await getFinanceAccount(customerId);
         setAcc(a);
       } catch (e: any) { toast.error(e.message); }
+      try {
+        const rows = await fetchOverdueByCustomer([customerId]);
+        setOverdue(sumByCurrency(rows, (r) => r.overdue, (r) => r.currency));
+      } catch { setOverdue(null); }
       setLoading(false);
     })();
   }, [customerId, canRead]);
@@ -81,8 +89,8 @@ export default function FinanceAccountTab({ customerId }: { customerId: string }
           <p className="text-xl font-display font-bold">{fmt(acc.current_balance)}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Überfällig</p>
-          <p className={`text-xl font-display font-bold ${Number(acc.overdue_balance) > 0 ? 'text-destructive' : 'text-foreground'}`}>{fmt(acc.overdue_balance)}</p>
+          <p className="text-xs text-muted-foreground">Überfällig (Stand jetzt)</p>
+          <p className={`text-xl font-display font-bold ${overdue && Object.values(overdue).some((v) => v > 0.004) ? 'text-destructive' : 'text-foreground'}`}>{overdue ? formatCurrencyTotals(overdue) : 'nicht ermittelbar'}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Mahnstufe</p>

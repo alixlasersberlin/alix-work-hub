@@ -12,7 +12,8 @@ import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 import { RegionChip } from '@/components/finance/RegionChip';
-import { regionCurrency } from '@/lib/finance/region';
+import { draftStaleReason, formatCurrencyTotals, formatMoney, normCurrency, sumByCurrency } from '@/lib/finance/overdue';
+import { fetchOverdueByCustomer, type OverdueCustomerRow } from '@/lib/finance/overdue-api';
 import { handoverBlockReason } from '@/lib/finance/handover';
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
@@ -25,12 +26,14 @@ export default function FinanceMahnwesenDetail() {
   const { customerId } = useParams<{ customerId: string }>();
   const { roles } = useAuth();
   const { region } = useAccountingRegion();
-  const fmt = (n: number | null | undefined) => typeof n === 'number'
-    ? new Intl.NumberFormat(region === 'CH' ? 'de-CH' : 'de-DE', { style: 'currency', currency: regionCurrency((region as any)) }).format(n) : '–';
+  const defaultCur = region === 'CH' ? 'CHF' : 'EUR';
+  const fmt = (n: number | null | undefined, cur?: string | null) => typeof n === 'number' ? formatMoney(n, cur ?? defaultCur) : '–';
   const isSuperAdmin = (roles.includes('Super Admin') || roles.includes('Admin'));
 
   const [customer, setCustomer] = useState<any>(null);
   const [account, setAccount] = useState<any>(null);
+  /** Aktuell überfällige Beträge je Währung, live aus den offenen Rechnungen; null = nicht ermittelbar */
+  const [live, setLive] = useState<OverdueCustomerRow[] | null>(null);
   const [reminders, setReminders] = useState<any[]>([]);
   const [itemsByReminder, setItemsByReminder] = useState<Record<string, any[]>>({});
   const [loading, setLoading] = useState(true);
@@ -43,12 +46,14 @@ export default function FinanceMahnwesenDetail() {
   const load = async () => {
     if (!customerId) return;
     setLoading(true);
-    const [c, a, r, bd] = await Promise.all([
+    const [c, a, r, bd, lv] = await Promise.all([
       supabase.from('customers').select('id, company_name, contact_name, email').eq('id', customerId).maybeSingle(),
       supabase.from('finance_accounts' as any).select('*').eq('customer_id', customerId).in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region]).maybeSingle(),
       supabase.from('finance_reminders' as any).select('*').eq('customer_id', customerId).in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region]).order('created_at', { ascending: false }),
       supabase.from('customer_bank_details').select('iban, bic, bank_name').eq('customer_id', customerId).maybeSingle(),
+      fetchOverdueByCustomer([customerId]).catch(() => null),
     ]);
+    setLive(lv);
     setCustomer(c.data ? { ...c.data, ...(bd.data ?? { iban: null, bic: null, bank_name: null }) } : null);
     setAccount(a.data);
     const rems = ((r.data ?? []) as any[]);
@@ -114,7 +119,12 @@ export default function FinanceMahnwesenDetail() {
     await load();
   };
 
-  const overdue = account?.overdue_balance ?? 0;
+  const overdueTotals = sumByCurrency(live ?? [], (x) => x.overdue, (x) => x.currency);
+  const overdue = Object.values(overdueTotals).some((v) => v > 0.004);
+  const overdueText = live ? formatCurrencyTotals(overdueTotals, { fallback: defaultCur }) : 'nicht ermittelbar';
+  /** Entwurf passt nicht mehr zum aktuellen Stand: Versand gesperrt */
+  const staleReason = (r: any): string | null =>
+    live && r.status === 'Entwurf' ? draftStaleReason(r, overdueTotals[normCurrency(r.currency)]) : null;
 
   return (
     <div className="p-4 sm:p-6">
@@ -122,9 +132,9 @@ export default function FinanceMahnwesenDetail() {
       <PageHeader
         icon={Mail}
         title={loading ? 'Lädt…' : (customer?.company_name || customer?.contact_name || 'Kunde')}
-        subtitle={loading ? 'Lädt…' : `E-Mail: ${customer?.email ?? '–'} • Überfällig: ${fmt(overdue)} • Aktuelle Stufe: ${LEVEL_LABEL[account?.reminder_level ?? 0]}`}
+        subtitle={loading ? 'Lädt…' : `E-Mail: ${customer?.email ?? '–'} • Überfällig (Stand jetzt): ${overdueText} • Aktuelle Stufe: ${LEVEL_LABEL[account?.reminder_level ?? 0]}${account ? '' : ' • Kein Finanzkonto'}`}
         noBreadcrumbs
-        meta={<div className="flex items-center gap-2"><RegionChip /><InfinityStatusBadge kind={loading ? 'progress' : overdue ? 'warning' : 'done'} label={loading ? 'Lädt' : overdue ? fmt(overdue) : 'Aktuell'} pulse={loading} /></div>}
+        meta={<div className="flex items-center gap-2"><RegionChip /><InfinityStatusBadge kind={loading ? 'progress' : overdue ? 'warning' : 'done'} label={loading ? 'Lädt' : overdue ? overdueText : 'Aktuell'} pulse={loading} /></div>}
       />
 
       {loading ? <DataCard><SkeletonTable rows={6} cols={4} /></DataCard> : (
@@ -144,10 +154,10 @@ export default function FinanceMahnwesenDetail() {
                     {r.sent_at && <span className="text-sm text-muted-foreground">• gesendet {new Date(r.sent_at).toLocaleString('de-DE')}</span>}
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-sm">Betrag <strong>{fmt(r.amount)}</strong> + Gebühr {fmt(r.fee)} + Zinsen {fmt(r.interest)} = <strong>{fmt(r.total)}</strong></span>
+                    <span className="text-sm">Betrag <strong>{fmt(r.amount, r.currency)}</strong> + Gebühr {fmt(r.fee, r.currency)} + Zinsen {fmt(r.interest, r.currency)} = <strong>{fmt(r.total, r.currency)}</strong></span>
                     {r.status === 'Entwurf' && (
                       <>
-                        <Button size="sm" onClick={() => send(r.id)} disabled={sendingId === r.id || !customer.email || !!blockByReminder[r.id]} title={blockByReminder[r.id] ?? undefined} className="gold-gradient text-primary-foreground">
+                        <Button size="sm" onClick={() => send(r.id)} disabled={sendingId === r.id || !customer.email || !!blockByReminder[r.id] || !!staleReason(r)} title={blockByReminder[r.id] ?? staleReason(r) ?? undefined} className="gold-gradient text-primary-foreground">
                           <Send className="w-3.5 h-3.5 mr-1" />{sendingId === r.id ? 'Senden…' : 'Versenden'}
                         </Button>
                         {isSuperAdmin && (
@@ -160,6 +170,11 @@ export default function FinanceMahnwesenDetail() {
                 {r.status === 'Entwurf' && blockByReminder[r.id] && (
                   <p className="mt-2 text-xs text-orange-400" role="status">
                     Versand gesperrt: {blockByReminder[r.id]}. Bitte den Entwurf löschen und die Mahn-Engine neu starten – die abgegebene Rechnung wird dann übersprungen.
+                  </p>
+                )}
+                {staleReason(r) && (
+                  <p className="mt-2 text-xs text-orange-400" role="status">
+                    Versand gesperrt: {staleReason(r)}. Bitte den Entwurf löschen und die Mahn-Engine neu starten.
                   </p>
                 )}
                 {itemsByReminder[r.id]?.length ? (
@@ -176,7 +191,7 @@ export default function FinanceMahnwesenDetail() {
                           <td className="py-1">{it.invoice_number ?? '–'}</td>
                           <td className="py-1">{it.due_date ? new Date(it.due_date).toLocaleDateString('de-DE') : '–'}</td>
                           <td className="py-1 text-right">{it.days_overdue}</td>
-                          <td className="py-1 text-right tabular-nums">{fmt(it.amount)}</td>
+                          <td className="py-1 text-right tabular-nums">{fmt(it.amount, r.currency)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -194,7 +209,7 @@ export default function FinanceMahnwesenDetail() {
           <AlertDialogHeader>
             <AlertDialogTitle>Mahnentwurf löschen?</AlertDialogTitle>
             <AlertDialogDescription>
-              Der Entwurf „{LEVEL_LABEL[delTarget?.level ?? 0]}“ über {fmt(delTarget?.total)} wird endgültig gelöscht. Es wird nichts an den Kunden versendet.
+              Der Entwurf „{LEVEL_LABEL[delTarget?.level ?? 0]}“ über {fmt(delTarget?.total, delTarget?.currency)} wird endgültig gelöscht. Es wird nichts an den Kunden versendet.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

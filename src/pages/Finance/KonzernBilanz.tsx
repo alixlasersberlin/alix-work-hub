@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 const fmtEur = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n || 0);
 
 type Asset = { book_value: number | null; status: string | null; acquisition_date: string };
-type Acc = { current_balance: number | null; overdue_balance: number | null; accounting_region: 'EU' | 'CH' | null };
+type Acc = { current_balance: number | null; accounting_region: 'EU' | 'CH' | null };
 type BankLine = { amount: number; value_date: string; accounting_region: 'EU' | 'CH' | null };
 type Ii = { amount_gross: number | null; paid_at: string | null; invoice_date: string; accounting_region: 'EU' | 'CH' | null };
 
@@ -29,7 +29,7 @@ export default function KonzernBilanz() {
       setLoading(true);
       const [a, ac, bl, ii, fx] = await Promise.all([
         supabase.from('finance_assets').select('book_value, status, acquisition_date').lte('acquisition_date', stichtag),
-        supabase.from('finance_accounts').select('current_balance, overdue_balance, accounting_region'),
+        supabase.from('finance_accounts').select('current_balance, accounting_region'),
         supabase.from('finance_bank_lines').select('amount, value_date, accounting_region').lte('value_date', stichtag),
         supabase.from('finance_incoming_invoices').select('amount_gross, paid_at, invoice_date, accounting_region').lte('invoice_date', stichtag),
         supabase.from('finance_fx_rates' as any).select('rate_to_eur').eq('currency', 'CHF').lte('rate_date', stichtag).order('rate_date', { ascending: false }).limit(1),

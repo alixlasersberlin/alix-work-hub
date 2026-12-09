@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { maskRevenueString } from '@/lib/revenue-mask';
+import { formatCurrencyTotals, formatMoney, sumByCurrency } from '@/lib/finance/overdue';
+import { fetchCustomersByIds, fetchOverdueByCustomer, type OverdueCustomerInfo, type OverdueCustomerRow } from '@/lib/finance/overdue-api';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { KpiTile } from '@/components/infinity/KpiTile';
 import { SkeletonKpiGrid } from '@/components/infinity/Skeleton';
@@ -27,6 +29,8 @@ export default function MandantDrilldown() {
   const [tx, setTx] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [reminders, setReminders] = useState<any[]>([]);
+  /** Überfällig je Kunde und Währung, live aus den offenen Rechnungen */
+  const [overdueRows, setOverdueRows] = useState<(OverdueCustomerRow & { customer?: OverdueCustomerInfo })[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -40,14 +44,20 @@ export default function MandantDrilldown() {
           .order('booking_date'),
         supabase
           .from('finance_accounts')
-          .select('customer_id, current_balance, overdue_balance, customers:customer_id(company_name, contact_name, source_system)')
-          .order('overdue_balance', { ascending: false })
+          .select('customer_id, current_balance, customers:customer_id(company_name, contact_name, source_system)')
+          .order('current_balance', { ascending: false })
           .limit(200),
         supabase.from('finance_reminders' as any).select('id, status, customer_id, total_amount'),
       ]);
       setTx((t.data ?? []).filter((x: any) => x.customer?.source_system === meta.source));
       setAccounts((a.data ?? []).filter((x: any) => x.customers?.source_system === meta.source));
       setReminders(((r.data ?? []) as any[]));
+      try {
+        const live = await fetchOverdueByCustomer();
+        const custs = await fetchCustomersByIds(live.map((x) => x.customer_id));
+        setOverdueRows(live.map((x) => ({ ...x, customer: custs.get(x.customer_id) }))
+          .filter((x) => x.customer?.source_system === meta.source).sort((x, y) => y.overdue - x.overdue));
+      } catch { setOverdueRows([]); }
       setLoading(false);
     })();
   }, [meta.source]);
@@ -59,7 +69,8 @@ export default function MandantDrilldown() {
     const ytd = tx.filter(r => r.transaction_type === 'Rechnung').reduce((s, r) => s + Number(r.amount), 0);
     const paid = tx.filter(r => r.transaction_type === 'Zahlung').reduce((s, r) => s + Number(r.amount), 0);
     const openBalance = accounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
-    const overdueBalance = accounts.reduce((s, a) => s + Number(a.overdue_balance || 0), 0);
+    const overdueBalance = maskRevenueString(formatCurrencyTotals(sumByCurrency(overdueRows, (x) => x.overdue, (x) => x.currency), { maximumFractionDigits: 0 }));
+    const openBy = new Map(accounts.map((a) => [a.customer_id, Number(a.current_balance || 0)]));
     const dsoDays = tx
       .filter(r => r.transaction_type === 'Rechnung' && r.due_date)
       .map(r => (new Date(r.due_date).getTime() - new Date(r.booking_date).getTime()) / 86400000)
@@ -81,10 +92,10 @@ export default function MandantDrilldown() {
     return {
       mtd, ytd, paid, openBalance, overdueBalance, avgDso,
       monthData: Object.values(months),
-      topDebtors: accounts.filter(a => Number(a.overdue_balance) > 0).slice(0, 15),
+      topDebtors: overdueRows.slice(0, 15).map((x) => ({ ...x, customers: x.customer, current_balance: openBy.get(x.customer_id) ?? 0 })),
       paidRatio: ytd > 0 ? Math.round((paid / ytd) * 100) : 0,
     };
-  }, [tx, accounts]);
+  }, [tx, accounts, overdueRows]);
 
   return (
     <div className="space-y-6">
@@ -103,7 +114,7 @@ export default function MandantDrilldown() {
           <KpiTile label="Umsatz YTD" value={fmt(ytd)} icon={Banknote} accent="emerald" />
           <KpiTile label="Zahlungseingang" value={fmt(paid)} icon={Banknote} accent="sky" />
           <KpiTile label="Offene Forderungen" value={fmt(openBalance)} icon={Users} accent="sky" />
-          <KpiTile label="Überfällig" value={fmt(overdueBalance)} icon={AlertTriangle} accent="rose" />
+          <KpiTile label="Überfällig" value={overdueBalance} icon={AlertTriangle} accent="rose" />
           <KpiTile label="Ø DSO / Quote" value={`${avgDso}d · ${paidRatio}%`} icon={Clock} accent="violet" />
         </div>
       )}
@@ -143,7 +154,7 @@ export default function MandantDrilldown() {
                   <tr key={i} className="border-b border-border/50 hover:bg-muted/30">
                     <td className="p-2">{a.customers?.company_name || a.customers?.contact_name || a.customer_id}</td>
                     <td className="p-2 text-right">{fmt(Number(a.current_balance || 0))}</td>
-                    <td className="p-2 text-right text-destructive font-medium">{fmt(Number(a.overdue_balance))}</td>
+                    <td className="p-2 text-right text-destructive font-medium">{maskRevenueString(formatMoney(a.overdue, a.currency, 0))}</td>
                     <td className="p-2 text-right">
                       <Button size="sm" variant="ghost" onClick={() => nav(`/finance/mahnwesen/${a.customer_id}`)}>
                         Mahnwesen

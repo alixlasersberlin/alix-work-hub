@@ -10,6 +10,8 @@ import { Loader2, Sparkles, Brain } from 'lucide-react';
 import { toast } from 'sonner';
 import { classifyTx, mapIncomingCategory, BUDGET_CATEGORIES } from './_controlling';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
+import { sumByCurrency } from '@/lib/finance/overdue';
+import { fetchOverdueByCustomer, regionsOf } from '@/lib/finance/overdue-api';
 
 export default function FinanceAiInsights() {
   const { region } = useAccountingRegion();
@@ -34,19 +36,20 @@ export default function FinanceAiInsights() {
       const [{ data: tx }, { data: ii }, { data: acc }] = await Promise.all([
         supabase.from('finance_transactions').select('amount, transaction_type, booking_date').in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any).gte('booking_date', s).lte('booking_date', e),
         supabase.from('finance_incoming_invoices').select('amount_gross, invoice_date, paid_at, description').in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any).gte('invoice_date', s).lte('invoice_date', e),
-        supabase.from('finance_accounts').select('current_balance, overdue_balance').in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any),
+        supabase.from('finance_accounts').select('current_balance').in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any),
       ]);
       const byCat: Record<string, number> = {};
       for (const c of BUDGET_CATEGORIES) byCat[c] = 0;
       for (const r of tx ?? []) { const c = classifyTx(r as any); if (c) byCat[c] += Math.abs(Number((r as any).amount) || 0); }
       for (const r of ii ?? []) { byCat[mapIncomingCategory((r as any).description)] += Number((r as any).amount_gross) || 0; }
       const openSum = (acc ?? []).reduce((s, a: any) => s + Number(a.current_balance || 0), 0);
-      const overdueSum = (acc ?? []).reduce((s, a: any) => s + Number(a.overdue_balance || 0), 0);
+      // überfällig live aus den offenen Rechnungen, je Währung getrennt
+      const overdueLive = sumByCurrency((await fetchOverdueByCustomer()).filter((r) => regionsOf(region).includes(r.accounting_region)), (r) => r.overdue, (r) => r.currency);
 
       const { data, error } = await supabase.functions.invoke('finance-ai-analyze', {
         body: {
           scope, period_start: s, period_end: e, accounting_region: (String(region) === 'ALL' ? 'EU' : region),
-          kpis: { kategorien: byCat, offene_posten_eur: openSum, overdue_eur: overdueSum, anzahl_transaktionen: tx?.length ?? 0 },
+          kpis: { kategorien: byCat, offene_posten_eur: openSum, overdue_eur: overdueLive.EUR ?? 0, overdue_chf: overdueLive.CHF ?? 0, anzahl_transaktionen: tx?.length ?? 0 },
         },
       });
       if (error) throw error;

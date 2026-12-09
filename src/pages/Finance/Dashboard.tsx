@@ -1,3 +1,4 @@
+import { formatCurrencyTotals } from '@/lib/finance/overdue';
 import { useCallback, useEffect, useState } from 'react';
 import { Banknote, AlertTriangle, FileText, Wallet, ScrollText, ArrowDownToLine } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -23,7 +24,7 @@ export default function FinanceDashboard() {
     const k = (data ?? {}) as Record<string, number>;
     setKpis([
       { label: 'Offene Forderungen', value: fmt(Number(k.open || 0)), icon: Banknote, accent: 'gold' },
-      { label: 'Überfällige Forderungen', value: fmt(Number(k.overdue || 0)), icon: AlertTriangle, accent: 'rose' },
+      { label: 'Überfällige Forderungen', value: formatCurrencyTotals((k as any).overdueByCurrency, { fallback: region === 'CH' ? 'CHF' : 'EUR' }), icon: AlertTriangle, accent: 'rose' },
       { label: 'Offene Anzahlungen', value: fmt(Number(k.deposits || 0)), icon: Wallet, accent: 'sky' },
       { label: 'Aktive Verträge', value: String(Number(k.contracts || 0)), icon: FileText, accent: 'violet' },
       { label: 'Offene Raten (monatlich)', value: fmt(Number(k.monthlyRates || 0)), icon: ScrollText, accent: 'gold' },
