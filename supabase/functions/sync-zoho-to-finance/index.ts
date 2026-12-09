@@ -108,6 +108,13 @@ Deno.serve(async (req) => {
       .select('invoice_id, balance, due_date, raw');
     if (upErr) throw upErr;
 
+    // Abgegebene Rechnungen (Inkasso/Anwalt/Insolvenzverwalter) zählen nicht zum überfälligen Betrag
+    const handedOver = new Set<string>();
+    {
+      const { data: ho, error: hoErr } = await admin.from('zoho_invoices').select('zoho_invoice_id').not('handed_over_to', 'is', null).limit(5000);
+      if (hoErr) throw hoErr;
+      for (const r of ho ?? []) handedOver.add(String((r as any).zoho_invoice_id));
+    }
     const balanceByCustomer = new Map<string, { open: number; overdue: number }>();
     const today = new Date().toISOString().slice(0, 10);
     // map zoho invoice id -> zoho customer id via raw or via zoho_invoices lookup
@@ -119,7 +126,7 @@ Deno.serve(async (req) => {
       const localId = zohoCustId ? custMap.get(zohoCustId) : null;
       if (!localId) continue;
       const bal = Number(u.balance ?? 0);
-      const overdue = u.due_date && u.due_date < today ? bal : 0;
+      const overdue = u.due_date && u.due_date < today && !handedOver.has(String(u.invoice_id)) ? bal : 0;
       const cur = balanceByCustomer.get(localId) ?? { open: 0, overdue: 0 };
       cur.open += bal;
       cur.overdue += overdue;

@@ -1,3 +1,12 @@
+## Inkasso-Abgaben aus dem Mahnlauf ausschließen (Auftrag 09.12.2026)
+- [x] Feldgruppe „Forderung abgegeben“ an der Rechnung (Abgegeben an, Abgabedatum, Partner, Aktenzeichen); einzeln und per Mehrfachauswahl, Kennzeichen in der Liste, Details in der Klappe
+- [x] Harte Mahnsperre je Rechnung: überfälliger Betrag, Mahn-Engine, Versenden (mit Hinweis auf den Partner)
+- [x] Recht & Inkasso: Kundenauswahl + offene Rechnungen ankreuzen; COLLECT-Kacheln zählen Abgaben mit
+- [x] Mahnentwurf löschen: Admin und Super Admin (Nutzerentscheid), Dialog in der Anwendung statt Browser-Abfrage
+- [x] Bestandsdaten unverändert; „Inkasso Intern“ ohne Mahnwirkung
+- [ ] Nicht geprüft: angemeldete Bedienung (keine Sitzung für das externe Backend)
+- [ ] Offen/Entscheidung: Mahnwege außerhalb von /finance/mahnwesen (ALIX COLLECT, Offene Posten Light, Anzahlungs- und Rücklastschrift-Mahnungen) beachten das Feld noch nicht
+
 ## Angebot automatisch speichern (08.12.2026)
 - [x] Ungespeicherte Änderungen alle fünf Minuten über die bestehende Speicherung sichern; manuelles Speichern setzt die Frist zurück, parallele Speicherung verhindern.
 - [x] 15 Tests bestanden (Fünf-Minuten-Frist, Fristneustart nach manuellem Speichern, keine Doppelspeicherung, Änderungen während Speicherung sowie Rabatt-/Zahlungsregeln); Anwendung fehlerfrei geprüft.

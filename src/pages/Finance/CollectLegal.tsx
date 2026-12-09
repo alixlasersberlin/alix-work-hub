@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Gavel, Plus, Scale, ShieldAlert, Trash2 } from 'lucide-react';
 import { useCanDelete } from '@/hooks/useCanDelete';
 import {
@@ -15,11 +15,26 @@ import { toast } from '@/hooks/use-toast';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { SkeletonTable } from '@/components/infinity/Skeleton';
 import { EmptyState } from '@/components/infinity/EmptyState';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { HANDOVER_LABEL, legalKindToHandover } from '@/lib/finance/handover';
 
 const fmt = (n: any) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }).format(Number(n ?? 0));
 const date = (d: any) => (d ? new Date(d).toLocaleDateString('de-DE') : '—');
 
 const KIND_LABEL: Record<string, string> = { inkasso: 'Inkasso', anwalt: 'Anwalt', mahnbescheid: 'Mahnbescheid', klage: 'Klage', vollstreckung: 'Vollstreckung' };
+// Übergabeformular: zusätzlich Insolvenzverwalter (wird als Insolvenzverfahren geführt)
+const HANDOVER_KIND_LABEL: Record<string, string> = { ...KIND_LABEL, insolvenz: 'Insolvenzverwalter' };
+const todayIso = () => new Date().toISOString().slice(0, 10);
+// Zeichen mit Sonderbedeutung im Suchfilter entfernen
+const cleanSearch = (q: string) => q.replace(/[,()%*\\"']/g, ' ').trim();
+
+type Cust = { id: string; company_name: string | null; contact_name: string | null; external_customer_id: string | null; city?: string | null };
+type OpenInv = {
+  key: string; invoice_number: string | null; due_date: string | null; balance: number; currency: string | null;
+  handed_over_to: string | null; handed_over_partner: string | null;
+  items: { source: 'invoice' | 'recurring'; id: string }[];
+};
 const STATUS_VARIANT: Record<string, any> = { open: 'default', in_progress: 'secondary', recovered: 'outline', lost: 'destructive', closed: 'outline' };
 
 export default function FinanceCollectLegal() {
@@ -31,10 +46,72 @@ export default function FinanceCollectLegal() {
   const [deleting, setDeleting] = useState(false);
 
 
-  const [name, setName] = useState('');
+  const [search, setSearch] = useState('');
+  const [results, setResults] = useState<Cust[]>([]);
+  const [customer, setCustomer] = useState<Cust | null>(null);
+  const [openInv, setOpenInv] = useState<OpenInv[]>([]);
+  const [invLoading, setInvLoading] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [kind, setKind] = useState('inkasso');
   const [partner, setPartner] = useState('');
-  const [amount, setAmount] = useState('');
+  const [fileNumber, setFileNumber] = useState('');
+  const [handoverDate, setHandoverDate] = useState(todayIso());
+  const [saving, setSaving] = useState(false);
+
+  // Kundensuche (echte Kundenverknüpfung)
+  useEffect(() => {
+    const q = cleanSearch(search);
+    if (customer || q.length < 2) { setResults([]); return; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      const { data } = await supabase.from('customers')
+        .select('id, company_name, contact_name, external_customer_id, city')
+        .or(`company_name.ilike.%${q}%,contact_name.ilike.%${q}%,external_customer_id.ilike.%${q}%`)
+        .limit(8);
+      if (!cancelled) setResults((data as any) ?? []);
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [search, customer]);
+
+  // Offene Rechnungen des gewählten Kunden
+  useEffect(() => {
+    setPicked(new Set());
+    if (!customer) { setOpenInv([]); return; }
+    let cancelled = false;
+    (async () => {
+      setInvLoading(true);
+      const keys = [customer.external_customer_id, customer.id].filter(Boolean) as string[];
+      const cols = 'id, invoice_number, due_date, balance, currency, status, handed_over_to, handed_over_partner';
+      const [a, b] = await Promise.all([
+        (supabase.from('zoho_invoices') as any).select(cols).in('customer_id', keys).gt('balance', 0).order('due_date', { ascending: true }).limit(500),
+        (supabase.from('zoho_recurring_invoices') as any).select(cols).in('customer_id', keys).gt('balance', 0).order('due_date', { ascending: true }).limit(500),
+      ]);
+      if (cancelled) return;
+      if (a.error || b.error) toast({ title: 'Rechnungen konnten nicht geladen werden', description: (a.error ?? b.error).message, variant: 'destructive' });
+      const map = new Map<string, OpenInv>();
+      const add = (rows: any[], source: 'invoice' | 'recurring') => rows
+        .filter((r) => !['void', 'draft', 'cancelled'].includes(String(r.status ?? '').toLowerCase()))
+        .forEach((r) => {
+          // dieselbe Rechnung kann in beiden Quellen liegen: einmal anzeigen, beide kennzeichnen
+          const key = r.invoice_number ? `n:${r.invoice_number}` : `${source}:${r.id}`;
+          const cur = map.get(key);
+          if (cur) { cur.items.push({ source, id: r.id }); cur.handed_over_to = cur.handed_over_to ?? r.handed_over_to; return; }
+          map.set(key, {
+            key, invoice_number: r.invoice_number, due_date: r.due_date, balance: Number(r.balance ?? 0), currency: r.currency,
+            handed_over_to: r.handed_over_to ?? null, handed_over_partner: r.handed_over_partner ?? null, items: [{ source, id: r.id }],
+          });
+        });
+      add((a.data as any[]) ?? [], 'invoice');
+      add((b.data as any[]) ?? [], 'recurring');
+      setOpenInv(Array.from(map.values()));
+      setInvLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [customer]);
+
+  const pickedSum = useMemo(() => openInv.filter((r) => picked.has(r.key)).reduce((a, r) => a + r.balance, 0), [openInv, picked]);
+  const togglePick = (key: string) => setPicked((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
+  const resetForm = () => { setCustomer(null); setSearch(''); setPartner(''); setFileNumber(''); setHandoverDate(todayIso()); setPicked(new Set()); };
 
   const load = async () => {
     setLoading(true);
@@ -51,18 +128,26 @@ export default function FinanceCollectLegal() {
   useEffect(() => { load(); }, []);
 
   const create = async () => {
-    if (!name.trim()) { toast({ title: 'Kundenname fehlt', variant: 'destructive' }); return; }
-    const { error } = await supabase.from('collect_legal_cases' as any).insert({
-      customer_name: name.trim(),
-      kind,
-      partner_name: partner.trim() || null,
-      claim_amount: amount ? Number(amount.replace(',', '.')) : null,
-      status: 'open',
-      handed_over_at: new Date().toISOString(),
+    if (!customer) { toast({ title: 'Bitte einen Kunden auswählen', variant: 'destructive' }); return; }
+    if (picked.size === 0) { toast({ title: 'Bitte mindestens eine Rechnung ankreuzen', variant: 'destructive' }); return; }
+    if (!handoverDate) { toast({ title: 'Abgabedatum fehlt', variant: 'destructive' }); return; }
+    setSaving(true);
+    const items = openInv.filter((r) => picked.has(r.key)).flatMap((r) => r.items);
+    const { error } = await (supabase as any).rpc('collect_handover_case', {
+      p_customer_id: customer.id,
+      p_kind: kind,
+      p_date: handoverDate,
+      p_items: items,
+      p_partner: partner,
+      p_file_number: fileNumber,
     });
-    if (error) { toast({ title: 'Fehler', description: error.message, variant: 'destructive' }); return; }
-    setName(''); setPartner(''); setAmount('');
-    toast({ title: 'Fall angelegt' });
+    setSaving(false);
+    if (error) { toast({ title: 'Übergabe fehlgeschlagen', description: error.message, variant: 'destructive' }); return; }
+    toast({
+      title: 'Fall übergeben',
+      description: `${picked.size} Rechnung(en) als „${HANDOVER_LABEL[legalKindToHandover(kind)]}“ gekennzeichnet und für das Mahnwesen gesperrt.`,
+    });
+    resetForm();
     load();
   };
 
@@ -100,17 +185,104 @@ export default function FinanceCollectLegal() {
       </div>
 
       <DataCard title="Neuen Fall übergeben" icon={<Plus className="h-4 w-4 text-primary" />}>
-        <div className="grid gap-2 md:grid-cols-5">
-          <Input placeholder="Kunde" value={name} onChange={(e) => setName(e.target.value)} />
-          <Select value={kind} onValueChange={setKind}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {Object.entries(KIND_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Input placeholder="Partner / Kanzlei" value={partner} onChange={(e) => setPartner(e.target.value)} />
-          <Input placeholder="Forderung €" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          <Button onClick={create}>Übergeben</Button>
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor="ho-customer">Kunde</Label>
+            {customer ? (
+              <div className="mt-1 flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
+                <span className="font-medium">{customer.company_name || customer.contact_name || '—'}{customer.city ? ` · ${customer.city}` : ''}</span>
+                <Button size="sm" variant="ghost" onClick={resetForm}>Anderen Kunden wählen</Button>
+              </div>
+            ) : (
+              <>
+                <Input id="ho-customer" className="mt-1" placeholder="Kundenname, Firma oder Kundennummer suchen…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                {results.length > 0 && (
+                  <div className="mt-1 divide-y divide-border rounded-md border border-border" role="listbox" aria-label="Gefundene Kunden">
+                    {results.map((c) => (
+                      <button key={c.id} type="button" role="option" aria-selected={false} className="block w-full px-3 py-2 text-left text-sm hover:bg-muted/40" onClick={() => setCustomer(c)}>
+                        {c.company_name || c.contact_name || '—'}
+                        <span className="text-muted-foreground">{c.company_name && c.contact_name ? ` · ${c.contact_name}` : ''}{c.city ? ` · ${c.city}` : ''}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {customer && (
+            <div>
+              <div className="mb-1 text-sm font-medium">Offene Rechnungen des Kunden</div>
+              {invLoading ? <SkeletonTable /> : openInv.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Dieser Kunde hat keine offenen Rechnungen.</p>
+              ) : (
+                <div className="max-h-72 overflow-auto rounded-md border border-border">
+                  <table className="w-full text-sm">
+                    <thead className="text-xs text-muted-foreground">
+                      <tr className="border-b border-border">
+                        <th className="w-10 px-3 py-2" />
+                        <th className="text-left">Rechnung</th>
+                        <th className="text-left">Fällig</th>
+                        <th className="pr-3 text-right">Offen</th>
+                        <th className="text-left">Abgabe</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {openInv.map((r) => (
+                        <tr key={r.key} className="border-b border-border/60 last:border-0">
+                          <td className="px-3 py-2">
+                            <Checkbox
+                              checked={picked.has(r.key)}
+                              disabled={!!r.handed_over_to}
+                              onCheckedChange={() => togglePick(r.key)}
+                              aria-label={`Rechnung ${r.invoice_number ?? ''} auswählen`}
+                            />
+                          </td>
+                          <td className="font-medium">{r.invoice_number ?? '—'}</td>
+                          <td>{date(r.due_date)}</td>
+                          <td className="pr-3 text-right tabular-nums">{fmt(r.balance)}</td>
+                          <td>{r.handed_over_to ? <Badge variant="outline">Bereits abgegeben{r.handed_over_partner ? ` · ${r.handed_over_partner}` : ''}</Badge> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid gap-3 md:grid-cols-5">
+            <div>
+              <Label>Abgegeben an</Label>
+              <Select value={kind} onValueChange={setKind}>
+                <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(HANDOVER_KIND_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="ho-date">Abgabedatum</Label>
+              <Input id="ho-date" type="date" className="mt-1" value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="ho-partner">Partner / Kanzlei</Label>
+              <Input id="ho-partner" className="mt-1" placeholder="z. B. Coface" maxLength={200} value={partner} onChange={(e) => setPartner(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="ho-file">Aktenzeichen (optional)</Label>
+              <Input id="ho-file" className="mt-1" maxLength={200} value={fileNumber} onChange={(e) => setFileNumber(e.target.value)} />
+            </div>
+            <div className="flex flex-col justify-end">
+              <div className="mb-1 text-xs text-muted-foreground">{picked.size} Rechnung(en) · {fmt(pickedSum)}</div>
+              <Button onClick={create} disabled={saving || !customer || picked.size === 0 || !handoverDate}>
+                {saving ? 'Übergibt…' : 'Übergeben'}
+              </Button>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Nur die angekreuzten Rechnungen werden für das Mahnwesen gesperrt. Neue Rechnungen und Raten dieses Kunden laufen normal weiter.
+          </p>
         </div>
       </DataCard>
 

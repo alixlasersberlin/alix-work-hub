@@ -50,6 +50,8 @@ import { downloadCsv, downloadPdf } from '@/lib/license/export';
 import { AccountStatementActions } from '@/components/finance/AccountStatementActions';
 import { SofortRechnungDialog } from '@/components/finance/SofortRechnungDialog';
 import { InvoiceReturnDebitDialog } from '@/components/finance/InvoiceReturnDebitDialog';
+import { InvoiceHandoverDialog, type HandoverTarget } from '@/components/finance/InvoiceHandoverDialog';
+import { HANDOVER_LABEL, HANDOVER_ROLES, isHandedOver } from '@/lib/finance/handover';
 import { matchesQuery, paginate, type PageSize } from '@/lib/finance/list-filter';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -128,6 +130,10 @@ type Row = {
   is_deposit?: boolean | null;
   deposit_id?: string | null;
   created_at?: string | null;
+  handed_over_to?: string | null;
+  handed_over_at?: string | null;
+  handed_over_partner?: string | null;
+  handed_over_file_number?: string | null;
 };
 
 type Account = {
@@ -264,6 +270,9 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
   const { roles, user, profile } = useAuth();
   const { region, setRegion } = useAccountingRegion();
   const [returnDebitRow, setReturnDebitRow] = useState<Row | null>(null);
+  /** Feldgruppe „Forderung abgegeben“ (einzeln oder Mehrfachauswahl) */
+  const [handoverRows, setHandoverRows] = useState<HandoverTarget[] | null>(null);
+  const canHandover = roles.some((x) => HANDOVER_ROLES.includes(x));
 
   const isSuperAdmin = (roles.includes('Super Admin') || roles.includes('Admin'));
   const isAdmin = roles.includes('Admin') || isSuperAdmin;
@@ -454,6 +463,27 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         >
           <Undo2 className="w-3.5 h-3.5" /> Rücklastschrift
         </Button>
+      )}
+
+      {canHandover && (
+        <Button
+          size="sm"
+          variant="outline"
+          type="button"
+          title="Abgabe an Inkasso, Anwalt oder Insolvenzverwalter erfassen – sperrt diese Rechnung für das Mahnwesen"
+          className="h-8 px-2 gap-1 border-orange-500/50 text-orange-400 hover:bg-orange-500/10"
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setHandoverRows([r]); }}
+        >
+          <Gavel className="w-3.5 h-3.5" /> {isHandedOver(r) ? 'Abgabe bearbeiten' : 'Forderung abgegeben'}
+        </Button>
+      )}
+      {isHandedOver(r) && (
+        <span className="text-xs text-orange-400" data-testid="handover-details">
+          Abgegeben an {HANDOVER_LABEL[r.handed_over_to as keyof typeof HANDOVER_LABEL] ?? r.handed_over_to}
+          {r.handed_over_partner ? ` · ${r.handed_over_partner}` : ''}
+          {r.handed_over_at ? ` · ${new Date(r.handed_over_at).toLocaleDateString('de-DE')}` : ''}
+          {r.handed_over_file_number ? ` · Az. ${r.handed_over_file_number}` : ''}
+        </span>
       )}
 
       {canDelete && (
@@ -682,7 +712,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
   const refetchRows = async (cacheKey: string, showError: boolean) => {
     // Performance: raw_data (großes JSONB) NICHT in die Liste laden – nur das benötigte Flag.
-    const cols = 'id, created_at, zoho_invoice_id, source_system, invoice_number, legal_invoice_number, beleg_id, reference_number, customer_id, customer_name, city, invoice_date, due_date, total, balance, currency, status, payment_status, last_payment_date, raw_is_draft:raw_data->is_draft';
+    const cols = 'id, created_at, zoho_invoice_id, source_system, invoice_number, legal_invoice_number, beleg_id, reference_number, customer_id, customer_name, city, invoice_date, due_date, total, balance, currency, status, payment_status, last_payment_date, raw_is_draft:raw_data->is_draft, handed_over_to, handed_over_at, handed_over_partner, handed_over_file_number';
     // PostgREST liefert max. 1000 Zeilen je Request.
     // Seiten werden spekulativ PARALLEL (6 gleichzeitig) geladen, statt nacheinander.
     const fetchAllPages = async (build: () => any, page = 1000, max = 40000) => {
@@ -2707,6 +2737,16 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
                       <RefreshCw className="w-3.5 h-3.5" />
                       Status ändern
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2 gap-1 border-orange-500/40 text-orange-400 hover:bg-orange-500/10"
+                      onClick={() => setHandoverRows(rows.filter((x) => selectedIds.includes(x.id)))}
+                      title="Alle markierten Rechnungen als abgegeben kennzeichnen (Mahnsperre)"
+                    >
+                      <Gavel className="w-3.5 h-3.5" />
+                      Forderung abgegeben
+                    </Button>
 
                   </div>
 
@@ -2815,6 +2855,11 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
                             {(r as any).legal_invoice_number ?? r.invoice_number ?? '–'}
                           </button>
                           <TenantBadge source={r.source_system} />
+                          {isHandedOver(r) && (
+                            <Badge variant="outline" title="Forderung abgegeben – wird nicht gemahnt" className="bg-orange-500/15 text-orange-400 border-orange-500/40 text-[10px] uppercase tracking-wide">
+                              Abgegeben
+                            </Badge>
+                          )}
                           {isDraftInvoice(r) && (
                             <Badge variant="outline" className="bg-amber-500/15 text-amber-400 border-amber-500/40 text-[10px] uppercase tracking-wide">
                               Entwurf
@@ -3041,6 +3086,16 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
                             <RefreshCw className="w-3.5 h-3.5" />
                             Status ändern
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 px-2 gap-1 border-orange-500/40 text-orange-400 hover:bg-orange-500/10"
+                            onClick={() => setHandoverRows(rows.filter((x) => selectedIds.includes(x.id)))}
+                            title="Alle markierten Rechnungen als abgegeben kennzeichnen (Mahnsperre)"
+                          >
+                            <Gavel className="w-3.5 h-3.5" />
+                            Forderung abgegeben
+                          </Button>
                         </div>
                       </div>
                     )}
@@ -3135,6 +3190,11 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
                                 >
                                   {r.invoice_number ?? '–'}
                                 </button>
+                                {isHandedOver(r) && (
+                                  <Badge variant="outline" title="Forderung abgegeben – wird nicht gemahnt" className="bg-orange-500/15 text-orange-400 border-orange-500/40 text-[10px] uppercase tracking-wide">
+                                    Abgegeben
+                                  </Badge>
+                                )}
                                 {isDraftInvoice(r) && (
                                   <Badge variant="outline" className="bg-amber-500/15 text-amber-400 border-amber-500/40 text-[10px] uppercase tracking-wide">
                                     Entwurf
@@ -3543,6 +3603,15 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <InvoiceHandoverDialog
+        rows={handoverRows}
+        onClose={() => setHandoverRows(null)}
+        onSaved={(ids, patch) => {
+          setRows((prev) => prev.map((x) => (ids.includes(x.id) ? { ...x, ...patch } : x)));
+          ROWS_CACHE.clear();
+        }}
+      />
 
       <InvoiceReturnDebitDialog
         invoice={returnDebitRow ? {

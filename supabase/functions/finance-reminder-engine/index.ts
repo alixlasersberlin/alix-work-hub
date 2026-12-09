@@ -7,6 +7,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { getTenantScope } from '../_shared/tenant-scope.ts';
 import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts';
 import { assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { excludeHandedOver, loadHandedOverInvoiceIds, zohoInvoiceIdFromReference } from '../_shared/invoice-handover.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -46,7 +47,8 @@ Deno.serve(async (req) => {
     const today = new Date();
     const ymd = (d: Date) => d.toISOString().slice(0, 10);
     let seen = 0, created = 0, skipped = 0;
-    const skipReasons = { already_has_draft: 0, no_overdue_items: 0, no_next_level: 0, insert_failed: 0 };
+    const skipReasons = { already_has_draft: 0, no_overdue_items: 0, no_next_level: 0, insert_failed: 0, handed_over: 0 };
+    const service = createClient(SUPABASE_URL, SERVICE_KEY);
     const perRegion: Record<string, { accounts_seen: number; drafts_created: number; skipped: number }> = {};
 
     for (const region of regions) {
@@ -90,12 +92,15 @@ Deno.serve(async (req) => {
           .filter('tenant_id', acc.tenant_id ? 'eq' : 'is', acc.tenant_id)
           .eq('accounting_region', region)
           .eq('transaction_type', 'Rechnung');
-        const items = (txs ?? []).map((t) => {
+        // Abgegebene Rechnungen (Inkasso/Anwalt/Insolvenzverwalter) werden je Rechnung übersprungen
+        const handed = await loadHandedOverInvoiceIds(service, (txs ?? []).map((t) => zohoInvoiceIdFromReference(t.reference)).filter(Boolean) as string[]);
+        const mahnbar = excludeHandedOver(txs ?? [], handed);
+        const items = mahnbar.map((t) => {
           const due = t.booking_date ? new Date(t.booking_date) : null;
           const days_overdue = due ? Math.max(0, Math.floor((today.getTime() - due.getTime()) / 86400000)) : 0;
           return { transaction_id: t.id, amount: Number(t.amount ?? 0), due_date: t.booking_date, days_overdue, invoice_number: extractInvoiceNumber(t.notes) };
         }).filter((it) => it.days_overdue > 0);
-        if (items.length === 0) { rSkipped++; skipReasons.no_overdue_items++; continue; }
+        if (items.length === 0) { rSkipped++; if (handed.size > 0) skipReasons.handed_over++; else skipReasons.no_overdue_items++; continue; }
 
         const maxOverdue = Math.max(...items.map((i) => i.days_overdue));
         const nextLevel = chooseLevel(levels, acc.reminder_level ?? 0, maxOverdue);

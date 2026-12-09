@@ -128,6 +128,7 @@ export default function FinanceMahnwesen() {
         created ? `${created} neue Entwürfe erstellt` : null,
         existing ? `${existing} bereits als Entwurf vorhanden` : null,
         noItems ? `${noItems} ohne fällige Rechnungsposition` : null,
+        Number(data?.skip_reasons?.handed_over ?? 0) ? `${Number(data.skip_reasons.handed_over)} übersprungen (Forderung abgegeben)` : null,
         noLevel ? `${noLevel} noch ohne nächste Mahnstufe` : null,
       ].filter(Boolean).join(' • ');
       toast({

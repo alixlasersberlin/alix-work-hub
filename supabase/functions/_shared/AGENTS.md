@@ -13,3 +13,4 @@
 
 - parent-tenant.ts (tenantForSource) is the single source→company rule for document functions, mirroring SQL source_to_tenant_code: non-Zoho sources (internal, manual, …) belong to DE; matching zoho_source_system alone blocks uploads to orders created in AlixWork.
 - postgrest-filter.ts (filterTerm, quoteFilterValue) sanitizes every value interpolated into a PostgREST .or() string; raw user or stored text there lets callers add filter conditions.
+- invoice-handover.ts mirrors src/lib/finance/handover.ts: handed-over invoices (zoho_invoices.handed_over_to) are excluded per invoice from finance reminder drafts, overdue balances and sending; never derive a customer-, order- or contract-level block from it, and fail closed when the flag cannot be read.

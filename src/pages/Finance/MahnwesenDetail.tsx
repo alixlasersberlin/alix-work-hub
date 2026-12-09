@@ -13,6 +13,11 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 import { RegionChip } from '@/components/finance/RegionChip';
 import { regionCurrency } from '@/lib/finance/region';
+import { handoverBlockReason } from '@/lib/finance/handover';
+import {
+  AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
+} from '@/components/ui/alert-dialog';
 
 const LEVEL_LABEL = ['—', 'Zahlungserinnerung', '1. Mahnung', '2. Mahnung', 'Letzte Mahnung'];
 
@@ -30,6 +35,10 @@ export default function FinanceMahnwesenDetail() {
   const [itemsByReminder, setItemsByReminder] = useState<Record<string, any[]>>({});
   const [loading, setLoading] = useState(true);
   const [sendingId, setSendingId] = useState<string | null>(null);
+  const [delTarget, setDelTarget] = useState<any>(null);
+  const [deleting, setDeleting] = useState(false);
+  /** Mahnungen mit abgegebenen Rechnungen: Versand gesperrt, Hinweis je Mahnung */
+  const [blockByReminder, setBlockByReminder] = useState<Record<string, string>>({});
 
   const load = async () => {
     if (!customerId) return;
@@ -52,6 +61,21 @@ export default function FinanceMahnwesenDetail() {
         grouped[it.reminder_id].push(it);
       });
       setItemsByReminder(grouped);
+      const draftIds = rems.filter((x) => x.status === 'Entwurf').map((x) => x.id);
+      const blocks: Record<string, string> = {};
+      if (draftIds.length) {
+        const { data: ho } = await (supabase as any).rpc('finance_reminder_handover', { p_reminder_ids: draftIds });
+        const byRem: Record<string, any[]> = {};
+        ((ho ?? []) as any[]).forEach((h) => { (byRem[h.reminder_id] = byRem[h.reminder_id] || []).push(h); });
+        Object.entries(byRem).forEach(([id, list]) => {
+          const reason = handoverBlockReason(list);
+          if (reason) blocks[id] = `${reason} (${list.map((h) => h.invoice_number).filter(Boolean).join(', ')})`;
+        });
+      }
+      setBlockByReminder(blocks);
+    } else {
+      setItemsByReminder({});
+      setBlockByReminder({});
     }
     setLoading(false);
   };
@@ -66,15 +90,27 @@ export default function FinanceMahnwesenDetail() {
       toast({ title: 'Mahnung versendet', description: `An ${data.recipient}` });
       await load();
     } catch (e: any) {
-      toast({ title: 'Versand fehlgeschlagen', description: e?.message ?? 'Unbekannt', variant: 'destructive' });
+      let msg = e?.message ?? 'Unbekannt';
+      try { const body = await e?.context?.json?.(); if (body?.error) msg = body.error; } catch { /* keine Serverantwort lesbar */ }
+      toast({ title: 'Versand fehlgeschlagen', description: msg, variant: 'destructive' });
     } finally { setSendingId(null); }
   };
 
-  const removeDraft = async (id: string) => {
-    if (!confirm('Entwurf löschen?')) return;
-    const { error } = await supabase.from('finance_reminders' as any).delete().eq('id', id);
-    if (error) { toast({ title: 'Fehler', description: error.message, variant: 'destructive' }); return; }
+  const confirmDelete = async () => {
+    if (!delTarget) return;
+    setDeleting(true);
+    // .select() liefert die tatsächlich gelöschten Zeilen: ohne Löschrecht meldet die Datenbank keinen Fehler.
+    const { data, error } = await supabase.from('finance_reminders' as any).delete().eq('id', delTarget.id).eq('status', 'Entwurf').select('id');
+    setDeleting(false);
+    if (error) { toast({ title: 'Löschen fehlgeschlagen', description: error.message, variant: 'destructive' }); return; }
+    if (!data || data.length === 0) {
+      toast({ title: 'Entwurf nicht gelöscht', description: 'Der Entwurf wurde nicht gelöscht: Sie haben dafür kein Löschrecht oder er wurde bereits versendet.', variant: 'destructive' });
+      setDelTarget(null);
+      await load();
+      return;
+    }
     toast({ title: 'Entwurf gelöscht' });
+    setDelTarget(null);
     await load();
   };
 
@@ -111,16 +147,21 @@ export default function FinanceMahnwesenDetail() {
                     <span className="text-sm">Betrag <strong>{fmt(r.amount)}</strong> + Gebühr {fmt(r.fee)} + Zinsen {fmt(r.interest)} = <strong>{fmt(r.total)}</strong></span>
                     {r.status === 'Entwurf' && (
                       <>
-                        <Button size="sm" onClick={() => send(r.id)} disabled={sendingId === r.id || !customer.email} className="gold-gradient text-primary-foreground">
+                        <Button size="sm" onClick={() => send(r.id)} disabled={sendingId === r.id || !customer.email || !!blockByReminder[r.id]} title={blockByReminder[r.id] ?? undefined} className="gold-gradient text-primary-foreground">
                           <Send className="w-3.5 h-3.5 mr-1" />{sendingId === r.id ? 'Senden…' : 'Versenden'}
                         </Button>
                         {isSuperAdmin && (
-                          <Button size="sm" variant="ghost" onClick={() => removeDraft(r.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                          <Button size="sm" variant="ghost" title="Entwurf löschen" aria-label="Entwurf löschen" onClick={() => setDelTarget(r)}><Trash2 className="w-3.5 h-3.5" /></Button>
                         )}
                       </>
                     )}
                   </div>
                 </div>
+                {r.status === 'Entwurf' && blockByReminder[r.id] && (
+                  <p className="mt-2 text-xs text-orange-400" role="status">
+                    Versand gesperrt: {blockByReminder[r.id]}. Bitte den Entwurf löschen und die Mahn-Engine neu starten – die abgegebene Rechnung wird dann übersprungen.
+                  </p>
+                )}
                 {itemsByReminder[r.id]?.length ? (
                   <table className="w-full mt-3 text-xs">
                     <thead className="text-muted-foreground">
@@ -147,6 +188,27 @@ export default function FinanceMahnwesenDetail() {
         )}
       </DataCard>
       )}
+
+      <AlertDialog open={!!delTarget} onOpenChange={(v) => !v && !deleting && setDelTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Mahnentwurf löschen?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Der Entwurf „{LEVEL_LABEL[delTarget?.level ?? 0]}“ über {fmt(delTarget?.total)} wird endgültig gelöscht. Es wird nichts an den Kunden versendet.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Abbrechen</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmDelete(); }}
+              disabled={deleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleting ? 'Löscht…' : 'Entwurf löschen'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

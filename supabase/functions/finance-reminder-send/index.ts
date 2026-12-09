@@ -27,6 +27,13 @@ Deno.serve(async (req) => {
     if (remErr || !rem) throw new Error(remErr?.message ?? 'Mahnung nicht gefunden');
     if (!access.machine && (!access.tenantIds.includes(rem.tenant_id) || !financeRegionAllowed(access.roles, rem.accounting_region))) return new Response(JSON.stringify({ error: 'Keine Berechtigung für Fallfirma oder Buchungskreis' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     await assertCustomerActionAllowed(admin, rem.customer_id);
+    // Harte Mahnsperre: enthält die Mahnung eine abgegebene Rechnung, wird nichts versendet
+    const { data: handed, error: handedErr } = await admin.rpc('finance_reminder_handover', { p_reminder_ids: [reminder_id] });
+    if (handedErr) throw new Error('Abgabe-Kennzeichen nicht prüfbar');
+    if (rem.status !== 'Versendet' && (handed ?? []).length > 0) {
+      const partners = Array.from(new Set((handed as any[]).map((h) => String(h.handed_over_partner ?? '').trim() || ({ inkasso: 'Inkasso', anwalt: 'Anwalt', insolvenzverwalter: 'Insolvenzverwalter' } as Record<string, string>)[h.handed_over_to] || 'Dritte')));
+      return new Response(JSON.stringify({ ok: false, error: `Forderung ist an ${partners.join(', ')} abgegeben` }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
     if (rem.status === 'Versendet') {
       return new Response(JSON.stringify({ ok: true, already_sent: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }

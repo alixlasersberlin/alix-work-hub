@@ -57138,6 +57138,10 @@ export type Database = {
           customer_name: string | null
           deposit_id: string | null
           due_date: string | null
+          handed_over_at: string | null
+          handed_over_file_number: string | null
+          handed_over_partner: string | null
+          handed_over_to: string | null
           id: string
           invoice_date: string | null
           invoice_number: string | null
@@ -57173,6 +57177,10 @@ export type Database = {
           customer_name?: string | null
           deposit_id?: string | null
           due_date?: string | null
+          handed_over_at?: string | null
+          handed_over_file_number?: string | null
+          handed_over_partner?: string | null
+          handed_over_to?: string | null
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
@@ -57207,6 +57215,10 @@ export type Database = {
           customer_name?: string | null
           deposit_id?: string | null
           due_date?: string | null
+          handed_over_at?: string | null
+          handed_over_file_number?: string | null
+          handed_over_partner?: string | null
+          handed_over_to?: string | null
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
@@ -57394,6 +57406,10 @@ export type Database = {
           deposit_id: string | null
           device_name: string | null
           due_date: string | null
+          handed_over_at: string | null
+          handed_over_file_number: string | null
+          handed_over_partner: string | null
+          handed_over_to: string | null
           id: string
           invoice_date: string | null
           invoice_number: string | null
@@ -57431,6 +57447,10 @@ export type Database = {
           deposit_id?: string | null
           device_name?: string | null
           due_date?: string | null
+          handed_over_at?: string | null
+          handed_over_file_number?: string | null
+          handed_over_partner?: string | null
+          handed_over_to?: string | null
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
@@ -57467,6 +57487,10 @@ export type Database = {
           deposit_id?: string | null
           device_name?: string | null
           due_date?: string | null
+          handed_over_at?: string | null
+          handed_over_file_number?: string | null
+          handed_over_partner?: string | null
+          handed_over_to?: string | null
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
@@ -59099,6 +59123,17 @@ export type Database = {
         Args: { p_email: string }
         Returns: boolean
       }
+      collect_handover_case: {
+        Args: {
+          p_customer_id: string
+          p_date: string
+          p_file_number?: string
+          p_items: Json
+          p_kind: string
+          p_partner?: string
+        }
+        Returns: Json
+      }
       collect_invoice_security_held: {
         Args: { p_invoice_id: string }
         Returns: boolean
@@ -59725,6 +59760,15 @@ export type Database = {
           status: string
         }[]
       }
+      finance_reminder_handover: {
+        Args: { p_reminder_ids: string[] }
+        Returns: {
+          handed_over_partner: string
+          handed_over_to: string
+          invoice_number: string
+          reminder_id: string
+        }[]
+      }
       finance_segment_report: {
         Args: {
           p_from: string
@@ -59740,6 +59784,16 @@ export type Database = {
           segment_id: string
           variable_cost: number
         }[]
+      }
+      finance_set_invoice_handover: {
+        Args: {
+          p_date: string
+          p_file_number?: string
+          p_items: Json
+          p_partner?: string
+          p_to: string
+        }
+        Returns: Json
       }
       format_document_number: {
         Args: {
