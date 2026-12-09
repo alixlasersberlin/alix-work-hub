@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts';
+import { loadHandedOverInvoices, returnDebitRefs, splitByHandover } from '../_shared/invoice-handover.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -50,7 +51,7 @@ Deno.serve(async (req) => {
   if ('response' in access) return access.response;
   const supabase = access.client;
   const today = new Date();
-  const result = { processed: 0, sent: 0, skipped: 0, errors: [] as string[] };
+  const result = { processed: 0, sent: 0, skipped: 0, handed_over: 0, errors: [] as string[] };
 
   try {
     const { data: setting } = await supabase
@@ -85,6 +86,8 @@ Deno.serve(async (req) => {
     if (error) throw error;
 
     const gap = [cfg.level1AfterDays, cfg.level2AfterDays, cfg.level3AfterDays];
+    // Abgegebene Rechnungen (Inkasso/Anwalt/Insolvenzverwalter) werden nie gemahnt.
+    const handedOver = await loadHandedOverInvoices(supabase);
 
     for (const rd of rds ?? []) {
       if (!rd.tenant_id) { result.skipped++; continue; }
@@ -114,9 +117,14 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      const { data: allocs } = await supabase
+      const { data: allAllocs, error: allocErr } = await supabase
         .from('bank_return_debit_allocations')
-        .select('invoice_number, allocated_amount').eq('return_debit_id', rd.id);
+        .select('invoice_id, invoice_number, allocated_amount').eq('return_debit_id', rd.id);
+      if (allocErr) { result.errors.push(`${rd.id}: Zuordnungen nicht lesbar`); continue; }
+      const handover = splitByHandover(returnDebitRefs(rd, allAllocs), handedOver);
+      if (handover.allHanded) { result.skipped++; result.handed_over++; continue; }
+      const handedSet = new Set<unknown>(handover.handed);
+      const allocs = (allAllocs ?? []).filter((a: any) => !handedSet.has(a));
 
       let bank: any = null;
       if (rd.bank_account_id) {
@@ -126,7 +134,9 @@ Deno.serve(async (req) => {
       }
 
       const nextLevel = level + 1;
-      const amount = Number(rd.return_debit_amount || 0);
+      const amount = handover.handed.length
+        ? allocs.reduce((s: number, a: any) => s + Math.abs(Number(a.allocated_amount || 0)), 0)
+        : Number(rd.return_debit_amount || 0);
       const fee = Number(rd.customer_fee || 0);
       const due = new Date(); due.setDate(due.getDate() + cfg.payDays);
       const block = new Date(due); block.setDate(block.getDate() + 1);

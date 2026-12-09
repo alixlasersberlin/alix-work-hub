@@ -4,6 +4,7 @@
 // eine E-Mail. Doppelversand wird über customer_communication_log verhindert.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireJobAccess } from '../_shared/job-auth.ts';
+import { loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -65,7 +66,7 @@ Deno.serve(async (req) => {
 
     const { data: deposits } = await admin
       .from('finance_deposits')
-      .select('id, deposit_number, order_id, order_number, customer_id, company_name, customer_name, open_amount, due_date, status')
+      .select('id, deposit_number, order_id, order_number, customer_id, company_name, customer_name, open_amount, due_date, status, invoice_id, linked_invoice_id, invoice_number')
       .gt('open_amount', 0)
       .not('due_date', 'is', null)
       .lt('due_date', new Date().toISOString().slice(0, 10))
@@ -73,11 +74,19 @@ Deno.serve(async (req) => {
 
     const results: any[] = [];
     let sent = 0;
+    // Abgegebene Anzahlungsrechnungen (Inkasso/Anwalt/Insolvenzverwalter) werden nie gemahnt.
+    const handedOver = await loadHandedOverInvoices(admin);
 
     for (const dep of deposits ?? []) {
       const od = daysOverdue(dep.due_date);
       const stage = [...stages].reverse().find(s => od >= Number(s.days_after_due ?? 0));
       if (!stage) continue;
+      {
+        const refs = [dep.invoice_id, dep.linked_invoice_id].filter(Boolean).map((v: string) => ({ invoice_id: v }));
+        if (!refs.length && dep.invoice_number) refs.push({ invoice_number: dep.invoice_number } as any);
+        const handover = splitByHandover(refs, handedOver);
+        if (handover.handed.length) { results.push({ deposit: dep.deposit_number, skipped: `Forderung abgegeben (${handover.partner})` }); continue; }
+      }
       if (!dep.customer_id) { results.push({ deposit: dep.deposit_number, skipped: 'kein Kunde' }); continue; }
 
       // Doppelversand je Stufe verhindern

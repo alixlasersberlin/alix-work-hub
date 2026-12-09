@@ -25,6 +25,7 @@ import { bookingAccountKey, bookingInvoices } from '@/lib/finance/booking-select
 import { manualPaymentError } from '@/lib/finance/manual-payment';
 import { InvoiceDueDateDialog } from '@/components/finance/InvoiceDueDateDialog';
 import { paymentTargetReason, type DueDateChange } from '@/lib/finance/payment-target';
+import { handoverNotice, handoverPartnerLabel, HANDOVER_LABEL, type HandoverInfo, type HandoverTo } from '@/lib/finance/handover';
 
 type OpenItem = {
   id: string;
@@ -151,6 +152,9 @@ type LastMail = {
 export default function OffenePostenLight() {
   const [items, setItems] = useState<OpenItem[]>([]);
   const [lastMails, setLastMails] = useState<Record<string, LastMail>>({});
+  /** „Forderung abgegeben“ je Rechnung: gesperrt für Mahnung per E-Mail und SMS (Server prüft ebenfalls). */
+  const [handover, setHandover] = useState<Record<string, HandoverInfo>>({});
+  const handoverRef = useRef<Record<string, HandoverInfo>>({});
   const [rules, setRules] = useState<{ level: number; label: string; offset_days: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('arbeitsliste');
@@ -253,12 +257,18 @@ export default function OffenePostenLight() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [{ data, error }, rulesRes, bankRes, changesRes] = await Promise.all([
+    const [{ data, error }, rulesRes, bankRes, changesRes, handoverRes] = await Promise.all([
       rpcAll('fibu_light_open_items'),
       supabase.from('op_light_dunning_rules' as any).select('level,label,offset_days').order('level'),
       rpc('fibu_light_bank_dashboard'),
       rpcAll('fibu_light_due_date_changes'),
+      rpcAll('fibu_light_handover_flags'),
     ]);
+    const flags: Record<string, HandoverInfo> = {};
+    for (const h of ((handoverRes.data as (HandoverInfo & { invoice_id: string })[]) || [])) flags[h.invoice_id] = h;
+    handoverRef.current = flags;
+    setHandover(flags);
+    if (handoverRes.error) toast.warning('Abgabe-Kennzeichen konnten nicht geladen werden. Der Versand zu abgegebenen Rechnungen bleibt serverseitig gesperrt.');
     setDueChangesError(changesRes.error ? 'Verschobene Fälligkeiten konnten nicht geladen werden. Die Zahlungsziel-Liste ist unvollständig.' : null);
     const changes: Record<string, DueDateChange> = {};
     for (const change of (changesRes.data as DueDateChange[]) || []) changes[change.invoice_id] = change;
@@ -650,6 +660,8 @@ export default function OffenePostenLight() {
   };
 
   const sendDunningFor = useCallback(async (item: OpenItem, level: number, email: string, message: string) => {
+    const handed = handoverRef.current[item.id];
+    if (handed) return { ok: false as const, error: `${handoverNotice(handoverPartnerLabel(handed))} – keine Mahnung.` };
     const subject = `${LEVEL_LABEL[level]} – Rechnung ${invNo(item)}`;
     // Lesesignal: eindeutiger Token pro Versand, wird als 1x1-Pixel eingebettet.
     const trackToken = crypto.randomUUID();
@@ -804,8 +816,10 @@ export default function OffenePostenLight() {
   };
 
   /** E-Mail-Erinnerung an die markierten Kunden: Vorlage wählen oder freien Text schreiben. */
-  const openMail = async (rows: OpenItem[]) => {
-    if (rows.length === 0) { toast.error('Bitte zuerst offene Posten markieren.'); return; }
+  const openMail = async (allRows: OpenItem[]) => {
+    const rows = allRows.filter((r) => !handover[r.id]);
+    if (rows.length < allRows.length) toast.warning(`${allRows.length - rows.length} abgegebene Rechnung(en) ausgelassen – Forderung ist abgegeben.`);
+    if (rows.length === 0) { toast.error(allRows.length ? 'Alle markierten Rechnungen sind abgegeben und werden nicht gemahnt.' : 'Bitte zuerst offene Posten markieren.'); return; }
     setMailBusy(true);
     const prepared: { item: OpenItem; email: string }[] = [];
     for (const it of rows) prepared.push({ item: it, email: await resolveEmail(it) });
@@ -838,8 +852,10 @@ export default function OffenePostenLight() {
   };
 
   /** SMS-Erinnerung an die markierten Kunden (Twilio). */
-  const openSms = async (rows: OpenItem[]) => {
-    if (rows.length === 0) { toast.error('Bitte zuerst offene Posten markieren.'); return; }
+  const openSms = async (allRows: OpenItem[]) => {
+    const rows = allRows.filter((r) => !handover[r.id]);
+    if (rows.length < allRows.length) toast.warning(`${allRows.length - rows.length} abgegebene Rechnung(en) ausgelassen – Forderung ist abgegeben.`);
+    if (rows.length === 0) { toast.error(allRows.length ? 'Alle markierten Rechnungen sind abgegeben und werden nicht gemahnt.' : 'Bitte zuerst offene Posten markieren.'); return; }
     setSmsBusy(true);
     const prepared: { item: OpenItem; phone: string; review:SmsReviewState }[] = [];
     let failed=0;
@@ -1189,6 +1205,11 @@ export default function OffenePostenLight() {
                                   {ESC_LABEL[i.escalation_stage]}
                                 </Badge>
                               )}
+                              {handover[i.id] && (
+                                <Badge variant="destructive" className="ml-2" title={`${handoverNotice(handoverPartnerLabel(handover[i.id]))} – keine Mahnung`}>
+                                  Abgegeben: {HANDOVER_LABEL[handover[i.id].handed_over_to as HandoverTo] ?? 'Dritte'}
+                                </Badge>
+                              )}
                             </td>
                             <td className="px-3 py-2">{fmtDate(i.due_date)}</td>
                             <td className="px-3 py-2 text-right">{fmt(i.total, i.currency)}</td>
@@ -1218,7 +1239,9 @@ export default function OffenePostenLight() {
                             </td>
                             <td className={cn('px-3 py-2 whitespace-nowrap', tab === 'zahlungsziel' ? 'text-foreground' : light.text)}>{tab === 'zahlungsziel' ? paymentTargetReason(i, dueChanges[i.id], new Date().toISOString().slice(0, 10)) : light.label}</td>
                             <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
-                              {i.escalation_stage
+                              {handover[i.id]
+                                ? `Abgegeben an ${handoverPartnerLabel(handover[i.id])}${handover[i.id].handed_over_at ? ` am ${fmtDate(handover[i.id].handed_over_at)}` : ''}`
+                                : i.escalation_stage
                                 ? `Übergeben: ${ESC_LABEL[i.escalation_stage]}${i.escalation_at ? ` am ${fmtDate(i.escalation_at)}` : ''}`
                                 : i.case_active
                                   ? `Klärung: ${i.case_reason}`
@@ -1301,6 +1324,8 @@ export default function OffenePostenLight() {
                     <Banknote className="h-4 w-4 mr-2" /> Zahlung buchen
                   </Button>
                   <Button size="sm" variant="outline"
+                    disabled={!!handover[selected.id]}
+                    title={handover[selected.id] ? `${handoverNotice(handoverPartnerLabel(handover[selected.id]))} – keine Mahnung` : undefined}
                     onClick={() => void startDunning(selected, Math.max(1, Number(selected.next_action_level || 1)))}>
                     <Send className="h-4 w-4 mr-2" /> Mahnung
                   </Button>

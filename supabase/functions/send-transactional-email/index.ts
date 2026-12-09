@@ -8,6 +8,7 @@ import { maskEmail } from '../_shared/security-core.ts';
 import { requireProcessAccess } from '../_shared/process-access.ts';
 import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
 import { assertFinancialRecipientAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
 
 
 
@@ -190,6 +191,30 @@ Deno.serve(async (req) => {
       await assertFinancialRecipientAllowed(holdClient, effectiveRecipient);
     } catch (error) {
       return new Response(JSON.stringify({ error: error instanceof CollectSecurityError ? error.message : 'Sicherheitssperre konnte nicht geprüft werden' }), { status: error instanceof CollectSecurityError ? error.status : 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+  }
+
+  // Forderung abgegeben: keine Mahnung und keine Rücklastschriftgebühr zu abgegebenen Rechnungen.
+  // Zentrale Sperre für alle Aufrufer; Aufrufer mit gemischten Positionen filtern vorher selbst.
+  if (['finance-reminder', 'ruecklastschrift-mahnung', 'ruecklastschrift-gebuehrenrechnung'].includes(templateName)) {
+    const numbers = new Set<string>();
+    for (const it of Array.isArray(templateData.items) ? templateData.items : []) {
+      if (it && typeof it.invoice_number === 'string' && it.invoice_number.trim()) numbers.add(it.invoice_number.trim());
+    }
+    for (const key of ['reference', 'originalInvoice']) {
+      const v = templateData[key];
+      if (typeof v === 'string' && v.trim()) numbers.add(v.trim());
+    }
+    if (numbers.size) {
+      try {
+        const handoverClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+        const handover = splitByHandover(Array.from(numbers).map((n) => ({ invoice_number: n })), await loadHandedOverInvoices(handoverClient));
+        if (handover.handed.length) {
+          return new Response(JSON.stringify({ error: `${handoverNotice(handover.partner)} (${handover.handed.map((h) => h.invoice_number).join(', ')}) – nichts versendet.` }), { status: 423, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
+      } catch (_error) {
+        return new Response(JSON.stringify({ error: 'Abgabe-Kennzeichen konnte nicht geprüft werden; nichts versendet' }), { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
     }
   }
 

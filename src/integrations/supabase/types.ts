@@ -59549,6 +59549,15 @@ export type Database = {
           metadata: Json
         }[]
       }
+      fibu_light_handover_flags: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          handed_over_at: string
+          handed_over_partner: string
+          handed_over_to: string
+          invoice_id: string
+        }[]
+      }
       fibu_light_invoice_history: {
         Args: { p_invoice_id: string }
         Returns: Json

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   excludeHandedOver, handoverBlockReason, isHandedOver, legalKindToHandover,
-  validateHandover, zohoInvoiceIdFromReference,
+  splitByHandover, validateHandover, zohoInvoiceIdFromReference,
 } from './handover';
 
 describe('Forderung abgegeben', () => {
@@ -45,5 +45,36 @@ describe('Forderung abgegeben', () => {
     expect(legalKindToHandover('inkasso')).toBe('inkasso');
     expect(legalKindToHandover('klage')).toBe('anwalt');
     expect(legalKindToHandover('insolvenz')).toBe('insolvenzverwalter');
+  });
+});
+
+describe('Abgabe wirkt auf allen Mahnwegen je Rechnung', () => {
+  const hits = [
+    { id: 'inv-1', invoice_number: 'INV-1', legal_invoice_number: 'RE-1', handed_over_to: 'inkasso', handed_over_partner: 'Coface' },
+    { id: 'inv-9', invoice_number: 'INV-9', handed_over_to: null },
+  ];
+
+  it('Rücklastschrift nur auf abgegebene Rechnung: keine Gebühr, keine Gerätesperre, keine Mahnung', () => {
+    const r = splitByHandover([{ invoice_id: 'inv-1', invoice_number: 'INV-1' }], hits);
+    expect(r.allHanded).toBe(true);
+    expect(r.partner).toBe('Coface');
+    expect(r.active).toEqual([]);
+  });
+
+  it('andere Rechnungen desselben Kunden bleiben mahnbar', () => {
+    const r = splitByHandover([{ invoice_id: 'inv-1' }, { invoice_id: 'inv-2', invoice_number: 'INV-2' }], hits);
+    expect(r.allHanded).toBe(false);
+    expect(r.active).toEqual([{ invoice_id: 'inv-2', invoice_number: 'INV-2' }]);
+    expect(r.handed).toHaveLength(1);
+  });
+
+  it('ohne Rechnungs-ID zählt die Rechnungsnummer (auch die rechtliche Nummer)', () => {
+    expect(splitByHandover([{ invoice_number: 'RE-1' }], hits).allHanded).toBe(true);
+    expect(splitByHandover([{ invoice_number: 'INV-9' }], hits).allHanded).toBe(false);
+  });
+
+  it('leeres Feld und fehlender Bezug sperren nichts', () => {
+    expect(splitByHandover([], hits).allHanded).toBe(false);
+    expect(splitByHandover([{ invoice_id: 'inv-9' }], hits).allHanded).toBe(false);
   });
 });

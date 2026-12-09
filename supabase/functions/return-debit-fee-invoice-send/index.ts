@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { handoverNotice, loadHandedOverInvoices, returnDebitRefs, splitByHandover } from '../_shared/invoice-handover.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -34,6 +35,17 @@ Deno.serve(async (req) => {
 
     const { data: rd } = await supabase.from('bank_return_debits').select('*').eq('id', id).maybeSingle()
     if (!rd) throw new Error('Rücklastschrift nicht gefunden')
+
+    // Forderung abgegeben: keine Rücklastschriftgebühr an den Kunden
+    const { data: rdAllocs, error: allocErr } = await supabase
+      .from('bank_return_debit_allocations').select('invoice_id, invoice_number').eq('return_debit_id', id)
+    if (allocErr) throw new Error('Zuordnungen der Rücklastschrift nicht lesbar')
+    const handover = splitByHandover(returnDebitRefs(rd, rdAllocs), await loadHandedOverInvoices(supabase))
+    if (handover.allHanded) {
+      return new Response(JSON.stringify({ error: `${handoverNotice(handover.partner)} – die Gebührenrechnung wird nicht versendet.` }), {
+        status: 423, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     const { data: inv } = await supabase
       .from('zoho_invoices')

@@ -69,3 +69,51 @@ export function excludeHandedOver<T extends { reference?: string | null }>(txs: 
     return !(id && handedIds.has(id));
   });
 }
+
+/** Abgegebene Rechnung, wie sie aus zoho_invoices / zoho_recurring_invoices gelesen wird. */
+export interface HandoverHit extends HandoverInfo {
+  id: string;
+  invoice_number?: string | null;
+  legal_invoice_number?: string | null;
+}
+
+export interface InvoiceRef {
+  invoice_id?: string | null;
+  invoice_number?: string | null;
+}
+
+/**
+ * Teilt Rechnungsbezüge (z. B. Zuordnungen einer Rücklastschrift) je Rechnung auf.
+ * Die Rechnungs-ID entscheidet; nur ohne ID zählt die Rechnungsnummer.
+ * allHanded = alle Bezüge sind abgegeben → keine Mahnung, keine Gebühr, keine Gerätesperre.
+ */
+export function splitByHandover<T extends InvoiceRef>(refs: T[], hits: HandoverHit[]) {
+  const byId = new Map<string, HandoverHit>();
+  const byNumber = new Map<string, HandoverHit>();
+  for (const h of hits) {
+    if (!isHandedOver(h)) continue;
+    byId.set(String(h.id), h);
+    if (h.invoice_number) byNumber.set(String(h.invoice_number), h);
+    if (h.legal_invoice_number) byNumber.set(String(h.legal_invoice_number), h);
+  }
+  const active: T[] = [];
+  const handed: T[] = [];
+  const partners = new Set<string>();
+  for (const r of refs) {
+    const hit = r.invoice_id
+      ? byId.get(String(r.invoice_id))
+      : (r.invoice_number ? byNumber.get(String(r.invoice_number)) : undefined);
+    if (hit) { handed.push(r); partners.add(handoverPartnerLabel(hit)); } else active.push(r);
+  }
+  return {
+    active,
+    handed,
+    allHanded: refs.length > 0 && active.length === 0,
+    partner: partners.size ? Array.from(partners).join(', ') : null,
+  };
+}
+
+/** Einheitlicher Hinweistext für alle Mahnwege. */
+export function handoverNotice(partner: string | null | undefined): string {
+  return `Forderung ist an ${partner || 'Dritte'} abgegeben`;
+}

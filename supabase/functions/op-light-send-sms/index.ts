@@ -8,6 +8,7 @@ import { resolveSmsContext } from '../_shared/sms-context.ts';
 import { maskPhone } from '../_shared/security-core.ts';
 import { assertInvoiceActionAllowed, assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 import { z } from 'npm:zod@3';
+import { handoverNotice, loadHandedOverInvoices, splitByHandover, type InvoiceRef } from '../_shared/invoice-handover.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -63,6 +64,27 @@ Deno.serve(async (req) => {
       const member = await resolveSmsContext(access.caller,access.tenants,body.record_type,id);
       if (!member || member.customerId !== context.customerId) return json({error:'Sammelvorgänge gehören nicht zum selben Kunden'},403);
       if (body.record_type === 'invoice') await assertInvoiceActionAllowed(admin, id);
+    }
+    // Forderung abgegeben: keine Mahn-SMS, keine Sperrankündigung, keine Anzahlungsmahnung
+    if (body.record_type !== 'prenotification') {
+      const ids = Array.from(new Set([body.record_id, ...(body.record_ids ?? [])]));
+      const refs: InvoiceRef[] = [];
+      if (body.record_type === 'invoice') ids.forEach((id) => refs.push({ invoice_id: id }));
+      else if (body.record_type === 'device_lock') {
+        const { data, error } = await admin.from('device_locks').select('invoice_id, invoice_number').in('id', ids);
+        if (error) return json({ error: 'Abgabe-Kennzeichen konnte nicht geprüft werden; nichts versendet' }, 503);
+        for (const l of data ?? []) refs.push({ invoice_id: l.invoice_id, invoice_number: l.invoice_number });
+      } else {
+        const { data, error } = await admin.from('finance_deposits').select('invoice_id, linked_invoice_id, invoice_number').in('id', ids);
+        if (error) return json({ error: 'Abgabe-Kennzeichen konnte nicht geprüft werden; nichts versendet' }, 503);
+        for (const d of data ?? []) {
+          if (d.invoice_id) refs.push({ invoice_id: d.invoice_id });
+          if (d.linked_invoice_id) refs.push({ invoice_id: d.linked_invoice_id });
+          if (!d.invoice_id && !d.linked_invoice_id && d.invoice_number) refs.push({ invoice_number: d.invoice_number });
+        }
+      }
+      const handover = splitByHandover(refs, await loadHandedOverInvoices(admin));
+      if (handover.handed.length) return json({ error: `${handoverNotice(handover.partner)} – keine SMS.` }, 423);
     }
     const {data: permission} = await access.caller.rpc('security_has_permission',{_user_id:access.user.id,_permission_key:'sms.send_alternative_phone'});
     const canOverride = access.roles.some(r => r === 'Admin' || r === 'Super Admin') || permission === true;

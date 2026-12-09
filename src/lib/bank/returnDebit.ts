@@ -1,6 +1,8 @@
 import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
 import { planReturnDebitReversals, type InvoicePaymentAllocation } from './returnDebitReversal';
+import { handoverNotice, splitByHandover } from '@/lib/finance/handover';
+import { loadHandoverHits, returnDebitHandover } from './returnDebitHandover';
 
 const T = (n: string) => supabase.from(n as any);
 
@@ -471,6 +473,17 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   const invoiceInfos: any[] = [];
 
   const warnings: string[] = [];
+  // "Forderung abgegeben": betrifft die Rücklastschrift nur abgegebene Rechnungen, wird die Rechnung
+  // zwar wieder geöffnet, aber es entstehen keine Kundengebühr, keine Gerätesperre und keine Mahnung.
+  const handover = splitByHandover(input.allocations, await loadHandoverHits(input.allocations));
+  const handedIds = new Set(handover.handed.map(a => a.invoice_id).filter(Boolean));
+  const chargeCustomer = input.chargeCustomer && !handover.allHanded;
+  const startReminder = input.startReminder && !handover.allHanded;
+  if (handover.allHanded) {
+    warnings.push(`${handoverNotice(handover.partner)}: keine Rücklastschriftgebühr, keine Gerätesperre und keine Mahnung ausgelöst.`);
+  } else if (handover.handed.length) {
+    warnings.push(`${handoverNotice(handover.partner)} (${handover.handed.map(a => a.invoice_number).filter(Boolean).join(', ')}): diese Rechnung bleibt von Mahnung und Gerätesperre ausgenommen.`);
+  }
   let resolvedOriginalTxId: string | null = input.originalPaymentTxId;
   const currency = rd.currency ?? 'EUR';
   const reversalNote = `Rücklastschrift ${rd.return_code ?? ''} ${rd.return_reason ?? ''}`.trim();
@@ -562,7 +575,7 @@ export async function confirmReturnDebit(input: ConfirmInput) {
       allocation_type: 'bankgebuehr',
       allocated_amount: fee,
       currency: rd.currency ?? 'EUR',
-      note: input.chargeCustomer ? 'Rücklastschriftgebühr – wird dem Kunden berechnet' : 'Rücklastschriftgebühr – intern',
+      note: chargeCustomer ? 'Rücklastschriftgebühr – wird dem Kunden berechnet' : 'Rücklastschriftgebühr – intern',
       created_by: uid,
     } as any);
   }
@@ -577,15 +590,15 @@ export async function confirmReturnDebit(input: ConfirmInput) {
     installment_id: input.allocations[0]?.installment_id ?? null,
     bank_fee: input.bankFee,
     additional_costs: input.additionalCosts,
-    customer_fee: input.chargeCustomer ? input.customerFee : 0,
-    charge_customer: input.chargeCustomer,
+    customer_fee: chargeCustomer ? input.customerFee : 0,
+    charge_customer: chargeCustomer,
     fee_handling: input.feeHandling,
     cost_center: input.costCenter ?? null,
     booking_account: input.bookingAccount ?? null,
     note: input.note ?? null,
     status: newStatus,
     sepa_mandate_blocked: input.blockMandate,
-    reminder_process_started: input.startReminder,
+    reminder_process_started: startReminder,
     confirmed_by: uid,
     confirmed_at: new Date().toISOString(),
   });
@@ -635,7 +648,12 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   }
 
   // Gerätesperre aus der Rückbuchung erzeugen (Übersicht "Gerätesperren")
-  try { await createDeviceLockFromReturnDebit(rd, input.customerId ?? null, invoiceInfos, total, fee, tx); }
+  try {
+    if (!handover.allHanded) {
+      await createDeviceLockFromReturnDebit(rd, input.customerId ?? null,
+        invoiceInfos.filter(i => !handedIds.has(i.invoice_id)), total, fee, tx);
+    }
+  }
   catch (e: any) {
     console.error('Gerätesperre konnte nicht angelegt werden', e);
     warnings.push(`Gerätesperre konnte nicht angelegt werden: ${e?.message ?? e}`);
@@ -643,7 +661,7 @@ export async function confirmReturnDebit(input: ConfirmInput) {
 
   // Automatische Gebührenrechnung (15 € Bank + 30 € Bearbeitung) + Versand an den Kunden
   let feeInvoice: { invoiceNumber: string; emailSentTo?: string | null } | null = null;
-  try {
+  if (!handover.allHanded) try {
     const { createReturnDebitFeeInvoice } = await import('./feeInvoice');
     const res = await createReturnDebitFeeInvoice(
       { ...rd, customer_id: input.customerId ?? rd.customer_id, bank_transaction_id: tx.id, invoice_number: input.allocations[0]?.invoice_number ?? rd.invoice_number },
@@ -658,9 +676,9 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   }
 
   // Mahnung mit Sperrankündigung automatisch an den Kunden senden (CC Buchhaltung)
-  if (input.startReminder) {
+  if (startReminder) {
     try {
-      const fresh = { ...rd, customer_id: input.customerId ?? rd.customer_id, bank_transaction_id: tx.id, invoice_number: input.allocations[0]?.invoice_number ?? rd.invoice_number, customer_fee: input.chargeCustomer ? input.customerFee : 0 };
+      const fresh = { ...rd, customer_id: input.customerId ?? rd.customer_id, bank_transaction_id: tx.id, invoice_number: input.allocations[0]?.invoice_number ?? rd.invoice_number, customer_fee: chargeCustomer ? input.customerFee : 0 };
       await sendReturnDebitDunning(fresh);
     } catch (e: any) {
       console.error('Mahnung konnte nicht versendet werden', e);
@@ -677,9 +695,10 @@ export async function confirmReturnDebit(input: ConfirmInput) {
     bank_transaction_id: tx.id,
     old_value: { original_payment_transaction_id: resolvedOriginalTxId, invoices: invoiceInfos.map(i => ({ id: i.invoice_id, balance_vorher: i.oldBalance })) },
     new_value: {
-      return_debit_id: rd.id, amount: total, fee, charge_customer: input.chargeCustomer,
+      return_debit_id: rd.id, amount: total, fee, charge_customer: chargeCustomer,
+      handed_over: handover.handed.map(a => a.invoice_number ?? a.invoice_id),
       invoices: invoiceInfos.map(i => ({ id: i.invoice_id, balance_neu: i.newBalance, status: i.status })),
-      sepa_mandate_blocked: input.blockMandate, reminder: input.startReminder,
+      sepa_mandate_blocked: input.blockMandate, reminder: startReminder,
     },
   });
 
@@ -899,7 +918,12 @@ export const RETURN_DUNNING_CC = ['k.trinh@alix-lasers.com'];
 
 /** Sammelt alle Daten für die Rücklastschrift-Mahnung (Vorschau + Versand). */
 export async function buildReturnDunning(rd: any, payDays = 7): Promise<ReturnDunningPreview> {
-  const allocs = await getAllocationsOfReturnDebit(rd.id);
+  const allAllocs = await getAllocationsOfReturnDebit(rd.id);
+  // Abgegebene Rechnungen werden nie gemahnt; sind alle abgegeben, gibt es keine Mahnung.
+  const handover = await returnDebitHandover(rd, allAllocs);
+  if (handover.allHanded) throw new Error(`${handoverNotice(handover.partner)} – keine Mahnung.`);
+  const handedSet = new Set<any>(handover.handed);
+  const allocs = allAllocs.filter((a: any) => !handedSet.has(a));
   let customerName = '';
   let recipient: string | null = null;
   if (rd.customer_id) {
@@ -933,7 +957,9 @@ export async function buildReturnDunning(rd: any, payDays = 7): Promise<ReturnDu
     }
   }
 
-  const amount = Number(rd.return_debit_amount || 0);
+  const amount = handover.handed.length
+    ? allocs.reduce((s: number, a: any) => s + Math.abs(Number(a.allocated_amount || 0)), 0)
+    : Number(rd.return_debit_amount || 0);
   const fee = Number(rd.customer_fee || 0);
   const due = new Date(); due.setDate(due.getDate() + payDays);
   const block = new Date(due); block.setDate(block.getDate() + 1);
@@ -1029,6 +1055,7 @@ export async function createDeviceLockFromReturnDebit(
   tx?: any,
 ) {
   const marker = `[RD:${rd.id}]`;
+  if ((await returnDebitHandover(rd)).allHanded) return null;
 
   const { data: existing } = await supabase.from('device_locks' as any)
     .select('id').ilike('lock_note', `%${marker}%`).limit(1);

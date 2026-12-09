@@ -4,6 +4,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { loadTwilioConfig } from '../_shared/twilio-config.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
 import { z } from 'npm:zod@3';
 
 const corsHeaders = {
@@ -91,6 +92,22 @@ Deno.serve(async (req) => {
     const {data:custBank,error:bankError} = await access.caller.from('customer_bank_details')
       .select('iban,bic,bank_name').eq('customer_id',order.customer_id).maybeSingle();
     if (bankError) return json({error:'Kundenbankverbindung nicht zugänglich'},403);
+
+    // Forderung abgegeben: abgegebene Anzahlungsrechnungen werden nicht gemahnt
+    {
+      const { data: deps, error: depErr } = await admin.from('finance_deposits')
+        .select('invoice_id, linked_invoice_id, invoice_number').eq('order_id', order_id).limit(50);
+      if (depErr) return json({ error: 'Abgabe-Kennzeichen konnte nicht geprüft werden; nichts versendet' }, 503);
+      const refs: { invoice_id?: string | null; invoice_number?: string | null }[] = [];
+      for (const d of deps ?? []) {
+        if (d.invoice_id) refs.push({ invoice_id: d.invoice_id });
+        if (d.linked_invoice_id) refs.push({ invoice_id: d.linked_invoice_id });
+        if (!d.invoice_id && !d.linked_invoice_id && d.invoice_number) refs.push({ invoice_number: d.invoice_number });
+      }
+      if (order.order_number) refs.push({ invoice_number: `AZ-${order.order_number}` });
+      const handover = splitByHandover(refs, await loadHandedOverInvoices(admin));
+      if (handover.handed.length) return json({ error: `${handoverNotice(handover.partner)} – keine Anzahlungsmahnung.` }, 423);
+    }
 
     const cfg = await loadConfig();
     const stages = (cfg?.stages ?? []).filter(s => s.enabled);

@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
 import { RETURN_DUNNING_CC } from './returnDebit';
+import { assertReturnDebitNotHandedOver } from './returnDebitHandover';
 
 /** Feste Gebührensätze für Rücklastschriften */
 export const RD_FEE_BANK = 15;
@@ -148,6 +149,7 @@ export async function createReturnDebitFeeInvoice(
   customerId: string | null,
   tx?: any,
 ): Promise<FeeInvoiceResult> {
+  await assertReturnDebitNotHandedOver(rd, 'es wird keine Rücklastschriftgebühr berechnet');
   const zohoId = `rd-fee-${rd.id}`;
   const currency = rd.currency || (rd.accounting_area === 'CH' ? 'CHF' : 'EUR');
   const region = rd.accounting_area === 'CH' ? 'CH' : 'EU';
@@ -303,6 +305,7 @@ export async function createReturnDebitFeeInvoice(
  * Ermittelt den Empfänger notfalls über Kunde/Rechnung und speichert ihn nach.
  */
 export async function resendReturnDebitFeeInvoice(rd: any, overrideEmail?: string, tx?: any): Promise<string> {
+  await assertReturnDebitNotHandedOver(rd, 'die Gebührenrechnung wird nicht versendet');
   const { data: inv } = await supabase
     .from('zoho_invoices')
     .select('id, invoice_number, invoice_date, due_date, currency, total, customer_name, raw_data')

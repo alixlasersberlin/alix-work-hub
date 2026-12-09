@@ -1,5 +1,6 @@
 import "../_shared/global-bcc.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { handoverNotice, loadHandedOverInvoices, returnDebitRefs, splitByHandover } from '../_shared/invoice-handover.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -38,8 +39,18 @@ Deno.serve(async (req) => {
       .from('bank_return_debits').select('*').eq('id', id).maybeSingle()
     if (rdErr || !rd) throw new Error(rdErr?.message || 'Rücklastschrift nicht gefunden')
 
-    const { data: allocs } = await supabase
+    const { data: allAllocs, error: allocErr } = await supabase
       .from('bank_return_debit_allocations').select('*').eq('return_debit_id', id)
+    if (allocErr) throw new Error('Zuordnungen der Rücklastschrift nicht lesbar')
+    // Abgegebene Rechnungen werden nie gemahnt
+    const handover = splitByHandover(returnDebitRefs(rd, allAllocs), await loadHandedOverInvoices(supabase))
+    if (handover.allHanded) {
+      return new Response(JSON.stringify({ error: `${handoverNotice(handover.partner)} – keine Mahnung.` }), {
+        status: 423, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    const handedSet = new Set<unknown>(handover.handed)
+    const allocs = (allAllocs ?? []).filter((a: any) => !handedSet.has(a))
 
     let customerName = ''
     let recipient: string | null = body?.recipientEmail ?? null
@@ -79,7 +90,9 @@ Deno.serve(async (req) => {
         .select('iban, bic, bank_name').eq('id', rd.bank_account_id).maybeSingle()).data
     }
 
-    const amount = Number(rd.return_debit_amount || 0)
+    const amount = handover.handed.length
+      ? allocs.reduce((s: number, a: any) => s + Math.abs(Number(a.allocated_amount || 0)), 0)
+      : Number(rd.return_debit_amount || 0)
     const fee = Number(rd.customer_fee || 0)
     const due = new Date(); due.setDate(due.getDate() + payDays)
     const block = new Date(due); block.setDate(block.getDate() + 1)
