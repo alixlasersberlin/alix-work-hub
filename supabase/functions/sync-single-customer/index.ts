@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { cleanName } from "../_shared/clean-name.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { getTenantScope, sourceInScope } from "../_shared/tenant-scope.ts";
 
@@ -172,8 +173,8 @@ Deno.serve(async (req: Request) => {
     const customerPayload = {
       external_customer_id: contact.contact_id?.toString(),
       source_system,
-      company_name: contact.company_name ?? null,
-      contact_name: contact.contact_name ?? null,
+      company_name: cleanName(contact.company_name),
+      contact_name: cleanName(contact.contact_name),
       email: contact.email ?? null,
       phone: contact.mobile || contact.phone || null,
       billing_address: contact.billing_address ?? null,

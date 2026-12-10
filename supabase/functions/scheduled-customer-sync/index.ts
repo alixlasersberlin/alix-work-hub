@@ -1,4 +1,5 @@
 import { requireJobAccess } from "../_shared/job-auth.ts";
+import { cleanName } from "../_shared/clean-name.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -193,8 +194,8 @@ Deno.serve(async (req: Request) => {
           const payload = {
             external_customer_id: externalId,
             source_system: sourceSystem,
-            company_name: contactDetail.company_name ?? null,
-            contact_name: contactDetail.contact_name ?? null,
+            company_name: cleanName(contactDetail.company_name),
+            contact_name: cleanName(contactDetail.contact_name),
             email: contactDetail.email ?? null,
             phone: contactDetail.mobile || contactDetail.phone || null,
             billing_address: contactDetail.billing_address ?? null,

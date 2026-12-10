@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { invoiceCustomerLink } from '@/lib/finance/invoice-customer-link';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -375,7 +376,10 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
       zoho_invoice_id: `manual-${crypto.randomUUID()}`,
       invoice_number: invoiceNumber.trim(),
       reference_number: order?.order_number ?? null,
-      customer_id: order?.zoho_customer_id ?? customer?.zoho_customer_id ?? null,
+      customer_id: invoiceCustomerLink(
+        [order?.zoho_customer_id, customer?.zoho_customer_id, customer?.external_customer_id],
+        customer?.id ?? order?.customer_id,
+      ),
       customer_name: customerName || null,
       city: city || null,
       billing_address: billingAddress || null,

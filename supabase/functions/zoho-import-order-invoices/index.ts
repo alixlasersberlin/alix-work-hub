@@ -2,6 +2,7 @@
 // Auth: service key, CRON_SECRET or authenticated Admin / order manager.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { cleanName } from "../_shared/clean-name.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -250,7 +251,7 @@ Deno.serve(async (req) => {
             zoho_invoice_id: String(inv.invoice_id),
             invoice_number: inv.invoice_number ?? null,
             reference_number: inv.reference_number ?? null,
-            customer_name: inv.customer_name ?? null,
+            customer_name: cleanName(inv.customer_name),
             customer_id: inv.customer_id?.toString() ?? null,
             city: billing?.city ?? null,
             billing_address: billing,

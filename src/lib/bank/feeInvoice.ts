@@ -1,3 +1,4 @@
+import { invoiceCustomerLink } from '@/lib/finance/invoice-customer-link';
 import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
 import { RETURN_DUNNING_CC } from './returnDebit';
@@ -47,19 +48,22 @@ async function resolveCustomer(rd: any, customerId: string | null, tx?: any) {
   let name: string | null = null;
   let email: string | null = null;
   let externalId: string | null = null;
+  let internalId: string | null = null;
 
-  const fromCustomerRow = (c: any) => {
+  // linkable=false: Treffer nur über den Namen – dient der E-Mail-Suche, nie als Kundenverknüpfung
+  const fromCustomerRow = (c: any, linkable = true) => {
     if (!c) return;
     name = name || c.company_name || c.contact_name || null;
     email = email || (typeof c.email === 'string' && c.email.includes('@') ? c.email.trim() : null);
     externalId = externalId || c.external_customer_id || null;
+    if (linkable) internalId = internalId || c.id || null;
   };
 
   const byInternalId = customerId ?? rd.customer_id ?? null;
   if (byInternalId) {
     const { data: c } = await supabase
       .from('customers')
-      .select('company_name, contact_name, email, external_customer_id')
+      .select('id, company_name, contact_name, email, external_customer_id')
       .eq('id', byInternalId)
       .maybeSingle();
     fromCustomerRow(c);
@@ -89,7 +93,7 @@ async function resolveCustomer(rd: any, customerId: string | null, tx?: any) {
     if (!email && src.customer_id) {
       const { data: c2 } = await supabase
         .from('customers')
-        .select('company_name, contact_name, email, external_customer_id')
+        .select('id, company_name, contact_name, email, external_customer_id')
         .eq('external_customer_id', String(src.customer_id))
         .maybeSingle();
       fromCustomerRow(c2);
@@ -106,7 +110,7 @@ async function resolveCustomer(rd: any, customerId: string | null, tx?: any) {
       if (!email && o.customer_id) {
         const { data: c4 } = await supabase
           .from('customers')
-          .select('company_name, contact_name, email, external_customer_id')
+          .select('id, company_name, contact_name, email, external_customer_id')
           .eq('id', o.customer_id)
           .maybeSingle();
         fromCustomerRow(c4);
@@ -119,15 +123,15 @@ async function resolveCustomer(rd: any, customerId: string | null, tx?: any) {
     if (email) break;
     const { data: c3 } = await supabase
       .from('customers')
-      .select('company_name, contact_name, email, external_customer_id')
+      .select('id, company_name, contact_name, email, external_customer_id')
       .ilike('company_name', candidate)
       .not('email', 'is', null)
       .limit(1);
-    fromCustomerRow(c3?.[0]);
+    fromCustomerRow(c3?.[0], false);
   }
 
   if (!name) name = tx?.sender_receiver_name ?? null;
-  return { name, email, externalId };
+  return { name, email, externalId, internalId };
 }
 
 export interface FeeInvoiceResult {
@@ -207,7 +211,7 @@ export async function createReturnDebitFeeInvoice(
       zoho_invoice_id: zohoId,
       invoice_number: invoiceNumber,
       reference_number: rd.invoice_number ?? null,
-      customer_id: cust.externalId,
+      customer_id: invoiceCustomerLink([cust.externalId], cust.internalId),
       customer_name: cust.name,
       invoice_date: iso(today),
       due_date: iso(due),

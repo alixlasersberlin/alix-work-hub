@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+import { cleanName } from "../_shared/clean-name.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -104,7 +105,7 @@ Deno.serve(async (req) => {
         const payload = {
           invoice_id: invoiceId,
           invoice_number: inv.invoice_number ?? null,
-          customer_name: inv.customer_name ?? null,
+          customer_name: cleanName(inv.customer_name),
           invoice_date: inv.date ?? null,
           due_date: inv.due_date ?? null,
           total: Number(inv.total ?? 0),

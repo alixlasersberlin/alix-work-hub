@@ -1,4 +1,5 @@
 import "../_shared/global-bcc.ts";
+import { cleanName } from "../_shared/clean-name.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { machineAuthorized, requireJobAccess } from "../_shared/job-auth.ts";
 import { requireCallerAccess } from "../_shared/caller-access.ts";
@@ -350,7 +351,7 @@ Deno.serve(async (req) => {
               zoho_invoice_id: invId,
               invoice_number: inv.invoice_number ?? null,
               reference_number: inv.reference_number ?? null,
-              customer_name: inv.customer_name ?? null,
+              customer_name: cleanName(inv.customer_name),
               customer_id: inv.customer_id?.toString() ?? null,
               city: billing?.city ?? inv.billing_city ?? null,
               billing_address: billing,
