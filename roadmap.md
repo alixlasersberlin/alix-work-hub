@@ -278,3 +278,7 @@
 - [ ] 12 freigegebene Rechnungen tragen bereits eine Zoho-Kundennummer, zu der es keinen Kunden gibt (Beauty Corner/Parpala 4, Hosseini 4, Hena Fertoova 3, Dr. Janša 1): nicht überschrieben — wartet auf Entscheidung des Nutzers (fehlenden Zoho-Kunden übernehmen oder Nummer ersetzen).
 - [ ] Aslan Altinisik (INV-3769) und Rim Joma (GEB-2026-0064, INV-12705): nicht zuordnen — Nutzer klärt Neuanlage oder Storno.
 - [ ] Dublette EmiCosmetics / Emi Cosmetics (gleiche E-Mail, Telefon, Adresse; dazu ein leerer dritter Datensatz) — Zusammenführung wartet auf Auftrag des Nutzers.
+## Auswahl und Export in Meine Leads (10.12.2026)
+- [x] Links einzelne oder alle gefilterten Zeilen markieren; Auswahl drucken und als CSV/PDF herunterladen.
+- [x] Drei Auswahl-/CSV-Regeltests sowie isolierte Browserprüfung für Einzelauswahl, Gesamtauswahl, CSV/PDF-Dateien, Druckaufruf und mobile Breite bestanden; PDF visuell ohne abgeschnittene Texte oder Überlappungen geprüft.
+- [ ] Meine Leads mit echten Daten angemeldet prüfen — externe Supabase stellt hier keine Mitarbeiter-Sitzung bereit.
