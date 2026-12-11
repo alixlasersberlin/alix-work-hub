@@ -1,3 +1,7 @@
+## Rechnungserstellung prüfen und korrigieren (Auftrag 11.12.2026)
+- [x] Prüfbericht A–H gegen Code und Daten geliefert; nichts an der Rechnungserstellung geändert
+- [ ] Wartet auf Nutzer: Freigabe je Punkt, eigene USt-IdNr./Steuernummer/Bankverbindung bestätigen, Klärung Alix Austria (eigene Firma oder Alix Lasers GmbH), Umgang mit 2026-12-0015
+
 ## Inkasso-Abgaben aus dem Mahnlauf ausschließen (Auftrag 09.12.2026)
 - [x] Feldgruppe „Forderung abgegeben“ an der Rechnung (Abgegeben an, Abgabedatum, Partner, Aktenzeichen); einzeln und per Mehrfachauswahl, Kennzeichen in der Liste, Details in der Klappe
 - [x] Harte Mahnsperre je Rechnung: überfälliger Betrag, Mahn-Engine, Versenden (mit Hinweis auf den Partner)
