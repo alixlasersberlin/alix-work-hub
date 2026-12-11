@@ -1,4 +1,5 @@
 ## ALIX SIGN ohne E-Mail (11.12.2026)
+- [x] Hinweis „Bitte zuerst den Mandanten bestätigen“ nachvollzogen: Bestätigung direkt über die Aktionsbuttons verschoben. Isolierter Browserablauf bei 1203 × 817 prüft sichtbare Bestätigung, Link ohne E-Mail und bisherigen Versandbutton; drei Mandantenregeltests bestanden, Austria-Sperre unverändert.
 - [x] Zusätzlicher Button „ALIX SIGN OeMail“ im Angebotseditor; bestehende Speicherung, vollständiges Angebots-PDF und Mandantenbestätigung wiederverwendet; Link sichtbar und kopierbar.
 - [x] Validiertes `send_email=false` beendet die Anfrage vor dem Einladungsversand; bisheriger E-Mail-Button bleibt erhalten. Funktion bereitgestellt, drei Serverregressionen und isolierter Browserablauf beider Buttons bestanden; Build OK.
 - [ ] Echter angemeldeter Linkabruf wartet auf eine verfügbare Mitarbeiter-Sitzung des externen Supabase; keine Kundenmails für Tests ausgelöst.

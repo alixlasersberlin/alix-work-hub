@@ -2470,8 +2470,6 @@ export default function AngebotErstellen() {
               </div>
             </div>
 
-            <TenantConfirm sources={[(selectedCustomer as any).source_system]} checked={tenantConfirmed} onCheckedChange={setTenantConfirmed} what="dieser Vorgang (Angebot und daraus entstehender Auftrag)" id="offer-tenant-confirm" />
-
             {editingCustomer ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other">
                 <div>
@@ -3194,6 +3192,10 @@ export default function AngebotErstellen() {
         </label>
       </div>
 
+
+      {selectedCustomer && (
+        <TenantConfirm sources={[(selectedCustomer as any).source_system]} checked={tenantConfirmed} onCheckedChange={setTenantConfirmed} what="dieser Vorgang (Angebot und daraus entstehender Auftrag)" id="offer-tenant-confirm" />
+      )}
 
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:justify-end gap-3 pt-2 [&>button]:w-full sm:[&>button]:w-auto [&>button]:min-h-[48px]">
         {sofortMode ? (
