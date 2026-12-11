@@ -1,16 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { z } from 'npm:zod@3'
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 
 const RefreshSchema = z.object({
   offer_number: z.string().min(1).max(64),
   pdf_base64: z.string().min(100).max(30_000_000),
 })
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-}
+const DeliverySchema = z.object({ send_email: z.boolean().default(true) })
 
 function randomToken(bytes = 32): string {
   const buf = new Uint8Array(bytes)
@@ -117,6 +114,12 @@ Deno.serve(async (req) => {
   }
 
   const offerNumber: string | undefined = body?.offer_number
+  const delivery = DeliverySchema.safeParse(body)
+  if (!delivery.success) {
+    return new Response(JSON.stringify({ error: delivery.error.flatten().fieldErrors }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
   const offerPayload = body?.offer_payload
   const customerId: string | null = body?.customer_id ?? null
   const customerEmail: string | undefined = body?.customer_email
@@ -174,12 +177,18 @@ Deno.serve(async (req) => {
   await admin.from('alix_sign_audit_log').insert({
     sign_request_id: ins.id,
     action: 'link_created',
-    details: { offer_number: offerNumber, by: userData.user.email },
+    details: { offer_number: offerNumber, by: userData.user.email, send_email: delivery.data.send_email },
     ip_address: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null,
     user_agent: req.headers.get('user-agent'),
   })
 
   const signUrl = `${baseUrl.replace(/\/$/, '')}/sign/${token}`
+  if (!delivery.data.send_email) {
+    return new Response(
+      JSON.stringify({ id: ins.id, token, sign_url: signUrl, expires_at: expiresAt, email_sent: false }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+    )
+  }
 
   // Invite email — call existing send-transactional-email with user JWT
   try {

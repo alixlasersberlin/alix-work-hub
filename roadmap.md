@@ -1,3 +1,8 @@
+## ALIX SIGN ohne E-Mail (11.12.2026)
+- [x] Zusätzlicher Button „ALIX SIGN OeMail“ im Angebotseditor; bestehende Speicherung, vollständiges Angebots-PDF und Mandantenbestätigung wiederverwendet; Link sichtbar und kopierbar.
+- [x] Validiertes `send_email=false` beendet die Anfrage vor dem Einladungsversand; bisheriger E-Mail-Button bleibt erhalten. Funktion bereitgestellt, drei Serverregressionen und isolierter Browserablauf beider Buttons bestanden; Build OK.
+- [ ] Echter angemeldeter Linkabruf wartet auf eine verfügbare Mitarbeiter-Sitzung des externen Supabase; keine Kundenmails für Tests ausgelöst.
+
 ## Rechnungserstellung prüfen und korrigieren (Auftrag 11.12.2026)
 - [x] Prüfbericht A–H gegen Code und Daten geliefert; nichts an der Rechnungserstellung geändert
 - [x] Aussteller Austria: Alix Lasers GmbH bestätigt; Steuerlogik unverändert

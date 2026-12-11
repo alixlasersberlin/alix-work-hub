@@ -123,6 +123,8 @@ export default function AngebotErstellen() {
   const [existingApproval, setExistingApproval] = useState<'pending' | 'approved' | 'rejected' | null>(null);
   const isLockedForEdit = !isAdmin && existingApproval !== null && existingApproval !== 'approved';
   const [confirming, setConfirming] = useState(false);
+  const [creatingSignLink, setCreatingSignLink] = useState(false);
+  const [signLink, setSignLink] = useState('');
   const [tenantConfirmed, setTenantConfirmed] = useState(false);
   const [customers, setCustomers] = useState<any[]>([]);
 
@@ -2075,14 +2077,17 @@ export default function AngebotErstellen() {
     }
   };
 
-  const sendForSignature = async () => {
+  const sendForSignature = async (sendEmail = true) => {
+    if (creatingSignLink) return;
     if (!selectedCustomer) { toast.error('Bitte zuerst einen Kunden auswählen.'); return; }
     const email = selectedCustomer.email;
     if (!email) { toast.error('Kunde hat keine E-Mail-Adresse hinterlegt.'); return; }
     // Die Unterschrift erzeugt den Auftrag automatisch – der Mandant wird deshalb hier bestätigt.
     const tenantBlock = tenantCreationBlock(tenantConfirmed, (selectedCustomer as any).source_system);
     if (tenantBlock) { toast.error(tenantBlock); return; }
+    setSignLink('');
     if (!(await saveOffer(true))) return;
+    setCreatingSignLink(true);
     const t = toast.loading('Alix Sign Anfrage wird erstellt...');
     try {
       const snap = buildOfferSnapshot();
@@ -2108,14 +2113,22 @@ export default function AngebotErstellen() {
           customer_name: selectedCustomer.contact_name || selectedCustomer.company_name,
           base_url: 'https://alixwork.de',
           expires_days: 14,
+          send_email: sendEmail,
         },
       });
       if (error || (data as any)?.error) throw new Error(error?.message || (data as any)?.error);
       const url = (data as any)?.sign_url;
-      try { if (url) await navigator.clipboard?.writeText(url); } catch {}
-      toast.success(`Signatur-Link an ${email} gesendet${url ? ' (Link in Zwischenablage kopiert)' : ''}.`, { id: t });
+      if (!url) throw new Error('Kein Unterschriftslink zurückgegeben.');
+      setSignLink(url);
+      let copied = false;
+      try { await navigator.clipboard.writeText(url); copied = true; } catch {}
+      toast.success(sendEmail
+        ? `Signatur-Link an ${email} gesendet${copied ? ' (Link in Zwischenablage kopiert)' : ''}.`
+        : `ALIX SIGN erstellt – keine E-Mail versendet.${copied ? ' Link in Zwischenablage kopiert.' : ''}`, { id: t });
     } catch (e: any) {
       toast.error('Alix Sign fehlgeschlagen: ' + (e?.message || 'Unbekannter Fehler'), { id: t });
+    } finally {
+      setCreatingSignLink(false);
     }
   };
 
@@ -3237,11 +3250,21 @@ export default function AngebotErstellen() {
 
             <Button
               className="gap-2 bg-green-600 hover:bg-green-700 text-white border-0"
-              onClick={sendForSignature}
-              disabled={isLockedForEdit}
+              onClick={() => sendForSignature(true)}
+              disabled={isLockedForEdit || creatingSignLink}
             >
               <Pencil className="w-4 h-4" />
               Mit Alix Sign zur Unterschrift senden
+            </Button>
+            <Button
+              variant="outline"
+              className="gap-2 border-border"
+              onClick={() => sendForSignature(false)}
+              disabled={isLockedForEdit || creatingSignLink}
+              title="ALIX SIGN erstellen, ohne eine E-Mail zu versenden"
+            >
+              {creatingSignLink ? <Loader2 className="w-4 h-4 animate-spin" /> : <Pencil className="w-4 h-4" />}
+              ALIX SIGN OeMail
             </Button>
             {isSuperAdmin && (
               <Button
@@ -3269,6 +3292,17 @@ export default function AngebotErstellen() {
 
 
 
+
+      {!sofortMode && signLink && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-4">
+          <Label htmlFor="alix-sign-link">ALIX SIGN Link</Label>
+          <Input id="alix-sign-link" value={signLink} readOnly className="min-w-0 flex-1" />
+          <Button variant="outline" onClick={async () => {
+            try { await navigator.clipboard.writeText(signLink); toast.success('Link kopiert.'); }
+            catch { toast.error('Bitte den angezeigten Link manuell kopieren.'); }
+          }}>Link kopieren</Button>
+        </div>
+      )}
 
       {!sofortMode && (
       <>
