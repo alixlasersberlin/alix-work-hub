@@ -1,3 +1,5 @@
+import { deliverDownload } from '@/lib/file-download';
+import { invoiceToday, addInvoiceDays, CONFIRMED_INVOICE_COMPANY } from '@/lib/finance/invoice-document-rules';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileDown, Loader2, Receipt, AlertCircle, Mail, BookmarkCheck, BookOpen, Ban } from 'lucide-react';
@@ -133,11 +135,9 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
   }, [order, items]);
 
   const [invoiceNumber, setInvoiceNumber] = useState<string>(initialDraft?.invoiceNumber || `AZ-${orderNo || 'NEU'}`);
-  const [invoiceDate, setInvoiceDate] = useState<string>(initialDraft?.invoiceDate || new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = useState<string>(initialDraft?.invoiceDate || invoiceToday());
   const [dueDate, setDueDate] = useState<string>(initialDraft?.dueDate || (() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 14);
-    return d.toISOString().slice(0, 10);
+    return addInvoiceDays(invoiceToday(), 14);
   })());
   const [depositAmount, setDepositAmount] = useState<string>(
     initialDraft?.depositAmount ?? (orderDeposit > 0 ? String(orderDeposit) : ''),
@@ -326,6 +326,19 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
 
   async function buildPdf(mode: BuildMode, override?: PdfOverride): Promise<{ doc: any; fileName: string; blob?: Blob }> {
     const invNo = override?.invoiceNumber ?? invoiceNumber;
+    if (order?.id) {
+      const fileName = `Anzahlungsrechnung_${invNo || orderNo}.pdf`;
+      const { data: saved, error: lookupError } = await supabase.from('order_documents')
+        .select('file_path').eq('order_id', order.id).eq('file_name', fileName)
+        .eq('document_type', 'Anzahlungsrechnung').order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (lookupError) throw lookupError;
+      if (saved?.file_path) {
+        const { data: blob, error } = await supabase.storage.from('order-invoices').download(saved.file_path);
+        if (error || !blob) throw error || new Error('Gespeichertes Anzahlungs-PDF konnte nicht geladen werden.');
+        if (mode === 'download') await deliverDownload(blob, fileName);
+        return { doc: null, fileName, blob };
+      }
+    }
     const invDate = override?.invoiceDate ?? invoiceDate;
     const dDate = override?.dueDate ?? dueDate;
     const taxPct = override?.taxPercentage ?? taxPercentage;
@@ -392,7 +405,7 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
       doc.setFontSize(7.5);
       doc.setTextColor(90, 90, 90);
       doc.text(
-        'Alix Lasers GmbH · Zeppelin Straße 3 · 12529 Berlin- Schönefeld · USt-IdNr. DE321691012',
+        'Alix Lasers GmbH · Zeppelinstraße 3 · 12529 Schönefeld · USt-IdNr. DE321691012',
         LEFT, TOP_CONTENT + 8,
       );
 
@@ -545,11 +558,11 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
         doc.setTextColor(120, 120, 120);
         // Absender-Pflichtangaben im Footer auf jeder Seite
         doc.text(
-          'Alix Lasers GmbH · Zeppelin Straße 3 · 12529 Berlin- Schönefeld · USt-IdNr. DE321691012',
+          'Alix Lasers GmbH · Zeppelinstraße 3 · 12529 Schönefeld · USt-IdNr. DE321691012',
           LEFT, PAGE_H - 12,
         );
         doc.text(
-          'Amtsgericht Berlin-Charlottenburg · HRB 245388 · Geschäftsführerin: ABLM Management UG (haftungsbeschränkt)',
+          `${CONFIRMED_INVOICE_COMPANY.court} · ${CONFIRMED_INVOICE_COMPANY.register} · Geschäftsführerin: ${CONFIRMED_INVOICE_COMPANY.director}`,
           LEFT, PAGE_H - 8,
         );
         doc.setFontSize(8);
@@ -868,6 +881,7 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
     setSending(true);
     try {
       const { blob, fileName } = await buildPdf('blob', override);
+      if (!blob?.size) throw new Error('Rechnungs-PDF fehlt. Keine E-Mail versendet.');
 
       if (blob) {
         try {
@@ -885,7 +899,7 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
           const storagePath = `${order.id}/anzahlung/${Date.now()}_${safeNo}.pdf`;
           const up = await supabase.storage
             .from('order-invoices')
-            .upload(storagePath, blob, { contentType: 'application/pdf', upsert: true });
+            .upload(storagePath, blob, { contentType: 'application/pdf', upsert: false });
           if (up.error) throw up.error;
 
           const token = (crypto.randomUUID().replace(/-/g, ''));
@@ -905,7 +919,7 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
           downloadUrl = `https://alixwork.de/d/${token}`;
         } catch (upErr: any) {
           console.error('[AzInvoice] PDF-Upload/Doc-Insert fehlgeschlagen:', upErr);
-          toast.warning('PDF konnte nicht abgelegt werden – E-Mail wird ohne Download-Link versendet.');
+          throw new Error('PDF konnte nicht abgelegt werden. Keine E-Mail versendet.');
         }
       }
 
@@ -1144,10 +1158,8 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
         ? `Anzahlung Rate 2 (nachträglich) gemäß Auftrag ${orderNo}`.trim()
         : `Anzahlung Rate ${next} gemäß Auftrag ${orderNo}`.trim()
     );
-    const d = new Date();
-    setInvoiceDate(d.toISOString().slice(0, 10));
-    const due = new Date(d); due.setDate(due.getDate() + 14);
-    setDueDate(due.toISOString().slice(0, 10));
+    setInvoiceDate(invoiceToday());
+    setDueDate(addInvoiceDays(invoiceToday(), 14));
     if (openRestDeposit > 0) setDepositAmount(String(openRestDeposit));
     else setDepositAmount('');
   }

@@ -521,3 +521,6 @@ verify_jwt = false
 
 [functions.offer-control-scheduler]
 verify_jwt = false
+
+[functions.invoice-pdf-archive]
+verify_jwt = false

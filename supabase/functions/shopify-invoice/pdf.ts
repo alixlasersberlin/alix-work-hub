@@ -1,3 +1,4 @@
+import { CONFIRMED_INVOICE_COMPANY as ISSUER } from '../_shared/invoice-document-rules.ts';
 import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
 import { paymentText } from '../_shared/shopify-invoice-rules.ts';
 
@@ -50,14 +51,15 @@ export async function createInvoicePdf(prepared: any): Promise<Uint8Array> {
     for (const top of [87, 148.5, 192]) page.drawLine({ start: { x: mm(19), y: 841.89 - mm(top) }, end: { x: mm(25), y: 841.89 - mm(top) }, thickness: 0.6, color: muted });
     rule(263);
     text('Alix Lasers GmbH', left, 268, 7.5, true);
-    text('Zeppelin Straße 3 · 12529 Berlin-Schönefeld', left, 273, 7, false, false, muted);
+    text(`${ISSUER.street} · ${ISSUER.city}`, left, 273, 7, false, false, muted);
     text('Tel. +49 30 577 127 45 · Fax +49 30 577 127 46', left, 278, 7, false, false, muted);
     text('service@alix-lasers.com · USt-IdNr. DE321691012', left, 283, 7, false, false, muted);
     text('Bankverbindung', right, 268, 7.5, true, true);
     text('Deutsche Bank', right, 273, 7, false, true, muted);
     text('IBAN DE07 1007 0100 0142 6600 00', right, 278, 7, false, true, muted);
     text('BIC DEUTDEBB101', right, 283, 7, false, true, muted);
-    text(`Rechnung ${prepared.number} · Seite ${doc.getPageCount()}`, right, 289, 7, false, true, muted);
+    text(`Geschäftsführerin: ${ISSUER.director} · ${ISSUER.court} · ${ISSUER.register}`, left, 287, 6, false, false, muted);
+    text(`Rechnung ${prepared.number} · Seite ${doc.getPageCount()}`, right, 293, 7, false, true, muted);
   };
   const newPage = () => { page = doc.addPage([595.28, 841.89]); paint(); y = 40; };
   const paragraph = (value: unknown, size = 9, strong = false) => {
@@ -68,8 +70,8 @@ export async function createInvoicePdf(prepared: any): Promise<Uint8Array> {
   };
   paint();
   text('Alix Lasers GmbH', right, 26, 10, true, true);
-  ['Zeppelin Straße 3', '12529 Berlin-Schönefeld', 'Tel. +49 30 577 127 45', 'service@alix-lasers.com'].forEach((line, i) => text(line, right, 30.5 + i * 4.5, 8.5, false, true, muted));
-  text('Alix Lasers GmbH · Zeppelin Straße 3 · 12529 Berlin-Schönefeld', left, 42, 6.5, false, false, muted);
+  ['Zeppelinstraße 3', '12529 Schönefeld', 'Tel. +49 30 577 127 45', 'service@alix-lasers.com'].forEach((line, i) => text(line, right, 30.5 + i * 4.5, 8.5, false, true, muted));
+  text('Alix Lasers GmbH · Zeppelinstraße 3 · 12529 Schönefeld', left, 42, 6.5, false, false, muted);
   y = 50;
   const a = prepared.invoice.billing_address ?? {};
   // Retain the stored address, including company/country fields, without rewriting customer data.

@@ -7,6 +7,8 @@ import { InvoiceMailBody, INVOICE_SEND_ROLES, approvedInvoiceCopies } from '../_
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { maskEmail } from '../_shared/security-core.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { pdfBytes } from '../_shared/invoice-document-rules.ts';
+import { readInvoicePdf, preserveInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
 import { assertFinancialRecipientAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
 
 const SITE_NAME = 'Alix Lasers I Finance'
@@ -71,6 +73,27 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: error instanceof CollectSecurityError ? error.message : 'Sicherheitssperre konnte nicht geprüft werden' }), { status: error instanceof CollectSecurityError ? error.status : 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
+  // Only actual invoice dispatch requires a PDF. Prenotifications, statements
+  // and dunning reuse this transport and retain their existing behaviour.
+  let deliveryAttachments = attachments;
+  if (body.invoice_id || /^Rechnung\b/i.test(subject)) {
+    try {
+      const pdf = (attachments ?? []).find(a => (a.contentType || a.content_type || '').toLowerCase() === 'application/pdf' && /\.pdf$/i.test(a.filename));
+      if (!pdf) throw new Error('Rechnungs-PDF fehlt. Keine E-Mail versendet.');
+      pdfBytes(pdf.content);
+      if (body.invoice_id) {
+        const table = body.invoice_table || 'zoho_invoices';
+        const { data: inv, error } = await access.client.from(table).select('id,raw_data,status').eq('id', body.invoice_id).maybeSingle();
+        if (error || !inv) return new Response(JSON.stringify({ error: 'Rechnung nicht zugänglich' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        if (inv.status === 'draft' || inv.raw_data?.is_draft === true) return new Response(JSON.stringify({ error: 'Entwurf ist noch nicht festgeschrieben. Keine E-Mail versendet.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        const stored = inv.raw_data?.invoice_pdf_archive_version === 1
+          ? await preserveInvoicePdf(dispatchClient, table, body.invoice_id, pdf.content)
+          : await readInvoicePdf(dispatchClient, table, body.invoice_id);
+        if (stored) deliveryAttachments = attachments!.map(a => a === pdf ? { ...a, content: stored } : a);
+      }
+    } catch (e) { return new Response(JSON.stringify({ error: e instanceof Error ? e.message : 'PDF-Ablage fehlgeschlagen. Keine E-Mail versendet.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }); }
+  }
+
   const html = body_html || `<pre style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap;margin:0">${
     String(body_text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string))
   }</pre>`
@@ -90,7 +113,7 @@ Deno.serve(async (req) => {
   const idBase = invoice_number || 'invoice'
   const results: any[] = []
 
-  const hasAttachments = Array.isArray(attachments) && attachments.length > 0
+  const hasAttachments = Array.isArray(deliveryAttachments) && deliveryAttachments.length > 0
   // Das Lovable-Email-SDK unterstützt keine Anhänge -> bei Anhängen über den Resend-Gateway senden.
   if (hasAttachments) {
     const resendKey = Deno.env.get('RESEND_API_KEY')
@@ -122,7 +145,7 @@ Deno.serve(async (req) => {
         subject,
         html,
         text: body_text ?? '',
-        attachments: attachments.map((a: any) => ({
+        attachments: deliveryAttachments!.map((a: any) => ({
           filename: a.filename,
           content: a.content,
           content_type: a.contentType || a.content_type || 'application/pdf',
@@ -138,7 +161,7 @@ Deno.serve(async (req) => {
     }
     console.log('send-invoice-mail via resend accepted')
     const recorded = await recordDispatch();
-    return new Response(JSON.stringify({ success: true, provider: 'resend', ...(!recorded ? { archive_warning: 'Rechnung versendet; Versandbeleg konnte nicht gespeichert werden. Nicht erneut senden.' } : {}), results: [{ to: to_email, status: 'sent', attachments: attachments.map((a: any) => a.filename) }] }), {
+    return new Response(JSON.stringify({ success: true, provider: 'resend', ...(!recorded ? { archive_warning: 'Rechnung versendet; Versandbeleg konnte nicht gespeichert werden. Nicht erneut senden.' } : {}), results: [{ to: to_email, status: 'sent', attachments: deliveryAttachments!.map((a: any) => a.filename) }] }), {
       status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
@@ -161,7 +184,7 @@ Deno.serve(async (req) => {
         purpose: 'transactional',
         idempotency_key: `invoice-${idBase}-${rec.key}-${stamp}`,
         unsubscribe_token: u,
-        attachments: Array.isArray(attachments) ? attachments.map((a: any) => ({
+        attachments: Array.isArray(attachments) ? deliveryAttachments!.map((a: any) => ({
           filename: a.filename,
           content: a.content,
           content_type: a.contentType || a.content_type || 'application/octet-stream',

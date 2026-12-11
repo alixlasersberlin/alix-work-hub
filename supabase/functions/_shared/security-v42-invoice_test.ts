@@ -112,4 +112,55 @@ Deno.test('failed invoice dispatch records no successful evidence and does not r
     assertEquals(response.status, 422); await response.body?.cancel();
     assertEquals(sends, 1); assertEquals(records, 0);
   } finally { globalThis.fetch = original; }
+});Deno.test('invoice dispatch without a PDF stops before provider submission', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const auth = identity(url); if (auth) return auth;
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
+    sends++; throw new Error('No provider submission allowed');
+  };
+  try { const response = await invoke(request({ ...body, subject: 'Rechnung 2026-12-0001', attachments: [] })); assertEquals(response.status, 400); await response.body?.cancel(); assertEquals(sends, 0); }
+  finally { globalThis.fetch = original; }
+});
+Deno.test('invoice dispatch with invalid PDF bytes stops before provider submission', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const auth = identity(url); if (auth) return auth;
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
+    sends++; throw new Error('No provider submission allowed');
+  };
+  try { const response = await invoke(request({ ...body, subject: 'Rechnung 2026-12-0001', attachments: [{ ...body.attachments[0], content: btoa('not a pdf') }] })); assertEquals(response.status, 400); await response.body?.cancel(); assertEquals(sends, 0); }
+  finally { globalThis.fetch = original; }
+});
+Deno.test('invoice archive failure prevents provider submission', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const auth = identity(url); if (auth) return auth;
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
+    if (url.pathname.endsWith('/zoho_invoices')) return Response.json({ id, raw_data: { invoice_pdf_archive_version: 1 } });
+    if (url.pathname.includes('/storage/v1/object/')) return Response.json({ statusCode: '404', message: 'Object not found', error: 'not found' }, { status: 404 });
+    if (url.hostname === 'connector-gateway.lovable.dev') { sends++; return Response.json({ id: 'must-not-send' }); }
+    throw new Error(`Unexpected request ${url.pathname} ${init?.method}`);
+  };
+  try { const response = await invoke(request({ ...body, invoice_id: id })); assertEquals(response.status, 400); await response.body?.cancel(); assertEquals(sends, 0); }
+  finally { globalThis.fetch = original; }
+});
+Deno.test('inaccessible invoice never grants elevated PDF access', async () => {
+  const invoke = await load(); const original = fetch; let storage = 0;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const auth = identity(url); if (auth) return auth;
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
+    if (url.pathname.endsWith('/zoho_invoices')) return Response.json(null);
+    storage++; throw new Error('No elevated access allowed');
+  };
+  try { const response = await invoke(request({ ...body, invoice_id: id })); assertEquals(response.status, 403); await response.body?.cancel(); assertEquals(storage, 0); }
+  finally { globalThis.fetch = original; }
 });

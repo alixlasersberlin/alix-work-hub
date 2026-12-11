@@ -1,3 +1,4 @@
+import { CONFIRMED_INVOICE_COMPANY as ISSUER } from '../_shared/invoice-document-rules.ts';
 import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
 
 const TEMPLATE = 'https://alixwork.de/__l5e/assets-v1/954f3aef-7d07-4ff4-aec9-cbe9b48c0a58/az-rechnung-template.jpg';
@@ -38,7 +39,7 @@ export async function createDepositPdf(order: any, customer: any, deposit: any, 
   text(`Beleg-ID: AZ-${order.order_number}`, left, 72, 9);
   text(`Auftrag: ${order.order_number}`, left, 78, 9);
   text(`Rechnungsdatum: ${date(deposit.issue_date)}   Fällig am: ${date(deposit.due_date)}`, left, 84, 9);
-  text('Alix Lasers GmbH · Zeppelin Straße 3 · 12529 Berlin-Schönefeld · USt-IdNr. DE321691012', left, 96, 7);
+  text('Alix Lasers GmbH · Zeppelinstraße 3 · 12529 Schönefeld · USt-IdNr. DE321691012', left, 96, 7);
   let y = wrap(customer.company_name || customer.contact_name, 106, 11, true);
   if (customer.company_name && customer.contact_name && customer.company_name !== customer.contact_name) y = wrap(customer.contact_name, y);
   const address = customer.billing_address || order.billing_address || {};
@@ -59,7 +60,8 @@ export async function createDepositPdf(order: any, customer: any, deposit: any, 
   y += 6;
   for (const line of ['Kontoinhaber: Alix Lasers GmbH', 'Bank: Deutsche Bank', 'IBAN: DE07 1007 0100 0142 6600 00', 'SWIFT/BIC: DEUTDEBB101']) { text(line, left, y, 9); y += 5; }
   text('Mit freundlichen Grüßen · Alix Lasers Finance', left, y + 8, 10, true);
-  text('Alix Lasers GmbH · HRB 245388 · Amtsgericht Berlin-Charlottenburg', left, 283, 7);
+  text(`${ISSUER.name} · ${ISSUER.register} · ${ISSUER.court}`, left, 283, 7);
+  text(`Geschäftsführerin: ${ISSUER.director}`, left, 278, 7);
   text(`Anzahlungsrechnung ${number} · Seite 1 von 1`, left, 289, 7);
   return doc.save();
 }

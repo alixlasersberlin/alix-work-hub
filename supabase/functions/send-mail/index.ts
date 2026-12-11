@@ -5,6 +5,8 @@ import { appendSignature } from "../_shared/mail-signature.ts";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { bulkOrderMailSchema } from './order-bulk-validation.ts';
 import { providerSender, ORDER_SERVICE_ROLES } from './provider-sender.ts';
+import { pdfBytes } from '../_shared/invoice-document-rules.ts';
+import { preserveInvoicePdf, readInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
 import { isSenderAuthorized } from './sender-authorization.ts';
 
 // Map from-email -> allowed roles (Super Admin/Admin always allowed)
@@ -278,7 +280,7 @@ serve(async (req) => {
     const emailLocalPart = (senderProfile?.email || userData.user.email || "")
       .split("@")[0]
       .replace(/[._-]+/g, " ")
-      .replace(/\b\w/g, (c) => c.toUpperCase())
+      .replace(/\b\w/g, (c: string) => c.toUpperCase())
       .trim();
     const loginName = rawName || emailLocalPart || "Alix Lasers Team";
     const { data: isAdminForFlags } = await authClient.rpc("is_admin");
@@ -294,6 +296,24 @@ serve(async (req) => {
       return jsonResponse({ error: "Subject and body are required" }, 400);
     }
 
+
+    let deliveryAttachments = attachments;
+    if (invoice_id) {
+      if (body.invoice_table && !['zoho_invoices', 'zoho_recurring_invoices'].includes(body.invoice_table)) return jsonResponse({ error: 'Ungültige Rechnungsquelle' }, 400);
+      const table = body.invoice_table || 'zoho_invoices';
+      const { data: inv, error: invoiceError } = await authClient.from(table).select('id,raw_data,status').eq('id', invoice_id).maybeSingle();
+      if (invoiceError || !inv) return jsonResponse({ error: 'Rechnung nicht zugänglich' }, 403);
+      if (inv.status === 'draft' || inv.raw_data?.is_draft === true) return jsonResponse({ error: 'Entwurf ist noch nicht festgeschrieben. Keine E-Mail versendet.' }, 409);
+      try {
+        const pdf = Array.isArray(attachments) && attachments.find((a: any) => (a.contentType || a.content_type || '').toLowerCase() === 'application/pdf' && /\.pdf$/i.test(a.filename));
+        if (!pdf) throw new Error('Rechnungs-PDF fehlt. Keine E-Mail versendet.');
+        pdfBytes(pdf.content);
+        const content = inv.raw_data?.invoice_pdf_archive_version === 1
+          ? await preserveInvoicePdf(supabase, table, invoice_id, pdf.content)
+          : await readInvoicePdf(supabase, table, invoice_id);
+        if (content) deliveryAttachments = attachments.map((a: any) => a === pdf ? { ...a, content } : a);
+      } catch (e) { return jsonResponse({ error: e instanceof Error ? e.message : 'PDF-Ablage fehlgeschlagen. Keine E-Mail versendet.' }, 400); }
+    }
 
     const resendResponse = await fetch("https://connector-gateway.lovable.dev/resend/emails", {
       method: "POST",
@@ -324,8 +344,8 @@ serve(async (req) => {
         subject: finalSubject,
         html: finalHtml || undefined,
         text: finalText || undefined,
-        attachments: Array.isArray(attachments) && attachments.length
-          ? attachments.map((a: any) => ({
+        attachments: Array.isArray(deliveryAttachments) && deliveryAttachments.length
+          ? deliveryAttachments.map((a: any) => ({
               filename: a.filename,
               content: a.content,
               content_type: a.contentType || a.content_type || undefined,

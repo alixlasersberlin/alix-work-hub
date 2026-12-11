@@ -18,3 +18,5 @@
 - overdue-rules.ts (src re-exports via src/lib/finance/overdue) holds grouping per customer+currency, level choice, fee/interest and draft staleness; totals are kept per currency and never summed across EUR/CHF. finance-reminder-send rechecks the live amount and refuses drafts that no longer match, so nobody duns on outdated figures.
 - clean-name.ts (cleanName) strips invisible control/format characters from every imported customer/invoice name column (raw_data stays untouched); a leading U+202A made identical names unmatchable.
 - Token-based media-package consents use customerConsentStamp with accepted_by=null: a package token does not identify an auth.users UUID; acceptance timestamps remain server-owned.
+
+- invoice-document-rules separates confirmed issuer identity and Berlin calendar dates from unconfirmed tax/bank values; invoice-pdf-archive uses a deterministic table/row path, caller-authorized reads and insert-only service storage so mail sends the preserved PDF, never a replacement.

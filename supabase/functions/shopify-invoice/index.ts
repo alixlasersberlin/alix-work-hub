@@ -1,4 +1,6 @@
 import '../_shared/global-bcc.ts';
+import { preserveInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
+import { pdfBase64 } from '../_shared/invoice-document-rules.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { createAuditServiceClient } from '../_shared/audit-auth.ts';
@@ -51,6 +53,7 @@ Deno.serve(async req => {
       const upload = await db.storage.from('order-invoices').upload(path, pdf, { contentType: 'application/pdf', upsert: false });
       if (upload.error) throw new Error('PDF konnte nicht gespeichert werden.');
     }
+    await preserveInvoicePdf(db, 'zoho_invoices', prepared.invoice_id, pdfBase64(pdf));
     const document = await db.from('order_documents').select('id').eq('order_id', orderId).eq('file_path', path).maybeSingle();
     if (document.error) throw new Error('Dokumentprüfung fehlgeschlagen.');
     if (!document.data) {

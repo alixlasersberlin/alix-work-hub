@@ -1,3 +1,4 @@
+import { pdfBytes, pdfBase64 } from '../_shared/invoice-document-rules.ts';
 import "../_shared/global-bcc.ts";
 import * as React from 'npm:react@18.3.1'
 import { renderAsync } from 'npm:@react-email/components@0.0.22'
@@ -216,6 +217,20 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: 'Abgabe-Kennzeichen konnte nicht geprüft werden; nichts versendet' }), { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
     }
+  }
+
+  // Fee invoice mail must carry the same token-protected, archived PDF as the link.
+  if (templateName === 'ruecklastschrift-gebuehrenrechnung') {
+    try {
+      const target = new URL(String(templateData.pdfUrl || ''));
+      const expected = new URL(Deno.env.get('SUPABASE_URL')!);
+      if (target.origin !== expected.origin || target.pathname !== '/functions/v1/return-debit-fee-invoice-pdf' || !target.searchParams.get('id') || !target.searchParams.get('token')) throw new Error('Ungültiger Gebührenrechnungs-Link');
+      const response = await fetch(target, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw new Error('Gebührenrechnungs-PDF konnte nicht geladen werden');
+      const content = pdfBase64(new Uint8Array(await response.arrayBuffer()));
+      pdfBytes(content);
+      attachments = [{ filename: `${String(templateData.invoiceNumber || 'Gebuehrenrechnung').replace(/[^\w.-]/g, '_')}.pdf`, content, contentType: 'application/pdf' }];
+    } catch (e) { return new Response(JSON.stringify({ error: e instanceof Error ? e.message : 'Rechnungs-PDF fehlt. Keine E-Mail versendet.' }), { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }); }
   }
 
   // Render template

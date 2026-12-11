@@ -1,3 +1,4 @@
+import { invoiceToday, addInvoiceDays } from '@/lib/finance/invoice-document-rules';
 import { invoiceCustomerLink } from '@/lib/finance/invoice-customer-link';
 import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
@@ -196,7 +197,7 @@ export async function createReturnDebitFeeInvoice(
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 7);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const iso = invoiceToday;
 
   const pdfToken = crypto.randomUUID().replace(/-/g, '');
 
@@ -214,7 +215,7 @@ export async function createReturnDebitFeeInvoice(
       customer_id: invoiceCustomerLink([cust.externalId], cust.internalId),
       customer_name: cust.name,
       invoice_date: iso(today),
-      due_date: iso(due),
+      due_date: addInvoiceDays(iso(today), 7),
       currency,
       total: RD_FEE_TOTAL,
       balance: RD_FEE_TOTAL,
@@ -224,6 +225,7 @@ export async function createReturnDebitFeeInvoice(
       tenant_id: rd.tenant_id ?? null,
       raw_data: {
         source: 'ruecklastschrift_gebuehrenrechnung',
+        invoice_pdf_archive_version: 1,
         return_debit_id: rd.id,
         email: cust.email,
         pdf_token: pdfToken,

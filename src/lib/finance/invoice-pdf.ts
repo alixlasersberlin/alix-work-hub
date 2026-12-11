@@ -1,5 +1,6 @@
 // Rechnungs-PDF für intern erzeugte Rechnungen (nicht aus Zoho), auf der Alix-Briefvorlage.
 import { createAlixLetter, letterClosing, money, dateDe, COMPANY } from './alix-letter-pdf';
+import { CONFIRMED_INVOICE_COMPANY } from './invoice-document-rules';
 import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, type LineDiscountMode } from '../sales/line-discount';
 
 export type InvoicePdfItem = {
@@ -35,6 +36,8 @@ export async function generateInvoicePdf(data: InvoicePdfData) {
   const taxRate = Number(data.taxRate ?? 19);
 
   const ctx = await createAlixLetter({
+    company: { ...COMPANY, ...CONFIRMED_INVOICE_COMPANY },
+    documentDate: data.invoiceDate,
     customerName: data.customerName,
     customerAddress: data.customerAddress,
     customerNumber: data.customerNumber,

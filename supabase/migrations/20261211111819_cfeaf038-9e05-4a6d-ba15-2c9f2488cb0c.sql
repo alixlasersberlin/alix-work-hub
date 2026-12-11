@@ -1,0 +1,3 @@
+CREATE POLICY invoice_original_insert_server_only ON storage.objects AS RESTRICTIVE FOR INSERT TO anon, authenticated WITH CHECK (bucket_id <> 'order-invoices' OR name NOT LIKE 'invoice-archive/%');
+CREATE POLICY invoice_original_update_server_only ON storage.objects AS RESTRICTIVE FOR UPDATE TO anon, authenticated USING (bucket_id <> 'order-invoices' OR name NOT LIKE 'invoice-archive/%') WITH CHECK (bucket_id <> 'order-invoices' OR name NOT LIKE 'invoice-archive/%');
+CREATE POLICY invoice_original_delete_server_only ON storage.objects AS RESTRICTIVE FOR DELETE TO anon, authenticated USING (bucket_id <> 'order-invoices' OR name NOT LIKE 'invoice-archive/%');

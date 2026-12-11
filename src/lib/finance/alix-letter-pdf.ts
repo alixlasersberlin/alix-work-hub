@@ -62,6 +62,8 @@ export type LetterHeadData = {
   shippingAddress?: string | null;
   customerNumber?: string | null;
   title: string;
+  company?: typeof COMPANY & { director?: string; court?: string; register?: string };
+  documentDate?: string | null;
   /** Zusatzzeile oben rechts, z. B. „Mahnstufe 2“ */
   reference?: string | null;
   /** Einleitungstext nach der Anrede */
@@ -85,6 +87,7 @@ export type LetterContext = {
 
 /** Legt ein Briefdokument an und zeichnet Hintergrund, Kopf-, Fußzeile und Anschrift. */
 export async function createAlixLetter(head: LetterHeadData): Promise<LetterContext> {
+  const company = head.company || COMPANY;
   const doc = createPDF({ unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -108,18 +111,22 @@ export async function createAlixLetter(head: LetterHeadData): Promise<LetterCont
     doc.setFont('Inter', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(60);
-    doc.text(COMPANY.name, m, footerTop + 5);
+    doc.text(company.name, m, footerTop + 5);
     doc.setFont('Inter', 'normal');
     doc.setTextColor(120);
-    doc.text(`${COMPANY.street} · ${COMPANY.city} · ${COMPANY.country}`, m, footerTop + 9);
-    doc.text(`Telefon ${COMPANY.phone} · Fax ${COMPANY.fax} · ${COMPANY.mail}`, m, footerTop + 13);
+    doc.text(`${company.street} · ${company.city} · ${company.country}`, m, footerTop + 9);
+    doc.text(`Telefon ${company.phone} · Fax ${company.fax} · ${company.mail}`, m, footerTop + 13);
     doc.setFont('Inter', 'bold');
     doc.setTextColor(60);
     doc.text('Bankverbindung', right, footerTop + 5, { align: 'right' });
     doc.setFont('Inter', 'normal');
     doc.setTextColor(120);
-    doc.text(`${COMPANY.bank} · IBAN ${COMPANY.iban}`, right, footerTop + 9, { align: 'right' });
-    doc.text(`BIC ${COMPANY.bic}`, right, footerTop + 13, { align: 'right' });
+    doc.text(`${company.bank} · IBAN ${company.iban}`, right, footerTop + 9, { align: 'right' });
+    doc.text(`BIC ${company.bic}`, right, footerTop + 13, { align: 'right' });
+    if (head.company?.director) {
+      doc.setFontSize(7);
+      doc.text(`Geschäftsführerin: ${head.company.director} · ${head.company.court} · ${head.company.register}`, m, footerTop + 20);
+    }
     doc.setTextColor(20);
   };
 
@@ -130,21 +137,21 @@ export async function createAlixLetter(head: LetterHeadData): Promise<LetterCont
   doc.setFont('Inter', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(30);
-  doc.text(COMPANY.name, right, y, { align: 'right' });
+  doc.text(company.name, right, y, { align: 'right' });
   doc.setFont('Inter', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(120);
-  doc.text(COMPANY.street, right, y + 4.5, { align: 'right' });
-  doc.text(COMPANY.city, right, y + 9, { align: 'right' });
-  doc.text(`Tel. ${COMPANY.phone}`, right, y + 13.5, { align: 'right' });
-  doc.text(COMPANY.mail, right, y + 18, { align: 'right' });
+  doc.text(company.street, right, y + 4.5, { align: 'right' });
+  doc.text(company.city, right, y + 9, { align: 'right' });
+  doc.text(`Tel. ${company.phone}`, right, y + 13.5, { align: 'right' });
+  doc.text(company.mail, right, y + 18, { align: 'right' });
 
   // Anschriftenfeld
   const hasShipping = !!(head.shippingAddress && String(head.shippingAddress).trim());
   doc.setFont('Inter', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(150);
-  doc.text(`${COMPANY.name} · ${COMPANY.street} · ${COMPANY.city}`, m, 42);
+  doc.text(`${company.name} · ${company.street} · ${company.city}`, m, 42);
   if (hasShipping) {
     doc.setFontSize(7);
     doc.setTextColor(150);
@@ -186,7 +193,7 @@ export async function createAlixLetter(head: LetterHeadData): Promise<LetterCont
   doc.setFont('Inter', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(110);
-  doc.text(`Erstellt am ${new Date().toLocaleDateString('de-DE')}`, right, y, { align: 'right' });
+  doc.text(`Erstellt am ${head.documentDate ? dateDe(head.documentDate) : new Date().toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })}`, right, y, { align: 'right' });
   if (head.customerNumber) doc.text(`Kundennr.: ${head.customerNumber}`, right, y - 5, { align: 'right' });
   if (head.reference) doc.text(String(head.reference), right, y - 10, { align: 'right' });
   y += 10;

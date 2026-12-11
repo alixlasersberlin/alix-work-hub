@@ -1,3 +1,5 @@
+import { readInvoicePdf, preserveInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
+import { pdfBytes, pdfBase64, CONFIRMED_INVOICE_COMPANY as ISSUER } from '../_shared/invoice-document-rules.ts';
 // Rendert die Gebührenrechnung einer Rücklastschrift als PDF.
 // Öffentlicher Zugriff via ?id=<return_debit_id>&token=<pdf_token aus raw_data>
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -33,7 +35,7 @@ Deno.serve(async (req) => {
 
     const { data: inv } = await supabase
       .from('zoho_invoices')
-      .select('invoice_number, invoice_date, due_date, currency, total, customer_name, reference_number, raw_data')
+      .select('id, invoice_number, invoice_date, due_date, currency, total, customer_name, reference_number, raw_data')
       .eq('source_system', 'internal')
       .eq('zoho_invoice_id', `rd-fee-${id}`)
       .maybeSingle()
@@ -50,6 +52,9 @@ Deno.serve(async (req) => {
         status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
+
+    const archived = await readInvoicePdf(supabase, 'zoho_invoices', inv.id);
+    if (archived) return new Response(new Uint8Array(pdfBytes(archived)).buffer, { headers: { ...corsHeaders, 'Content-Type': 'application/pdf', 'Cache-Control': 'private, max-age=60' } });
 
     const { data: rd } = await supabase
       .from('bank_return_debits')
@@ -76,7 +81,7 @@ Deno.serve(async (req) => {
     const text = (s: string, x: number, size = 10, font = helv, color = black) =>
       page.drawText(s, { x, y, size, font, color })
 
-    text('Alix Lasers GmbH', LEFT, 14, helvB, gold)
+    text(ISSUER.name, LEFT, 14, helvB, gold)
     y -= 16
     text('Buchhaltung · alix-finance.de', LEFT, 9, helv, grey)
     y -= 40
@@ -123,12 +128,14 @@ Deno.serve(async (req) => {
       'enthalten keine Umsatzsteuer.',
     ]) { text(ln, LEFT, 10, helv, black); y -= 14 }
 
-    page.drawText(`${(inv as any).invoice_number} · erstellt am ${new Date().toLocaleDateString('de-DE')}`, {
+    if (raw.invoice_pdf_archive_version === 1) page.drawText(`${ISSUER.street} · ${ISSUER.city} · Geschäftsführerin: ${ISSUER.director}`, { x: LEFT, y: 45, size: 7, font: helv, color: grey });
+    page.drawText(`${(inv as any).invoice_number} · erstellt am ${de(inv.invoice_date)}`, {
       x: LEFT, y: 30, size: 7, font: helv, color: grey,
     })
 
-    const out = await doc.save()
-    return new Response(out, {
+    const generated = await doc.save();
+    const out = raw.invoice_pdf_archive_version === 1 ? pdfBytes(await preserveInvoicePdf(supabase, 'zoho_invoices', inv.id, pdfBase64(generated))) : generated;
+    return new Response(new Uint8Array(out).buffer, {
       headers: {
         ...corsHeaders,
         'Content-Type': 'application/pdf',

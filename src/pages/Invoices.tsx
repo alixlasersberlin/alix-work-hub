@@ -60,6 +60,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { stampExistingPdfBlob } from '@/lib/facsimile/jsPdfHelpers';
 import { createPDF } from '@/lib/pdf-utils';
+import { invoiceArchive, invoicePdfBlob } from '@/lib/finance/invoice-archive';
+import { generateInvoicePdfBase64 } from '@/lib/finance/invoice-pdf';
+import { invoiceToday } from '@/lib/finance/invoice-document-rules';
 import { invoicePdfRequest } from '@/lib/finance/invoice-pdf-request';
 import { calcLineDiscount, lineDiscountLabel } from '@/lib/sales/line-discount';
 import { FunctionsHttpError } from '@supabase/supabase-js';
@@ -546,7 +549,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
   const [emailPreparing, setEmailPreparing] = useState(false);
   const [bookRow, setBookRow] = useState<Row | null>(null);
   const [bookMethod, setBookMethod] = useState<'Überweisung' | 'Bar' | 'Lastschrift' | 'SEPA'>('Überweisung');
-  const [bookDate, setBookDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [bookDate, setBookDate] = useState<string>(() => invoiceToday());
   const [bookSaving, setBookSaving] = useState(false);
   const [bookAmount, setBookAmount] = useState<string>('0');
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -1065,7 +1068,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
   // "Anwalt"/"Inkasso Intern"/"Überfällig" sind kombinierbare Filter
   const scopedRows = useMemo<Row[]>(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = invoiceToday();
     const isPaid = (r: Row) => {
       const ps = String(r.payment_status || r.status || '').toLowerCase();
       return ps.includes('bezahlt') && !ps.includes('teilweise') && !ps.includes('unbezahlt') && !ps.includes('nicht');
@@ -1098,7 +1101,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     res = dSearch.trim() ? res.filter((r) => matchesQuery(r, dSearch)) : res;
 
     const map = new Map<string, Account>();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = invoiceToday();
     for (const r of res) {
       const key = r.customer_id || `name:${(r.customer_name ?? 'Unbekannt').toLowerCase()}`;
       let acc = map.get(key);
@@ -1248,7 +1251,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       (r as any).reference_number ?? '',
     ] as (string | number)[]);
   };
-  const exportFileBase = () => `rechnungen-${new Date().toISOString().slice(0, 10)}`;
+  const exportFileBase = () => `rechnungen-${invoiceToday()}`;
   const doExportCsv = () => {
     const rows = exportRows();
     if (rows.length === 0) { toast({ title: 'Keine Daten zum Export' }); return; }
@@ -1501,6 +1504,21 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       customer = c;
     }
     const raw: any = full.raw_data ?? {};
+    if (raw.invoice_pdf_archive_version === 1) {
+      const base64 = await generateInvoicePdfBase64({
+        invoiceNumber: full.legal_invoice_number || full.invoice_number || '',
+        belegId: full.legal_invoice_number ? full.invoice_number : null,
+        invoiceDate: full.invoice_date, dueDate: full.due_date,
+        customerName: full.customer_name || '',
+        customerAddress: typeof full.billing_address === 'string' ? full.billing_address : '',
+        reference: full.reference_number, currency: full.currency, taxRate: raw.tax_rate,
+        items: raw.line_items || [], notes: raw.notes,
+      });
+      if (full.status === 'draft' || raw.is_draft === true) return invoicePdfBlob(base64);
+      const content = await invoiceArchive(full.id, 'zoho_invoices', base64);
+      if (!content) throw new Error('Original-PDF konnte nicht gespeichert werden.');
+      return invoicePdfBlob(content);
+    }
     const cur = full.currency || 'EUR';
     const money = (n: number) =>
       new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(Number(n) || 0);
@@ -1756,6 +1774,12 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     }
     setPdfLoadingId(r.id);
     try {
+      if (r.source !== 'unpaid') {
+        const archived = await invoiceArchive(r.id, r.source === 'recurring' ? 'zoho_recurring_invoices' : 'zoho_invoices');
+        if (archived) return invoicePdfBlob(archived);
+        const raw = await loadRawData(r);
+        if (raw.created_from === 'monatslauf') throw new Error('Monatslauf-Original noch nicht gespeichert. Es wird kein Ersatz-PDF erzeugt.');
+      }
       if (isInternalInvoice(r)) {
         return await generateInternalInvoicePdf(r);
       }
@@ -1964,7 +1988,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       await (supabase as any).from('finance_transactions').insert({
         amount: -Math.abs(open),
         currency: r.currency ?? 'EUR',
-        booking_date: new Date().toISOString().slice(0, 10),
+        booking_date: invoiceToday(),
         reference: r.invoice_number ?? r.id,
         transaction_type: 'Storno',
         notes: `Storno Rechnung ${r.invoice_number ?? ''} – ${r.customer_name ?? ''}`.trim(),
@@ -2185,6 +2209,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
           }</div>`,
           bcc: bccList.length ? bccList : null,
           invoice_id: emailRow.id,
+          invoice_table: emailRow.source === 'recurring' ? 'zoho_recurring_invoices' : 'zoho_invoices',
           customer_id: isUuid(emailRow.customer_id) ? emailRow.customer_id : null,
           attachments: [{
             filename: `${emailRow.invoice_number ?? 'rechnung'}.pdf`,
@@ -2306,7 +2331,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
   const openBook = (r: Row) => {
     setBookRow(r);
     setBookMethod('Überweisung');
-    setBookDate(new Date().toISOString().slice(0, 10));
+    setBookDate(invoiceToday());
     const open = Number(r.balance ?? r.total ?? 0);
     setBookAmount(open > 0 ? open.toFixed(2) : '0.00');
   };

@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Plus, Trash2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
+import { invoiceToday, addInvoiceDays } from '@/lib/finance/invoice-document-rules';
 import { nextNumber } from '@/lib/number-ranges';
 
 type LineItem = { name: string; description: string; quantity: number; rate: number };
@@ -22,12 +23,8 @@ type Props = {
   onCreated?: () => void;
 };
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
-const addDays = (iso: string, days: number) => {
-  const d = new Date(iso);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-};
+const todayISO = invoiceToday;
+const addDays = addInvoiceDays;
 const fmt = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 async function genNumber(kind: 'deposit' | 'invoice') {
@@ -90,6 +87,7 @@ export function SofortRechnungDialog({
         tenant_id: tenantId ?? null,
         raw_data: {
           created_from: 'sofort_rechnung',
+          invoice_pdf_archive_version: 1,
           finalized: true,
           is_draft: false,
           created_at: new Date().toISOString(),

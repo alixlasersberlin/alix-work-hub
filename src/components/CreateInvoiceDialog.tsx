@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 import { FileText, Loader2, ExternalLink, X, Plus, Trash2 } from 'lucide-react';
 import { nextNumber } from '@/lib/number-ranges';
+import { invoiceToday, addInvoiceDays, pdfBytes } from '@/lib/finance/invoice-document-rules';
+import { invoiceArchive } from '@/lib/finance/invoice-archive';
 import { generateInvoicePdfBase64 } from '@/lib/finance/invoice-pdf';
 import LineDiscountInput from '@/components/sales/LineDiscountInput';
 import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, orderItemDiscount, type LineDiscountMode } from '@/lib/sales/line-discount';
@@ -32,14 +34,8 @@ type LineItem = {
   discount_value?: number;
 };
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
-function addDays(iso: string, days: number) {
-  const d = new Date(iso);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+const todayISO = invoiceToday;
+const addDays = addInvoiceDays;
 async function generateInvoiceNumber(source: string | null | undefined, caseNumber?: string | null) {
   const yr = new Date().getFullYear();
   const suffix = source === 'zoho_eu_2' ? '-AT' : '';
@@ -253,7 +249,7 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
     return null;
   };
 
-  const sendInvoiceEmail = async (to: string, legalNumber?: string | null) => {
+  const sendInvoiceEmail = async (invoiceId: string, to: string | null, legalNumber?: string | null) => {
     const displayNumber = legalNumber || invoiceNumber;
 
 
@@ -306,19 +302,28 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
         items: lineItems,
         notes,
       });
-      if (base64) {
+      pdfBytes(base64);
+      const archived = await invoiceArchive(invoiceId, 'zoho_invoices', base64);
+      if (!archived) throw new Error('Original-PDF wurde nicht gespeichert');
+      {
         attachments = [{
           filename: `${displayNumber}.pdf`,
-          content: base64,
+          content: archived,
           contentType: 'application/pdf',
         }];
       }
     } catch (e) {
-      console.error('Rechnungs-PDF konnte nicht erzeugt werden', e);
+      console.error('Rechnungs-PDF konnte nicht erzeugt oder archiviert werden', e);
+      toast.error('Rechnung erstellt, aber nicht versendet: PDF konnte nicht erzeugt oder gespeichert werden.');
+      return;
     }
 
+    if (!to) {
+      toast.error('Original-PDF gespeichert, aber keine gültige Kunden-E-Mail hinterlegt – Rechnung nicht versendet.');
+      return;
+    }
     try {
-      const { error: mailErr } = await supabase.functions.invoke('send-invoice-mail', {
+      const { data: result, error: mailErr } = await supabase.functions.invoke('send-invoice-mail', {
         body: {
           to_email: to,
           to_name: customerName || undefined,
@@ -327,15 +332,12 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
           body_html: html,
           bcc: ['k.trinh@alix-operation.de'],
           invoice_number: displayNumber,
+          invoice_id: invoiceId,
           attachments,
         },
       });
-      if (mailErr) throw mailErr;
-      toast.success(
-        attachments.length
-          ? `Rechnung inkl. PDF an ${to} versendet (BCC k.trinh@alix-operation.de)`
-          : `Rechnung per E-Mail an ${to} versendet – PDF konnte nicht erzeugt werden`
-      );
+      if (mailErr || result?.error || result?.success !== true) throw mailErr || new Error(result?.error || 'Versand wurde nicht bestätigt; nicht automatisch erneut senden.');
+      toast.success(`Rechnung inkl. PDF an ${to} versendet (BCC k.trinh@alix-operation.de)`);
 
     } catch (e: any) {
       toast.error('E-Mail-Versand fehlgeschlagen: ' + (e?.message ?? 'unbekannter Fehler'));
@@ -392,6 +394,7 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
       payment_status: paymentStatus,
       raw_data: {
         created_from: 'order',
+        invoice_pdf_archive_version: 1,
         order_id: order?.id,
         order_number: order?.order_number,
         is_draft: status === 'draft',
@@ -453,11 +456,7 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
       // Automatischer Versand für jede festgeschriebene Rechnung
       void (async () => {
         const to = await resolveRecipient();
-        if (!to) {
-          toast.error('Keine gültige Kunden-E-Mail hinterlegt – Rechnung wurde nicht versendet.');
-          return;
-        }
-        await sendInvoiceEmail(to, legalNumber);
+        await sendInvoiceEmail(data.id, to, legalNumber);
       })();
     }
 

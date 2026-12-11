@@ -1,3 +1,4 @@
+import { CONFIRMED_INVOICE_COMPANY as ISSUER } from '../_shared/invoice-document-rules.ts';
 import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from 'npm:pdf-lib@1.17.1';
 import { dateDe, euro } from '../_shared/monatslauf-rules.ts';
 
@@ -163,8 +164,9 @@ export async function createBelegPdf(d: BelegData): Promise<Uint8Array> {
 
   // Fußzeile
   hline(L, R, 1326, '#CCCCCC');
-  text('Alix Lasers GmbH, Zeppelinstraße 3, 12529 Schönefeld, Telefon 030-57712745 . Registergericht: Amtsgericht Berlin', L, 1344, 9.7, serif, hex('#333333'));
-  text('Charlottenburg - HRB 245388 - DE 321691012 - Berliner Sparkasse -DE70 1005 0000 0191 1695 95- BELADEBEXXX', L, 1363, 9.7, serif, hex('#333333'));
+  text(`${ISSUER.name}, ${ISSUER.street}, ${ISSUER.city}, Telefon 030-57712745 . ${ISSUER.court}`, L, 1344, 9.7, serif, hex('#333333'));
+  text('HRB 245388 - DE 321691012 - Berliner Sparkasse -DE70 1005 0000 0191 1695 95- BELADEBEXXX', L, 1363, 9.7, serif, hex('#333333'));
 
+  text(`Geschäftsführerin: ${ISSUER.director}`, L, 1382, 9.7, serif, hex('#333333'));
   return doc.save();
 }
