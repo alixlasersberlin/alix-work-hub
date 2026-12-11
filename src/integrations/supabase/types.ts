@@ -61027,6 +61027,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      tenant_source_locked: { Args: { _source: string }; Returns: boolean }
       ticket_auto_close_stale: {
         Args: Record<PropertyKey, never>
         Returns: Json

@@ -14,6 +14,8 @@ import { invoiceToday, addInvoiceDays, pdfBytes } from '@/lib/finance/invoice-do
 import { invoiceArchive } from '@/lib/finance/invoice-archive';
 import { generateInvoicePdfBase64 } from '@/lib/finance/invoice-pdf';
 import LineDiscountInput from '@/components/sales/LineDiscountInput';
+import { TenantConfirm } from '@/components/TenantConfirm';
+import { tenantCreationBlock, tenantLabel } from '@/lib/tenant-lock';
 import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, orderItemDiscount, type LineDiscountMode } from '@/lib/sales/line-discount';
 
 type Props = {
@@ -111,6 +113,8 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
   const [paymentStatus, setPaymentStatus] = useState('Offen');
   const [notes, setNotes] = useState('');
   const [taxRate, setTaxRate] = useState(19);
+  const [tenantConfirmed, setTenantConfirmed] = useState(false);
+  const tenantSources = [order?.source_system, customer?.source_system];
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   
   const [recipientEmail, setRecipientEmail] = useState('');
@@ -156,7 +160,8 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
     setStatus('sent');
     setPaymentStatus('Offen');
     setNotes('');
-    setTaxRate(order?.source_system === 'zoho_eu_2' ? 20 : 19);
+    setTaxRate(19);
+    setTenantConfirmed(false);
     setRecipientEmail(
       cust?.email ||
       order?.customer_email ||
@@ -367,6 +372,8 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
         return;
       }
     }
+    const tenantBlock = tenantCreationBlock(tenantConfirmed, ...tenantSources);
+    if (tenantBlock) { toast.error(tenantBlock); return; }
     if (!invoiceNumber.trim()) { toast.error('Rechnungsnummer fehlt'); return; }
     if (total <= 0) { toast.error('Rechnungsbetrag muss > 0 sein'); return; }
 
@@ -395,6 +402,7 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
       raw_data: {
         created_from: 'order',
         invoice_pdf_archive_version: 1,
+        tenant_confirmation: { tenant: tenantLabel(...tenantSources), source_system: order?.source_system || 'zoho_eu_1', confirmed_at: new Date().toISOString() },
         order_id: order?.id,
         order_number: order?.order_number,
         is_draft: status === 'draft',
@@ -631,11 +639,12 @@ export default function CreateInvoiceDialog({ order, customer, items, disabled, 
                 <div className="flex justify-between"><span className="text-muted-foreground">USt. ({taxRate}%)</span><span>{fmt(taxAmount)} {currency}</span></div>
                 <div className="flex justify-between border-t border-border pt-1 mt-1 font-bold text-base"><span>Gesamt</span><span>{fmt(total)} {currency}</span></div>
               </div>
+              <TenantConfirm sources={tenantSources} checked={tenantConfirmed} onCheckedChange={setTenantConfirmed} what="diese Rechnung" id="invoice-tenant-confirm" />
             </div>
 
             <div className="flex shrink-0 justify-end gap-2 px-6 py-4 border-t border-border">
               <Button type="button" variant="outline" onClick={closeDialog} disabled={saving}>Abbrechen</Button>
-              <Button type="button" onClick={handleCreate} disabled={saving} className="gold-gradient text-primary-foreground">
+              <Button type="button" onClick={handleCreate} disabled={saving || !!tenantCreationBlock(tenantConfirmed, ...tenantSources)} className="gold-gradient text-primary-foreground">
                 {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 {status === 'draft' ? 'Als Entwurf speichern' : 'Rechnung festschreiben'}
               </Button>

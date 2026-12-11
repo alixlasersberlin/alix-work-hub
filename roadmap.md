@@ -290,3 +290,12 @@
 - [x] Links einzelne oder alle gefilterten Zeilen markieren; Auswahl drucken und als CSV/PDF herunterladen.
 - [x] Drei Auswahl-/CSV-Regeltests sowie isolierte Browserprüfung für Einzelauswahl, Gesamtauswahl, CSV/PDF-Dateien, Druckaufruf und mobile Breite bestanden; PDF visuell ohne abgeschnittene Texte oder Überlappungen geprüft.
 - [ ] Meine Leads mit echten Daten angemeldet prüfen — externe Supabase stellt hier keine Mitarbeiter-Sitzung bereit.
+
+## Mandant Alix Austria sperren (11.12.2026)
+- [x] Austria für neue Aufträge, Angebote, Rechnungen, wiederkehrende Rechnungen, Verträge und Gutschriften serverseitig gesperrt; sieben zurückgenommene Sperrtests, Bestand lesbar und abgleichbar. Keine Daten umgestellt, keine deutschen Firmendaten auf Austria übertragen.
+- [x] Mandant wird im Rechnungsfenster, in der Sofort-Rechnung, im Angebotseditor und in der Anzahlungsrechnung sichtbar angezeigt und muss bestätigt werden; Vorbelegung 20 % entfernt. Isolierte Browserprüfung des Rechnungsfensters bestanden.
+- [x] Auswertung Austria-Kunden und offene Aufträge als Excel erstellt (130 Kunden, 25 offene Aufträge, 163 offene Angebote).
+- [ ] Übernahme der offenen Austria-Aufträge durch die Alix Lasers GmbH — wartet auf Auftrag des Nutzers; nichts automatisch umgestellt.
+- [ ] Umgang mit den vier in AlixWork unter Austria erstellten Rechnungen (drei Anzahlungsrechnungen, RE-2026-04754-AT) — wartet auf Entscheidung des Nutzers.
+- [ ] USt-IdNr., Steuernummer, Bankverbindung und Geschäftsführungsangabe in Altvorlagen — ungeprüfte Werte stehen weiterhin in bestehenden Vorlagen; Bereinigung wartet auf bestätigte Angaben.
+- [ ] Mandantenbestätigung und Sperre angemeldet in der App abnehmen — externe Anmeldung steht hier nicht zur Verfügung.

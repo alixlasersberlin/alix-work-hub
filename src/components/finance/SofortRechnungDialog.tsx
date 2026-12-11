@@ -10,6 +10,9 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { invoiceToday, addInvoiceDays } from '@/lib/finance/invoice-document-rules';
 import { nextNumber } from '@/lib/number-ranges';
+import { TenantConfirm } from '@/components/TenantConfirm';
+import { tenantCreationBlock, tenantLabel } from '@/lib/tenant-lock';
+import { useTenant } from '@/contexts/TenantContext';
 
 type LineItem = { name: string; description: string; quantity: number; rate: number };
 
@@ -51,6 +54,10 @@ export function SofortRechnungDialog({
     { name: 'Leistung', description: '', quantity: 1, rate: 0 },
   ]);
   const [saving, setSaving] = useState(false);
+  const [tenantConfirmed, setTenantConfirmed] = useState(false);
+  const { tenants } = useTenant();
+  // Die Sofort-Rechnung wird unter Alix Deutschland gebucht; ein gewählter gesperrter Mandant verhindert sie.
+  const tenantSources = ['zoho_eu_1', tenants.find((t) => t.id === tenantId)?.zoho_source_system];
 
   const subtotal = useMemo(
     () => items.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0), 0),
@@ -63,6 +70,8 @@ export function SofortRechnungDialog({
     setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
 
   const create = async () => {
+    const tenantBlock = tenantCreationBlock(tenantConfirmed, ...tenantSources);
+    if (tenantBlock) { toast.error(tenantBlock); return; }
     if (total <= 0) { toast.error('Betrag muss größer als 0 sein'); return; }
     setSaving(true);
     try {
@@ -88,6 +97,7 @@ export function SofortRechnungDialog({
         raw_data: {
           created_from: 'sofort_rechnung',
           invoice_pdf_archive_version: 1,
+          tenant_confirmation: { tenant: tenantLabel(...tenantSources), source_system: 'zoho_eu_1', confirmed_at: new Date().toISOString() },
           finalized: true,
           is_draft: false,
           created_at: new Date().toISOString(),
@@ -213,9 +223,11 @@ export function SofortRechnungDialog({
           <span className="font-semibold">Gesamt: {fmt(total)} {currency}</span>
         </div>
 
+        <TenantConfirm sources={tenantSources} checked={tenantConfirmed} onCheckedChange={setTenantConfirmed} what="diese Rechnung" id="sofort-tenant-confirm" />
+
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Abbrechen</Button>
-          <Button onClick={create} disabled={saving}>
+          <Button onClick={create} disabled={saving || !!tenantCreationBlock(tenantConfirmed, ...tenantSources)}>
             {saving ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Zap className="w-4 h-4 mr-1" />}
             {mode === 'deposit' ? 'Anzahlung festschreiben' : 'Rechnung festschreiben'}
           </Button>

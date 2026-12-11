@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isTenantLocked, TENANT_LOCK_MESSAGE } from '@/lib/tenant-lock';
 import { supabase } from '@/integrations/supabase/client';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -148,6 +149,7 @@ export function RecurringProfileCreateDialog({ open, onOpenChange, region, onCre
   const canSave = useMemo(() => !!form.recurrence_name.trim() && form.total > 0, [form]);
 
   async function save() {
+    if (isTenantLocked(form.source_system)) { toast({ title: 'Mandant gesperrt', description: TENANT_LOCK_MESSAGE, variant: 'destructive' }); return; }
     setSaving(true);
     const payload: Record<string, any> = {
       source_system: form.source_system || 'zoho_eu_1',

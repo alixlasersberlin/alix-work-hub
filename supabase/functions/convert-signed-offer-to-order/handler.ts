@@ -1,4 +1,5 @@
 import { createOrderOnce, OrderIdentityConflict } from './order-identity.ts';
+import { isTenantLocked, TENANT_LOCK_MESSAGE } from '../_shared/tenant-lock.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
@@ -90,6 +91,13 @@ export async function handleConversion(req: Request): Promise<Response> {
     if (!source_system || (access && !await callerSourceAllowed(supabase, access.tenants, source_system))) {
       return new Response(JSON.stringify({ error: 'Keine Berechtigung für den Mandanten dieses Kunden.' }), {
         status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Locked tenants receive no new orders; nothing is silently moved to another tenant.
+    if (isTenantLocked(source_system)) {
+      return new Response(JSON.stringify({ error: TENANT_LOCK_MESSAGE }), {
+        status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 

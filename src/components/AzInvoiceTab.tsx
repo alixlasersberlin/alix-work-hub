@@ -1,4 +1,5 @@
 import { deliverDownload } from '@/lib/file-download';
+import { isTenantLocked, tenantLabel, TENANT_LOCK_MESSAGE } from '@/lib/tenant-lock';
 import { invoiceToday, addInvoiceDays, CONFIRMED_INVOICE_COMPANY } from '@/lib/finance/invoice-document-rules';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -804,6 +805,10 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
   }
 
   function blockIfDuplicate(): boolean {
+    if (isTenantLocked(order?.source_system, customer?.source_system)) {
+      toast.error(TENANT_LOCK_MESSAGE);
+      return true;
+    }
     if (currentIsDuplicate) {
       toast.error(`Für diesen Auftrag wurde bereits die Anzahlungsrechnung ${currentIsDuplicate.invoice_number} gestellt. Ein erneutes Ausstellen ist nicht möglich.`);
       return true;
@@ -1323,6 +1328,7 @@ export default function AzInvoiceTab({ order, customer, items, onReload }: Props
               {confirm === 'saveSend' ? 'Anzahlung speichern und per E-Mail senden?' : 'Anzahlungsrechnung per E-Mail senden?'}
             </h3>
             <div style={{ fontSize: 14, opacity: 0.85, marginBottom: 16, lineHeight: 1.5 }}>
+              <div><strong>Mandant:</strong> {tenantLabel(order?.source_system, customer?.source_system)} · Aussteller: Alix Lasers GmbH</div>
               <div><strong>Rechnungsnummer:</strong> {invoiceNumber}</div>
               <div><strong>Betrag (brutto):</strong> {fmtMoney(grossDeposit, currency)} (MwSt {taxPercentage}%)</div>
               <div><strong>Empfänger:</strong> {customer?.email || '—'}</div>

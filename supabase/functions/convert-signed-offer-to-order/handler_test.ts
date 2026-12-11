@@ -72,9 +72,6 @@ Deno.test('repeat conversion returns existing manual order without child or sche
 Deno.test('DE Zoho customers retain conversion access', async () => {
   assertEquals((await scenario({ source: 'zoho_eu_1' })).status, 200);
 });
-Deno.test('AT customers convert only for assigned AT staff', async () => {
-  assertEquals((await scenario({ source: 'zoho_eu_2', code: 'AT' })).status, 200);
-});
 Deno.test('DE staff cannot convert AT customers', async () => {
   const result = await scenario({ source: 'zoho_eu_2' });
   assertEquals(result.status, 403);
@@ -83,6 +80,16 @@ Deno.test('DE staff cannot convert AT customers', async () => {
 Deno.test('AT-only staff cannot convert internal DE customers', async () => {
   const result = await scenario({ code: 'AT' });
   assertEquals(result.status, 403);
+  assertEquals(result.writes, []);
+});
+Deno.test('locked Austria tenant receives no new order, even for assigned AT staff', async () => {
+  const result = await scenario({ source: 'zoho_eu_2', code: 'AT' });
+  assertEquals(result.status, 409);
+  assertEquals(result.writes, []);
+});
+Deno.test('signing service cannot create an order for the locked Austria tenant', async () => {
+  const result = await scenario({ auth: 'fixture-private', source: 'zoho_eu_2' });
+  assertEquals(result.status, 409);
   assertEquals(result.writes, []);
 });
 Deno.test('failed tenant mapping denies conversion without writes', async () => {
@@ -112,7 +119,7 @@ Deno.test('conversion requires a real session', async () => {
   assertEquals(response.status, 401);
 });
 Deno.test('signing service converts a signed offer with the private service key', async () => {
-  const result = await scenario({ auth: 'fixture-private', source: 'zoho_eu_2' });
+  const result = await scenario({ auth: 'fixture-private', source: 'zoho_eu_1' });
   assertEquals(result.status, 200);
   assertEquals(result.staffChecks, []);
   assertEquals(result.writes.map((w) => w.table), ['orders', 'order_items', 'auto_az_enqueue']);

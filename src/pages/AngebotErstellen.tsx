@@ -33,6 +33,8 @@ import { moveLine } from '@/lib/sales/reorder-lines';
 import { offerFinancePreview } from '@/lib/sales/offer-finance-preview';
 import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, orderItemDiscountFields } from '@/lib/sales/line-discount';
 import LineDiscountInput from '@/components/sales/LineDiscountInput';
+import { TenantConfirm } from '@/components/TenantConfirm';
+import { tenantCreationBlock, tenantLabel } from '@/lib/tenant-lock';
 import InstallmentPlanDialog from '@/components/InstallmentPlanDialog';
 import MietkaufDialog from '@/components/MietkaufDialog';
 
@@ -121,10 +123,13 @@ export default function AngebotErstellen() {
   const [existingApproval, setExistingApproval] = useState<'pending' | 'approved' | 'rejected' | null>(null);
   const isLockedForEdit = !isAdmin && existingApproval !== null && existingApproval !== 'approved';
   const [confirming, setConfirming] = useState(false);
+  const [tenantConfirmed, setTenantConfirmed] = useState(false);
   const [customers, setCustomers] = useState<any[]>([]);
 
   const [items, setItems] = useState<any[]>([]);
   const [customerId, setCustomerId] = useState<string>('');
+  // Jeder Kundenwechsel verlangt eine neue Mandantenbestätigung.
+  useEffect(() => { setTenantConfirmed(false); }, [customerId]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [itemSearch, setItemSearch] = useState('');
   const [remoteItems, setRemoteItems] = useState<any[]>([]);
@@ -1916,6 +1921,8 @@ export default function AngebotErstellen() {
     const confirmMsg = sofortMode
       ? `Sofortauftrag ${offerNumber} jetzt anlegen?\n\nDamit wird ein neuer Auftrag im System erstellt.`
       : `Angebot ${offerNumber} jetzt anerkennen und als Auftrag übernehmen?\n\nDamit wird ein neuer Auftrag im System angelegt.`;
+    const tenantBlock = tenantCreationBlock(tenantConfirmed, (selectedCustomer as any).source_system);
+    if (tenantBlock) { toast.error(tenantBlock); return; }
     if (!confirm(confirmMsg)) return;
 
 
@@ -1976,7 +1983,7 @@ export default function AngebotErstellen() {
           billing_address: (selectedCustomer as any).billing_address || null,
           shipping_address: (selectedCustomer as any).shipping_address || (selectedCustomer as any).billing_address || null,
           deposit_amount: parseFloat(payDown) || null,
-          raw_data: { source: 'offer_confirmation', offer_number: offerNumber, offer_date: offerDate, delivery_week: deliveryWeek || null, payment: { type: payType, price: parseFloat(payPrice) || 0, down: parseFloat(payDown) || 0, discount: activeDiscount, discountInput: parseFloat(payDiscount) || 0, discountMode: payDiscountMode, term: payTerm, rate: parseFloat(payRate) || 0 } } as any,
+          raw_data: { source: 'offer_confirmation', tenant_confirmation: { tenant: tenantLabel('internal'), source_system: 'internal', confirmed_at: new Date().toISOString() }, offer_number: offerNumber, offer_date: offerDate, delivery_week: deliveryWeek || null, payment: { type: payType, price: parseFloat(payPrice) || 0, down: parseFloat(payDown) || 0, discount: activeDiscount, discountInput: parseFloat(payDiscount) || 0, discountMode: payDiscountMode, term: payTerm, rate: parseFloat(payRate) || 0 } } as any,
         } as any)
         .select('id')
         .single();
@@ -2072,6 +2079,9 @@ export default function AngebotErstellen() {
     if (!selectedCustomer) { toast.error('Bitte zuerst einen Kunden auswählen.'); return; }
     const email = selectedCustomer.email;
     if (!email) { toast.error('Kunde hat keine E-Mail-Adresse hinterlegt.'); return; }
+    // Die Unterschrift erzeugt den Auftrag automatisch – der Mandant wird deshalb hier bestätigt.
+    const tenantBlock = tenantCreationBlock(tenantConfirmed, (selectedCustomer as any).source_system);
+    if (tenantBlock) { toast.error(tenantBlock); return; }
     if (!(await saveOffer(true))) return;
     const t = toast.loading('Alix Sign Anfrage wird erstellt...');
     try {
@@ -2446,6 +2456,8 @@ export default function AngebotErstellen() {
                 <Button variant="ghost" size="sm" onClick={() => setCustomerId('')}>Ändern</Button>
               </div>
             </div>
+
+            <TenantConfirm sources={[(selectedCustomer as any).source_system]} checked={tenantConfirmed} onCheckedChange={setTenantConfirmed} what="dieser Vorgang (Angebot und daraus entstehender Auftrag)" id="offer-tenant-confirm" />
 
             {editingCustomer ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other">
