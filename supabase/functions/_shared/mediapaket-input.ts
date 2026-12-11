@@ -14,7 +14,7 @@ const fields: Record<string, readonly string[]> = {
   files: ['category', 'description'],
 };
 export function customerSectionPatch(section: string, values: unknown): Record<string, unknown> | null {
-  if (!Object.hasOwn(fields, section) || !values || typeof values !== 'object' || Array.isArray(values)) return null;
+  if (!Object.prototype.hasOwnProperty.call(fields, section) || !values || typeof values !== 'object' || Array.isArray(values)) return null;
   const allowed = fields[section];
   const patch: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(values)) {
@@ -26,6 +26,10 @@ export function customerSectionPatch(section: string, values: unknown): Record<s
     patch[key] = value;
   }
   return patch;
+}
+/** Token access identifies the package, not an auth.users identity. */
+export function customerConsentStamp(accepted: unknown, timestamp: string) {
+  return { accepted_at: accepted === true ? timestamp : null, accepted_by: null };
 }
 export function mediaPackagePrefix(mp: { customer_id: string; order_id?: string | null }, mpId: string): string {
   return `customers/${mp.customer_id}/orders/${mp.order_id ?? 'none'}/media-package/${mpId}/`;

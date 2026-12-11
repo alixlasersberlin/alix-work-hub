@@ -14,7 +14,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { tenantForSource } from '../_shared/parent-tenant.ts';
 import { escapeHtml, sendSystemMail } from '../_shared/system-mail.ts';
-import { customerSectionPatch, mediaPackagePrefix, packageFilePathAllowed, safeUploadCategory, statusNoticeAllowed } from '../_shared/mediapaket-input.ts';
+import { customerConsentStamp, customerSectionPatch, mediaPackagePrefix, packageFilePathAllowed, safeUploadCategory, statusNoticeAllowed } from '../_shared/mediapaket-input.ts';
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '');
 const SERVICE_ROLE = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
@@ -915,8 +915,7 @@ Deno.serve(async (req) => {
 
         const payload: Record<string, unknown> = { ...patch, media_package_id: mpId };
         if (section === 'consents' && 'accepted' in patch) {
-          payload.accepted_at = patch.accepted === true ? new Date().toISOString() : null;
-          payload.accepted_by = 'customer_portal';
+          Object.assign(payload, customerConsentStamp(patch.accepted, new Date().toISOString()));
         }
         if (cfg.single) {
           // upsert on media_package_id
