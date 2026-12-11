@@ -20,9 +20,14 @@ export function leadExportRows(leads: MyLead[], people: { id: string; full_name?
   });
 }
 
-export function leadCsv(rows: string[][]) {
+/** Semicolon CSV with BOM; cells that could start a spreadsheet formula are neutralised. */
+export function csvTable(headers: string[], rows: string[][]) {
   const cell = (value: string) => `"${(/^[\s]*[=+@-]/.test(value) ? "'" + value : value).replace(/"/g, '""')}"`;
-  return '\uFEFF' + [leadExportHeaders, ...rows].map(row => row.map(cell).join(';')).join('\r\n');
+  return '\uFEFF' + [headers, ...rows].map(row => row.map(cell).join(';')).join('\r\n');
+}
+
+export function leadCsv(rows: string[][]) {
+  return csvTable(leadExportHeaders, rows);
 }
 
 export function leadPrintHtml(rows: string[][]) {

@@ -9,6 +9,8 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { matchesOfferSearch } from '@/lib/sales/offer-search';
 import { offerSalesAdvisor } from '@/lib/sales/offer-advisor';
+import { selectedVisibleOffers } from '@/lib/sales/offer-list-export';
+import { OfferSelectionExport } from '@/components/sales/OfferSelectionExport';
 import { orderNumbersForOffer, signedOffersNeedingOrder } from '@/lib/sales/signed-offer-retry';
 import { FileText, FilePlus, Trash2, Pencil, CheckCircle2, Link2, Copy, Download, ShieldCheck, ShieldX, Clock, Search, AlertTriangle, XCircle, Save } from 'lucide-react';
 
@@ -471,6 +473,8 @@ export default function Angebote() {
     );
   };
 
+  const markedOffers = selectedVisibleOffers(visibleOffers, selectedOffers);
+
   const duplicateSelected = async () => {
     const targets = visibleOffers.filter(o => selectedOffers.has(o.offerNumber)).map(o => o.offerNumber);
     if (targets.length === 0) return;
@@ -703,9 +707,10 @@ export default function Angebote() {
         </CardHeader>
         {selectedOffers.size > 0 && (
           <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2">
-            <span className="text-sm">{selectedOffers.size} Angebot(e) markiert</span>
-            <div className="flex items-center gap-2">
+            <span className="text-sm">{markedOffers.length} Angebot(e) markiert</span>
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="ghost" onClick={() => setSelectedOffers(new Set())}>Auswahl aufheben</Button>
+              <OfferSelectionExport offers={markedOffers} />
               <Button size="sm" disabled={duplicating} onClick={duplicateSelected} className="gold-gradient text-black hover:opacity-90">
                 <Copy className="h-4 w-4 mr-2" />
                 {duplicating ? 'Dupliziere…' : 'Duplizieren (neue Nummer)'}

@@ -305,3 +305,7 @@
 - [ ] Umgang mit den vier in AlixWork unter Austria erstellten Rechnungen (drei Anzahlungsrechnungen, RE-2026-04754-AT) — wartet auf Entscheidung des Nutzers.
 - [ ] USt-IdNr., Steuernummer, Bankverbindung und Geschäftsführungsangabe in Altvorlagen — ungeprüfte Werte stehen weiterhin in bestehenden Vorlagen; Bereinigung wartet auf bestätigte Angaben.
 - [ ] Mandantenbestätigung und Sperre angemeldet in der App abnehmen — externe Anmeldung steht hier nicht zur Verfügung.
+
+## Download markierter Angebote (11.12.2026)
+- [x] Markierte Angebote als CSV/PDF herunterladen: zusätzlich Telefon, E-Mail, Anzahl Positionen, NISV enthalten, Preis (brutto) und enthaltene MwSt.; vier Regeltests bestanden.
+- [ ] Download in der Angebotsliste angemeldet prüfen — hier steht keine Mitarbeiter-Anmeldung zur Verfügung.
