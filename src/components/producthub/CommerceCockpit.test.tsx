@@ -227,4 +227,35 @@ describe('ALIX Commerce Cockpit', () => {
     fireEvent.click(screen.getByRole('button', { name: /Vorschlag \/ zu prüfen: 3/ }));
     expect(screen.getByText('3 von 650 Produkten')).toBeInTheDocument();
   });
+  it('Sammelfreigabe zeigt Anzahl und Liste, verlangt das eingetippte Wort und berichtet freigegebene und übersprungene Geräte', async () => {
+    const data = reviewData();
+    data.products.push({ ...data.products[0], id: 'r4', name: 'Bereit Vier', sku: 'R-4' });
+    data.compliance.push({ product_id: 'r4', approval_status: 'approved' });
+    const decide = vi.fn(async (row: any, _action?: string, _confirm?: boolean) => { if (row.product.id === 'r4') throw new CommerceDecisionError('stale_product_review'); });
+    show(async () => data, undefined, { decide, getAal: aal2 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle freigabebereiten Geräte für den Shop freigeben' }));
+    expect(await screen.findByTestId('commerce-bulk-count')).toHaveTextContent('2 Geräte sind betroffen');
+    const list = screen.getByRole('list', { name: 'Betroffene Geräte' });
+    expect(within(list).getAllByRole('listitem').map(li => li.textContent)).toEqual(['Bereit EinsR-1', 'Bereit VierR-4']);
+    const go = screen.getByRole('button', { name: '2 Geräte freigeben' });
+    await waitFor(() => expect(screen.getByText('Zweiter Faktor in dieser Sitzung bestätigt.')).toBeInTheDocument());
+    expect(go).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Bestätigungswort'), { target: { value: 'FREIGEBEN' } });
+    fireEvent.click(go);
+    expect(await screen.findByTestId('commerce-bulk-result')).toHaveTextContent('1 freigegeben · 1 übersprungen');
+    expect(decide.mock.calls.map(c => [c[0].product.id, c[1], c[2]])).toEqual([['r1', 'release', true], ['r4', 'release', true]]);
+    expect(within(screen.getByRole('list', { name: 'Übersprungene Geräte' })).getByText(/seit dem Laden geändert/)).toBeInTheDocument();
+  });
+
+  it('Sammelsperre betrifft nur im Shop freie Geräte und bleibt ohne bestätigten zweiten Faktor gesperrt', async () => {
+    const decide = vi.fn(async () => undefined);
+    show(async () => reviewData(), undefined, { decide, getAal: async () => 'aal1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Alle Geräte im Shop sperren' }));
+    expect(await screen.findByTestId('commerce-bulk-count')).toHaveTextContent('1 Gerät ist betroffen');
+    expect(within(screen.getByRole('list', { name: 'Betroffene Geräte' })).getByText('Online Zwei')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Bestätigungswort'), { target: { value: 'SPERREN' } });
+    await waitFor(() => expect(screen.getByText(/nicht mit der Authenticator-App bestätigt/)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '1 Gerät sperren' })).toBeDisabled();
+    expect(decide).not.toHaveBeenCalled();
+  });
 });

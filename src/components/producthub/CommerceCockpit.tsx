@@ -14,6 +14,8 @@ import { pmComplianceLabel } from '@/lib/produktmaster/config';
 import { productStatusLabel } from './ProductHubWorkspace';
 import { CommerceReviewDialog, commerceChannelLabel as channelLabel, type CommerceDecide } from './CommerceReviewDialog';
 import type { CommerceAction } from '@/lib/producthub/commerceDecision';
+import { bulkCandidates, notReleasableCount } from '@/lib/producthub/commerceBulk';
+import { CommerceBulkDialog } from './CommerceBulkDialog';
 
 type MfaDialogProps = { open: boolean; onClose: () => void; onSuccess: () => void; purpose: string; reason?: string };
 
@@ -104,6 +106,7 @@ type CockpitProps = {
 export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProps) {
   const canDecide = !!decide && !!getAal;
   const [target, setTarget] = useState<{ id: string; action: CommerceAction } | null>(null);
+  const [bulk, setBulk] = useState<CommerceAction | null>(null);
   const [mfaOpen, setMfaOpen] = useState(false);
   const [mfaRound, setMfaRound] = useState(0); // nach dem Authenticator-Ablauf wird der Faktorstand neu gelesen
   const [params, setParams] = useSearchParams();
@@ -156,13 +159,19 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <ShoppingBag className="h-6 w-6 text-primary" />
         <h1 className="text-xl font-semibold">ALIX Commerce · Freigabeprüfung</h1>
-        <Badge variant="outline" className="gap-1"><Lock className="h-3 w-3" />{canDecide ? 'Einzelentscheidung je Produkt' : 'Nur Ansicht'}</Badge>
+        <Badge variant="outline" className="gap-1"><Lock className="h-3 w-3" />{canDecide ? 'Entscheidung nur mit Bestätigung' : 'Nur Ansicht'}</Badge>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {canDecide && data && <>
+          <Button size="sm" onClick={() => setBulk('release')}>Alle freigabebereiten Geräte für den Shop freigeben</Button>
+          <Button size="sm" variant="outline" className="border-destructive/60 text-destructive" onClick={() => setBulk('hold')}>Alle Geräte im Shop sperren</Button>
+        </>}
       <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}><RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />Aktualisieren</Button>
+      </div>
     </header>
     <p className="max-w-3xl text-sm text-muted-foreground">
       {canDecide
-        ? 'Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Freigegeben oder gesperrt wird nur ein einzelnes Produkt nach ausdrücklicher Bestätigung – nie gesammelt, nie automatisch und ohne Webseiten-Veröffentlichung.'
+        ? 'Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Freigegeben oder gesperrt wird nur nach ausdrücklicher Bestätigung – einzeln je Produkt oder gesammelt, wobei der Server jedes Gerät einzeln prüft. Nie automatisch und ohne Webseiten-Veröffentlichung.'
         : 'Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Sie ändert nichts, gibt nichts frei und löst keine Webseiten-Veröffentlichung aus.'}
     </p>
     {error && <p role="alert" className="text-sm text-destructive">Daten konnten nicht geladen werden: {error instanceof Error ? error.message : 'Unbekannter Fehler'}. Es werden keine Zahlen angezeigt.</p>}
@@ -277,6 +286,8 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
     </>}
     {canDecide && target && <CommerceReviewDialog key={mfaRound} row={targetRow} action={target.action} decide={decide!} getAal={getAal!}
       reload={() => refetch()} onClose={() => setTarget(null)} onNeedMfa={MfaDialog ? () => setMfaOpen(true) : undefined} />}
+    {canDecide && bulk && !mfaOpen && <CommerceBulkDialog key={`${bulk}-${mfaRound}`} action={bulk} rows={bulkCandidates(rows, bulk)} notReleasable={notReleasableCount(rows)}
+      decide={decide!} getAal={getAal!} reload={() => refetch()} onClose={() => setBulk(null)} onNeedMfa={MfaDialog ? () => setMfaOpen(true) : undefined} />}
     {MfaDialog && <MfaDialog open={mfaOpen} purpose="commerce_channel_review" reason="Für die Commerce-Entscheidung bitte mit dem 6-stelligen Authenticator-Code bestätigen."
       onClose={() => setMfaOpen(false)} onSuccess={() => { setMfaRound(n => n + 1); setMfaOpen(false); }} />}
   </div>;
