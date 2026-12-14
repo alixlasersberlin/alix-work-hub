@@ -5,7 +5,7 @@ import { appendSignature } from "../_shared/mail-signature.ts";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { bulkOrderMailSchema } from './order-bulk-validation.ts';
 import { providerSender, ORDER_SERVICE_ROLES } from './provider-sender.ts';
-import { pdfBytes } from '../_shared/invoice-document-rules.ts';
+import { invoiceMailSource, pdfBytes, type InvoiceTable } from '../_shared/invoice-document-rules.ts';
 import { preserveInvoicePdf, readInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
 import { isSenderAuthorized } from './sender-authorization.ts';
 
@@ -299,18 +299,20 @@ serve(async (req) => {
 
     let deliveryAttachments = attachments;
     if (invoice_id) {
-      if (body.invoice_table && !['zoho_invoices', 'zoho_recurring_invoices'].includes(body.invoice_table)) return jsonResponse({ error: 'Ungültige Rechnungsquelle' }, 400);
-      const table = body.invoice_table || 'zoho_invoices';
-      const { data: inv, error: invoiceError } = await authClient.from(table).select('id,raw_data,status').eq('id', invoice_id).maybeSingle();
+      const source = invoiceMailSource(body.invoice_table);
+      if (!source) return jsonResponse({ error: 'Ungültige Rechnungsquelle' }, 400);
+      const table = source.table;
+      const { data: inv, error: invoiceError } = await authClient.from(table).select(source.columns).eq('id', invoice_id).maybeSingle();
       if (invoiceError || !inv) return jsonResponse({ error: 'Rechnung nicht zugänglich' }, 403);
       if (inv.status === 'draft' || inv.raw_data?.is_draft === true) return jsonResponse({ error: 'Entwurf ist noch nicht festgeschrieben. Keine E-Mail versendet.' }, 409);
       try {
         const pdf = Array.isArray(attachments) && attachments.find((a: any) => (a.contentType || a.content_type || '').toLowerCase() === 'application/pdf' && /\.pdf$/i.test(a.filename));
         if (!pdf) throw new Error('Rechnungs-PDF fehlt. Keine E-Mail versendet.');
         pdfBytes(pdf.content);
-        const content = inv.raw_data?.invoice_pdf_archive_version === 1
-          ? await preserveInvoicePdf(supabase, table, invoice_id, pdf.content)
-          : await readInvoicePdf(supabase, table, invoice_id);
+        const content = !source.archive ? null
+          : inv.raw_data?.invoice_pdf_archive_version === 1
+          ? await preserveInvoicePdf(supabase, table as InvoiceTable, invoice_id, pdf.content)
+          : await readInvoicePdf(supabase, table as InvoiceTable, invoice_id);
         if (content) deliveryAttachments = attachments.map((a: any) => a === pdf ? { ...a, content } : a);
       } catch (e) { return jsonResponse({ error: e instanceof Error ? e.message : 'PDF-Ablage fehlgeschlagen. Keine E-Mail versendet.' }, 400); }
     }

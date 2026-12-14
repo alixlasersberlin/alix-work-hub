@@ -32,3 +32,14 @@ export function pdfBase64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+/**
+ * Invoice sources a mail may reference. The Offene-Posten mirror has no stored original
+ * and no raw_data, so it is access-checked through the caller but never archived.
+ */
+export type InvoiceMailSource = { table: InvoiceTable | 'zoho_unpaid_invoices'; columns: string; archive: boolean };
+export function invoiceMailSource(table: unknown): InvoiceMailSource | null {
+  if (table == null || table === '' || table === 'zoho_invoices') return { table: 'zoho_invoices', columns: 'id,raw_data,status', archive: true };
+  if (table === 'zoho_recurring_invoices') return { table, columns: 'id,raw_data,status', archive: true };
+  if (table === 'zoho_unpaid_invoices') return { table, columns: 'id,status', archive: false };
+  return null;
+}

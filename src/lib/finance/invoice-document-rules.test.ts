@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { invoiceToday, addInvoiceDays, CONFIRMED_INVOICE_COMPANY, pdfBytes } from './invoice-document-rules';
-import { invoiceArchivePath } from '../../../supabase/functions/_shared/invoice-document-rules';
+import { invoiceArchivePath, invoiceMailSource } from '../../../supabase/functions/_shared/invoice-document-rules';
 import { preserveInvoicePdf, readInvoicePdf } from '../../../supabase/functions/_shared/invoice-pdf-archive';
 const id = '00000000-0000-0000-0000-000000000001';
 const pdf = (text: string) => btoa(`%PDF-1.7\n${text}`);
@@ -50,5 +50,20 @@ describe('Freigegebene Rechnungsregeln', () => {
   it('trennt gleiche Kennungen aus verschiedenen Rechnungstabellen', () => {
     expect(invoiceArchivePath('zoho_invoices', id)).not.toBe(invoiceArchivePath('zoho_recurring_invoices', id));
     expect(() => invoiceArchivePath('zoho_invoices', '../other')).toThrow();
+  });
+});
+
+describe('Rechnungsquelle beim Mailversand', () => {
+  it('lässt Offene-Posten-Zeilen zu, aber ohne Original-Ablage', () => {
+    expect(invoiceMailSource('zoho_unpaid_invoices')).toEqual({ table: 'zoho_unpaid_invoices', columns: 'id,status', archive: false });
+  });
+  it('archiviert weiter für Rechnungen und wiederkehrende Rechnungen', () => {
+    expect(invoiceMailSource(undefined)?.table).toBe('zoho_invoices');
+    expect(invoiceMailSource('zoho_invoices')?.archive).toBe(true);
+    expect(invoiceMailSource('zoho_recurring_invoices')?.archive).toBe(true);
+  });
+  it('weist unbekannte Tabellen ab', () => {
+    expect(invoiceMailSource('customers')).toBeNull();
+    expect(invoiceMailSource('auth.users')).toBeNull();
   });
 });

@@ -2209,7 +2209,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
           }</div>`,
           bcc: bccList.length ? bccList : null,
           invoice_id: emailRow.id,
-          invoice_table: emailRow.source === 'recurring' ? 'zoho_recurring_invoices' : 'zoho_invoices',
+          invoice_table: tableFor(emailRow.source),
           customer_id: isUuid(emailRow.customer_id) ? emailRow.customer_id : null,
           attachments: [{
             filename: `${emailRow.invoice_number ?? 'rechnung'}.pdf`,
