@@ -3,12 +3,14 @@
  * Nur Auswertung bereits gelesener Daten: keine Schreibzugriffe, keine Annahmen
  * über fehlende Preise, Steuersätze oder Compliance.
  */
+import { catalogAssignment, duplicateNames, normalizeText, type CatalogAssignment } from './commerceCatalog';
+
 export const COMMERCE_CHANNEL = 'commerce';
 export const SHOPIFY_PRODUCT_PREFIX = 'gid://shopify/Product/';
 
 export type CommerceProduct = {
   id: string; name: string | null; sku: string | null; status: string | null;
-  product_group: string | null; source_product_id: string | null;
+  product_group: string | null; categories?: string[] | null; source_product_id: string | null;
   price_public: boolean | null; de_price: unknown; updated_at?: string | null;
 };
 export type CommerceChannelRow = { product_id: string; status: string | null; publish_state: string | null; hold: boolean | null; updated_at?: string | null };
@@ -85,6 +87,12 @@ export type CommerceRow = {
   price: DePriceCheck; imageCount: number; originalRefCount: number;
   variantCount: number; pricedVariantCount: number;
   skuMissing: boolean; skuDuplicate: boolean; duplicateSkuValues: string[];
+  /** Varianten ohne Artikelnummer (zusätzlich zur Produkt-Artikelnummer geprüft). */
+  variantSkuMissing: number;
+  /** Derselbe Name (getrimmt, Leerraum und Groß-/Kleinschreibung normalisiert) kommt bei mehreren Produkten vor. */
+  nameDuplicate: boolean;
+  /** Interne Warengruppen-Vorschau; reine Anzeige, nichts wird gespeichert. */
+  catalog: CatalogAssignment;
   /** Änderungsstand des Commerce-Eintrags, unverändert wie gelesen (null = kein Eintrag). */
   channelUpdatedAt: string | null;
   /** Voraussetzungen einer ausdrücklichen Einzelfreigabe: Master veröffentlicht, Compliance freigegeben, keine doppelte Artikelnummer. */
@@ -101,6 +109,7 @@ const group = <T extends { product_id: string }>(rows: T[]) => {
 export function buildCommerceRows(data: CommerceData): CommerceRow[] {
   const channels = group(data.channels), compliance = group(data.compliance), variants = group(data.variants), media = group(data.media);
   const duplicates = duplicateSkus(data.products, data.variants);
+  const sameNames = duplicateNames(data.products);
   return data.products.map(product => {
     const ch = channels.get(product.id) ?? [], co = compliance.get(product.id) ?? [], va = variants.get(product.id) ?? [], me = media.get(product.id) ?? [];
     const masterPublished = product.status === 'published';
@@ -132,6 +141,8 @@ export function buildCommerceRows(data: CommerceData): CommerceRow[] {
       imageCount: me.length, originalRefCount: me.filter(m => typeof m.source_ref === 'string' && m.source_ref.trim() !== '').length,
       variantCount: va.length, pricedVariantCount: va.filter(v => positive(v.price_net) !== null).length,
       skuMissing: !normSku(product.sku), skuDuplicate: duplicateSkuValues.length > 0, duplicateSkuValues,
+      variantSkuMissing: va.filter(v => !normSku(v.sku)).length,
+      nameDuplicate: sameNames.has(normalizeText(product.name)), catalog: catalogAssignment(product),
       channelUpdatedAt: ch[0]?.updated_at ?? null, releasable: releaseBlockers.length === 0, releaseBlockers,
       ready, salesMode: ready ? plannedSalesMode : 'blocked', plannedSalesMode, blockers,
     };
@@ -141,10 +152,12 @@ export function buildCommerceRows(data: CommerceData): CommerceRow[] {
 export type CommerceFilters = {
   q: string; quelle: string; gruppe: string; status: string; hold: string; compliance: string;
   preis: string; mwst: string; oeffentlich: string; bilder: string; sku: string; bereit: string;
+  haupt: string; unter: string; name: string; zuordnung: string;
 };
 export const EMPTY_FILTERS: CommerceFilters = {
   q: '', quelle: 'all', gruppe: 'all', status: 'all', hold: 'all', compliance: 'all',
   preis: 'all', mwst: 'all', oeffentlich: 'all', bilder: 'all', sku: 'all', bereit: 'all',
+  haupt: 'all', unter: 'all', name: 'all', zuordnung: 'all',
 };
 export const NO_GROUP = '__ohne__';
 
@@ -175,6 +188,13 @@ export function filterCommerceRows(rows: CommerceRow[], f: CommerceFilters): Com
     if (f.bilder === 'ohne_original' && !(r.imageCount > 0 && r.originalRefCount < r.imageCount)) return false;
     if (f.sku === 'doppelt' && !r.skuDuplicate) return false;
     if (f.sku === 'fehlt' && !r.skuMissing) return false;
+    if (f.sku === 'variante' && r.variantSkuMissing === 0) return false;
+    if (f.sku === 'fehlt_gesamt' && !r.skuMissing && r.variantSkuMissing === 0) return false;
+    if (f.haupt !== 'all' && r.catalog.main !== f.haupt) return false;
+    if (f.haupt !== 'all' && f.unter !== 'all' && r.catalog.sub !== f.unter) return false; // Untergruppe gilt nur innerhalb ihrer Hauptgruppe
+    if (f.name === 'doppelt' && !r.nameDuplicate) return false;
+    if (f.zuordnung === 'vorschlag' && !r.catalog.suggested) return false;
+    if (f.zuordnung === 'direkt' && r.catalog.suggested) return false;
     if (f.bereit === 'ja' && !r.ready) return false;
     if (f.bereit === 'nein' && r.ready) return false;
     return true;
@@ -190,6 +210,8 @@ export function summarizeCommerce(rows: CommerceRow[]) {
     complianceApproved: count(r => r.complianceApproved), withPrice: count(r => r.price.hasInternalPrice),
     vatMissing: count(r => !r.price.vatDocumented), pricePublic: count(r => r.price.isPublic),
     noImages: count(r => r.imageCount === 0), duplicateSku: count(r => r.skuDuplicate),
+    skuMissing: count(r => r.skuMissing), variantSkuMissing: count(r => r.variantSkuMissing > 0),
+    nameDuplicate: count(r => r.nameDuplicate), catalogSuggested: count(r => r.catalog.suggested),
     ready: count(r => r.ready), fixedPrice: count(r => r.salesMode === 'fixed_price'), onRequest: count(r => r.salesMode === 'on_request'),
   };
 }

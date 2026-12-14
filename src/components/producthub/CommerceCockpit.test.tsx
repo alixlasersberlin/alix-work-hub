@@ -78,7 +78,10 @@ describe('ALIX Commerce Cockpit', () => {
     expect(within(row).getByRole('link', { name: 'Preise' })).toHaveAttribute('href', '/product-hub/geraete/p46?tab=preise');
     expect(within(row).getByRole('link', { name: 'Compliance' })).toHaveAttribute('href', '/artikel/p46');
     expect(within(row).getByText('Hold aktiv')).toBeInTheDocument();
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Aktualisieren', 'Filter zurücksetzen', 'Zurück', 'Weiter']);
+    // Die Warengruppen-Vorschau enthält nur Filterknöpfe; außerhalb davon gibt es keine weitere Aktion.
+    const preview = screen.getByRole('region', { name: 'Warengruppen-Vorschau' });
+    expect(within(preview).getAllByRole('button').every(b => /· \d+|: \d+$/.test(b.textContent ?? ''))).toBe(true);
+    expect(screen.getAllByRole('button').filter(b => !preview.contains(b)).map(b => b.textContent)).toEqual(['Aktualisieren', 'Filter zurücksetzen', 'Zurück', 'Weiter']);
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
   it('zeigt bei nicht erreichbarer Datenbank einen Fehler und keine Zahlen', async () => {
@@ -186,5 +189,42 @@ describe('ALIX Commerce Cockpit', () => {
       await waitFor(() => expect(decide).toHaveBeenCalledTimes(1));
       expect((decide.mock.calls[0] as any[]).slice(1)).toEqual(['hold', true]);
     });
+  });
+  it('zeigt die Warengruppen-Vorschau mit Trefferzahlen über alle Produkte und verknüpften Filtern', async () => {
+    const d = mockData();
+    d.products[0] = { ...d.products[0], name: 'ALIX COOLMOTION', product_group: 'Haarentfernung > Waxing-Sets', categories: ['SKU Leer Abgleich'] } as any;
+    d.products[2] = { ...d.products[2], name: ' alix  coolmotion ', product_group: 'Nicht kategorisiert' };
+    d.products[4] = { ...d.products[4], name: 'Rätsel', product_group: 'Nicht zugeordnet' };
+    show(async () => d);
+    expect(await screen.findByText('650 von 650 Produkten')).toBeInTheDocument();
+    const haupt = screen.getByLabelText('Hauptgruppe') as HTMLSelectElement;
+    const unter = screen.getByLabelText('Untergruppe') as HTMLSelectElement;
+    expect(unter).toBeDisabled();
+    expect(within(haupt).getByRole('option', { name: 'Studioeinrichtung (647)' })).toBeInTheDocument();
+    expect(within(haupt).getByRole('option', { name: 'Geräte (2)' })).toBeInTheDocument();
+    expect(within(haupt).getByRole('option', { name: 'Zu prüfen (1)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    fireEvent.change(haupt, { target: { value: 'Studioeinrichtung' } });
+    expect(screen.getByText('647 von 650 Produkten')).toBeInTheDocument();
+    expect(screen.getByText('Seite 1 von 13')).toBeInTheDocument();
+    expect(within(unter).getByRole('option', { name: 'Massage (325)' })).toBeInTheDocument();
+    fireEvent.change(unter, { target: { value: 'Liege' } });
+    expect(screen.getByText('322 von 650 Produkten')).toBeInTheDocument();
+    // Zahlen der Vorschau bleiben auf alle geladenen Produkte bezogen.
+    expect(within(haupt).getByRole('option', { name: 'Geräte (2)' })).toBeInTheDocument();
+    fireEvent.change(haupt, { target: { value: 'Geräte' } });
+    expect(unter.value).toBe('all'); // Untergruppe der alten Hauptgruppe wird verworfen
+    expect(screen.getByText('2 von 650 Produkten')).toBeInTheDocument();
+    expect(within(unter).getByRole('option', { name: 'ALIX COOLMOTION (2, davon 2 Vorschlag)' })).toBeInTheDocument();
+    expect(screen.getAllByText('Vorschlag', { selector: 'div' })).toHaveLength(2);
+    expect([...haupt.options, ...unter.options].some(o => /Waxing|SKU Leer|>/.test(o.textContent ?? ''))).toBe(false);
+    expect(within(screen.getByRole('region', { name: 'Warengruppen-Vorschau' })).queryByText(/Waxing|SKU Leer/)).toBeNull();
+    fireEvent.change(haupt, { target: { value: 'all' } });
+    fireEvent.click(screen.getByRole('button', { name: /Gleicher Name mehrfach: 2/ }));
+    expect(screen.getByText('2 von 650 Produkten')).toBeInTheDocument();
+    expect(screen.getAllByText('Gleicher Name mehrfach', { selector: 'div' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: /Gleicher Name mehrfach: 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Vorschlag \/ zu prüfen: 3/ }));
+    expect(screen.getByText('3 von 650 Produkten')).toBeInTheDocument();
   });
 });

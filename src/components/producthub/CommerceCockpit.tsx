@@ -9,6 +9,7 @@ import {
   buildCommerceRows, filterCommerceRows, summarizeCommerce, EMPTY_FILTERS, NO_GROUP,
   type CommerceData, type CommerceFilters, type CommerceRow,
 } from '@/lib/producthub/commerceReadiness';
+import { catalogTree, CATALOG_REVIEW } from '@/lib/producthub/commerceCatalog';
 import { pmComplianceLabel } from '@/lib/produktmaster/config';
 import { productStatusLabel } from './ProductHubWorkspace';
 import { CommerceReviewDialog, commerceChannelLabel as channelLabel, type CommerceDecide } from './CommerceReviewDialog';
@@ -28,7 +29,9 @@ const FILTERS: { key: keyof CommerceFilters; label: string; options: [string, st
   { key: 'mwst', label: 'MwSt.-Satz', options: [['all', 'Alle'], ['fehlt', 'Fehlt'], ['vorhanden', 'Dokumentiert']] },
   { key: 'oeffentlich', label: 'Preis öffentlich', options: [['all', 'Alle'], ['ja', 'Ja'], ['nein', 'Nein']] },
   { key: 'bilder', label: 'Bilder', options: [['all', 'Alle'], ['mit', 'Mit Bildern'], ['ohne', 'Ohne Bilder'], ['ohne_original', 'Ohne Originalverweis']] },
-  { key: 'sku', label: 'Artikelnummer', options: [['all', 'Alle'], ['doppelt', 'Doppelt'], ['fehlt', 'Fehlt']] },
+  { key: 'sku', label: 'Artikelnummer', options: [['all', 'Alle'], ['doppelt', 'Doppelt'], ['fehlt', 'Fehlt (Produkt)'], ['variante', 'Fehlt bei Variante'], ['fehlt_gesamt', 'Fehlt (Produkt oder Variante)']] },
+  { key: 'name', label: 'Namensgleichheit', options: [['all', 'Alle'], ['doppelt', 'Gleicher Name mehrfach']] },
+  { key: 'zuordnung', label: 'Zuordnung', options: [['all', 'Alle'], ['vorschlag', 'Vorschlag / zu prüfen'], ['direkt', 'Aus Warengruppe']] },
   { key: 'bereit', label: 'Freigabebereit', options: [['all', 'Alle'], ['ja', 'Ja'], ['nein', 'Nein']] },
 ];
 const selectClass = 'h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground';
@@ -50,6 +53,14 @@ function Row({ r, onDecide }: { r: CommerceRow; onDecide?: (action: CommerceActi
       <div className="flex flex-wrap gap-1">
         <Badge variant="outline">{r.shopify ? 'Shopify-Neuimport' : 'Bestandsprodukt'}</Badge>
         {r.skuDuplicate && <Badge variant="outline" className="border-warning text-warning">Doppelte Artikelnummer</Badge>}
+        {r.nameDuplicate && <Badge variant="outline" className="border-warning text-warning">Gleicher Name mehrfach</Badge>}
+        {r.variantSkuMissing > 0 && <Badge variant="outline" className="border-warning text-warning">{r.variantSkuMissing} Variante(n) ohne Art.-Nr.</Badge>}
+      </div>
+      <div className="break-words text-xs" data-testid="commerce-catalog">
+        <span className="text-muted-foreground">Shopgruppe (Vorschau): </span>
+        {r.catalog.main === CATALOG_REVIEW ? CATALOG_REVIEW : `${r.catalog.main} › ${r.catalog.sub}`}
+        {r.catalog.suggested && <Badge variant="outline" className="ml-1 border-primary/60 text-primary">Vorschlag</Badge>}
+        <span className="block text-muted-foreground">{r.catalog.reason}</span>
       </div>
     </div>
     <div className="grid min-w-0 content-start gap-1 sm:grid-cols-2">
@@ -100,6 +111,7 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
   const rows = useMemo(() => (data ? buildCommerceRows(data) : []), [data]);
   const targetRow = target && !mfaOpen ? rows.find(r => r.product.id === target.id) ?? null : null;
   const summary = useMemo(() => summarizeCommerce(rows), [rows]);
+  const tree = useMemo(() => catalogTree(rows.map(r => r.catalog)), [rows]);
   const groups = useMemo(() => [...new Set(rows.map(r => r.product.product_group).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'de')), [rows]);
   const filters = Object.fromEntries(Object.keys(EMPTY_FILTERS).map(k => [k, params.get(k) ?? EMPTY_FILTERS[k as keyof CommerceFilters]])) as CommerceFilters;
   const filterKey = JSON.stringify(filters);
@@ -113,6 +125,21 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
     if (!keepPage) next.delete('seite');
     return next;
   }, { replace: true });
+  const setGroup = (main: string, sub = 'all') => setParams(prev => {
+    const next = new URLSearchParams(prev);
+    if (main === 'all') next.delete('haupt'); else next.set('haupt', main);
+    if (main === 'all' || sub === 'all') next.delete('unter'); else next.set('unter', sub);
+    next.delete('seite');
+    return next;
+  }, { replace: true });
+  const activeMain = tree.find(n => n.main === filters.haupt);
+  const checks: [string, number, string, string][] = [
+    ['Artikelnummer fehlt', summary.skuMissing, 'sku', 'fehlt'],
+    ['Variante ohne Artikelnummer', summary.variantSkuMissing, 'sku', 'variante'],
+    ['Doppelte Artikelnummer', summary.duplicateSku, 'sku', 'doppelt'],
+    ['Gleicher Name mehrfach', summary.nameDuplicate, 'name', 'doppelt'],
+    ['Vorschlag / zu prüfen', summary.catalogSuggested, 'zuordnung', 'vorschlag'],
+  ];
   const activeFilters = Object.keys(EMPTY_FILTERS).some(k => params.has(k));
   const tiles: [string, number, string][] = [
     ['Produkte gesamt', summary.total, `${summary.shopify} Shopify-Neuimporte · ${summary.bestand} Bestand`],
@@ -174,13 +201,54 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
           </div>
         </div>
       </details>
+      <section aria-label="Warengruppen-Vorschau" className="space-y-3 rounded-md border border-border p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-semibold">Warengruppen-Vorschau</h2>
+          <Badge variant="outline">Nur intern · nichts wird gespeichert</Badge>
+        </div>
+        <p className="max-w-3xl text-xs text-muted-foreground">
+          Abgeleitet aus Warengruppe, Kategorien und Name. Zahlen gelten für alle {rows.length} geladenen Produkte, unabhängig von den übrigen Filtern.
+          „Vorschlag“ heißt: aus Name oder Kategorie abgeleitet und noch nicht bestätigt. Es wird nichts zusammengeführt und im Shop nichts geändert.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="min-w-0 space-y-1 text-xs text-muted-foreground">Hauptgruppe
+            <select aria-label="Hauptgruppe" className={selectClass} value={activeMain ? filters.haupt : 'all'} onChange={e => setGroup(e.target.value)}>
+              <option value="all">Alle Hauptgruppen ({rows.length})</option>
+              {tree.map(n => <option key={n.main} value={n.main}>{n.main} ({n.count})</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 space-y-1 text-xs text-muted-foreground">Untergruppe
+            <select aria-label="Untergruppe" className={selectClass} disabled={!activeMain} value={activeMain?.subs.some(s => s.sub === filters.unter) ? filters.unter : 'all'}
+              onChange={e => setGroup(filters.haupt, e.target.value)}>
+              <option value="all">{activeMain ? `Alle Untergruppen (${activeMain.count})` : 'Erst Hauptgruppe wählen'}</option>
+              {activeMain?.subs.map(s => <option key={s.sub} value={s.sub}>{s.sub} ({s.count}{s.suggested ? `, davon ${s.suggested} Vorschlag` : ''})</option>)}
+            </select>
+          </label>
+        </div>
+        <ul className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="catalog-tree">
+          {tree.map(n => <li key={n.main} className="min-w-0">
+            <button type="button" className="text-left text-sm font-medium hover:underline" onClick={() => setGroup(n.main)}>{n.main} <span className="tabular-nums text-muted-foreground">· {n.count}</span></button>
+            {n.main !== CATALOG_REVIEW && <ul className="mt-1 space-y-0.5">
+              {n.subs.map(s => <li key={s.sub}>
+                <button type="button" className="break-words text-left text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => setGroup(n.main, s.sub)}>
+                  {s.sub} <span className="tabular-nums">· {s.count}</span>{s.suggested > 0 && <span className="text-primary"> · {s.suggested} Vorschlag</span>}
+                </button>
+              </li>)}
+            </ul>}
+          </li>)}
+        </ul>
+        <div className="flex flex-wrap gap-2" aria-label="Prüffilter">
+          {checks.map(([label, value, key, option]) => <Button key={label} type="button" size="sm" aria-pressed={params.get(key) === option} variant={params.get(key) === option ? 'default' : 'outline'}
+            onClick={() => set(key, params.get(key) === option ? 'all' : option)}>{label}: <span className="ml-1 tabular-nums">{value}</span></Button>)}
+        </div>
+      </section>
       <section aria-label="Filter" className="space-y-2">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           <label className="col-span-2 min-w-0 space-y-1 text-xs text-muted-foreground">Suche
             <Input aria-label="Suche" className="h-9" value={filters.q} onChange={e => set('q', e.target.value)} placeholder="Name oder Artikelnummer" />
           </label>
-          <label className="min-w-0 space-y-1 text-xs text-muted-foreground">Warengruppe
-            <select aria-label="Warengruppe" className={selectClass} value={filters.gruppe} onChange={e => set('gruppe', e.target.value)}>
+          <label className="min-w-0 space-y-1 text-xs text-muted-foreground">Warengruppe (Quelle)
+            <select aria-label="Warengruppe (Quelle)" className={selectClass} value={filters.gruppe} onChange={e => set('gruppe', e.target.value)}>
               <option value="all">Alle</option><option value={NO_GROUP}>Ohne Warengruppe</option>
               {groups.map(g => <option key={g} value={g}>{g}</option>)}
             </select>

@@ -8,7 +8,7 @@ export const COMMERCE_PAGE_SIZE = 500;
 const MAX_PAGES = 400;
 
 export const COMMERCE_READS = {
-  products: { table: 'ph_products', columns: 'id,name,sku,status,product_group,source_product_id,price_public,updated_at,de_price:price_countries->de' },
+  products: { table: 'ph_products', columns: 'id,name,sku,status,product_group,categories,source_product_id,price_public,updated_at,de_price:price_countries->de' },
   channels: { table: 'ph_product_channels', columns: 'id,product_id,status,publish_state,hold,updated_at', eq: ['channel_code', COMMERCE_CHANNEL] as [string, string] },
   compliance: { table: 'ph_compliance', columns: 'id,product_id,approval_status' },
   variants: { table: 'ph_variants', columns: 'id,product_id,sku,price_net,active' },

@@ -316,3 +316,5 @@
 - [ ] Entwurf übernehmen/veröffentlichen — nur auf ausdrücklichen Auftrag.
 - [x] Einzelentscheidung je Produkt im Entwurf: Prüfdialog „Freigabe prüfen“ und getrennte Aktion „Shop sperren“ mit Bestätigungsschalter, Prüfung des zweiten Faktors und frischem Nachladen; nur mit Beispieldaten getestet, kein echter Schreibaufruf.
 - [ ] Erste echte Einzelfreigabe/-sperre angemeldet mit Authenticator abnehmen — derzeit ist kein Produkt freigabebereit, und hier steht keine Mitarbeiter-Anmeldung zur Verfügung.
+- [x] Phase 1 Produktkatalog: interne Warengruppen-Vorschau (Haupt-/Untergruppe, Trefferzahlen, Vorschlagskennzeichen) und Prüffilter fehlende/doppelte Artikelnummer inkl. Varianten und Namensgleichheit; nur Anzeige, nichts gespeichert.
+- [ ] Warengruppen-Vorschläge fachlich bestätigen (27 Vorschläge, davon 1 „Zu prüfen“); Speicherung der Shopgruppen erst nach Freigabe und nur im Hauptprojekt.
