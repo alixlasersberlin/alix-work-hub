@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type ComponentType } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ShoppingBag, RefreshCw, Lock, CheckCircle2, XCircle, CircleHelp, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -11,10 +11,13 @@ import {
 } from '@/lib/producthub/commerceReadiness';
 import { pmComplianceLabel } from '@/lib/produktmaster/config';
 import { productStatusLabel } from './ProductHubWorkspace';
+import { CommerceReviewDialog, commerceChannelLabel as channelLabel, type CommerceDecide } from './CommerceReviewDialog';
+import type { CommerceAction } from '@/lib/producthub/commerceDecision';
+
+type MfaDialogProps = { open: boolean; onClose: () => void; onSuccess: () => void; purpose: string; reason?: string };
 
 export const COMMERCE_LIST_PAGE = 50;
 const money = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
-const channelLabel = (v: string | null) => ({ published: 'Veröffentlicht', not_published: 'Nicht veröffentlicht', draft: 'Entwurf', inactive: 'Inaktiv' }[v ?? ''] ?? (v || '—'));
 
 const FILTERS: { key: keyof CommerceFilters; label: string; options: [string, string][] }[] = [
   { key: 'quelle', label: 'Herkunft', options: [['all', 'Alle'], ['shopify', 'Shopify-Neuimporte'], ['bestand', 'Andere Bestandsprodukte']] },
@@ -35,7 +38,7 @@ function Check({ ok, label, unknown }: { ok: boolean; label: string; unknown?: b
   return <span className={`inline-flex items-center gap-1 text-xs ${unknown ? 'text-muted-foreground' : ok ? 'text-success' : 'text-destructive'}`}><Icon className="h-3.5 w-3.5 shrink-0" />{label}</span>;
 }
 
-function Row({ r }: { r: CommerceRow }) {
+function Row({ r, onDecide }: { r: CommerceRow; onDecide?: (action: CommerceAction) => void }) {
   const p = r.product;
   const edit = `/product-hub/geraete/${p.id}`;
   return <li className="grid gap-3 border-b border-border py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1fr)]" data-testid="commerce-row">
@@ -72,14 +75,30 @@ function Row({ r }: { r: CommerceRow }) {
         <Button asChild size="sm" variant="outline"><Link to={`${edit}?tab=preise`}>Preise</Link></Button>
         <Button asChild size="sm" variant="outline"><Link to={`/artikel/${p.id}`}>Compliance</Link></Button>
       </div>
+      {onDecide && <div className="flex flex-wrap gap-1">
+        {!r.ready && <Button size="sm" onClick={() => onDecide('release')}>Freigabe prüfen</Button>}
+        {(r.hold !== true || r.channelPublished) && <Button size="sm" variant="outline" className="border-destructive/60 text-destructive" onClick={() => onDecide('hold')}>Shop sperren</Button>}
+      </div>}
     </div>
   </li>;
 }
 
-export function CommerceCockpit({ load }: { load: () => Promise<CommerceData> }) {
+type CockpitProps = {
+  load: () => Promise<CommerceData>;
+  /** Ohne diese beiden Angaben bleibt die Ansicht rein lesend. */
+  decide?: CommerceDecide; getAal?: () => Promise<string | null>;
+  MfaDialog?: ComponentType<MfaDialogProps>;
+};
+
+export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProps) {
+  const canDecide = !!decide && !!getAal;
+  const [target, setTarget] = useState<{ id: string; action: CommerceAction } | null>(null);
+  const [mfaOpen, setMfaOpen] = useState(false);
+  const [mfaRound, setMfaRound] = useState(0); // nach dem Authenticator-Ablauf wird der Faktorstand neu gelesen
   const [params, setParams] = useSearchParams();
   const { data, isLoading, isFetching, error, refetch } = useQuery({ queryKey: ['ph-commerce-cockpit'], queryFn: load, staleTime: 60_000, refetchOnWindowFocus: false, retry: false });
   const rows = useMemo(() => (data ? buildCommerceRows(data) : []), [data]);
+  const targetRow = target && !mfaOpen ? rows.find(r => r.product.id === target.id) ?? null : null;
   const summary = useMemo(() => summarizeCommerce(rows), [rows]);
   const groups = useMemo(() => [...new Set(rows.map(r => r.product.product_group).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'de')), [rows]);
   const filters = Object.fromEntries(Object.keys(EMPTY_FILTERS).map(k => [k, params.get(k) ?? EMPTY_FILTERS[k as keyof CommerceFilters]])) as CommerceFilters;
@@ -110,12 +129,14 @@ export function CommerceCockpit({ load }: { load: () => Promise<CommerceData> })
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <ShoppingBag className="h-6 w-6 text-primary" />
         <h1 className="text-xl font-semibold">ALIX Commerce · Freigabeprüfung</h1>
-        <Badge variant="outline" className="gap-1"><Lock className="h-3 w-3" />Nur Ansicht</Badge>
+        <Badge variant="outline" className="gap-1"><Lock className="h-3 w-3" />{canDecide ? 'Einzelentscheidung je Produkt' : 'Nur Ansicht'}</Badge>
       </div>
       <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}><RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />Aktualisieren</Button>
     </header>
     <p className="max-w-3xl text-sm text-muted-foreground">
-      Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Sie ändert nichts, gibt nichts frei und löst keine Webseiten-Veröffentlichung aus.
+      {canDecide
+        ? 'Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Freigegeben oder gesperrt wird nur ein einzelnes Produkt nach ausdrücklicher Bestätigung – nie gesammelt, nie automatisch und ohne Webseiten-Veröffentlichung.'
+        : 'Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Sie ändert nichts, gibt nichts frei und löst keine Webseiten-Veröffentlichung aus.'}
     </p>
     {error && <p role="alert" className="text-sm text-destructive">Daten konnten nicht geladen werden: {error instanceof Error ? error.message : 'Unbekannter Fehler'}. Es werden keine Zahlen angezeigt.</p>}
     {isLoading && <p className="text-sm text-muted-foreground">Produkte werden geladen …</p>}
@@ -146,7 +167,9 @@ export function CommerceCockpit({ load }: { load: () => Promise<CommerceData> })
               <li>Über „Produkt“ Stammdaten, Texte und Bilder prüfen, Artikelnummer bereinigen, Produkt im Master veröffentlichen.</li>
               <li>Über „Compliance“ das Produkt einzeln prüfen und freigeben.</li>
               <li>Über „Preise“ MwSt.-Satz und festen Verkaufspreis dokumentieren; nur bei gewolltem Festpreis öffentlich schalten.</li>
-              <li>Erst danach hebt ein Super Admin den Hold ausdrücklich für dieses eine Produkt auf und veröffentlicht den Commerce-Kanal. Das geschieht nicht in dieser Ansicht; eine Sammelfreigabe gibt es nicht.</li>
+              <li>{canDecide
+                ? 'Erst danach gibt ein Super Admin mit bestätigtem zweitem Faktor über „Freigabe prüfen“ genau dieses eine Produkt für den Shop frei. Dafür müssen Master und Compliance freigegeben und die Artikelnummer eindeutig sein. „Shop sperren“ nimmt ein einzelnes Produkt jederzeit wieder heraus. Eine Sammelfreigabe gibt es nicht.'
+                : 'Erst danach hebt ein Super Admin den Hold ausdrücklich für dieses eine Produkt auf und veröffentlicht den Commerce-Kanal. Das geschieht nicht in dieser Ansicht; eine Sammelfreigabe gibt es nicht.'}</li>
             </ol>
           </div>
         </div>
@@ -175,7 +198,7 @@ export function CommerceCockpit({ load }: { load: () => Promise<CommerceData> })
       </section>
       {visible.length === 0
         ? <p className="py-10 text-center text-sm text-muted-foreground">Keine Produkte für diese Auswahl.</p>
-        : <ul className="border-t border-border">{visible.map(r => <Row key={r.product.id} r={r} />)}</ul>}
+        : <ul className="border-t border-border">{visible.map(r => <Row key={r.product.id} r={r} onDecide={canDecide ? action => setTarget({ id: r.product.id, action }) : undefined} />)}</ul>}
       <nav aria-label="Seiten" className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span>Seite {page} von {pages}</span>
         <div className="flex gap-2">
@@ -184,5 +207,9 @@ export function CommerceCockpit({ load }: { load: () => Promise<CommerceData> })
         </div>
       </nav>
     </>}
+    {canDecide && target && <CommerceReviewDialog key={mfaRound} row={targetRow} action={target.action} decide={decide!} getAal={getAal!}
+      reload={() => refetch()} onClose={() => setTarget(null)} onNeedMfa={MfaDialog ? () => setMfaOpen(true) : undefined} />}
+    {MfaDialog && <MfaDialog open={mfaOpen} purpose="commerce_channel_review" reason="Für die Commerce-Entscheidung bitte mit dem 6-stelligen Authenticator-Code bestätigen."
+      onClose={() => setMfaOpen(false)} onSuccess={() => { setMfaRound(n => n + 1); setMfaOpen(false); }} />}
   </div>;
 }

@@ -314,3 +314,5 @@
 - [x] Lesende Ansicht `/product-hub/commerce` (nur Super Admin) mit Kennzahlen, Filtern, Seitenwechsel und Links zu Produkt, Preisen und Compliance; keine Freigabe- oder Schreibaktion, keine Datenänderung.
 - [ ] Ansicht angemeldet mit echten Daten abnehmen — hier steht keine Mitarbeiter-Anmeldung zur Verfügung.
 - [ ] Entwurf übernehmen/veröffentlichen — nur auf ausdrücklichen Auftrag.
+- [x] Einzelentscheidung je Produkt im Entwurf: Prüfdialog „Freigabe prüfen“ und getrennte Aktion „Shop sperren“ mit Bestätigungsschalter, Prüfung des zweiten Faktors und frischem Nachladen; nur mit Beispieldaten getestet, kein echter Schreibaufruf.
+- [ ] Erste echte Einzelfreigabe/-sperre angemeldet mit Authenticator abnehmen — derzeit ist kein Produkt freigabebereit, und hier steht keine Mitarbeiter-Anmeldung zur Verfügung.

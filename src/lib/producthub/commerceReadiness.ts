@@ -9,9 +9,9 @@ export const SHOPIFY_PRODUCT_PREFIX = 'gid://shopify/Product/';
 export type CommerceProduct = {
   id: string; name: string | null; sku: string | null; status: string | null;
   product_group: string | null; source_product_id: string | null;
-  price_public: boolean | null; de_price: unknown;
+  price_public: boolean | null; de_price: unknown; updated_at?: string | null;
 };
-export type CommerceChannelRow = { product_id: string; status: string | null; publish_state: string | null; hold: boolean | null };
+export type CommerceChannelRow = { product_id: string; status: string | null; publish_state: string | null; hold: boolean | null; updated_at?: string | null };
 export type CommerceComplianceRow = { product_id: string; approval_status: string | null };
 export type CommerceVariantRow = { id: string; product_id: string; sku: string | null; price_net: number | null; active: boolean | null };
 export type CommerceMediaRow = { product_id: string; source_ref: string | null };
@@ -75,6 +75,7 @@ export function duplicateSkus(products: Pick<CommerceProduct, 'id' | 'sku'>[], v
   return result;
 }
 
+export type ReleaseBlocker = { code: 'master_not_published' | 'compliance_approval_required' | 'duplicate_sku_review_required'; text: string };
 export type SalesMode = 'blocked' | 'fixed_price' | 'on_request';
 export type CommerceRow = {
   product: CommerceProduct; shopify: boolean;
@@ -84,6 +85,10 @@ export type CommerceRow = {
   price: DePriceCheck; imageCount: number; originalRefCount: number;
   variantCount: number; pricedVariantCount: number;
   skuMissing: boolean; skuDuplicate: boolean; duplicateSkuValues: string[];
+  /** Änderungsstand des Commerce-Eintrags, unverändert wie gelesen (null = kein Eintrag). */
+  channelUpdatedAt: string | null;
+  /** Voraussetzungen einer ausdrücklichen Einzelfreigabe: Master veröffentlicht, Compliance freigegeben, keine doppelte Artikelnummer. */
+  releasable: boolean; releaseBlockers: ReleaseBlocker[];
   ready: boolean; salesMode: SalesMode; plannedSalesMode: Exclude<SalesMode, 'blocked'>; blockers: string[];
 };
 
@@ -114,6 +119,10 @@ export function buildCommerceRows(data: CommerceData): CommerceRow[] {
     else if (!channelPublished) blockers.push('ALIX-Commerce-Kanal ist nicht veröffentlicht');
     if (hold === true) blockers.push('Hold ist aktiv');
     if (!complianceApproved) blockers.push(co.length ? 'Compliance ist nicht freigegeben' : 'Kein Compliance-Datensatz vorhanden');
+    const releaseBlockers: ReleaseBlocker[] = [];
+    if (!masterPublished) releaseBlockers.push({ code: 'master_not_published', text: 'Produkt ist im Master nicht veröffentlicht' });
+    if (!complianceApproved) releaseBlockers.push({ code: 'compliance_approval_required', text: co.length ? 'Compliance ist nicht freigegeben' : 'Kein Compliance-Datensatz vorhanden' });
+    if (duplicateSkuValues.length) releaseBlockers.push({ code: 'duplicate_sku_review_required', text: `Doppelte Artikelnummer: ${duplicateSkuValues.join(', ')}` });
     const ready = masterPublished && channelPublished && hold === false && complianceApproved;
     const plannedSalesMode = price.fixedPriceEligible ? 'fixed_price' : 'on_request';
     return {
@@ -123,6 +132,7 @@ export function buildCommerceRows(data: CommerceData): CommerceRow[] {
       imageCount: me.length, originalRefCount: me.filter(m => typeof m.source_ref === 'string' && m.source_ref.trim() !== '').length,
       variantCount: va.length, pricedVariantCount: va.filter(v => positive(v.price_net) !== null).length,
       skuMissing: !normSku(product.sku), skuDuplicate: duplicateSkuValues.length > 0, duplicateSkuValues,
+      channelUpdatedAt: ch[0]?.updated_at ?? null, releasable: releaseBlockers.length === 0, releaseBlockers,
       ready, salesMode: ready ? plannedSalesMode : 'blocked', plannedSalesMode, blockers,
     };
   });
