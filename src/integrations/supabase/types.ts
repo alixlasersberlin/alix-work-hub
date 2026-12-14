@@ -58729,6 +58729,25 @@ export type Database = {
         }
         Returns: string
       }
+      alix_commerce_hub_feed_v1: {
+        Args: { p_after?: string; p_limit?: number; p_token_hash: string }
+        Returns: Json
+      }
+      alix_commerce_hub_pair_v1: {
+        Args: { p_admin: string; p_token_hash: string }
+        Returns: Json
+      }
+      alix_commerce_read_v1: {
+        Args: {
+          p_after?: string
+          p_customer_id?: string
+          p_limit?: number
+          p_order_id?: string
+          p_resource: string
+          p_search?: string
+        }
+        Returns: Json
+      }
       alix_id_bootstrap_from_portal_users: {
         Args: Record<PropertyKey, never>
         Returns: {
