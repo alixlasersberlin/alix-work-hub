@@ -13,3 +13,25 @@ export function confirmedBeautyRelease(reply: Record<string, unknown>, request: 
   if (typeof reply.public_url !== 'string' || !/^https:\/\/alix-beauty\.com\/beauty-geraete\/[a-z0-9-]+$/.test(reply.public_url)) return false;
   return dry || (typeof reply.content_hash === 'string' && /^[a-f0-9]{64}$/.test(reply.content_hash));
 }
+
+/** Receiver contract: 409 = refused before anything was stored; 502 + restored = staged change rolled back.
+ *  Only these explicit replies for the very same publication free the reservation; all else stays uncertain. */
+export function rejectedBeforeWrite(status: number, reply: Record<string, unknown>, request: Record<string, unknown>) {
+  if (reply?.ok !== false || reply.online !== false || reply.publication_id !== request.publication_id) return false;
+  return status === 409 || (status === 502 && reply.restored === true);
+}
+
+const REJECTION_TEXT: Record<string, string> = {
+  SOURCE_VERSION_MISMATCH: 'Das Gerät wurde während der Freigabe erneut gespeichert; bitte noch einmal freigeben',
+  RELEASE_VALIDATION_FAILED: 'Pflichtangaben für alix-beauty.com fehlen oder sind ungültig (Hauptbild, Name, Kurz-/Langtext, Produktgruppe, Kurzlink)',
+  DEVICE_NOT_ALLOWED: 'alix-beauty.com nimmt keine Laser-/Haarentfernungsgeräte an (Produktgruppe oder Anwendung)',
+  DEVICE_SLUG_CONFLICT: 'Der Kurzlink ist auf alix-beauty.com bereits an ein anderes Gerät vergeben',
+  INVALID_RELEASE_PATCH: 'alix-beauty.com lehnt ein übermitteltes Feld ab; Anpassung auf der Webseite nötig',
+  STALE_CHANNEL_VERSION: 'Auf alix-beauty.com ist ein neuerer Abschaltstand gespeichert; Gerät speichern und erneut freigeben',
+  PUBLIC_RENDER_CHECK_FAILED: 'Die öffentliche Geräteseite zeigte den neuen Stand nicht; die Webseite hat nichts übernommen',
+  AUTHORITATIVE_READ_FAILED: 'alix-beauty.com konnte die Gerätedaten nicht abrufen',
+};
+/** Plain reason for the release dialog; unknown codes stay visible unchanged. */
+export function beautyRejectionText(code: unknown) {
+  return typeof code === 'string' && REJECTION_TEXT[code] ? `${REJECTION_TEXT[code]} (${code})` : String(code ?? 'unbekannt');
+}

@@ -2,7 +2,7 @@ import { assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/asser
 import { publishBeauty } from './beauty-release.ts';
 
 function setup() {
-  const product = { id: 'product', alix_product_id: 'ALIX-G15-PRO', updated_at: '2026-11-15T06:57:06.835382+00:00', active_de: false, status: 'published', tenant_id: null };
+  const product = { id: 'product', hero_image_url: 'https://example.test/hero.jpg', alix_product_id: 'ALIX-G15-PRO', updated_at: '2026-11-15T06:57:06.835382+00:00', active_de: false, status: 'published', tenant_id: null };
   const state = { hold: false, status: 'published', remote_snapshot: {} as Record<string, any>, active: true, role: true, requests: [] as Record<string, any>[], claims: 0, finishes: [] as any[] };
   const builder = (data: unknown) => { const q: any = { select: () => q, eq: () => q, maybeSingle: async () => ({ data, error: null }) }; return q; };
   const caller: any = {
@@ -14,7 +14,7 @@ function setup() {
     from: (name: string) => builder(name === 'ph_channels' ? { is_active: true } : state),
     rpc: async (name: string, args: any) => {
       if (name === 'ph_beauty_claim_release') { state.claims++; state.remote_snapshot.beauty_pending = args.p_request; }
-      else { state.finishes.push(args); if (args.p_online) { state.remote_snapshot.beauty_online = args.p_reply; delete state.remote_snapshot.beauty_pending; } }
+      else { state.finishes.push(args); if (args.p_reply?.rejected_before_write) delete state.remote_snapshot.beauty_pending; if (args.p_online) { state.remote_snapshot.beauty_online = args.p_reply; delete state.remote_snapshot.beauty_pending; } }
       return { error: null };
     },
   };
@@ -68,5 +68,22 @@ Deno.test('Beauty dry-run writes nothing and uncertain sends remain reserved wit
     assertEquals((await publishBeauty(s.admin, s.caller, s.product, 'actor', 'synthetic-test-key', false)).online, false);
     assertEquals(calls, 3); assertEquals(s.state.claims, 1); assertEquals(s.state.finishes.length, 0);
     assertEquals(!!s.state.remote_snapshot.beauty_pending, true);
+  } finally { globalThis.fetch = original; }
+});
+Deno.test('Beauty definite refusal frees the reservation; an unexplained failure keeps it', async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const [status, body, freed] of [[409, { restored: false }, true], [502, { restored: true }, true], [502, { restored: false }, false], [500, {}, false]] as const) {
+      const s = setup();
+      globalThis.fetch = async (_url, init) => { const request = JSON.parse(String(init?.body)); if (request.dry_run) return s.response(request);
+        return new Response(JSON.stringify({ ok: false, online: false, error: 'SOURCE_VERSION_MISMATCH', publication_id: request.publication_id, ...body }), { status }); };
+      const result = await publishBeauty(s.admin, s.caller, s.product, 'actor', 'synthetic-test-key', false);
+      assertEquals(result.online, false); assertEquals(s.state.finishes.length, 1);
+      assertEquals(!!s.state.remote_snapshot.beauty_pending, !freed);
+    }
+    const s = setup(); let calls = 0; globalThis.fetch = async () => { calls++; return new Response('{}'); };
+    (s.product as any).hero_image_url = null;
+    assertEquals((await publishBeauty(s.admin, s.caller, s.product, 'actor', 'synthetic-test-key', false)).error.includes('Hauptbild fehlt'), true);
+    assertEquals(calls, 0);
   } finally { globalThis.fetch = original; }
 });

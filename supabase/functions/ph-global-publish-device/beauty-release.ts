@@ -1,5 +1,5 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { beautyReleaseEndpoint, buildBeautyRelease, confirmedBeautyRelease } from './beauty-release-contract.ts';
+import { beautyRejectionText, beautyReleaseEndpoint, buildBeautyRelease, confirmedBeautyRelease, rejectedBeforeWrite } from './beauty-release-contract.ts';
 import { signedHeaders } from './contract.ts';
 
 export async function publishBeauty(admin: SupabaseClient, caller: SupabaseClient, product: Record<string, unknown>, actorId: string, key: string, dryRun: boolean) {
@@ -33,8 +33,9 @@ export async function publishBeauty(admin: SupabaseClient, caller: SupabaseClien
     const body = await response.json().catch(() => ({ ok: false, online: false, error: 'Ungültige Beauty-Antwort' }));
     return { response, body };
   };
+  if (typeof product.hero_image_url !== 'string' || !product.hero_image_url.trim()) return { ok: false, online: false, error: 'Hauptbild fehlt; alix-beauty.com nimmt ein Gerät nur mit Hauptbild an' };
   const preview = await call(true);
-  if (!preview.response.ok || !confirmedBeautyRelease(preview.body, request, true)) return { ok: false, online: false, error: `Beauty-Probelauf nicht bestätigt: ${preview.body.error || preview.response.status}`, details: preview.body };
+  if (!preview.response.ok || !confirmedBeautyRelease(preview.body, request, true)) return { ok: false, online: false, error: `Beauty-Probelauf nicht bestätigt: ${beautyRejectionText(preview.body.error || preview.response.status)}`, details: preview.body };
   if (dryRun) return preview.body;
   const { error: claimError } = await db.rpc('ph_beauty_claim_release', { p_product_id: product.id, p_request: request });
   if (claimError) throw new Error(claimError.message);
@@ -42,7 +43,9 @@ export async function publishBeauty(admin: SupabaseClient, caller: SupabaseClien
   try { result = await call(false); }
   catch { return { ok: false, online: false, publication_id: request.publication_id, error: 'Beauty-Freigabe nicht bestätigt; reserviert zur Prüfung, kein automatischer Neuversand' }; }
   const online = result.response.ok && confirmedBeautyRelease(result.body, request, false);
-  const { error: finishError } = await db.rpc('ph_beauty_finish_release', { p_product_id: product.id, p_publication_id: request.publication_id, p_reply: result.body, p_online: online });
+  // A definite refusal frees the reservation so the device can be released again; uncertain replies stay reserved.
+  const rejected = !online && rejectedBeforeWrite(result.response.status, result.body, request);
+  const { error: finishError } = await db.rpc('ph_beauty_finish_release', { p_product_id: product.id, p_publication_id: request.publication_id, p_reply: rejected ? { ...result.body, rejected_before_write: true } : result.body, p_online: online });
   if (finishError) return { ok: false, online: false, error: 'Beauty-Antwort erhalten, lokaler Abschluss nicht bestätigt; kein Neuversand' };
-  return online ? result.body : { ok: false, online: false, error: `Beauty-Veröffentlichung nicht nachgewiesen: ${result.body.error || result.response.status}`, details: result.body };
+  return online ? result.body : { ok: false, online: false, error: `Beauty-Veröffentlichung nicht nachgewiesen: ${beautyRejectionText(result.body.error || result.response.status)}${rejected ? '' : ' – reserviert zur Prüfung, kein Neuversand'}`, details: result.body };
 }

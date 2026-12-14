@@ -362,7 +362,8 @@ export default function ProductHubEditor() {
     setSaving(true);
     try {
       const { id: _i, created_at, updated_at, ...patch } = form;
-      await phUpdateProduct(id, patch);
+      // An unchanged device keeps its version: a no-op save would otherwise invalidate a release that is in flight.
+      if (Object.keys(patch).some(k => k !== 'updated_by' && JSON.stringify(patch[k] ?? null) !== JSON.stringify(original?.[k] ?? null))) await phUpdateProduct(id, patch);
       for (const site of siteList) {
         const row = channels.find(c => c.channel_code === site.code);
         const active = isSiteSelected(form, site.code, customSites);
