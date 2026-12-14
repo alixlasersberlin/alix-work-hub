@@ -68,7 +68,7 @@ export function RecurringInvoiceMailDialog({ open, onOpenChange, accounts, regio
             const { data, error: queryError } = await query.order('invoice_date', { ascending: false }).order('id').range(offset, offset + 99);
             if (queryError) throw queryError;
             if (current !== generation.current) return;
-            found.push(...(data || []) as InvoiceMailRow[]);
+            found.push(...((data || []) as InvoiceMailRow[]).map(row => ({ ...row, invoice_table: table })));
             if ((data || []).length < 100) break;
           }
         }
@@ -122,7 +122,7 @@ export function RecurringInvoiceMailDialog({ open, onOpenChange, accounts, regio
           const { data, error: mailError } = await supabase.functions.invoke('send-mail', { body: {
             to_email: row.recipient.trim(), to_name: row.customer_name,
             from_email: 'finance@alixwork.de', from_name: 'Alix Lasers | Finance',
-            invoice_id: row.id,
+            invoice_id: row.id, invoice_table: row.invoice_table,
             subject: `Ihre Rechnung ${number} – Alix Lasers`, body_text: text,
             customer_id: row.customer_id && /^[0-9a-f-]{36}$/i.test(row.customer_id) ? row.customer_id : null,
             attachments: [{ filename: `Rechnung_${number.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`, content: pdf, contentType: 'application/pdf' }],

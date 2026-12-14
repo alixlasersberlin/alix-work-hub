@@ -46,3 +46,9 @@ describe('selected invoice email', () => {
     expect(invoiceRecipient({ email: 'a@example.com' })).toBe('a@example.com');
   });
 });
+describe('Rechnungsquelle im Sammelversand', () => {
+  it('behält die Herkunftstabelle der ausgewählten Rechnung', () => {
+    const recurring = { ...row, invoice_table: 'zoho_recurring_invoices' as const };
+    expect(selectedInvoiceRows([recurring], ['selected'])[0].invoice_table).toBe('zoho_recurring_invoices');
+  });
+});

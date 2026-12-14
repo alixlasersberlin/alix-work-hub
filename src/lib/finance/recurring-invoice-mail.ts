@@ -4,6 +4,8 @@ export type InvoiceMailRow = {
   invoice_number: string | null; invoice_date: string | null;
   status: string | null; total: number | null; currency: string | null;
   raw_data?: unknown;
+  /** Table the row was read from; the mail must reference the invoice there. */
+  invoice_table?: 'zoho_invoices' | 'zoho_recurring_invoices';
 };
 
 export type InvoiceCustomer = { id: string; external_customer_id: string | null; source_system: string; email: string | null };
