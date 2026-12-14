@@ -28,6 +28,7 @@ import { pushGlobalProduct } from '@/lib/producthub/globalRelease';
 import type { BulkMapping } from '@/lib/producthub/bulkPublish';
 import ReauthDialog from '@/components/ReauthDialog';
 import { CommerceSwitch, CommerceSwitchBulkDialog } from '@/components/producthub/CommerceSwitch';
+import { ProductGroupsButton } from '@/components/producthub/ProductGroupsDialog';
 import { bulkSwitchTargets, isCommerceOn, COMMERCE_CHANNEL_CODE } from '@/lib/producthub/commerceSwitch';
 import { liveSwitchDeps } from '@/lib/producthub/commerceSwitchLive';
 
@@ -222,6 +223,7 @@ export default function ProductHubGeraete() {
       <PageHeader title="Geräte" subtitle="Product Hub" icon={Cpu}
         actions={canWrite ? (
           <div className="flex flex-wrap gap-2">
+            <ProductGroupsButton canWrite={canWrite} canDelete={isSuperAdmin} onChanged={load} />
             <Popover>
               <PopoverTrigger asChild><Button size="sm" variant="outline"><MoreHorizontal className="h-4 w-4 mr-2" /> Weitere Aktionen</Button></PopoverTrigger>
               <PopoverContent align="end" className="w-72 space-y-2">

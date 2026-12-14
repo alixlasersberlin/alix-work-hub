@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ roles: ['Admin'], hasRole: (role: string) => role === 'Admin' }) }));
 vi.mock('@/components/producthub/AiFieldButton', () => ({ AiFieldButton: () => null }));
 vi.mock('@/components/producthub/WebPreviewButton', () => ({ WebPreviewButton: () => null }));
+vi.mock('@/components/producthub/ProductGroupsDialog', () => ({ useProductGroupNames: () => [] }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   auth: { getUser: async () => ({ data: { user: { id: 'test-employee' } } }) },
   from: (table: string) => {

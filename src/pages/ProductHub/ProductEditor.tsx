@@ -21,6 +21,7 @@ import {
   PH_APPLICATIONS, PH_CHANNELS, PH_CRITICAL_FIELDS, PH_STATUS, phLabel, PH_ACTIVE_FIELD, PH_DOC_TYPES, PH_DOC_VISIBILITY,
 } from '@/lib/producthub/config';
 import { phGetProduct, phUpdateProduct, phChannelRows, phUpsertChannel, phSendDeactivation } from '@/lib/producthub/api';
+import { useProductGroupNames } from '@/components/producthub/ProductGroupsDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { EnrichProductButton } from '@/components/producthub/EnrichProductButton';
 import { WebPreviewButton } from '@/components/producthub/WebPreviewButton';
@@ -127,7 +128,7 @@ function Field({ k, form, set, disabled, area, ai = true, productId }: any) {
   const showAi = ai && k !== 'alix_product_id' && k !== 'hero_image_url';
   const input = area
     ? <Textarea id={`product-${k}`} rows={k === 'long_description' ? 10 : 5} value={form[k] ?? ''} disabled={disabled} onChange={e => set(k, e.target.value)} />
-    : <Input id={`product-${k}`} value={form[k] ?? ''} disabled={disabled} onChange={e => set(k, e.target.value)} />;
+    : <Input id={`product-${k}`} list={k === 'product_group' ? 'ph-product-group-names' : undefined} value={form[k] ?? ''} disabled={disabled} onChange={e => set(k, e.target.value)} />;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={`product-${k}`} className="text-xs flex items-center gap-1.5">
@@ -295,6 +296,7 @@ export default function ProductHubEditor() {
   const activeTab = requestedTab && ['allgemein', 'beschreibungen', 'technik', 'konfiguration', 'preise', 'anwendungen', 'smartki', 'sprachen', 'medien', 'dokumente', 'regulatory', 'webseiten', 'seo', 'preislisten', 'historie'].includes(requestedTab) ? requestedTab : 'allgemein';
   const { roles, hasRole } = useAuth();
   const canWrite = (roles || []).some((r: string) => ['Super Admin', 'Admin'].includes(r));
+  const groupNames = useProductGroupNames();
   const isSuperAdmin = (roles || []).includes('Super Admin');
   const [form, setForm] = useState<any>(null);
   const [original, setOriginal] = useState<any>(null);
@@ -553,6 +555,7 @@ export default function ProductHubEditor() {
 
         <TabsContent value="allgemein">
           <section className="py-4 grid md:grid-cols-3 gap-4" aria-label="Stammdaten">
+            <datalist id="ph-product-group-names">{groupNames.map(name => <option key={name} value={name} />)}</datalist>
             {['name', 'internal_name', 'model', 'sku', 'slug', 'alix_product_id', 'product_group'].map(k => (
               <Field key={k} k={k} form={form} set={set} productId={id} disabled={!canWrite} />
             ))}

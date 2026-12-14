@@ -7,6 +7,8 @@ import { Boxes, Globe, AlertTriangle, ShieldCheck, Image as ImageIcon, FileText,
 import { supabase } from '@/integrations/supabase/client';
 import { phTone, PH_CRITICAL_FIELDS, phLabel } from '@/lib/producthub/config';
 import { ProductHubWorkspace } from '@/components/producthub/ProductHubWorkspace';
+import { ProductGroupsButton } from '@/components/producthub/ProductGroupsDialog';
+import { useAuth } from '@/hooks/useAuth';
 
 const db = supabase as any;
 
@@ -26,6 +28,8 @@ export default function ProductHubDashboard() {
   const [changes, setChanges] = useState<any[]>([]);
   const [syncErrors, setSyncErrors] = useState<any[]>([]);
   const [phase, setPhase] = useState<any>(null);
+  const { roles } = useAuth();
+  const canWrite = (roles || []).some((r: string) => ['Super Admin', 'Admin'].includes(r));
 
   useEffect(() => {
     (async () => {
@@ -70,7 +74,8 @@ export default function ProductHubDashboard() {
   return (
     <div className="p-4 md:p-6 space-y-5">
       <ProductHubWorkspace />
-      <PageHeader title="Product Hub" subtitle="Zentrales Master-System für alle ALIX Geräte und Produktdaten" icon={Boxes} />
+      <PageHeader title="Product Hub" subtitle="Zentrales Master-System für alle ALIX Geräte und Produktdaten" icon={Boxes}
+        actions={<ProductGroupsButton canWrite={canWrite} canDelete={(roles || []).includes('Super Admin')} />} />
 
       {phase && (
         <Card className="border-primary/30">
