@@ -36,11 +36,32 @@ describe('Preisfreigabe je Webseite', () => {
   const beauty = { price_public: false, price_uvp: 13900, price_countries: {
     de: { public: false, currency: 'EUR', input_mode: 'net', vat_rate: 19, uvp: 13900 },
     beautyco: { public: true, currency: 'EUR', input_mode: 'net', vat_rate: 19, uvp: 10900 } } };
-  it('liefert alix-beauty.com den eigenen Preis ohne deutsche Freigabe', () => {
+  it('schaltet Beauty-Preise trotz gespeicherter Länderfreigabe ab', () => {
     const out = prices(beauty, 'beautyco');
-    expect(out.price_public).toBe(true);
-    expect(out.prices.beautyco.display_price.net).toBe(10900);
+    expect(out.price_public).toBe(false);
+    expect(out.prices).toEqual({});
     expect(out.price_uvp).toBeUndefined();
+  });
+  it('entfernt auch bei allgemeiner Freigabe alle Beauty-Preisfelder', () => {
+    const input = { ...beauty, price_public: true, vk_min_value: 9500, promo_name: 'Aktion' };
+    const out = prices(input, 'beautyco');
+    expect(out.price_public).toBe(false);
+    expect(out.prices).toEqual({});
+    expect(out.price_countries).toBeUndefined();
+    expect(out.price_uvp).toBeUndefined();
+    expect(out.vk_min_value).toBeUndefined();
+    expect(out.promo_name).toBeUndefined();
+    expect(input.price_countries.beautyco.uvp).toBe(10900);
+  });
+  it('unterdrückt Beauty auch im kanalübergreifenden Abruf, nicht Deutschland', () => {
+    const out = stripPrices({ ...row({}), price_countries: { ...row({}).price_countries, ...beauty.price_countries, de: row({}).price_countries.de } });
+    expect((out as any).prices.beautyco).toBeUndefined();
+    expect((out as any).prices.de.display_price.net).toBe(4950);
+  });
+  it('kennzeichnet preisfreie Beauty-Abrufe ausdrücklich als nicht freigegeben', () => {
+    const out = prices(beauty, 'beautyco', true);
+    expect(out.price_public).toBe(false);
+    expect(out.prices).toEqual({});
   });
   it('gibt Deutschland dadurch nicht frei', () => {
     const out = prices(beauty, 'de');

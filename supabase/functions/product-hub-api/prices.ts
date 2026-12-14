@@ -16,8 +16,10 @@ const ALL_PRICE_FIELDS = ["price_public", "price_uvp", "vk_min_mode", "vk_min_va
 export function stripPrices<T extends Record<string, unknown>>(row: T, channel?: string | null, noPrices = false): T {
   if (!row) return row;
   const out: Record<string, unknown> = { ...row };
-  if (noPrices) {
+  // Beauty prices are disabled site-wide; keep internal prices untouched.
+  if (noPrices || channel === "beautyco") {
     for (const f of ALL_PRICE_FIELDS) delete out[f];
+    if (channel === "beautyco") out.price_public = false;
     out.prices = {};
     out.price_notice = "Die Preise erhalten Sie bei Ihrem zuständigen Berater.";
     return out as T;
@@ -29,6 +31,7 @@ export function stripPrices<T extends Record<string, unknown>>(row: T, channel?:
   const wanted = channel ? [CHANNEL_COUNTRY[channel]].filter(Boolean) : Object.keys(all);
   const pub: Record<string, unknown> = {};
   for (const code of wanted) {
+    if (code === "beautyco") continue;
     const p = all[code];
     if (!p || p.public !== true) continue;
     const vat = Number(p.vat_rate || 0);
