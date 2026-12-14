@@ -64,6 +64,9 @@ export function stripPrices<T extends Record<string, unknown>>(row: T, channel?:
   if (row.price_public !== true) {
     for (const f of PRICE_FIELDS) delete out[f];
   }
+  // Je Kanal entscheidet die Preisfreigabe des eigenen Landes, nicht die deutsche Sammelfreigabe.
+  const country = channel ? CHANNEL_COUNTRY[channel] : undefined;
+  if (country) out.price_public = country in pub;
   return out as T;
 }
 
