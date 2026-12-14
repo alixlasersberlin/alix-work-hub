@@ -21,7 +21,16 @@ export function rejectedBeforeWrite(status: number, reply: Record<string, unknow
   return status === 409 || (status === 502 && reply.restored === true);
 }
 
+/** Stored ONLINE receipt for exactly the requested hub ID and version, with no offline or pending state; otherwise null. */
+export function alreadyOnline(snapshot: Record<string, any> | null | undefined, request: Record<string, unknown>) {
+  const proof = snapshot?.beauty_online;
+  if (!proof || snapshot?.beauty_offline || snapshot?.beauty_offline_pending || snapshot?.beauty_pending) return null;
+  return proof.ok === true && proof.online === true && proof.state === 'online' && proof.channel === 'beautyco' &&
+    proof.hub_id === request.hub_id && proof.version === request.version ? proof : null;
+}
+
 const REJECTION_TEXT: Record<string, string> = {
+  STALE_RELEASE_VERSION: 'alix-beauty.com hat bereits diesen oder einen neueren Stand; Gerät im Product Hub ändern und speichern, dann erneut freigeben',
   SOURCE_VERSION_MISMATCH: 'Das Gerät wurde während der Freigabe erneut gespeichert; bitte noch einmal freigeben',
   RELEASE_VALIDATION_FAILED: 'Pflichtangaben für alix-beauty.com fehlen oder sind ungültig (Hauptbild, Name, Kurz-/Langtext, Produktgruppe, Kurzlink)',
   DEVICE_NOT_ALLOWED: 'alix-beauty.com nimmt keine Laser-/Haarentfernungsgeräte an (Produktgruppe oder Anwendung)',

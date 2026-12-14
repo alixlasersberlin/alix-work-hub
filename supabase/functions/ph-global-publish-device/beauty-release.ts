@@ -1,5 +1,5 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { beautyRejectionText, beautyReleaseEndpoint, buildBeautyRelease, confirmedBeautyRelease, rejectedBeforeWrite } from './beauty-release-contract.ts';
+import { alreadyOnline, beautyRejectionText, beautyReleaseEndpoint, buildBeautyRelease, confirmedBeautyRelease, rejectedBeforeWrite } from './beauty-release-contract.ts';
 import { signedHeaders } from './contract.ts';
 
 export async function publishBeauty(admin: SupabaseClient, caller: SupabaseClient, product: Record<string, unknown>, actorId: string, key: string, dryRun: boolean) {
@@ -35,6 +35,12 @@ export async function publishBeauty(admin: SupabaseClient, caller: SupabaseClien
   };
   if (typeof product.hero_image_url !== 'string' || !product.hero_image_url.trim()) return { ok: false, online: false, error: 'Hauptbild fehlt; alix-beauty.com nimmt ein Gerät nur mit Hauptbild an' };
   const preview = await call(true);
+  if (preview.body?.error === 'STALE_RELEASE_VERSION') {
+    // The site already holds this exact version: answer with the stored identity-matched ONLINE receipt instead of an error.
+    const { data: row } = await db.from('ph_product_channels').select('remote_snapshot').eq('product_id', product.id).eq('channel_code', 'beautyco').maybeSingle();
+    const proof = alreadyOnline(row?.remote_snapshot, request);
+    if (proof) return dryRun ? { ...proof, online: false, dry_run: true, state: 'validated', already_online: true } : { ...proof, already_online: true };
+  }
   if (!preview.response.ok || !confirmedBeautyRelease(preview.body, request, true)) return { ok: false, online: false, error: `Beauty-Probelauf nicht bestätigt: ${beautyRejectionText(preview.body.error || preview.response.status)}`, details: preview.body };
   if (dryRun) return preview.body;
   const { error: claimError } = await db.rpc('ph_beauty_claim_release', { p_product_id: product.id, p_request: request });

@@ -87,3 +87,20 @@ Deno.test('Beauty definite refusal frees the reservation; an unexplained failure
     assertEquals(calls, 0);
   } finally { globalThis.fetch = original; }
 });
+
+Deno.test('Beauty answers a repeated release of the already online version with the stored receipt and sends nothing live', async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const [version, extra, ok] of [['same', {}, true], ['2026-01-01T00:00:00+00:00', {}, false], ['same', { beauty_offline: {} }, false]] as const) {
+      const s = setup(); let live = 0;
+      s.state.remote_snapshot = { beauty_online: { ok: true, online: true, state: 'online', dry_run: false, channel: 'beautyco', hub_id: s.product.alix_product_id, version: version === 'same' ? s.product.updated_at : version, public_url: 'https://alix-beauty.com/beauty-geraete/alix-g15-pro' } };
+      const snapshot = s.state.remote_snapshot;
+      globalThis.fetch = async (_url, init) => { const request = JSON.parse(String(init?.body)); if (!request.dry_run) live++;
+        Object.assign(snapshot, extra);
+        return new Response(JSON.stringify({ ok: false, online: false, error: 'STALE_RELEASE_VERSION', publication_id: request.publication_id }), { status: 409 }); };
+      const result = await publishBeauty(s.admin, s.caller, s.product, 'actor', 'synthetic-test-key', false);
+      assertEquals(result.online, ok); assertEquals(!!result.already_online, ok);
+      assertEquals(live, 0); assertEquals(s.state.claims, 0);
+    }
+  } finally { globalThis.fetch = original; }
+});
