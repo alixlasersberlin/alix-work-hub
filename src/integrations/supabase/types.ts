@@ -58729,6 +58729,25 @@ export type Database = {
         }
         Returns: string
       }
+      alix_commerce_channel_review_v1: {
+        Args: {
+          p_action: string
+          p_confirm?: boolean
+          p_expected_updated_at: string
+          p_product_id: string
+        }
+        Returns: Json
+      }
+      alix_commerce_channel_review_v2: {
+        Args: {
+          p_action: string
+          p_confirm?: boolean
+          p_expected_channel_updated_at?: string
+          p_expected_updated_at: string
+          p_product_id: string
+        }
+        Returns: Json
+      }
       alix_commerce_hub_feed_v1: {
         Args: { p_after?: string; p_limit?: number; p_token_hash: string }
         Returns: Json
