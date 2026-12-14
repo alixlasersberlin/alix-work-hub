@@ -318,3 +318,7 @@
 - [ ] Erste echte Einzelfreigabe/-sperre angemeldet mit Authenticator abnehmen — derzeit ist kein Produkt freigabebereit, und hier steht keine Mitarbeiter-Anmeldung zur Verfügung.
 - [x] Phase 1 Produktkatalog: interne Warengruppen-Vorschau (Haupt-/Untergruppe, Trefferzahlen, Vorschlagskennzeichen) und Prüffilter fehlende/doppelte Artikelnummer inkl. Varianten und Namensgleichheit; nur Anzeige, nichts gespeichert.
 - [ ] Warengruppen-Vorschläge fachlich bestätigen (27 Vorschläge, davon 1 „Zu prüfen“); Speicherung der Shopgruppen erst nach Freigabe und nur im Hauptprojekt.
+
+## Kategorien aus dem Product Hub (14.12.2026)
+- [x] 50 Kategorien aus Product-Hub-Kategorien und -Produktgruppen in der Artikel-Kategorienliste angelegt (Arbeitsvermerke und fremde Pfade mit „>“ ausgelassen); Artikel per gleicher Artikelnummer/gleichem Namen und Geräteartikel per Gerätename zugeordnet, Austria-Artikel unberührt.
+- [ ] Product-Hub-Einträge ohne passenden Artikel (v. a. Farmona Beauty, Apis Professional, 15 veröffentlichte Geräte) — Zuordnung erst möglich, wenn es dafür Artikel gibt oder der Nutzer den passenden Artikel nennt.
