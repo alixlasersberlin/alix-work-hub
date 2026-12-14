@@ -1,3 +1,4 @@
+import { stripPrices } from './prices.ts';
 import { channelAllowed, type OperatingGate } from '../_shared/ph-operating-mode.ts';
 // ALIXWORK PRODUCT HUB – öffentliche, serverseitige Lese-API für die Webseiten (COM/DE).
 // Auth über Header x-api-key = PRODUCT_HUB_API_KEY. Keine Secrets im Frontend.
@@ -27,69 +28,6 @@ const json = (s: number, b: unknown) =>
 
 const PUBLIC_FIELDS =
   "alix_product_id,name,model,sku,slug,status,product_group,categories,applications,short_description,long_description,features,smart_ki,tech_specs,wavelengths,power,fluence,pulse_duration,frequency,spot_sizes,cooling,laser_class,intended_use,manufacturer,ce_status,mdr_status,iso_status,standards,hero_image_url,seo_title,seo_description,sort_order,featured,active_de,active_com,active_at,active_usa,active_dubai,updated_at,price_public,price_uvp,vk_min_mode,vk_min_value,vk_max_mode,vk_max_value,promo_active,promo_name,price_countries";
-
-const PRICE_FIELDS = ["price_uvp", "vk_min_mode", "vk_min_value", "vk_max_mode", "vk_max_value", "promo_active", "promo_name"];
-
-/** Kanal -> Länderschlüssel in price_countries */
-const CHANNEL_COUNTRY: Record<string, string> = {
-  de: "de", com: "de", at: "at", usa: "usa", vietnam: "vietnam", dubai: "dubai", ae: "dubai", uae: "dubai", beautyco: "beautyco",
-};
-
-/**
- * Preise sind standardmäßig nicht öffentlich.
- * Länderpreise werden nur ausgeliefert, wenn das jeweilige Land freigeschaltet ist;
- * bei gesetztem Kanal wird auf dessen Land reduziert. Brutto-/Nettowerte werden mitgeliefert.
- */
-const ALL_PRICE_FIELDS = ["price_public", "price_uvp", "vk_min_mode", "vk_min_value", "vk_max_mode", "vk_max_value", "promo_active", "promo_name", "price_countries"];
-
-
-function stripPrices<T extends Record<string, unknown>>(row: T, channel?: string | null, noPrices = false): T {
-  if (!row) return row;
-  const out: Record<string, unknown> = { ...row };
-  if (noPrices) {
-    for (const f of ALL_PRICE_FIELDS) delete out[f];
-    out.prices = {};
-    out.price_notice = "Die Preise erhalten Sie bei Ihrem zuständigen Berater.";
-    return out as T;
-  }
-
-  const all = (row.price_countries && typeof row.price_countries === "object")
-    ? row.price_countries as Record<string, any>
-    : {};
-  const wanted = channel ? [CHANNEL_COUNTRY[channel]].filter(Boolean) : Object.keys(all);
-  const pub: Record<string, unknown> = {};
-  for (const code of wanted) {
-    const p = all[code];
-    if (!p || p.public !== true) continue;
-    const vat = Number(p.vat_rate || 0);
-    const f = 1 + vat / 100;
-    const conv = (v: unknown) => {
-      const n = Number(v || 0);
-      if (!n) return null;
-      return p.input_mode === "gross"
-        ? { gross: n, net: +(n / f).toFixed(2) }
-        : { net: n, gross: +(n * f).toFixed(2) };
-    };
-    const uvp = Number(p.uvp || 0);
-    const eff = (mode: string, val: unknown) =>
-      mode === "percent" ? uvp * (1 + Number(val || 0) / 100) : Number(val || 0);
-    pub[code] = {
-      currency: p.currency, vat_rate: vat,
-      uvp: conv(p.uvp),
-      vk_min: conv(eff(p.vk_min_mode, p.vk_min_value)),
-      vk_max: conv(eff(p.vk_max_mode, p.vk_max_value)),
-      promo_active: p.promo_active === true,
-      promo_name: p.promo_active === true ? (p.promo_name || null) : null,
-    };
-  }
-  out.prices = pub;
-  delete out.price_countries;
-
-  if (row.price_public !== true) {
-    for (const f of PRICE_FIELDS) delete out[f];
-  }
-  return out as T;
-}
 
 /**
  * UAE-Freigabe (alix-lasers.ae):

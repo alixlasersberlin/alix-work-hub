@@ -319,6 +319,11 @@
 - [x] Phase 1 Produktkatalog: interne Warengruppen-Vorschau (Haupt-/Untergruppe, Trefferzahlen, Vorschlagskennzeichen) und Prüffilter fehlende/doppelte Artikelnummer inkl. Varianten und Namensgleichheit; nur Anzeige, nichts gespeichert.
 - [ ] Warengruppen-Vorschläge fachlich bestätigen (27 Vorschläge, davon 1 „Zu prüfen“); Speicherung der Shopgruppen erst nach Freigabe und nur im Hauptprojekt.
 
+## Sonderpreis für Webseiten (14.12.2026)
+- [x] Optionales Sonderpreisfeld je Land im Geräteeditor; interne UVP und VK-Regeln bleiben unverändert.
+- [x] Acht Preisregressionen und isolierter Browserablauf (Eingabe, Entfernen, Ländertrennung) bestanden; product-hub-api bereitgestellt, UVP wird bei Sonderpreis nicht ausgeliefert.
+- [ ] Tatsächliche Webseitenanzeige wartet auf Übernahme von display_price/price_label im externen Webseitenprojekt; angemeldete Speicherung hier mangels Mitarbeiter-Sitzung nicht geprüft. Keine echten Preise geändert.
+
 ## Kategorien aus dem Product Hub (14.12.2026)
 - [x] 50 Kategorien aus Product-Hub-Kategorien und -Produktgruppen in der Artikel-Kategorienliste angelegt (Arbeitsvermerke und fremde Pfade mit „>“ ausgelassen); Artikel per gleicher Artikelnummer/gleichem Namen und Geräteartikel per Gerätename zugeordnet, Austria-Artikel unberührt.
 - [ ] Product-Hub-Einträge ohne passenden Artikel (v. a. Farmona Beauty, Apis Professional, 15 veröffentlichte Geräte) — Zuordnung erst möglich, wenn es dafür Artikel gibt oder der Nutzer den passenden Artikel nennt.

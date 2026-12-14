@@ -40,6 +40,8 @@ export interface PhCountryPrice {
   input_mode: 'net' | 'gross';
   public: boolean;
   uvp: number | null;
+  /** Optionaler Webseitenpreis; ersetzt dort die UVP, nicht die internen VK-Regeln. */
+  special_price: number | null;
   vk_min_mode: 'fixed' | 'percent';
   vk_min_value: number | null;
   vk_max_mode: 'fixed' | 'percent';
@@ -80,6 +82,7 @@ export function emptyCountryPrice(def: PhCountryDef): PhCountryPrice {
     input_mode: 'net',
     public: false,
     uvp: null,
+    special_price: null,
     // Standard: VK Minimal als Abschlag vom UVP mit 10 %
     vk_min_mode: 'percent',
     vk_min_value: PH_DEFAULT_VK_MIN_DISCOUNT_PCT,
@@ -112,6 +115,7 @@ export function readCountryPrice(all: any, def: PhCountryDef): PhCountryPrice {
     vat_rate: raw.vat_rate ?? base.vat_rate,
     input_mode: raw.input_mode === 'gross' ? 'gross' : 'net',
     public: raw.public === true,
+    special_price: typeof raw.special_price === 'number' && Number.isFinite(raw.special_price) && raw.special_price > 0 ? raw.special_price : null,
     promo_active: raw.promo_active === true,
     promo_name: raw.promo_name || '',
     // Kein VK-Minimal gepflegt → Standard: 10 % Abschlag vom UVP

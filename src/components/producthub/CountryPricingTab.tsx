@@ -118,6 +118,23 @@ export function CountryPricingTab({ value, disabled, powers, onChange }: Props) 
         </div>
       </div>
 
+      <div className="space-y-2 rounded-lg border border-border p-3">
+        <Label htmlFor={`special-price-${def.code}`} className="text-sm">Sonderpreis ({price.input_mode === 'net' ? 'netto' : 'brutto'})</Label>
+        <Input id={`special-price-${def.code}`} type="number" min="0.01" step="0.01"
+          value={price.special_price ?? ''} disabled={disabled}
+          placeholder={`Optionaler Betrag in ${price.currency}`}
+          onChange={e => patch({ special_price: e.target.value === '' ? null : Number(e.target.value) })} />
+        <p className="text-xs text-muted-foreground">
+          Ein positiver Sonderpreis ersetzt auf der Webseite die UVP. Leer lassen, um wieder die UVP anzuzeigen.
+          Die interne UVP und die VK-Regeln bleiben unverändert.
+        </p>
+        <p className="text-sm" role="status">
+          {price.public
+            ? `Webseitenpreis: ${price.special_price ? 'Sonderpreis' : 'UVP'} ${show(price.special_price ?? price.uvp)} (${view === 'net' ? 'netto' : 'brutto'})`
+            : 'Webseitenpreis ist ausgeblendet. Zum Anzeigen den Schalter oben aktivieren.'}
+        </p>
+      </div>
+
       {([
         { label: 'VK Minimal', mode: 'vk_min_mode', val: 'vk_min_value', which: 'min' },
         { label: 'VK Maximal', mode: 'vk_max_mode', val: 'vk_max_value', which: 'max' },
