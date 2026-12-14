@@ -106,13 +106,23 @@ export default function ProductHubGeraete() {
 
   const pendingFor = (id: string) => chans.some(c => c.product_id === id && c.has_pending_changes);
 
+  // Auswahl = feste Anwendungen plus alle Kategorien, die an den geladenen Geräten stehen.
+  const catOptions = useMemo(() => {
+    const extra = new Set<string>();
+    rows.forEach(p => [...(p.categories || []), ...(p.applications || [])].forEach((c: unknown) => {
+      const v = typeof c === 'string' ? c.trim() : '';
+      if (v && !(PH_APPLICATIONS as readonly string[]).includes(v)) extra.add(v);
+    }));
+    return [...PH_APPLICATIONS, ...[...extra].sort((x, y) => x.localeCompare(y, 'de'))];
+  }, [rows]);
+
   const filtered = useMemo(() => rows.filter(p => {
     const t = phTone(p, { conflicts: conf[p.id], media: media[p.id], documents: docs[p.id], pending: pendingFor(p.id) });
     if (q) {
       const s = `${p.name} ${p.model} ${p.sku} ${p.alix_product_id} ${p.slug}`.toLowerCase();
       if (!s.includes(q.toLowerCase())) return false;
     }
-    if (fCat !== 'all' && !(p.categories || []).includes(fCat) && !(p.applications || []).includes(fCat)) return false;
+    if (fCat !== 'all' && ![...(p.categories || []), ...(p.applications || [])].some((c: unknown) => typeof c === 'string' && c.trim() === fCat)) return false;
     if (fStatus !== 'all' && p.status !== fStatus) return false;
     if (fSite === 'com' && !p.active_com) return false;
     if (fSite === 'de' && !p.active_de) return false;
@@ -219,7 +229,7 @@ export default function ProductHubGeraete() {
           <Select value={fCat} onValueChange={setFCat}>
             <SelectTrigger className="w-[190px]"><SelectValue placeholder="Kategorie" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Alle Kategorien</SelectItem>
-              {PH_APPLICATIONS.map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}</SelectContent>
+              {catOptions.map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}</SelectContent>
           </Select>
           <Select value={fStatus} onValueChange={setFStatus}>
             <SelectTrigger className="w-[150px]"><SelectValue placeholder="Status" /></SelectTrigger>
