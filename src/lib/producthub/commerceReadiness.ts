@@ -77,7 +77,6 @@ export function duplicateSkus(products: Pick<CommerceProduct, 'id' | 'sku'>[], v
   return result;
 }
 
-export type ReleaseBlocker = { code: 'master_not_published' | 'compliance_approval_required' | 'duplicate_sku_review_required'; text: string };
 export type SalesMode = 'blocked' | 'fixed_price' | 'on_request';
 export type CommerceRow = {
   product: CommerceProduct; shopify: boolean;
@@ -93,10 +92,10 @@ export type CommerceRow = {
   nameDuplicate: boolean;
   /** Interne Warengruppen-Vorschau; reine Anzeige, nichts wird gespeichert. */
   catalog: CatalogAssignment;
-  /** Änderungsstand des Commerce-Eintrags, unverändert wie gelesen (null = kein Eintrag). */
-  channelUpdatedAt: string | null;
-  /** Voraussetzungen einer ausdrücklichen Einzelfreigabe: Master veröffentlicht, Compliance freigegeben, keine doppelte Artikelnummer. */
-  releasable: boolean; releaseBlockers: ReleaseBlocker[];
+  /** Schalter „ALIX Commerce“: an = Kanal veröffentlicht und ohne Hold. Unabhängig von Master, Compliance, Preis und MwSt. */
+  enabled: boolean;
+  /** Hinweise zur Anzeige; sie blockieren den Schalter nicht. */
+  hints: string[];
   ready: boolean; salesMode: SalesMode; plannedSalesMode: Exclude<SalesMode, 'blocked'>; blockers: string[];
 };
 
@@ -128,10 +127,12 @@ export function buildCommerceRows(data: CommerceData): CommerceRow[] {
     else if (!channelPublished) blockers.push('ALIX-Commerce-Kanal ist nicht veröffentlicht');
     if (hold === true) blockers.push('Hold ist aktiv');
     if (!complianceApproved) blockers.push(co.length ? 'Compliance ist nicht freigegeben' : 'Kein Compliance-Datensatz vorhanden');
-    const releaseBlockers: ReleaseBlocker[] = [];
-    if (!masterPublished) releaseBlockers.push({ code: 'master_not_published', text: 'Produkt ist im Master nicht veröffentlicht' });
-    if (!complianceApproved) releaseBlockers.push({ code: 'compliance_approval_required', text: co.length ? 'Compliance ist nicht freigegeben' : 'Kein Compliance-Datensatz vorhanden' });
-    if (duplicateSkuValues.length) releaseBlockers.push({ code: 'duplicate_sku_review_required', text: `Doppelte Artikelnummer: ${duplicateSkuValues.join(', ')}` });
+    const hints: string[] = [];
+    if (!masterPublished) hints.push('Produkt ist im Master nicht veröffentlicht');
+    if (!complianceApproved) hints.push(co.length ? 'Compliance ist nicht freigegeben' : 'Kein Compliance-Datensatz vorhanden');
+    if (duplicateSkuValues.length) hints.push(`Doppelte Artikelnummer: ${duplicateSkuValues.join(', ')}`);
+    if (!price.vatDocumented) hints.push('MwSt.-Satz fehlt');
+    const enabled = channelPublished && hold === false;
     const ready = masterPublished && channelPublished && hold === false && complianceApproved;
     const plannedSalesMode = price.fixedPriceEligible ? 'fixed_price' : 'on_request';
     return {
@@ -143,7 +144,7 @@ export function buildCommerceRows(data: CommerceData): CommerceRow[] {
       skuMissing: !normSku(product.sku), skuDuplicate: duplicateSkuValues.length > 0, duplicateSkuValues,
       variantSkuMissing: va.filter(v => !normSku(v.sku)).length,
       nameDuplicate: sameNames.has(normalizeText(product.name)), catalog: catalogAssignment(product),
-      channelUpdatedAt: ch[0]?.updated_at ?? null, releasable: releaseBlockers.length === 0, releaseBlockers,
+      enabled, hints,
       ready, salesMode: ready ? plannedSalesMode : 'blocked', plannedSalesMode, blockers,
     };
   });
@@ -195,8 +196,8 @@ export function filterCommerceRows(rows: CommerceRow[], f: CommerceFilters): Com
     if (f.name === 'doppelt' && !r.nameDuplicate) return false;
     if (f.zuordnung === 'vorschlag' && !r.catalog.suggested) return false;
     if (f.zuordnung === 'direkt' && r.catalog.suggested) return false;
-    if (f.bereit === 'ja' && !r.ready) return false;
-    if (f.bereit === 'nein' && r.ready) return false;
+    if (f.bereit === 'ja' && !r.enabled) return false;
+    if (f.bereit === 'nein' && r.enabled) return false;
     return true;
   });
 }
@@ -212,6 +213,7 @@ export function summarizeCommerce(rows: CommerceRow[]) {
     noImages: count(r => r.imageCount === 0), duplicateSku: count(r => r.skuDuplicate),
     skuMissing: count(r => r.skuMissing), variantSkuMissing: count(r => r.variantSkuMissing > 0),
     nameDuplicate: count(r => r.nameDuplicate), catalogSuggested: count(r => r.catalog.suggested),
+    enabled: count(r => r.enabled), enabledFixedPrice: count(r => r.enabled && r.plannedSalesMode === 'fixed_price'),
     ready: count(r => r.ready), fixedPrice: count(r => r.salesMode === 'fixed_price'), onRequest: count(r => r.salesMode === 'on_request'),
   };
 }

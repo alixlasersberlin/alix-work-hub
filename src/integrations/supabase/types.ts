@@ -58767,6 +58767,10 @@ export type Database = {
         }
         Returns: Json
       }
+      alix_commerce_set_enabled_v1: {
+        Args: { p_enabled: boolean; p_product_id: string }
+        Returns: Json
+      }
       alix_id_bootstrap_from_portal_users: {
         Args: Record<PropertyKey, never>
         Returns: {

@@ -61,8 +61,8 @@ describe('ALIX Commerce Lesezugriff', () => {
     const client: any = { from: () => ({ select: () => ({ order: () => ({ range: () => Promise.resolve({ data: null, error: { message: 'nicht erreichbar' } }) }) }) }) };
     await expect(readAllPages(client, 'ph_products', 'id')).rejects.toThrow('nicht erreichbar');
   });
-  it('enthält außerhalb der Einzelentscheidung keine Schreib-, Funktions- oder Freigabeaufrufe', () => {
-    for (const file of ['src/lib/producthub/commerceRead.ts', 'src/lib/producthub/commerceReadiness.ts', 'src/components/producthub/CommerceCockpit.tsx', 'src/components/producthub/CommerceReviewDialog.tsx', 'src/pages/ProductHub/Commerce.tsx']) {
+  it('enthält außerhalb des Schalters keine Schreib-, Funktions- oder Freigabeaufrufe', () => {
+    for (const file of ['src/lib/producthub/commerceRead.ts', 'src/lib/producthub/commerceReadiness.ts', 'src/components/producthub/CommerceCockpit.tsx', 'src/pages/ProductHub/Commerce.tsx']) {
       const source = readFileSync(file, 'utf8').replace(/next\.delete\(/g, ''); // URL-Parameter, kein Datenzugriff
       expect(source, file).not.toMatch(/\.(insert|update|upsert|delete|rpc|invoke)\s*\(|useMutation|ph2_|webRelease|bulkPublish|globalRelease/);
     }

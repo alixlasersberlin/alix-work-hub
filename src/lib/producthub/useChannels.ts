@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { PH_CHANNELS, PH_ACTIVE_FIELD } from './config';
+import { COMMERCE_CHANNEL_CODE } from './commerceSwitch';
 
 const db = supabase as any;
 
@@ -30,8 +31,10 @@ export function usePhChannels(includeInactive = true) {
     })));
   }, []);
   useEffect(() => { load(); }, [load]);
+  // ALIX Commerce ist ein Shop-Schalter und keine Webseite: nie über die Webseitenwege schalten.
+  const sites = channels.filter(c => c.code !== COMMERCE_CHANNEL_CODE);
   // Standard-Webseiten bleiben immer sichtbar (bisheriges Verhalten), eigene nur wenn aktiv
-  const list = includeInactive ? channels : channels.filter(c => c.builtin || c.is_active);
+  const list = includeInactive ? sites : sites.filter(c => c.builtin || c.is_active);
   return { channels: list, all: channels, reload: load };
 }
 

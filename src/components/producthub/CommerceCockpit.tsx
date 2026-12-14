@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentType } from 'react';
+import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ShoppingBag, RefreshCw, Lock, CheckCircle2, XCircle, CircleHelp, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -12,12 +12,10 @@ import {
 import { catalogTree, CATALOG_REVIEW } from '@/lib/producthub/commerceCatalog';
 import { pmComplianceLabel } from '@/lib/produktmaster/config';
 import { productStatusLabel } from './ProductHubWorkspace';
-import { CommerceReviewDialog, commerceChannelLabel as channelLabel, type CommerceDecide } from './CommerceReviewDialog';
-import type { CommerceAction } from '@/lib/producthub/commerceDecision';
-import { bulkCandidates, notReleasableCount } from '@/lib/producthub/commerceBulk';
-import { CommerceBulkDialog } from './CommerceBulkDialog';
+import { CommerceSwitch, type CommerceMfaDialog } from './CommerceSwitch';
+import type { SwitchDeps } from '@/lib/producthub/commerceSwitch';
 
-type MfaDialogProps = { open: boolean; onClose: () => void; onSuccess: () => void; purpose: string; reason?: string };
+const channelLabel = (v: string | null) => ({ published: 'Veröffentlicht', not_published: 'Nicht veröffentlicht', draft: 'Entwurf', inactive: 'Inaktiv' }[v ?? ''] ?? (v || '—'));
 
 export const COMMERCE_LIST_PAGE = 50;
 const money = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
@@ -34,7 +32,7 @@ const FILTERS: { key: keyof CommerceFilters; label: string; options: [string, st
   { key: 'sku', label: 'Artikelnummer', options: [['all', 'Alle'], ['doppelt', 'Doppelt'], ['fehlt', 'Fehlt (Produkt)'], ['variante', 'Fehlt bei Variante'], ['fehlt_gesamt', 'Fehlt (Produkt oder Variante)']] },
   { key: 'name', label: 'Namensgleichheit', options: [['all', 'Alle'], ['doppelt', 'Gleicher Name mehrfach']] },
   { key: 'zuordnung', label: 'Zuordnung', options: [['all', 'Alle'], ['vorschlag', 'Vorschlag / zu prüfen'], ['direkt', 'Aus Warengruppe']] },
-  { key: 'bereit', label: 'Freigabebereit', options: [['all', 'Alle'], ['ja', 'Ja'], ['nein', 'Nein']] },
+  { key: 'bereit', label: 'ALIX Commerce', options: [['all', 'Alle'], ['ja', 'An'], ['nein', 'Aus']] },
 ];
 const selectClass = 'h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground';
 
@@ -43,7 +41,7 @@ function Check({ ok, label, unknown }: { ok: boolean; label: string; unknown?: b
   return <span className={`inline-flex items-center gap-1 text-xs ${unknown ? 'text-muted-foreground' : ok ? 'text-success' : 'text-destructive'}`}><Icon className="h-3.5 w-3.5 shrink-0" />{label}</span>;
 }
 
-function Row({ r, onDecide }: { r: CommerceRow; onDecide?: (action: CommerceAction) => void }) {
+function Row({ r, deps, MfaDialog, onChanged }: { r: CommerceRow; deps?: SwitchDeps; MfaDialog?: CommerceMfaDialog; onChanged: () => void }) {
   const p = r.product;
   const edit = `/product-hub/geraete/${p.id}`;
   return <li className="grid gap-3 border-b border-border py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1fr)]" data-testid="commerce-row">
@@ -78,41 +76,35 @@ function Row({ r, onDecide }: { r: CommerceRow; onDecide?: (action: CommerceActi
       <Check ok={r.imageCount > 0} label={`${r.imageCount} Bilder · ${r.originalRefCount} mit Originalverweis`} />
     </div>
     <div className="min-w-0 space-y-2">
-      <p className={`text-sm font-medium ${r.ready ? 'text-success' : 'text-muted-foreground'}`}>
-        {r.ready ? (r.salesMode === 'fixed_price' ? 'Freigabebereit · Festpreis DE' : 'Freigabebereit · Auf Anfrage, kein Kauf') : 'Nicht freigabebereit'}
+      <CommerceSwitch productId={p.id} name={p.name || 'Ohne Namen'} on={r.enabled} deps={deps} MfaDialog={MfaDialog} onChanged={onChanged} showLabel />
+      <p className={`text-sm font-medium ${r.enabled ? 'text-success' : 'text-muted-foreground'}`}>
+        {r.enabled ? (r.plannedSalesMode === 'fixed_price' ? 'Im Shop · Festpreis' : 'Im Shop · Preis auf Anfrage') : 'Nicht im Shop'}
       </p>
-      {!r.ready && <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">{r.blockers.map(b => <li key={b}>{b}</li>)}</ul>}
-      {r.plannedSalesMode === 'on_request' && <p className="text-xs text-muted-foreground">Ohne Festpreis-Voraussetzungen: Auf Anfrage, kein Kauf ({r.price.reasons.join(' · ')}).</p>}
+      {r.hints.length > 0 && <div className="text-xs text-muted-foreground">
+        <p>Hinweise (blockieren den Schalter nicht):</p>
+        <ul className="list-disc space-y-0.5 pl-4">{r.hints.map(h => <li key={h}>{h}</li>)}</ul>
+      </div>}
+      {r.plannedSalesMode === 'on_request' && <p className="text-xs text-muted-foreground">Kein fester öffentlicher Preis: im Shop „Preis auf Anfrage“ ({r.price.reasons.join(' · ')}).</p>}
       <div className="flex flex-wrap gap-1">
         <Button asChild size="sm" variant="outline"><Link to={edit}>Produkt</Link></Button>
         <Button asChild size="sm" variant="outline"><Link to={`${edit}?tab=preise`}>Preise</Link></Button>
         <Button asChild size="sm" variant="outline"><Link to={`/artikel/${p.id}`}>Compliance</Link></Button>
       </div>
-      {onDecide && <div className="flex flex-wrap gap-1">
-        {!r.ready && <Button size="sm" onClick={() => onDecide('release')}>Freigabe prüfen</Button>}
-        {(r.hold !== true || r.channelPublished) && <Button size="sm" variant="outline" className="border-destructive/60 text-destructive" onClick={() => onDecide('hold')}>Shop sperren</Button>}
-      </div>}
     </div>
   </li>;
 }
 
 type CockpitProps = {
   load: () => Promise<CommerceData>;
-  /** Ohne diese beiden Angaben bleibt die Ansicht rein lesend. */
-  decide?: CommerceDecide; getAal?: () => Promise<string | null>;
-  MfaDialog?: ComponentType<MfaDialogProps>;
+  /** Ohne diese Anbindung bleibt die Ansicht rein lesend. */
+  switchDeps?: SwitchDeps; MfaDialog?: CommerceMfaDialog;
 };
 
-export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProps) {
-  const canDecide = !!decide && !!getAal;
-  const [target, setTarget] = useState<{ id: string; action: CommerceAction } | null>(null);
-  const [bulk, setBulk] = useState<CommerceAction | null>(null);
-  const [mfaOpen, setMfaOpen] = useState(false);
-  const [mfaRound, setMfaRound] = useState(0); // nach dem Authenticator-Ablauf wird der Faktorstand neu gelesen
+export function CommerceCockpit({ load, switchDeps, MfaDialog }: CockpitProps) {
+  const canDecide = !!switchDeps;
   const [params, setParams] = useSearchParams();
   const { data, isLoading, isFetching, error, refetch } = useQuery({ queryKey: ['ph-commerce-cockpit'], queryFn: load, staleTime: 60_000, refetchOnWindowFocus: false, retry: false });
   const rows = useMemo(() => (data ? buildCommerceRows(data) : []), [data]);
-  const targetRow = target && !mfaOpen ? rows.find(r => r.product.id === target.id) ?? null : null;
   const summary = useMemo(() => summarizeCommerce(rows), [rows]);
   const tree = useMemo(() => catalogTree(rows.map(r => r.catalog)), [rows]);
   const groups = useMemo(() => [...new Set(rows.map(r => r.product.product_group).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'de')), [rows]);
@@ -152,27 +144,23 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
     ['DE-Preis vorhanden', summary.withPrice, `${summary.pricePublic} öffentlich`],
     ['MwSt.-Satz fehlt', summary.vatMissing, 'kein Festpreis möglich'],
     ['Doppelte Artikelnummer', summary.duplicateSku, `${summary.noImages} ohne Bilder`],
-    ['Freigabebereit', summary.ready, `${summary.fixedPrice} Festpreis · ${summary.onRequest} auf Anfrage`],
+    ['Im Shop (Schalter an)', summary.enabled, `${summary.enabledFixedPrice} Festpreis · ${summary.enabled - summary.enabledFixedPrice} Preis auf Anfrage`],
   ];
   return <div className="min-w-0 space-y-5 p-4 md:p-6">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <ShoppingBag className="h-6 w-6 text-primary" />
-        <h1 className="text-xl font-semibold">ALIX Commerce · Freigabeprüfung</h1>
-        <Badge variant="outline" className="gap-1"><Lock className="h-3 w-3" />{canDecide ? 'Entscheidung nur mit Bestätigung' : 'Nur Ansicht'}</Badge>
+        <h1 className="text-xl font-semibold">ALIX Commerce · Shop-Schalter</h1>
+        <Badge variant="outline" className="gap-1"><Lock className="h-3 w-3" />{canDecide ? 'Umschalten: Super Admin mit zweitem Faktor' : 'Nur Ansicht'}</Badge>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {canDecide && data && <>
-          <Button size="sm" onClick={() => setBulk('release')}>Alle freigabebereiten Geräte für den Shop freigeben</Button>
-          <Button size="sm" variant="outline" className="border-destructive/60 text-destructive" onClick={() => setBulk('hold')}>Alle Geräte im Shop sperren</Button>
-        </>}
       <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}><RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />Aktualisieren</Button>
       </div>
     </header>
     <p className="max-w-3xl text-sm text-muted-foreground">
       {canDecide
-        ? 'Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Freigegeben oder gesperrt wird nur nach ausdrücklicher Bestätigung – einzeln je Produkt oder gesammelt, wobei der Server jedes Gerät einzeln prüft. Nie automatisch und ohne Webseiten-Veröffentlichung.'
-        : 'Diese Ansicht prüft, welche Produkte für den ALIX-Commerce-Shop bereit wären. Sie ändert nichts, gibt nichts frei und löst keine Webseiten-Veröffentlichung aus.'}
+        ? 'Der Schalter „ALIX Commerce“ entscheidet allein, ob ein Gerät im Shop erscheint (grün = an, grau = aus). Master-Status, Compliance, Hold und fehlende MwSt. werden nur als Hinweis angezeigt. Jede Änderung wird protokolliert; Webseiten und andere Kanäle bleiben unberührt.'
+        : 'Diese Ansicht zeigt, welche Geräte im ALIX-Commerce-Shop eingeschaltet sind. Sie ändert nichts und löst keine Webseiten-Veröffentlichung aus.'}
     </p>
     {error && <p role="alert" className="text-sm text-destructive">Daten konnten nicht geladen werden: {error instanceof Error ? error.message : 'Unbekannter Fehler'}. Es werden keine Zahlen angezeigt.</p>}
     {isLoading && <p className="text-sm text-muted-foreground">Produkte werden geladen …</p>}
@@ -185,30 +173,13 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
         </div>)}
       </section>
       <details className="rounded-md border border-border p-3 text-sm">
-        <summary className="cursor-pointer font-medium">Regeln und Schritte bis zu einer späteren Freigabe</summary>
-        <div className="mt-3 grid gap-4 md:grid-cols-2">
-          <div>
-            <p className="font-medium">Freigabebereit ist ein Produkt nur, wenn alles zutrifft:</p>
-            <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
-              <li>Produkt im Master veröffentlicht</li>
-              <li>ALIX-Commerce-Kanal veröffentlicht (Status und Veröffentlichungsstand)</li>
-              <li>Hold aufgehoben</li>
-              <li>Compliance für dieses Produkt freigegeben – keine pauschale CE-/MDR-Einstufung</li>
-            </ul>
-            <p className="mt-2 text-muted-foreground">Festpreis nur, wenn der Preis im Produkt und für Deutschland öffentlich ist, in EUR, mit dokumentiertem MwSt.-Satz und einem eindeutigen festen Verkaufspreis über 0. Sonst: Auf Anfrage, kein Kauf.</p>
-          </div>
-          <div>
-            <p className="font-medium">Reihenfolge je Produkt:</p>
-            <ol className="mt-1 list-decimal space-y-1 pl-5 text-muted-foreground">
-              <li>Über „Produkt“ Stammdaten, Texte und Bilder prüfen, Artikelnummer bereinigen, Produkt im Master veröffentlichen.</li>
-              <li>Über „Compliance“ das Produkt einzeln prüfen und freigeben.</li>
-              <li>Über „Preise“ MwSt.-Satz und festen Verkaufspreis dokumentieren; nur bei gewolltem Festpreis öffentlich schalten.</li>
-              <li>{canDecide
-                ? 'Erst danach gibt ein Super Admin mit bestätigtem zweitem Faktor über „Freigabe prüfen“ genau dieses eine Produkt für den Shop frei. Dafür müssen Master und Compliance freigegeben und die Artikelnummer eindeutig sein. „Shop sperren“ nimmt ein einzelnes Produkt jederzeit wieder heraus. Eine Sammelfreigabe gibt es nicht.'
-                : 'Erst danach hebt ein Super Admin den Hold ausdrücklich für dieses eine Produkt auf und veröffentlicht den Commerce-Kanal. Das geschieht nicht in dieser Ansicht; eine Sammelfreigabe gibt es nicht.'}</li>
-            </ol>
-          </div>
-        </div>
+        <summary className="cursor-pointer font-medium">So wirkt der Schalter</summary>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground">
+          <li>Schalter an: Das Gerät wird mit Name, Artikelnummer, Modell, Warengruppe, Beschreibungen und Bildern an den Shop gemeldet. Schalter aus: Es erscheint dort nicht. Neue Geräte starten mit „aus“.</li>
+          <li>Ein Preis wird nur gezeigt, wenn der Preis im Produkt und für Deutschland öffentlich ist, in EUR, mit dokumentiertem MwSt.-Satz und einem eindeutigen festen Verkaufspreis über 0. Sonst: „Preis auf Anfrage“.</li>
+          <li>Onlinekauf bleibt ausgeschaltet.</li>
+          <li>Umschalten darf nur ein Super Admin mit bestätigtem zweitem Faktor; der Server prüft das und protokolliert wer, wann, an oder aus.</li>
+        </ul>
       </details>
       <section aria-label="Warengruppen-Vorschau" className="space-y-3 rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -275,7 +246,7 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
       </section>
       {visible.length === 0
         ? <p className="py-10 text-center text-sm text-muted-foreground">Keine Produkte für diese Auswahl.</p>
-        : <ul className="border-t border-border">{visible.map(r => <Row key={r.product.id} r={r} onDecide={canDecide ? action => setTarget({ id: r.product.id, action }) : undefined} />)}</ul>}
+        : <ul className="border-t border-border">{visible.map(r => <Row key={r.product.id} r={r} deps={switchDeps} MfaDialog={MfaDialog} onChanged={() => void refetch()} />)}</ul>}
       <nav aria-label="Seiten" className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span>Seite {page} von {pages}</span>
         <div className="flex gap-2">
@@ -284,11 +255,5 @@ export function CommerceCockpit({ load, decide, getAal, MfaDialog }: CockpitProp
         </div>
       </nav>
     </>}
-    {canDecide && target && <CommerceReviewDialog key={mfaRound} row={targetRow} action={target.action} decide={decide!} getAal={getAal!}
-      reload={() => refetch()} onClose={() => setTarget(null)} onNeedMfa={MfaDialog ? () => setMfaOpen(true) : undefined} />}
-    {canDecide && bulk && !mfaOpen && <CommerceBulkDialog key={`${bulk}-${mfaRound}`} action={bulk} rows={bulkCandidates(rows, bulk)} notReleasable={notReleasableCount(rows)}
-      decide={decide!} getAal={getAal!} reload={() => refetch()} onClose={() => setBulk(null)} onNeedMfa={MfaDialog ? () => setMfaOpen(true) : undefined} />}
-    {MfaDialog && <MfaDialog open={mfaOpen} purpose="commerce_channel_review" reason="Für die Commerce-Entscheidung bitte mit dem 6-stelligen Authenticator-Code bestätigen."
-      onClose={() => setMfaOpen(false)} onSuccess={() => { setMfaRound(n => n + 1); setMfaOpen(false); }} />}
   </div>;
 }

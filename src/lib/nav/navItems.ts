@@ -729,7 +729,7 @@ export const navItems: NavItem[] = [
 
       { path: '/product-hub/preislisten', label: 'Preislisten & Kataloge', icon: BookOpen, roles: null },
       { path: '/product-hub/freigaben', label: 'Freigaben', icon: ShieldCheck, roles: null },
-      { path: '/product-hub/commerce', label: 'ALIX Commerce · Freigabeprüfung', icon: ShieldCheck, roles: ['Super Admin'] },
+      { path: '/product-hub/commerce', label: 'ALIX Commerce · Shop-Schalter', icon: ShieldCheck, roles: ['Super Admin'] },
       { path: '/product-hub/validierung', label: 'Validierung', icon: ShieldCheck, roles: ['Super Admin', 'Admin'] },
       { path: '/product-hub/master-review', label: 'Master Data Review', icon: ShieldCheck, roles: ['Super Admin', 'Admin'] },
       { path: '/product-hub/veroeffentlichungen', label: 'Veröffentlichungen', icon: Globe, roles: ['Super Admin', 'Admin'] },

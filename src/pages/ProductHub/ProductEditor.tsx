@@ -34,6 +34,10 @@ import { CountryPricingTab } from '@/components/producthub/CountryPricingTab';
 import { TranslationsTab } from '@/components/producthub/TranslationsTab';
 import { usePhChannels, phIsActiveOn } from '@/lib/producthub/useChannels';
 import { isSiteSelected, siteSelectionPatch } from '@/lib/producthub/siteSelection';
+import ReauthDialog from '@/components/ReauthDialog';
+import { CommerceSwitch } from '@/components/producthub/CommerceSwitch';
+import { isCommerceOn, COMMERCE_CHANNEL_CODE } from '@/lib/producthub/commerceSwitch';
+import { liveSwitchDeps } from '@/lib/producthub/commerceSwitchLive';
 import { pushGlobalProduct } from '@/lib/producthub/globalRelease';
 import { autoSyncTargets } from '@/lib/producthub/autoSync';
 import { AE_PULL_ONLY_NOTE, loadAePullOnly } from '@/lib/producthub/aePullOnly';
@@ -437,6 +441,9 @@ export default function ProductHubEditor() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => nav('/product-hub/geraete')}><ArrowLeft className="w-4 h-4 mr-1" /> Zurück</Button>
+            {id && <span className="inline-flex items-center rounded-md border border-border px-2"><CommerceSwitch productId={id} name={form.name} showLabel on={isCommerceOn(channels.find(c => c.channel_code === COMMERCE_CHANNEL_CODE))}
+              deps={isSuperAdmin ? liveSwitchDeps : undefined} MfaDialog={ReauthDialog}
+              onChanged={async () => { setChannels(await phChannelRows(id)); }} /></span>}
             {id && <WebPreviewButton productId={id} product={form} />}
             {isSuperAdmin && id && <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" disabled={saving || publishingAll} onClick={async () => {
               const targets = siteList.filter(site => site.is_active && !['us', 'usa'].includes(site.code) && isSiteSelected(form, site.code, customSites));

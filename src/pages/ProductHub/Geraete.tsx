@@ -26,6 +26,10 @@ import { usePhChannels, phIsActiveOn, type PhChannel } from '@/lib/producthub/us
 import { toggleProductSite } from '@/lib/producthub/siteToggle';
 import { pushGlobalProduct } from '@/lib/producthub/globalRelease';
 import type { BulkMapping } from '@/lib/producthub/bulkPublish';
+import ReauthDialog from '@/components/ReauthDialog';
+import { CommerceSwitch, CommerceSwitchBulkDialog } from '@/components/producthub/CommerceSwitch';
+import { bulkSwitchTargets, isCommerceOn, COMMERCE_CHANNEL_CODE } from '@/lib/producthub/commerceSwitch';
+import { liveSwitchDeps } from '@/lib/producthub/commerceSwitchLive';
 
 const db = supabase as any;
 
@@ -52,6 +56,7 @@ export default function ProductHubGeraete() {
   const toggleLock = useRef(false);
   const [toggleBusy, setToggleBusy] = useState(false);
   const [toggleResult, setToggleResult] = useState<{ title: string; note: string } | null>(null);
+  const [commerceBulk, setCommerceBulk] = useState<boolean | null>(null);
   const [rows, setRows] = useState<any[]>([]);
   const [media, setMedia] = useState<Record<string, number>>({});
   const [docs, setDocs] = useState<Record<string, number>>({});
@@ -103,6 +108,15 @@ export default function ProductHubGeraete() {
     setLoading(false);
   };
   useEffect(() => { load(); }, []);
+
+  /** Eingeschaltete Geräte eigens lesen: die allgemeine Kanalliste kann die Zeilengrenze überschreiten. */
+  const [commerceOn, setCommerceOn] = useState<Set<string>>(new Set());
+  const reloadCommerce = async () => {
+    const { data } = await db.from('ph_product_channels').select('product_id,status,publish_state,hold')
+      .eq('channel_code', COMMERCE_CHANNEL_CODE).eq('status', 'published').eq('hold', false).limit(5000);
+    if (data) setCommerceOn(new Set((data as any[]).filter(isCommerceOn).map(row => row.product_id)));
+  };
+  useEffect(() => { void reloadCommerce(); }, []);
 
   const pendingFor = (id: string) => chans.some(c => c.product_id === id && c.has_pending_changes);
 
@@ -212,6 +226,8 @@ export default function ProductHubGeraete() {
               <PopoverTrigger asChild><Button size="sm" variant="outline"><MoreHorizontal className="h-4 w-4 mr-2" /> Weitere Aktionen</Button></PopoverTrigger>
               <PopoverContent align="end" className="w-72 space-y-2">
                 {isSuperAdmin && <BulkPublishButton onDone={load} />}
+                {isSuperAdmin && <Button size="sm" variant="outline" onClick={() => setCommerceBulk(true)}>ALIX Commerce: alle Geräte an</Button>}
+                {isSuperAdmin && <Button size="sm" variant="outline" onClick={() => setCommerceBulk(false)}>ALIX Commerce: alle Geräte aus</Button>}
                 <Button size="sm" variant="outline" onClick={() => { setEnrichRes(null); setEnrichOpen(true); }}><Sparkles className="w-4 h-4 mr-1" /> Daten anreichern</Button>
                 <ImportFromArtikelButton onDone={load} />
               </PopoverContent>
@@ -272,13 +288,14 @@ export default function ProductHubGeraete() {
                 <TableHead className="min-w-[220px]">Gerät</TableHead><TableHead>Kategorie</TableHead>
                 <TableHead className="min-w-[160px]">Deaktiviert auf</TableHead>
                 <TableHead className="min-w-[160px]">Aktiviert auf</TableHead>
+                <TableHead>ALIX Commerce</TableHead>
                 <TableHead className="min-w-[140px]">Prüfstand</TableHead>
                 <TableHead>Medien</TableHead><TableHead className="text-right">Aktionen</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {loading && <TableRow><TableCell colSpan={7} className="text-center py-8"><Loader2 className="w-4 h-4 animate-spin inline" /></TableCell></TableRow>}
-              {!loading && filtered.length === 0 && <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">{rows.length ? 'Keine Geräte für diese Filter.' : 'Keine Geräte vorhanden.'}</TableCell></TableRow>}
+              {loading && <TableRow><TableCell colSpan={8} className="text-center py-8"><Loader2 className="w-4 h-4 animate-spin inline" /></TableCell></TableRow>}
+              {!loading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">{rows.length ? 'Keine Geräte für diese Filter.' : 'Keine Geräte vorhanden.'}</TableCell></TableRow>}
               {filtered.map(p => {
                 const t = phTone(p, { conflicts: conf[p.id], media: media[p.id], documents: docs[p.id], pending: pendingFor(p.id) });
                 const disabledSites = sites.filter(site => !phIsActiveOn(p, site.code,
@@ -331,6 +348,9 @@ export default function ProductHubGeraete() {
                         </ul>
                       ) : <span className="text-muted-foreground">—</span>}
                     </TableCell>
+                    <TableCell onClick={e => e.stopPropagation()}>
+                      <CommerceSwitch productId={p.id} name={p.name} on={commerceOn.has(p.id)} deps={isSuperAdmin ? liveSwitchDeps : undefined} MfaDialog={ReauthDialog} onChanged={() => void reloadCommerce()} />
+                    </TableCell>
                     <TableCell className="space-y-1.5"><Badge variant="outline">{productStatusLabel(p.status)}</Badge><div className="text-xs text-muted-foreground">{t.label}</div><div className="text-xs text-muted-foreground">MDR: {p.mdr_status || 'offen'}</div></TableCell>
                     <TableCell className="text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><Image className="h-3.5 w-3.5" />{media[p.id] || 0}</span><span className="mt-2 flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" />{docs[p.id] || 0}</span></TableCell>
                     <TableCell onClick={e => e.stopPropagation()}>
@@ -355,6 +375,8 @@ export default function ProductHubGeraete() {
           </Table>
       </section>
 
+      {commerceBulk !== null && <CommerceSwitchBulkDialog enabled={commerceBulk} items={bulkSwitchTargets(filtered, commerceOn, commerceBulk)} deps={liveSwitchDeps} MfaDialog={ReauthDialog}
+        onClose={() => setCommerceBulk(null)} onDone={() => void reloadCommerce()} />}
       <Dialog open={!!toggleResult} onOpenChange={open => { if (!open) setToggleResult(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{toggleResult?.title}</DialogTitle></DialogHeader>
