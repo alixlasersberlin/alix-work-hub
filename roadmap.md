@@ -309,3 +309,8 @@
 ## Download markierter Angebote (11.12.2026)
 - [x] Markierte Angebote als CSV/PDF herunterladen: zusätzlich Telefon, E-Mail, Anzahl Positionen, NISV enthalten, Preis (brutto) und enthaltene MwSt.; vier Regeltests bestanden.
 - [ ] Download in der Angebotsliste angemeldet prüfen — hier steht keine Mitarbeiter-Anmeldung zur Verfügung.
+
+## ALIX Commerce – Freigabeprüfung im Produkt Hub (14.12.2026, nur Entwurf)
+- [x] Lesende Ansicht `/product-hub/commerce` (nur Super Admin) mit Kennzahlen, Filtern, Seitenwechsel und Links zu Produkt, Preisen und Compliance; keine Freigabe- oder Schreibaktion, keine Datenänderung.
+- [ ] Ansicht angemeldet mit echten Daten abnehmen — hier steht keine Mitarbeiter-Anmeldung zur Verfügung.
+- [ ] Entwurf übernehmen/veröffentlichen — nur auf ausdrücklichen Auftrag.

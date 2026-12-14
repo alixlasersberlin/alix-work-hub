@@ -4,3 +4,5 @@
 - DE website identities are set only via ph_set_de_identity (public invoker facade over ph_identity_private definer): active Super Admin, UUID, unique per product, blocked during pending DE operations, previous ID kept in note.
 - AE (dubai) without its own verified identity is enabled pull-only in every release path (Geräte toggle, bulk, domain control, editor save/Freigabe/Veröffentlichen via aePullOnly; no push, no receipt claimed), because alix-lasers.ae renders devices from product-hub-api.
 - COM/DE are pull-only in every release and shutdown path (globalPullOnly.ts): local active flag/status only, never push or call the shutdown sender and no identity required, because both receivers answer 410 PRODUCT_HUB_PULL_ONLY.
+
+- ALIX Commerce (channel `commerce`) is a shop channel, not a website: its review cockpit reads named columns through commerceRead (select-only, paginated) and derives readiness solely in commerceReadiness; it never calls website release, ph2 or publication adapters and offers no bulk or in-view release, so a review can never publish or assume prices, VAT or compliance.
