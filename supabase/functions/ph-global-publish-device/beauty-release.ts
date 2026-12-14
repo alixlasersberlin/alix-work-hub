@@ -17,7 +17,8 @@ export async function publishBeauty(admin: SupabaseClient, caller: SupabaseClien
     if (productError || channelError || siteError || !current || !row || !site?.is_active) throw new Error('Beauty-Freigabedaten nicht zugänglich');
     const { data: tenantAllowed, error: tenantError } = await (caller as any).rpc('tenant_scope_id_ok', { _tenant_id: typeof current.tenant_id === 'string' ? current.tenant_id : null });
     if (tenantError || !tenantAllowed) throw new Error('Keine Mandantenberechtigung');
-    if (current.alix_product_id !== request.hub_id || current.updated_at !== request.version || current.status !== 'published' || current.active_de !== true || row.hold || row.status !== 'published') throw new Error('Beauty-Gerät oder freigegebene Quellversion geändert; Deutschland-Freigabe ist Voraussetzung des Beauty-Empfangs');
+    if (current.alix_product_id !== request.hub_id || current.updated_at !== request.version || current.status !== 'published' || row.hold || row.status !== 'published') throw new Error('Beauty-Gerät oder freigegebene Quellversion geändert; die eigene Freigabe für alix-beauty.com ist Voraussetzung');
+    // Only Beauty's own channel release decides; the Germany flag is deliberately not a precondition (owner decision 2026-12-14).
     const snapshot = row.remote_snapshot;
     if (snapshot?.beauty_offline || snapshot?.beauty_offline_pending || (reserved ? snapshot?.beauty_pending?.publication_id !== request.publication_id : !!snapshot?.beauty_pending)) throw new Error('Beauty-Vorgang gesperrt; keine Wiederholung oder ungeprüfte Reaktivierung');
   };

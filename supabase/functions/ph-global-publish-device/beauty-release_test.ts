@@ -2,7 +2,7 @@ import { assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/asser
 import { publishBeauty } from './beauty-release.ts';
 
 function setup() {
-  const product = { id: 'product', alix_product_id: 'ALIX-G15-PRO', updated_at: '2026-11-15T06:57:06.835382+00:00', active_de: true, status: 'published', tenant_id: null };
+  const product = { id: 'product', alix_product_id: 'ALIX-G15-PRO', updated_at: '2026-11-15T06:57:06.835382+00:00', active_de: false, status: 'published', tenant_id: null };
   const state = { hold: false, status: 'published', remote_snapshot: {} as Record<string, any>, active: true, role: true, requests: [] as Record<string, any>[], claims: 0, finishes: [] as any[] };
   const builder = (data: unknown) => { const q: any = { select: () => q, eq: () => q, maybeSingle: async () => ({ data, error: null }) }; return q; };
   const caller: any = {
@@ -22,7 +22,7 @@ function setup() {
   return { product, state, caller, admin, response };
 }
 
-Deno.test('Beauty signed flow validates, reserves once, publishes and stores exact online proof without prices', async () => {
+Deno.test('Beauty signed flow publishes on its own channel release without the Germany flag, reserves once and stores exact online proof without prices', async () => {
   const s = setup(); const original = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     assertEquals(String(url), 'https://alix-beauty.com/api/public/product-hub/release');
@@ -45,11 +45,12 @@ Deno.test('Beauty denies non-admin, inactive, withheld and offline/pending state
   const original = globalThis.fetch; let calls = 0;
   globalThis.fetch = async () => { calls++; return new Response('{}'); };
   try {
-    for (const variant of ['role', 'active', 'hold', 'beauty_pending', 'beauty_offline', 'beauty_offline_pending']) {
+    for (const variant of ['role', 'active', 'hold', 'channel_unpublished', 'beauty_pending', 'beauty_offline', 'beauty_offline_pending']) {
       const s = setup();
       if (variant === 'role') s.state.role = false;
       else if (variant === 'active') s.state.active = false;
       else if (variant === 'hold') s.state.hold = true;
+      else if (variant === 'channel_unpublished') s.state.status = 'inactive';
       else s.state.remote_snapshot[variant] = {};
       await assertRejects(() => publishBeauty(s.admin, s.caller, s.product, 'actor', 'synthetic-test-key', false));
       assertEquals(s.state.claims, 0);
