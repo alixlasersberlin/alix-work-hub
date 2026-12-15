@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DeIdentityField } from '@/components/producthub/DeIdentityField';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { Input } from '@/components/ui/input';
@@ -154,7 +153,7 @@ export default function ProductHubGeraete() {
     const name = window.prompt('Name des neuen Geräts?');
     if (!name) return;
     try {
-      const id = await phCreateProduct({ name, slug: phSlug(name), status: 'draft', alix_product_id: `ALX-${phSlug(name).toUpperCase()}` });
+      const id = await phCreateProduct({ name, slug: phSlug(name), status: 'draft' });
       toast.success('Gerät angelegt');
       nav(`/product-hub/geraete/${id}`);
     } catch (e: any) { toast.error(e.message); }
@@ -365,7 +364,6 @@ export default function ProductHubGeraete() {
                             <div className="flex items-center gap-2">{canWrite && <EnrichProductButton productId={p.id} productName={p.name} variant="icon" onDone={load} />}
                         <WebPreviewButton productId={p.id} product={p} variant="icon" />
                             </div>
-                            {isSuperAdmin && <DeIdentityField productId={p.id} compact />}
                           </PopoverContent>
                         </Popover>
                       </div>

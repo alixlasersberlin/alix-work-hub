@@ -43,7 +43,7 @@ import { pushGlobalProduct } from '@/lib/producthub/globalRelease';
 import { autoSyncTargets } from '@/lib/producthub/autoSync';
 import { AE_PULL_ONLY_NOTE, loadAePullOnly } from '@/lib/producthub/aePullOnly';
 import { globalPullNote, isGlobalPullOnly } from '@/lib/producthub/globalPullOnly';
-import { DeIdentityField } from '@/components/producthub/DeIdentityField';
+import { ProductIdentityCard } from '@/components/producthub/ProductIdentityCard';
 
 import { catalogsForProduct } from '@/lib/producthub/catalog';
 import {
@@ -845,6 +845,7 @@ export default function ProductHubEditor() {
 
         <TabsContent value="webseiten">
           <Card><CardContent className="p-4 space-y-4">
+            <ProductIdentityCard productId={form.alix_product_id} sites={siteList} />
             {siteList.map(ch => {
               const row = channels.find(c => c.channel_code === ch.code);
               const activeField = PH_ACTIVE_FIELD[ch.code];
@@ -860,7 +861,6 @@ export default function ProductHubEditor() {
                   <span className="text-xs text-muted-foreground">Letzter Sync: {row?.last_sync_at ? new Date(row.last_sync_at).toLocaleString('de-DE') : '—'}</span>
                   <span className="text-xs text-muted-foreground">Live-Version: {row?.live_version || '—'}</span>
                   {row?.has_pending_changes && <Badge className="bg-sky-500 text-white">Änderungen verfügbar</Badge>}
-                  {isSuperAdmin && id && ch.code === 'de' && <DeIdentityField productId={id} />}
                   <div className="ml-auto flex gap-2">
                     {row?.live_url && <Button size="sm" variant="outline" asChild><a href={row.live_url} target="_blank" rel="noreferrer">Vorschau</a></Button>}
                     {isSuperAdmin && (

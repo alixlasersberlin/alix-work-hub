@@ -60668,6 +60668,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      ph_next_product_id: {
+        Args: { p_id: string; p_name: string; p_slug: string }
+        Returns: string
+      }
       ph_set_de_identity: {
         Args: { p_product_id: string; p_remote_id: string }
         Returns: Json
