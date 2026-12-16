@@ -46,7 +46,10 @@ export default function Monatslauf() {
   const [zohoConfirmed, setZohoConfirmed] = useState(false);
   const [confirmRun, setConfirmRun] = useState(false);
 
-  const status = useQuery({ queryKey: ['monatslauf', 'status'], queryFn: () => call<StatusData>({ action: 'status' }) });
+  const status = useQuery({ queryKey: ['monatslauf', 'status'], queryFn: () => call<StatusData>({ action: 'status' }),
+    // Solange ein Lauf arbeitet, den Stand im Protokoll mitlaufen lassen.
+    refetchInterval: (q) => ((q.state.data as StatusData | undefined)?.runs ?? []).some((r) => r.status === 'running') ? 5000 : false,
+  });
   const s = status.data?.settings ?? {};
   const startDate = params.get('start') ?? s.start_date ?? '2026-12-15';
   const runDate = params.get('lauf') ?? status.data?.next_run_day ?? '';
@@ -71,9 +74,14 @@ export default function Monatslauf() {
   const execute = useMutation({
     mutationFn: () => call<{ run_id: string; done: boolean; stats: any }>({ action: 'execute', run_date: runDate, expected_count: preview.data?.count ?? -1 }),
     onSuccess: (r) => {
-      toast.success(r.done ? `Lauf abgeschlossen: ${r.stats?.created ?? 0} Belege, ${r.stats?.sent ?? 0} versendet.` : 'Lauf gestartet – große Läufe werden im Hintergrund fortgesetzt.');
+      toast.success(r.done ? `Lauf abgeschlossen: ${r.stats?.created ?? 0} Belege, ${r.stats?.sent ?? 0} versendet.` : 'Lauf gestartet – Belege werden im Hintergrund erstellt und versendet. Der Stand steht unten im Protokoll.');
       qc.invalidateQueries({ queryKey: ['monatslauf'] });
     },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const resume = useMutation({
+    mutationFn: (runId: string) => call({ action: 'resume', run_id: runId }),
+    onSuccess: () => { toast.success('Lauf wird fortgesetzt – bereits versendete Belege werden nicht erneut gesendet.'); qc.invalidateQueries({ queryKey: ['monatslauf', 'status'] }); },
     onError: (e: Error) => toast.error(e.message),
   });
   const setAuto = useMutation({
@@ -235,7 +243,12 @@ export default function Monatslauf() {
                 <TableRow key={r.id}>
                   <TableCell>{de(r.scope?.run_date)}</TableCell>
                   <TableCell>{r.mode === 'monatslauf_auto' ? 'automatisch' : 'manuell'}</TableCell>
-                  <TableCell>{r.status === 'completed' ? 'abgeschlossen' : r.status === 'running' ? 'läuft' : r.status}</TableCell>
+                  <TableCell>
+                    {r.status === 'completed' ? 'abgeschlossen' : r.status === 'running' ? 'läuft' : r.status}
+                    {r.status === 'running' && isSuper && (
+                      <Button variant="outline" size="sm" className="ml-2 h-7" disabled={resume.isPending} onClick={() => resume.mutate(r.id)}>Fortsetzen</Button>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right">{r.stats?.created ?? 0}</TableCell>
                   <TableCell className="text-right">{money(r.stats?.created_sum ?? 0)}</TableCell>
                   <TableCell className="text-right">{r.stats?.sent ?? 0}</TableCell>

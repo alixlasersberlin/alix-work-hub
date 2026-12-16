@@ -1,7 +1,7 @@
 import { assertEquals, assertThrows } from 'jsr:@std/assert@1';
 import {
   addMonthsKeepDay, contractEnds, euro, firstSlotOnOrAfter, isRunDay, nextRunDay, raNumber,
-  slotDay, splitGross, startNextDate, berlinToday,
+  slotDay, splitGross, startNextDate, berlinToday, sendQueue,
 } from './monatslauf-rules.ts';
 
 Deno.test('S.Tetik: 1.427,18 brutto = 1.199,31 netto + 227,87 MwSt', () => {
@@ -54,4 +54,37 @@ Deno.test('Berliner Datum und Betragsformat wie im Muster', () => {
   assertEquals(berlinToday(new Date('2026-12-14T23:30:00Z')), '2026-12-15');
   assertEquals(euro(498.33), '€498,33');
   assertEquals(euro(1199.31), '€1.199,31');
+});
+
+const inv = (n: number) => ({ id: `i${n}`, invoice_number: `RA-2026-12-${String(n).padStart(4, '0')}` });
+
+Deno.test('Versand in kleinen Durchgängen: höchstens 5 Belege, Rest bleibt offen', () => {
+  const q = sendQueue([3, 1, 2, 7, 6, 5, 4].map(inv), new Map(), null);
+  assertEquals(q.send.map((i) => i.invoice_number.slice(-4)), ['0001', '0002', '0003', '0004', '0005']);
+  assertEquals(q.pending, 2);
+});
+
+Deno.test('Versendete und unbestätigte Belege werden nie erneut gesendet, endgültig abgelehnte schon', () => {
+  const now = Date.parse('2026-12-16T15:00:00Z');
+  const logs = new Map([
+    ['i1', { status: 'sent' }],
+    ['i2', { status: 'sending', created_at: '2026-12-16T13:09:21Z' }],
+    ['i3', { status: 'uncertain' }],
+    ['i4', { status: 'failed' }],
+  ]);
+  const q = sendQueue([1, 2, 3, 4, 5].map(inv), logs, null, 5, now);
+  assertEquals(q.send.map((i) => i.id), ['i4', 'i5']);
+  assertEquals(q.unconfirmed.map((i) => i.id), ['i2', 'i3']);
+  assertEquals(q.pending, 0);
+});
+
+Deno.test('Ein gerade laufender Versand gilt noch nicht als unbestätigt', () => {
+  const now = Date.parse('2026-12-16T15:00:00Z');
+  const q = sendQueue([inv(1)], new Map([['i1', { status: 'sending', created_at: '2026-12-16T14:59:30Z' }]]), null, 5, now);
+  assertEquals(q, { send: [], pending: 0, unconfirmed: [] });
+});
+
+Deno.test('Jeder Beleg wird je Lauf höchstens einmal versucht (Fortsetzung nach der letzten Nummer)', () => {
+  const q = sendQueue([1, 2, 3].map(inv), new Map([['i1', { status: 'failed' }]]), 'RA-2026-12-0002');
+  assertEquals(q.send.map((i) => i.id), ['i3']);
 });

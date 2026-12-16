@@ -7,7 +7,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import {
-  ARCHIVE_BCC, MONATSLAUF_SOURCES, SUMMARY_RECIPIENT, berlinToday, dateDe, euro, isRunDay, nextRunDay, startNextDate,
+  ARCHIVE_BCC, MONATSLAUF_SOURCES, SUMMARY_RECIPIENT, berlinToday, dateDe, euro, isRunDay, nextRunDay, sendQueue, startNextDate,
 } from '../_shared/monatslauf-rules.ts';
 import { belegPdf } from '../_shared/monatslauf-pdf.ts';
 
@@ -16,7 +16,7 @@ const json = (body: unknown, status = 200) =>
 
 const SETTINGS_KEY = 'monatslauf';
 const BUCKET = 'order-invoices';
-const BATCH_MS = 100_000;
+const BATCH_MS = 40_000;
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('status') }),
@@ -28,6 +28,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pdf'), invoice_id: z.string().uuid() }),
   z.object({ action: z.literal('cron') }),
   z.object({ action: z.literal('continue'), run_id: z.string().uuid() }),
+  z.object({ action: z.literal('resume'), run_id: z.string().uuid() }),
 ]);
 
 type Settings = {
@@ -55,6 +56,10 @@ async function writeSettings(svc: any, s: Settings, uid: string | null) {
 }
 
 async function machineOk(req: Request, svc: any) {
+  // Selbstfortsetzung: der Dienstschlüssel verlässt den Server nie und ist immer vorhanden.
+  const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const bearer = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (service && bearer === service) return true;
   const supplied = req.headers.get('x-cron-secret');
   if (!supplied) return false;
   const env = Deno.env.get('CRON_SECRET');
@@ -196,6 +201,13 @@ async function sendBeleg(svc: any, inv: any) {
   }
 }
 
+/** Arbeit nach der Antwort weiterführen: unabhängig von der Verbindung des Aufrufers. */
+function background(work: Promise<unknown>) {
+  const safe = work.catch((e) => console.error('monatslauf background', e));
+  // @ts-ignore EdgeRuntime ist in Supabase verfügbar
+  if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(safe);
+}
+
 async function processRun(svc: any, runId: string) {
   const started = Date.now();
   const { data: run } = await svc.from('ratenplan_invoice_runs').select('*').eq('id', runId).maybeSingle();
@@ -206,8 +218,9 @@ async function processRun(svc: any, runId: string) {
 
   // 1) Belege erzeugen (atomar je Vertrag: Nummer, Beleg, Letzte/Nächste, Vertragsende)
   const profiles = (await activeProfiles(svc)).filter((p) => String(p.next_invoice_date ?? '').slice(0, 10) === runDate);
+  let claimsCut = false;
   for (const p of profiles) {
-    if (Date.now() - started > BATCH_MS) break;
+    if (Date.now() - started > BATCH_MS) { claimsCut = true; break; }
     const res = await svc.rpc('monatslauf_claim', { p_profile: p.id, p_run_date: runDate, p_run: runId });
     const name = p.company_name || p.customer_name;
     if (res.error) { err({ customer: name, contract: p.reference_number, reason: 'Beleg konnte nicht erstellt werden' }); console.error('claim', p.id, res.error.message); continue; }
@@ -218,25 +231,37 @@ async function processRun(svc: any, runId: string) {
   }
 
   // 2) Offene Belege dieses Lauftags versenden
-  const { data: invoices } = await svc.from('zoho_invoices')
+  const { data: invoices, error: invoicesError } = await svc.from('zoho_invoices')
     .select('id, source_system, invoice_number, invoice_date, due_date, customer_name, billing_address, total, reference_number, raw_data')
     .in('source_system', ['zoho_eu_1', 'internal']).eq('invoice_date', runDate).eq('raw_data->>created_from', 'monatslauf');
-  const ids = (invoices ?? []).map((i: any) => `monatslauf-${i.id}`);
-  const logged = new Set<string>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data } = await svc.from('email_send_log').select('source_id, status').eq('template', 'monatslauf').in('source_id', ids.slice(i, i + 200));
-    for (const r of data ?? []) if (r.status !== 'failed') logged.add(r.source_id);
+  if (invoicesError) throw new Error('Belege konnten nicht gelesen werden.');
+  const all: any[] = invoices ?? [];
+  const logs = new Map<string, { status: string; created_at?: string | null }>();
+  for (let i = 0; i < all.length; i += 200) {
+    const { data, error } = await svc.from('email_send_log').select('source_id, status, created_at').eq('template', 'monatslauf')
+      .in('source_id', all.slice(i, i + 200).map((x) => `monatslauf-${x.id}`));
+    // Ohne gesicherten Versandstand wird nichts gesendet.
+    if (error) throw new Error('Versandstand konnte nicht gelesen werden.');
+    for (const r of data ?? []) logs.set(String(r.source_id).slice('monatslauf-'.length), r);
   }
-  let pending = 0;
-  for (const inv of invoices ?? []) {
-    if (logged.has(`monatslauf-${inv.id}`)) continue;
+  // Kleine Durchgänge: jeder Beleg höchstens einmal je Lauf, unbestätigte Sendungen nie erneut.
+  const queue = claimsCut ? { send: [], pending: 1, unconfirmed: [] } : sendQueue(all, logs, stats.cursor ?? null);
+  let pending = queue.pending;
+  const sentIds = new Set<string>([...logs].filter(([, l]) => l.status === 'sent').map(([id]) => id));
+  for (const inv of queue.unconfirmed) err({ number: inv.invoice_number, customer: inv.customer_name, reason: 'Versand nicht bestätigt – bitte prüfen, wird nicht automatisch wiederholt' });
+  for (const inv of queue.send) {
     if (Date.now() - started > BATCH_MS) { pending += 1; continue; }
     const r = await sendBeleg(svc, inv);
-    if (r.status === 'sent') stats.sent += 1;
+    stats.cursor = inv.invoice_number;
+    if (r.status === 'sent') sentIds.add(inv.id);
     else if (r.status !== 'already') err({ number: inv.invoice_number, customer: inv.customer_name, reason: r.error });
   }
-  const remainingProfiles = (await activeProfiles(svc)).filter((p) => String(p.next_invoice_date ?? '').slice(0, 10) === runDate).length;
-  const done = pending === 0 && remainingProfiles === 0 || (pending === 0 && Date.now() - started <= BATCH_MS);
+  // Zahlen aus dem gespeicherten Stand ableiten, damit ein unterbrochener Durchgang nichts verfälscht.
+  const own = all.filter((i) => i.raw_data?.run_id === runId);
+  stats.created = Math.max(Number(stats.created ?? 0), own.length);
+  if (own.length) stats.created_sum = Math.round(own.reduce((sum, i) => sum + Number(i.total ?? 0), 0) * 100) / 100;
+  stats.sent = own.filter((i) => sentIds.has(i.id)).length;
+  const done = pending === 0;
   // Fehlerliste je Lauf eindeutig halten (wiederholte Durchgänge melden denselben Fall nur einmal)
   const seen = new Set<string>();
   stats.errors = (stats.errors ?? []).filter((e: any) => { const k = `${e.number ?? ''}|${e.customer ?? ''}|${e.reason}`; if (seen.has(k)) return false; seen.add(k); return true; });
@@ -252,14 +277,12 @@ async function processRun(svc: any, runId: string) {
       }, `monatslauf-summary-${runId}-${stats.created}-${stats.sent}`);
     } catch (e) { console.error('summary', e); }
   } else {
-    const secret = Deno.env.get('CRON_SECRET');
-    if (secret) {
-      // @ts-ignore EdgeRuntime ist in Supabase verfügbar
-      EdgeRuntime.waitUntil(fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/monatslauf`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': secret },
-        body: JSON.stringify({ action: 'continue', run_id: runId }),
-      }).catch((e) => console.error('continue', e)));
-    }
+    // Nächster kleiner Durchgang als eigener Aufruf; er antwortet sofort und arbeitet im Hintergrund weiter.
+    await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/monatslauf`, {
+      method: 'POST', signal: AbortSignal.timeout(20000),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}` },
+      body: JSON.stringify({ action: 'continue', run_id: runId }),
+    }).catch((e) => console.error('continue', e));
   }
   return { done, stats };
 }
@@ -274,8 +297,8 @@ async function startRun(svc: any, runDate: string, mode: 'monatslauf_auto' | 'mo
     stats: { created: 0, created_sum: 0, sent: 0, errors: [], ended: 0 },
   }).select('id').single();
   if (error) throw new Error('Lauf konnte nicht angelegt werden.');
-  const result = await processRun(svc, run.id);
-  return { run_id: run.id, ...result };
+  background(processRun(svc, run.id));
+  return { run_id: run.id, done: false };
 }
 
 Deno.serve(async (req) => {
@@ -289,7 +312,7 @@ Deno.serve(async (req) => {
   try {
     if (body.action === 'cron' || body.action === 'continue') {
       if (!(await machineOk(req, svc))) return json({ error: 'Unauthorized' }, 401);
-      if (body.action === 'continue') return json(await processRun(svc, body.run_id));
+      if (body.action === 'continue') { background(processRun(svc, body.run_id)); return json({ accepted: true }, 202); }
       const today = berlinToday();
       const s = await readSettings(svc);
       if (!isRunDay(today)) return json({ skipped: 'kein Lauftag' });
@@ -335,6 +358,14 @@ Deno.serve(async (req) => {
 
     if (!canRun) return adminOnly();
 
+    if (body.action === 'resume') {
+      const { data: run } = await svc.from('ratenplan_invoice_runs').select('id, status, mode').eq('id', body.run_id).maybeSingle();
+      if (!run || !['monatslauf_auto', 'monatslauf_manual'].includes(run.mode)) return json({ error: 'Lauf nicht gefunden' }, 404);
+      if (run.status !== 'running') return json({ error: 'Dieser Lauf ist bereits abgeschlossen.' }, 409);
+      await svc.from('finance_audit_trail').insert({ module: 'monatslauf', entity_table: 'ratenplan_invoice_runs', entity_id: run.id, action: 'update', new_data: { resumed: true }, user_id: uid, accounting_region: 'EU' });
+      background(processRun(svc, run.id));
+      return json({ accepted: true });
+    }
     if (body.action === 'apply_start') {
       if (!isRunDay(body.start_date) || body.start_date < berlinToday()) return json({ error: 'Starttag muss ein künftiger 1. oder 15. sein.' }, 400);
       const profiles = await activeProfiles(svc);

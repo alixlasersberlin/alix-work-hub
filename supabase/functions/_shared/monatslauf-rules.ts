@@ -86,3 +86,32 @@ export function dateDe(date: string): string {
   const s = String(date ?? '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : s;
 }
+
+/** Belege je Durchgang: klein halten, damit ein Durchgang sicher innerhalb der Rechenzeit endet. */
+export const SEND_CHUNK = 5;
+const UNCONFIRMED_AFTER_MS = 10 * 60_000;
+
+export type SendLog = { status: string; created_at?: string | null };
+
+/**
+ * Versandreihenfolge eines Laufs: Belege in Nummernfolge, jeder höchstens einmal je Lauf (cursor = zuletzt
+ * versuchte Nummer). Bereits versendete oder unbestätigte Belege werden nie erneut gesendet; nur endgültig
+ * abgelehnte Versuche dürfen wiederholt werden.
+ */
+export function sendQueue<T extends { id: string; invoice_number: string }>(
+  invoices: T[], logs: Map<string, SendLog>, cursor: string | null, limit = SEND_CHUNK, now = Date.now(),
+): { send: T[]; pending: number; unconfirmed: T[] } {
+  const sorted = [...invoices].sort((a, b) => a.invoice_number.localeCompare(b.invoice_number));
+  const unconfirmed = sorted.filter((i) => {
+    const l = logs.get(i.id);
+    if (!l) return false;
+    if (l.status === 'uncertain') return true;
+    return l.status === 'sending' && (!l.created_at || now - Date.parse(l.created_at) > UNCONFIRMED_AFTER_MS);
+  });
+  const open = sorted.filter((i) => {
+    if (cursor && i.invoice_number.localeCompare(cursor) <= 0) return false;
+    const l = logs.get(i.id);
+    return !l || l.status === 'failed';
+  });
+  return { send: open.slice(0, limit), pending: Math.max(0, open.length - limit), unconfirmed };
+}
