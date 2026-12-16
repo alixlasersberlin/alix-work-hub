@@ -36,7 +36,7 @@ const REJECTION_TEXT: Record<string, string> = {
   DEVICE_NOT_ALLOWED: 'alix-beauty.com nimmt keine Laser-/Haarentfernungsgeräte an (Produktgruppe oder Anwendung)',
   DEVICE_SLUG_CONFLICT: 'Der Kurzlink ist auf alix-beauty.com bereits an ein anderes Gerät vergeben',
   INVALID_RELEASE_PATCH: 'alix-beauty.com lehnt ein übermitteltes Feld ab; Anpassung auf der Webseite nötig',
-  STALE_CHANNEL_VERSION: 'Auf alix-beauty.com ist ein neuerer Abschaltstand gespeichert; Gerät speichern und erneut freigeben',
+  STALE_CHANNEL_VERSION: 'alix-beauty.com hat diesen Gerätestand bereits vermerkt und nimmt nur einen neueren an; AlixWork erzeugt dafür beim Veröffentlichen automatisch einen neuen Stand',
   PUBLIC_RENDER_CHECK_FAILED: 'Die öffentliche Geräteseite zeigte den neuen Stand nicht; die Webseite hat nichts übernommen',
   AUTHORITATIVE_READ_FAILED: 'alix-beauty.com konnte die Gerätedaten nicht abrufen',
 };

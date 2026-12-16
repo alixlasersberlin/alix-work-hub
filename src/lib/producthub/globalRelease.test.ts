@@ -2,8 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const invoke = vi.hoisted(() => vi.fn());
 const channelRead = vi.hoisted(() => vi.fn());
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke }, from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: channelRead }) }) }) }) } }));
+const touch = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ phUpdateProduct: touch }));
 import { pushGlobalProduct } from './globalRelease';
-beforeEach(() => { invoke.mockReset(); channelRead.mockReset(); channelRead.mockResolvedValue({ data: { remote_snapshot: {} }, error: null }); });
+beforeEach(() => { touch.mockReset(); touch.mockResolvedValue(undefined); invoke.mockReset(); channelRead.mockReset(); channelRead.mockResolvedValue({ data: { remote_snapshot: {} }, error: null }); });
 
 it('shows missing mapping as a caught failed release without retry or successful publication', async () => {
   invoke.mockResolvedValue({ data: { ok: false, online: false, offline: false, error: 'Bestätigte GLOBAL-Gerätezuordnung fehlt' }, error: null });
@@ -44,4 +46,28 @@ it('uncertain AE reactivation or pending reservation never proceeds to publish o
   channelRead.mockResolvedValue({ data: { remote_snapshot: { ae_pending: {} } }, error: null });
   await expect(pushGlobalProduct('device', 'dubai')).rejects.toThrow('kein Neuversand');
   expect(invoke).not.toHaveBeenCalled();
+});
+const beautyStale = { data: { ok: false, online: false, error: 'Beauty-Veröffentlichung nicht nachgewiesen: … (STALE_CHANNEL_VERSION)', details: { ok: false, online: false, error: 'STALE_CHANNEL_VERSION' } }, error: null };
+const beautyOnline = { data: { ok: true, online: true, state: 'online', dry_run: false, channel: 'beautyco', publication_id: 'beauty-id', version: 'new-version' }, error: null };
+it('Beauty: ein bereits vermerkter Stand erzeugt automatisch einen neuen Stand und sendet genau einmal erneut', async () => {
+  invoke.mockResolvedValueOnce(beautyStale).mockResolvedValueOnce(beautyOnline);
+  const receipt = await pushGlobalProduct('device', 'beautyco');
+  expect(touch).toHaveBeenCalledExactlyOnceWith('device', {});
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(receipt.source_version).toBe('new-version');
+});
+it('Beauty: bleibt die Ablehnung bestehen, wird nicht weiter wiederholt', async () => {
+  invoke.mockResolvedValue(beautyStale);
+  await expect(pushGlobalProduct('device', 'beautyco')).rejects.toThrow('STALE_CHANNEL_VERSION');
+  expect(touch).toHaveBeenCalledOnce();
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+it('Beauty: andere Ablehnungen, Probeläufe und andere Webseiten erzeugen keinen neuen Stand', async () => {
+  invoke.mockResolvedValue({ data: { ok: false, online: false, error: 'abgelehnt', details: { error: 'DEVICE_NOT_ALLOWED' } }, error: null });
+  await expect(pushGlobalProduct('device', 'beautyco')).rejects.toThrow('abgelehnt');
+  invoke.mockResolvedValue(beautyStale);
+  await expect(pushGlobalProduct('device', 'beautyco', true)).rejects.toThrow();
+  await expect(pushGlobalProduct('device', 'com')).rejects.toThrow();
+  expect(touch).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenCalledTimes(3);
 });
