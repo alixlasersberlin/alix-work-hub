@@ -10,6 +10,7 @@ const fixture = vi.hoisted(() => ({
   writes: [] as Array<{ table: string; patch: Record<string, unknown> }>,
   roles: ['Admin'],
   push: vi.fn(),
+  session: { user: { id: 'test-employee' } } as unknown,
 }));
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ roles: fixture.roles, hasRole: (role: string) => fixture.roles.includes(role) }) }));
@@ -23,7 +24,7 @@ vi.mock('@/components/producthub/AiFieldButton', () => ({ AiFieldButton: () => n
 vi.mock('@/components/producthub/WebPreviewButton', () => ({ WebPreviewButton: () => null }));
 vi.mock('@/components/producthub/ProductGroupsDialog', () => ({ useProductGroupNames: () => [] }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
-  auth: { getUser: async () => ({ data: { user: { id: 'test-employee' } } }) },
+  auth: { getUser: async () => ({ data: { user: { id: 'test-employee' } } }), getSession: async () => ({ data: { session: fixture.session } }) },
   from: (table: string) => {
     let single = false;
     const result = () => ({ data: table === 'ph_products' ? (single ? { ...fixture.product } : [fixture.product])
@@ -55,6 +56,7 @@ describe('device editing across content areas', () => {
     fixture.roles = ['Admin'];
     fixture.product.status = 'draft';
     fixture.push.mockReset().mockResolvedValue({ ok: true });
+    fixture.session = { user: { id: 'test-employee' } };
   });
 
   it('keeps name and image selection staged across tabs and saves the same device explicitly', async () => {
@@ -72,6 +74,18 @@ describe('device editing across content areas', () => {
     }));
     expect(fixture.product.id).toBe('test-device');
     expect(fixture.product.name).toBe('Geänderter Name');
+  });
+
+  it('speichert nichts, wenn die Anmeldung abgelaufen ist', async () => {
+    fixture.session = null;
+    render(<MemoryRouter initialEntries={['/product-hub/geraete/test-device']}><Routes><Route path="/product-hub/geraete/:id" element={<ProductHubEditor />} /></Routes></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Produktname'), { target: { value: 'Geänderter Name' } });
+    const saveButton = screen.getAllByRole('button', { name: 'Gerät speichern' })[0];
+    fireEvent.click(saveButton);
+    await waitFor(() => expect((saveButton as HTMLButtonElement).disabled).toBe(false));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(fixture.writes).toEqual([]);
+    expect(fixture.product.name).toBe('Testgerät');
   });
 
   it('veröffentlicht ein zurückgehaltenes Entwurfsgerät mit einem Klick und sendet nur einmal', async () => {

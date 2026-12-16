@@ -366,6 +366,11 @@ export default function ProductHubEditor() {
   const skipAutoSync = useRef(false);
   const doSave = async (publication?: ReturnType<typeof websitePublication>) => {
     if (!id || !form || !canWrite) return false;
+    // A lost login makes every write arrive unauthenticated and surface as a misleading access-rule error.
+    if (!(await supabase.auth.getSession()).data.session) {
+      toast.error('Ihre Anmeldung ist abgelaufen – es wurde nichts gespeichert. Bitte die Seite neu laden, erneut anmelden und dann speichern.');
+      return false;
+    }
     const savedForm = publication ? { ...form, ...publication.product } : form;
     const savedCustomSites = publication ? { ...customSites, ...publication.custom } : customSites;
     setSaving(true);
