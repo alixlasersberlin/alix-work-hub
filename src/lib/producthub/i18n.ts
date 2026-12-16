@@ -1,6 +1,7 @@
 // ALIX PRODUCT HUB – Mehrsprachigkeit (Master = Deutsch)
 // Technische Stammdaten bleiben sprachneutral; hier ausschließlich redaktionelle Inhalte.
 import { supabase } from '@/integrations/supabase/client';
+import { phRequireLogin } from './api';
 
 const db = supabase as any;
 
@@ -97,6 +98,7 @@ export async function phLoadAllTranslations(): Promise<PhTranslation[]> {
 
 export async function phSaveTranslation(row: Partial<PhTranslation> & { product_id: string; locale: string }) {
   const { data: { user } } = await supabase.auth.getUser();
+  phRequireLogin(user);
   const { error } = await db.from('ph_product_translations')
     .upsert({ ...row, updated_by: user?.id ?? null }, { onConflict: 'product_id,locale' });
   if (error) throw error;
@@ -104,6 +106,7 @@ export async function phSaveTranslation(row: Partial<PhTranslation> & { product_
 
 export async function phApproveTranslation(productId: string, locale: string, status: 'approved' | 'published' | 'review') {
   const { data: { user } } = await supabase.auth.getUser();
+  phRequireLogin(user);
   const patch: Record<string, unknown> = { status, updated_by: user?.id ?? null };
   if (status === 'approved' || status === 'published') {
     patch.approved_by = user?.id ?? null;
@@ -142,6 +145,7 @@ export async function phLoadGlossary(): Promise<PhGlossaryTerm[]> {
 
 export async function phSaveGlossaryTerm(row: Partial<PhGlossaryTerm>) {
   const { data: { user } } = await supabase.auth.getUser();
+  phRequireLogin(user);
   const { error } = await db.from('ph_glossary')
     .upsert({ ...row, updated_by: user?.id ?? null }, { onConflict: 'term' });
   if (error) throw error;

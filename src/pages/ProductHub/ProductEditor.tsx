@@ -20,7 +20,7 @@ import { supabase } from '@/integrations/supabase/client';
 import {
   PH_APPLICATIONS, PH_CHANNELS, PH_CRITICAL_FIELDS, PH_STATUS, phLabel, PH_ACTIVE_FIELD, PH_DOC_TYPES, PH_DOC_VISIBILITY,
 } from '@/lib/producthub/config';
-import { phGetProduct, phUpdateProduct, phChannelRows, phUpsertChannel, phSendDeactivation } from '@/lib/producthub/api';
+import { phGetProduct, phUpdateProduct, phChannelRows, phUpsertChannel, phSendDeactivation, PH_LOGIN_LOST } from '@/lib/producthub/api';
 import { useProductGroupNames } from '@/components/producthub/ProductGroupsDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { EnrichProductButton } from '@/components/producthub/EnrichProductButton';
@@ -368,7 +368,7 @@ export default function ProductHubEditor() {
     if (!id || !form || !canWrite) return false;
     // A lost login makes every write arrive unauthenticated and surface as a misleading access-rule error.
     if (!(await supabase.auth.getSession()).data.session) {
-      toast.error('Ihre Anmeldung ist abgelaufen – es wurde nichts gespeichert. Bitte die Seite neu laden, erneut anmelden und dann speichern.');
+      toast.error(PH_LOGIN_LOST);
       return false;
     }
     const savedForm = publication ? { ...form, ...publication.product } : form;

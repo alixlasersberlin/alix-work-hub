@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { User, Session } from '@supabase/supabase-js';
+import { useLostLoginNotice } from './useLostLoginNotice';
 
 interface UserProfile {
   id: string;
@@ -227,6 +228,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try { return sessionStorage.getItem(IMPERSONATE_KEY); } catch { return null; }
   });
   const [impersonatedName, setImpersonatedName] = useState<string | null>(null);
+
+  useLostLoginNotice(user?.id);
 
   async function fetchProfile(userId: string) {
     const { data } = await supabase

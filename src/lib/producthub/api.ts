@@ -6,6 +6,13 @@ import { globalPullOfflineNote, isGlobalPullOnly } from './globalPullOnly';
 
 const db = supabase as any;
 
+export const PH_LOGIN_LOST = 'Ihre Anmeldung ist abgelaufen – es wurde nichts gespeichert. Bitte die Seite neu laden, erneut anmelden und dann speichern.';
+/** Writers call this with the user they already loaded: without a login the write would arrive unauthenticated and fail as a misleading access-rule error. */
+export function phRequireLogin<T>(user: T | null | undefined): T {
+  if (!user) throw new Error(PH_LOGIN_LOST);
+  return user;
+}
+
 export async function phSendDeactivation(productId: string, channel: string) {
   if (channel !== 'com' && channel !== 'de' && channel !== 'beautyco' && channel !== 'dubai') {
     const result = { offline: false, note: 'In AlixWork deaktiviert – für diese Webseite fehlt der bestätigte Abschaltanschluss.' };
@@ -51,6 +58,7 @@ export async function phUpdateProduct(id: string, patch: Record<string, any>) {
   const needsBefore = patch.active_com === false || patch.active_de === false || patch.active_dubai === false;
   const before = needsBefore ? await phGetProduct(id) : null;
   const { data: { user } } = await supabase.auth.getUser();
+  phRequireLogin(user);
   const { error } = await db.from('ph_products')
     .update({ ...patch, updated_by: user?.id ?? null }).eq('id', id);
   if (error) throw error;
@@ -59,6 +67,7 @@ export async function phUpdateProduct(id: string, patch: Record<string, any>) {
 
 export async function phCreateProduct(row: Record<string, any>) {
   const { data: { user } } = await supabase.auth.getUser();
+  phRequireLogin(user);
   const { data, error } = await db.from('ph_products')
     .insert({ ...row, created_by: user?.id ?? null, updated_by: user?.id ?? null })
     .select('id').single();
@@ -101,6 +110,7 @@ export async function phSetting(key: string) {
 
 export async function phSaveSetting(key: string, value: any) {
   const { data: { user } } = await supabase.auth.getUser();
+  phRequireLogin(user);
   const { error } = await db.from('ph_settings')
     .upsert({ key, value, updated_at: new Date().toISOString(), updated_by: user?.id ?? null }, { onConflict: 'key' });
   if (error) throw error;
