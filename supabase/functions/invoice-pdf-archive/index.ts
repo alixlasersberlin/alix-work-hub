@@ -15,7 +15,7 @@ Deno.serve(async req => {
   if (!parsed.success) return json({ error: 'Ungültige Rechnungsangaben' }, 400);
   const { invoice_id, table, pdf_base64 } = parsed.data;
   // Caller-scoped invoice read is mandatory before every elevated storage access.
-  const { data: inv, error } = await access.caller.from(table).select('id,raw_data,invoice_date,zoho_invoice_id,status').eq('id', invoice_id).maybeSingle();
+  const { data: inv, error } = await access.caller.from(table).select('id,raw_data,invoice_date,due_date,zoho_invoice_id,status,invoice_number,customer_name,billing_address,total,reference_number').eq('id', invoice_id).maybeSingle();
   if (error || !inv) return json({ error: 'Rechnung nicht zugänglich' }, 403);
   if (pdf_base64 && (inv.status === 'draft' || inv.raw_data?.is_draft === true)) return json({ error: 'Entwürfe erhalten noch kein unveränderliches Original-PDF.' }, 409);
   if (pdf_base64 && (!access.roles.some(role => INVOICE_SEND_ROLES.includes(role)) || inv.raw_data?.invoice_pdf_archive_version !== 1)) return json({ error: 'Bestehende Rechnung darf nicht nachträglich als Original archiviert werden.' }, 403);
@@ -24,10 +24,11 @@ Deno.serve(async req => {
     if (!pdf_base64 && inv.raw_data?.created_from === 'monatslauf') {
       const path = `monatslauf/${inv.invoice_date}/${inv.zoho_invoice_id}.pdf`;
       if (inv.raw_data.pdf_path !== path) return json({ error: 'Belegpfad stimmt nicht mit der Rechnung überein.' }, 409);
-      const saved = await db.storage.from('order-invoices').download(path);
-      if (!saved.data) return json({ error: 'Monatslauf-Original noch nicht gespeichert.' }, 404);
+      // Vor dem Versand existiert noch keine Datei: derselbe Erzeuger wie im Monatslauf legt sie einmalig ab.
+      const { belegPdf } = await import('../_shared/monatslauf-pdf.ts');
       const { pdfBase64 } = await import('../_shared/invoice-document-rules.ts');
-      return json({ pdf_base64: pdfBase64(new Uint8Array(await saved.data.arrayBuffer())), found: true });
+      const { pdf } = await belegPdf(db, inv);
+      return json({ pdf_base64: pdfBase64(pdf), found: true });
     }
     const content = pdf_base64 ? await preserveInvoicePdf(db, table, invoice_id, pdf_base64) : await readInvoicePdf(db, table, invoice_id);
     return json({ pdf_base64: content, found: !!content });

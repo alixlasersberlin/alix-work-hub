@@ -9,7 +9,7 @@ import { requireCallerAccess } from '../_shared/caller-access.ts';
 import {
   ARCHIVE_BCC, MONATSLAUF_SOURCES, SUMMARY_RECIPIENT, berlinToday, dateDe, euro, isRunDay, nextRunDay, startNextDate,
 } from '../_shared/monatslauf-rules.ts';
-import { addressLines, createBelegPdf } from './pdf.ts';
+import { belegPdf } from '../_shared/monatslauf-pdf.ts';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -145,24 +145,6 @@ async function sendMail(payload: Record<string, unknown>, idempotencyKey: string
 function b64(bytes: Uint8Array) {
   let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
-}
-
-async function belegPdf(svc: any, inv: any) {
-  const raw = inv.raw_data ?? {};
-  const path = raw.pdf_path as string;
-  const stored = await svc.storage.from(BUCKET).download(path);
-  if (stored.data) return { path, pdf: new Uint8Array(await stored.data.arrayBuffer()) };
-  const a = addressLines(inv.billing_address);
-  const pdf = await createBelegPdf({
-    documentType: raw.document_type === 'rechnung_mwst' ? 'rechnung_mwst' : 'ratenabrechnung',
-    number: inv.invoice_number, date: inv.invoice_date, dueDate: inv.due_date ?? inv.invoice_date,
-    contract: raw.contract_reference ?? inv.reference_number ?? '',
-    customer: { name: inv.customer_name ?? '', ...a },
-    gross: Number(inv.total), net: Number(raw.subtotal ?? inv.total), tax: Number(raw.tax_amount ?? 0),
-  });
-  const up = await svc.storage.from(BUCKET).upload(path, pdf, { contentType: 'application/pdf', upsert: false });
-  if (up.error && !/exists/i.test(up.error.message)) throw new Error('PDF konnte nicht gespeichert werden.');
-  return { path, pdf };
 }
 
 async function recipientFor(svc: any, inv: any) {

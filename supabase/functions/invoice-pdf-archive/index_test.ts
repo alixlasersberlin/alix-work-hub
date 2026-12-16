@@ -59,3 +59,14 @@ Deno.test('draft invoice is not frozen as an issued original', async () => {
   try { const response = await invoke(request({ invoice_id: id, table: 'zoho_invoices', pdf_base64: btoa('%PDF-1.7\ndraft') })); assertEquals(response.status, 409); await response.body?.cancel(); assertEquals(storage, 0); }
   finally { globalThis.fetch = original; }
 });
+Deno.test('unsent Monatslauf document is created once at its own path and returned', async () => {
+  const invoke = await load(); const original = fetch; const path = `/storage/v1/object/order-invoices/monatslauf/2026-12-15/ml-x-2026-12-15.pdf`; let uploads = 0;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input)); const identity = auth(url); if (identity) return identity;
+    if (url.pathname.endsWith('/zoho_invoices')) return Response.json({ id, status: 'sent', invoice_date: '2026-12-15', zoho_invoice_id: 'ml-x-2026-12-15', invoice_number: 'RA-2026-12-0105', customer_name: 'Test', total: 513.33, reference_number: 'SO-4091', raw_data: { created_from: 'monatslauf', document_type: 'ratenabrechnung', pdf_path: 'monatslauf/2026-12-15/ml-x-2026-12-15.pdf', subtotal: 513.33, tax_amount: 0 } });
+    if (url.pathname === path) { if ((init?.method ?? 'GET') === 'GET') return Response.json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, { status: 400 }); uploads++; return Response.json({ Key: 'ok' }); }
+    return new Response(null, { status: 404 }); // logo unavailable: text wordmark fallback
+  };
+  try { const response = await invoke(request({ invoice_id: id, table: 'zoho_invoices' })); assertEquals(response.status, 200); assertEquals(atob((await response.json()).pdf_base64).slice(0, 5), '%PDF-'); assertEquals(uploads, 1); }
+  finally { globalThis.fetch = original; }
+});

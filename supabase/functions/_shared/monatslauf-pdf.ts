@@ -1,6 +1,6 @@
-import { CONFIRMED_INVOICE_COMPANY as ISSUER } from '../_shared/invoice-document-rules.ts';
+import { CONFIRMED_INVOICE_COMPANY as ISSUER } from './invoice-document-rules.ts';
 import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from 'npm:pdf-lib@1.17.1';
-import { dateDe, euro } from '../_shared/monatslauf-rules.ts';
+import { dateDe, euro } from './monatslauf-rules.ts';
 
 // Nachbau der vom Nutzer gelieferten Belegvorlagen (docs/monatslauf/vorlage_*.html, A4-Canvas 1024 × 1448 px).
 export type BelegData = {
@@ -169,4 +169,37 @@ export async function createBelegPdf(d: BelegData): Promise<Uint8Array> {
 
   text(`Geschäftsführerin: ${ISSUER.director}`, L, 1382, 9.7, serif, hex('#333333'));
   return doc.save();
+}
+
+const BELEG_BUCKET = 'order-invoices';
+
+/**
+ * Liefert das eine gespeicherte Monatslauf-PDF eines Belegs. Fehlt es noch, wird es aus den
+ * gespeicherten Belegdaten erzeugt und insert-only abgelegt; Versand und Download nutzen danach
+ * dieselbe Datei. Bei gleichzeitigen Aufrufen gilt die zuerst gespeicherte Datei.
+ */
+export async function belegPdf(svc: any, inv: any): Promise<{ path: string; pdf: Uint8Array }> {
+  const raw = inv.raw_data ?? {};
+  const path = raw.pdf_path as string;
+  const read = async () => {
+    const stored = await svc.storage.from(BELEG_BUCKET).download(path);
+    return stored.data ? new Uint8Array(await stored.data.arrayBuffer()) : null;
+  };
+  const existing = await read();
+  if (existing) return { path, pdf: existing };
+  const a = addressLines(inv.billing_address);
+  const pdf = await createBelegPdf({
+    documentType: raw.document_type === 'rechnung_mwst' ? 'rechnung_mwst' : 'ratenabrechnung',
+    number: inv.invoice_number, date: inv.invoice_date, dueDate: inv.due_date ?? inv.invoice_date,
+    contract: raw.contract_reference ?? inv.reference_number ?? '',
+    customer: { name: inv.customer_name ?? '', ...a },
+    gross: Number(inv.total), net: Number(raw.subtotal ?? inv.total), tax: Number(raw.tax_amount ?? 0),
+  });
+  const up = await svc.storage.from(BELEG_BUCKET).upload(path, pdf, { contentType: 'application/pdf', upsert: false });
+  if (up.error) {
+    const winner = await read();
+    if (winner) return { path, pdf: winner };
+    throw new Error('PDF konnte nicht gespeichert werden.');
+  }
+  return { path, pdf };
 }
