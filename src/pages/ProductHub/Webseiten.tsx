@@ -61,7 +61,7 @@ export default function ProductHubWebseiten() {
     if (bulkBusy || !canWrite || ['us', 'usa'].includes(code)) return;
     const chLabel = SITES.find(c => c.code === code)?.label || code;
     const command = action === 'activate' ? 'aktivieren' : action === 'deactivate' ? 'deaktivieren' : 'gemäß der Geräteübersicht abgleichen';
-    if (!window.confirm(`${onlyId ? 'Diesen Artikel' : 'Alle Artikel'} ausschließlich für ${chLabel} ${command}? Andere Domains und Preise bleiben unverändert. Gesperrte Vorgänge bleiben gesperrt.`)) return;
+    if ((!onlyId || action !== 'activate') && !window.confirm(`${onlyId ? 'Diesen Artikel' : 'Alle Artikel'} ausschließlich für ${chLabel} ${command}? Andere Domains und Preise bleiben unverändert. Gesperrte Vorgänge bleiben gesperrt.`)) return;
     setBulkBusy(true);
     try {
       const { data: allowed, error: roleError } = await supabase.rpc('has_role', { check_role: 'Super Admin' });

@@ -327,3 +327,9 @@
 ## Kategorien aus dem Product Hub (14.12.2026)
 - [x] 50 Kategorien aus Product-Hub-Kategorien und -Produktgruppen in der Artikel-Kategorienliste angelegt (Arbeitsvermerke und fremde Pfade mit „>“ ausgelassen); Artikel per gleicher Artikelnummer/gleichem Namen und Geräteartikel per Gerätename zugeordnet, Austria-Artikel unberührt.
 - [ ] Product-Hub-Einträge ohne passenden Artikel (v. a. Farmona Beauty, Apis Professional, 15 veröffentlichte Geräte) — Zuordnung erst möglich, wenn es dafür Artikel gibt oder der Nutzer den passenden Artikel nennt.
+
+## Veröffentlichen ist die Freigabe (16.12.2026)
+- [x] Beide Editor-Veröffentlichungsaktionen setzen Masterstatus, gewählte Webseitenaktivierung und Kanal-Freigabe ohne zusätzliche redaktionelle Bestätigung; doppelte automatische Sendung ausgeschlossen. Einzelaktivierung in Geräte-/Webseitenliste ohne zweite Bestätigung, Sammelaktionen behalten Umfangsprüfung.
+- [x] 33 Regressionen für Editor-, Rechte-, Einzel-, Sammel- und Domainwege bestanden; Ergebnis unterscheidet erteilte Freigabe von unbestätigtem Empfang. Commerce bleibt außerhalb jeder Webseitenfreigabe. Quellcode-Abgleich: docs/producthub-ein-klick-freigabe-2026-12-16.md.
+- [ ] Beauty-Listen-/Detailfilter im separaten Projekt Alix Beauty New entfernen — dort nur lesbarer Zugriff; aktueller Snapshot filtert weiterhin Laser/Haarentfernung/Namen, obwohl die direkte prepareRelease-Gruppenprüfung entfernt ist. Keine Änderung an Produktgruppe oder externen Webseiten vorgenommen.
+- [ ] Echter angemeldeter Cellnova-Veröffentlichungsablauf — keine Mitarbeiter-Sitzung für das externe Supabase verfügbar; laufende Vorschau zeigt Anmeldung. Keine Geräte für Tests freigegeben, App nicht veröffentlicht.

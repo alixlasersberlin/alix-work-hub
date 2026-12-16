@@ -37,7 +37,7 @@ export function BulkPublishButton({ onDone }: { onDone: () => void | Promise<voi
         readAll<BulkSite>('ph_channels', 'id,code,name,is_active'),
         readAll<BulkMapping>('ph_lang_sync_map', 'id,product_id,site_code,remote_product_id,verified_at'),
       ]);
-      const sites = allSites.filter(s => s.is_active && !['us', 'usa'].includes(s.code));
+      const sites = allSites.filter(s => s.is_active && !['us', 'usa', 'commerce'].includes(s.code));
       if (!products.length || !sites.length) throw new Error('Keine Geräte oder aktiven Webseiten vorhanden');
       setSnapshot({ products, sites, mappings }); setResults([]); setCompleted(0); setDone(false); setOpen(true);
     } catch (e: any) { toast.error(e?.message || 'Abgleich konnte nicht vorbereitet werden'); }
@@ -67,7 +67,7 @@ export function BulkPublishButton({ onDone }: { onDone: () => void | Promise<voi
         <div className="text-sm space-y-2">
           <p><strong>{snapshot?.products.length} Geräte</strong> · alle gespeicherten Geräte, unabhängig von der aktuellen Suche.</p>
           <p>Webseiten: {snapshot?.sites.map(s => s.name).join(', ')}</p>
-          {!done && <p className="text-muted-foreground">Alle Geräte für diese aktiven Webseiten freigeben? COM und DE erhalten nur Geräte mit bestätigter GLOBAL-Zuordnung. Preise und regulatorische Freigaben bleiben unverändert.</p>}
+          {!done && <p className="text-muted-foreground">„Alle veröffentlichen“ setzt den Gerätestatus auf veröffentlicht und erteilt die Freigabe für diese Webseiten. COM und DE übernehmen beim Abruf. Preise und regulatorische Freigaben bleiben unverändert.</p>}
           {!done && <p className="text-muted-foreground">AlixWork ist die einzige Freigabestelle; keine weitere manuelle Webseitenfreigabe. Andere Webseiten erhalten die Freigabe zum automatischen Abruf; ihr Online-Stand ist noch nicht geprüft.</p>}
           {(running || done) && <><Progress value={total ? completed / total * 100 : 0} /><p>{completed} / {total} abgeschlossen</p></>}
           {done && <p>{results.filter(r => r.state === 'accepted').length} bestätigt · {results.filter(r => r.state === 'available').length} zum Abruf bereit · {results.filter(r => r.state === 'skipped').length} übersprungen · {results.filter(r => r.state === 'error').length} Fehler</p>}
@@ -81,7 +81,7 @@ export function BulkPublishButton({ onDone }: { onDone: () => void | Promise<voi
         <DialogFooter>
           <Button variant="outline" disabled={running} onClick={() => setOpen(false)}>{done ? 'Schließen' : 'Abbrechen'}</Button>
           {!done && <Button className="bg-success text-success-foreground hover:bg-success/90" disabled={running} onClick={run}>
-            {running && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}{running ? 'Abgleich läuft…' : 'Alle freigeben & senden'}
+            {running && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}{running ? 'Abgleich läuft…' : 'Alle veröffentlichen'}
           </Button>}
         </DialogFooter>
       </DialogContent>

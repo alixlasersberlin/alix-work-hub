@@ -69,6 +69,14 @@ describe('Abgleich All', () => {
     await publishAllProducts(products, [{ code: 'beautyco', name: 'Beauty', is_active: true }], [], s.ports, s.progress);
     expect(s.pushes).toEqual(['a', 'b']);
     expect(s.results.map(r => r.state)).toEqual(['error', 'error']);
+    expect(s.results.every(r => r.note === 'In AlixWork freigegeben; Übertragung nicht bestätigt: Übertragung abgelehnt')).toBe(true);
+  });
+  it('ändert den Commerce-Schalter bei einer Webseitenfreigabe nicht', async () => {
+    const s = setup();
+    await publishAllProducts(products, [{ code: 'commerce', name: 'Commerce', is_active: true }], [], s.ports, s.progress);
+    expect(s.updates).toEqual([]);
+    expect(s.pushes).toEqual([]);
+    expect(s.results).toEqual([]);
   });
 });
 import { isAePullOnly } from './aePullOnly';

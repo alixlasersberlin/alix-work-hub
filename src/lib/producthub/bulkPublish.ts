@@ -14,7 +14,7 @@ export interface BulkPublishPorts {
 
 export async function publishAllProducts(products: BulkProduct[], sites: BulkSite[], mappings: BulkMapping[], ports: BulkPublishPorts,
   onProgress: (completed: number, result: BulkResult) => void) {
-  const targets = sites.filter(s => s.is_active && !['us', 'usa'].includes(s.code));
+  const targets = sites.filter(s => s.is_active && !['us', 'usa', 'commerce'].includes(s.code));
   let completed = 0;
   for (const product of products) {
     for (const site of targets) {
@@ -47,12 +47,14 @@ export async function publishAllProducts(products: BulkProduct[], sites: BulkSit
       } else if (!confirmed) {
         result.state = 'skipped'; result.note = 'Keine bestätigte Gerätezuordnung – nicht übertragen';
       } else {
+        let released = false;
         try {
           const field = PH_ACTIVE_FIELD[site.code];
           await ports.updateProduct(product.id, { status: 'published', ...(field ? { [field]: true } : {}) });
           await ports.updateChannel(product.id, site.code, {
             hold: false, status: 'published', publish_state: 'published', has_pending_changes: true,
           });
+          released = true;
           if (site.code === 'com' || site.code === 'de' || site.code === 'beautyco' || site.code === 'dubai') {
             await ports.pushGlobal(product.id, site.code);
             result.state = 'accepted'; result.note = 'In AlixWork freigegeben · online veröffentlicht und geprüft';
@@ -60,7 +62,8 @@ export async function publishAllProducts(products: BulkProduct[], sites: BulkSit
             result.state = 'available'; result.note = 'In AlixWork freigegeben · zum automatischen Abruf bereit; Online-Stand noch nicht geprüft';
           }
         } catch (error) {
-          result.note = error instanceof Error ? error.message : String((error as { message?: string })?.message || 'Freigabe fehlgeschlagen');
+          const message = error instanceof Error ? error.message : String((error as { message?: string })?.message || 'Freigabe fehlgeschlagen');
+          result.note = released ? `In AlixWork freigegeben; Übertragung nicht bestätigt: ${message}` : message;
         }
       }
       onProgress(++completed, result);

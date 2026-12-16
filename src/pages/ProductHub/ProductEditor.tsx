@@ -35,6 +35,7 @@ import { CountryPricingTab } from '@/components/producthub/CountryPricingTab';
 import { TranslationsTab } from '@/components/producthub/TranslationsTab';
 import { usePhChannels, phIsActiveOn } from '@/lib/producthub/useChannels';
 import { isSiteSelected, siteSelectionPatch } from '@/lib/producthub/siteSelection';
+import { websitePublication } from '@/lib/producthub/websitePublication';
 import ReauthDialog from '@/components/ReauthDialog';
 import { CommerceSwitch } from '@/components/producthub/CommerceSwitch';
 import { isCommerceOn, COMMERCE_CHANNEL_CODE } from '@/lib/producthub/commerceSwitch';
@@ -363,16 +364,18 @@ export default function ProductHubEditor() {
   };
 
   const skipAutoSync = useRef(false);
-  const doSave = async () => {
+  const doSave = async (publication?: ReturnType<typeof websitePublication>) => {
     if (!id || !form || !canWrite) return false;
+    const savedForm = publication ? { ...form, ...publication.product } : form;
+    const savedCustomSites = publication ? { ...customSites, ...publication.custom } : customSites;
     setSaving(true);
     try {
-      const { id: _i, created_at, updated_at, ...patch } = form;
+      const { id: _i, created_at, updated_at, ...patch } = savedForm;
       // An unchanged device keeps its version: a no-op save would otherwise invalidate a release that is in flight.
       if (Object.keys(patch).some(k => k !== 'updated_by' && JSON.stringify(patch[k] ?? null) !== JSON.stringify(original?.[k] ?? null))) await phUpdateProduct(id, patch);
       for (const site of siteList) {
         const row = channels.find(c => c.channel_code === site.code);
-        const active = isSiteSelected(form, site.code, customSites);
+        const active = isSiteSelected(savedForm, site.code, savedCustomSites);
         if (active !== phIsActiveOn(original, site.code, row)) {
           await phUpsertChannel(id, site.code, siteSelectionPatch(active, row?.status));
         }
@@ -433,6 +436,41 @@ export default function ProductHubEditor() {
     set('applications', cur.includes(a) ? cur.filter(x => x !== a) : [...cur, a]);
   };
 
+  const publishSites = async (targets: typeof siteList) => {
+    if (!id || saving || publishingAll) return;
+    setPublishingAll(true);
+    const results: { label: string; ok: boolean; note: string }[] = [];
+    try {
+      const publication = websitePublication(targets.map(ch => ch.code), isSuperAdmin);
+      skipAutoSync.current = true;
+      try { if (!await doSave(publication)) return; }
+      finally { skipAutoSync.current = false; }
+      for (const ch of targets) {
+        let released = false;
+        try {
+          await phUpsertChannel(id, ch.code, publication.channel);
+          released = true;
+          if (isGlobalPullOnly(ch.code)) {
+            await phUpsertChannel(id, ch.code, { has_pending_changes: false });
+            results.push({ label: ch.label, ok: true, note: `Freigegeben – ${globalPullNote(ch.code)}` });
+          } else if (ch.code === 'dubai' && await loadAePullOnly(id)) {
+            results.push({ label: ch.label, ok: true, note: `Freigegeben – ${AE_PULL_ONLY_NOTE}` });
+          } else if (ch.code === 'com' || ch.code === 'de' || ch.code === 'beautyco' || ch.code === 'dubai') {
+            await pushGlobalProduct(id, ch.code);
+            results.push({ label: ch.label, ok: true, note: 'Freigegeben – online veröffentlicht und bestätigt' });
+          } else {
+            results.push({ label: ch.label, ok: true, note: 'Freigegeben – Webseite übernimmt beim nächsten Abruf' });
+          }
+        } catch (e: any) {
+          results.push({ label: ch.label, ok: false, note: `${released ? 'In AlixWork freigegeben; Übertragung nicht bestätigt' : 'Freigabe nicht gespeichert'}: ${e?.message || 'Fehler'}` });
+        }
+      }
+      setPublishResult(results);
+      await load();
+    } catch (e: any) { toast.error(e?.message || 'Freigabe fehlgeschlagen'); }
+    finally { setPublishingAll(false); }
+  };
+
   if (!form) return <div className="p-6"><Loader2 className="w-5 h-5 animate-spin" /></div>;
 
   return (
@@ -447,37 +485,10 @@ export default function ProductHubEditor() {
               deps={isSuperAdmin ? liveSwitchDeps : undefined} MfaDialog={ReauthDialog}
               onChanged={async () => { setChannels(await phChannelRows(id)); }} /></span>}
             {id && <WebPreviewButton productId={id} product={form} />}
-            {isSuperAdmin && id && <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" disabled={saving || publishingAll} onClick={async () => {
+            {isSuperAdmin && id && <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" disabled={saving || publishingAll} onClick={() => {
               const targets = siteList.filter(site => site.is_active && !['us', 'usa'].includes(site.code) && isSiteSelected(form, site.code, customSites));
-              if (!targets.length) { toast.error('Bitte mindestens eine Webseite auswählen und speichern.'); return; }
-              if (!confirm(`Für ausgewählte Webseiten freigeben: ${targets.map(t => t.label).join(', ')}?`)) return;
-              setPublishingAll(true);
-              const results: { label: string; ok: boolean; note: string }[] = [];
-              try {
-                skipAutoSync.current = true;
-                try { if (!await save()) return; } finally { skipAutoSync.current = false; }
-                const now = new Date().toISOString();
-                for (const ch of targets) {
-                  try {
-                    await phUpsertChannel(id, ch.code, {
-                      hold: false, status: 'published', publish_state: 'published', has_pending_changes: true,
-                    });
-                    if (isGlobalPullOnly(ch.code)) {
-                      await phUpsertChannel(id, ch.code, { has_pending_changes: false });
-                      results.push({ label: ch.label, ok: true, note: `Freigegeben – ${globalPullNote(ch.code)}` });
-                    } else if (ch.code === 'dubai' && await loadAePullOnly(id)) {
-                      results.push({ label: ch.label, ok: true, note: `Freigegeben – ${AE_PULL_ONLY_NOTE}` });
-                    } else if (ch.code === 'com' || ch.code === 'de' || ch.code === 'beautyco' || ch.code === 'dubai') {
-                      await pushGlobalProduct(id, ch.code);
-                      results.push({ label: ch.label, ok: true, note: 'Online veröffentlicht und geprüft' });
-                    } else results.push({ label: ch.label, ok: true, note: 'Freigegeben – Webseite übernimmt automatisch beim nächsten Abruf' });
-                  } catch (e: any) { results.push({ label: ch.label, ok: false, note: e?.message || 'Fehler' }); }
-                }
-                setPublishResult(results);
-                load();
-              } catch (e: any) { toast.error(e?.message || 'Freigabe fehlgeschlagen'); }
-              finally { setPublishingAll(false); }
-            }}>{publishingAll ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Globe className="w-4 h-4 mr-1" />} Webseitenfreigabe</Button>}
+              void publishSites(targets);
+            }}>{publishingAll ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Globe className="w-4 h-4 mr-1" />} Veröffentlichen</Button>}
             {canWrite && id && <Popover>
               <PopoverTrigger asChild><Button size="sm" variant="outline" title="Weitere Geräteaktionen" aria-label="Weitere Geräteaktionen"><MoreHorizontal className="h-4 w-4" /></Button></PopoverTrigger>
               <PopoverContent align="end" className="w-72 space-y-2">
@@ -876,35 +887,23 @@ export default function ProductHubEditor() {
                             } finally { setPublishingAll(false); }
                           }}>Abschaltung senden</Button>
                         )}
-                        <Button size="sm" variant="outline" onClick={async () => {
+                        <Button size="sm" variant="outline" disabled={saving || publishingAll || row?.hold} onClick={async () => {
                           if (!id) return;
-                          await phUpsertChannel(id, ch.code, row?.hold ? { hold: false } : { hold: true, has_pending_changes: true });
-                          if (row?.hold) toast.success('Freigegeben');
-                          load();
-                        }}>{row?.hold ? 'Freigeben' : 'Zurückhalten'}</Button>
-                        <Button size="sm" onClick={async () => {
-                          if (!id || ['us', 'usa'].includes(ch.code)) return;
                           try {
-                            if (!await save()) return;
-                            await phUpsertChannel(id, ch.code, { hold: false, status: 'published', publish_state: 'published', has_pending_changes: true });
-                            if (isGlobalPullOnly(ch.code)) {
-                              await phUpsertChannel(id, ch.code, { has_pending_changes: false });
-                              toast.success(`Für ${ch.short} freigegeben – ${globalPullNote(ch.code)}`);
-                            } else if (ch.code === 'dubai' && await loadAePullOnly(id)) {
-                              toast.success(`Für ${ch.short} freigegeben – ${AE_PULL_ONLY_NOTE}`);
-                            } else if (ch.code === 'com' || ch.code === 'de' || ch.code === 'beautyco' || ch.code === 'dubai') {
-                              await pushGlobalProduct(id, ch.code);
-                              toast.success(`Für ${ch.short} online veröffentlicht und geprüft`);
-                            } else toast.success(`Für ${ch.short} zum Abruf freigegeben`);
-                            load();
-                          } catch (error) { toast.error(error instanceof Error ? error.message : 'Freigabe fehlgeschlagen'); }
-                        }}>Veröffentlichen</Button>
+                            await phUpsertChannel(id, ch.code, { hold: true, has_pending_changes: true });
+                            await load();
+                          } catch (error) { toast.error(error instanceof Error ? error.message : 'Zurückhalten fehlgeschlagen'); }
+                        }}>Zurückhalten</Button>
+                        <Button size="sm" disabled={saving || publishingAll || ['us', 'usa'].includes(ch.code)} onClick={() => void publishSites([ch])}>Veröffentlichen</Button>
                       </>
                     )}
                   </div>
                 </div>
               );
             })}
+            <p className="text-xs text-muted-foreground">
+              „Veröffentlichen“ speichert das Gerät als veröffentlicht, aktiviert die gewählte Webseite und erteilt die Freigabe. Eine weitere redaktionelle Freigabe ist nicht nötig. Die Empfangsbestätigung wird getrennt angezeigt.
+            </p>
             <p className="text-xs text-muted-foreground">
               Technische Kerndaten bleiben zentral. Marketingtexte/SEO können je Kanal abweichen (Tab SEO bzw. Kanal-Content).
             </p>

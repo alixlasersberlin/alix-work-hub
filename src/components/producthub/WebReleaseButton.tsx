@@ -65,7 +65,7 @@ export function WebReleaseButton({ product, sites, activeCodes, onDone }: {
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={running} onClick={() => setOpen(false)}>{done ? 'Schließen' : 'Abbrechen'}</Button>
-          {!done && <Button disabled={running || !selected.length} onClick={run}>{running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}{running ? 'Freigabe läuft…' : 'Freigeben & senden'}</Button>}
+          {!done && <Button disabled={running || !selected.length} onClick={run}>{running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}{running ? 'Freigabe läuft…' : 'Veröffentlichen'}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

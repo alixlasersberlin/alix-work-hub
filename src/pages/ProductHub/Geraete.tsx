@@ -183,7 +183,7 @@ export default function ProductHubGeraete() {
 
   const toggleSite = async (product: any, site: PhChannel, currentlyActive: boolean) => {
     if (toggleLock.current || !isSuperAdmin || ['us', 'usa'].includes(site.code)) return;
-    if (!confirm(`${product.name} ausschließlich auf ${site.label} ${currentlyActive ? 'deaktivieren' : 'aktivieren und freigeben'}? Andere Webseiten bleiben unverändert.`)) return;
+    if (currentlyActive && !confirm(`${product.name} ausschließlich auf ${site.label} deaktivieren? Andere Webseiten bleiben unverändert.`)) return;
     toggleLock.current = true; setToggleBusy(true);
     try {
       await assertSuperAdmin();
