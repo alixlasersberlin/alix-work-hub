@@ -48,4 +48,4 @@
 - Shopify full invoices are triggered only by newly imported orders and use confirmed source tax/shipping, existing legal numbering and private PDF storage; locked service-only state prevents duplicate invoices and uncertain-send retries, while the existing reconciliation resumes bounded pre-send failures without another polling job.
 - Offer finance previews reuse existing installment/lease PDF generators in an explicit demo-only mode with local Blob downloads; disable finance writes, document capture, facsimiles and unrelated offer lookup so previews never create live obligations.
 
-- A lost login is reported in plain German before it surfaces as an access-rule error: useLostLoginNotice (display only, two consecutive misses, never signs in or out) warns app-wide, and Product Hub writers that load the user call phRequireLogin, because unauthenticated writes otherwise fail as a misleading row-level-security message.
+- Lost logins are reported in plain German (display-only useLostLoginNotice, Product Hub phRequireLogin), because unauthenticated writes otherwise fail as a misleading access-rule error.
