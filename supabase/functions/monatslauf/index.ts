@@ -338,8 +338,10 @@ Deno.serve(async (req) => {
     }
     if (body.action === 'preview') return json(await previewRun(svc, body.run_date));
     if (body.action === 'pdf') {
-      const { data: inv } = await svc.from('zoho_invoices').select('id, raw_data').eq('id', body.invoice_id).maybeSingle();
+      const { data: inv } = await svc.from('zoho_invoices')
+        .select('id, invoice_number, invoice_date, due_date, customer_name, billing_address, total, reference_number, raw_data').eq('id', body.invoice_id).maybeSingle();
       if (!inv || inv.raw_data?.created_from !== 'monatslauf') return json({ error: 'Beleg nicht gefunden' }, 404);
+      await belegPdf(svc, inv); // fehlende Datei einmalig aus dem gespeicherten Beleg anlegen
       const { data } = await svc.storage.from(BUCKET).createSignedUrl(inv.raw_data.pdf_path, 120);
       if (!data?.signedUrl) return json({ error: 'PDF noch nicht erstellt' }, 404);
       return json({ url: data.signedUrl });
