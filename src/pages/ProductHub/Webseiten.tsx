@@ -21,6 +21,7 @@ import { ProductionControl } from '@/components/producthub/ProductionControl';
 import { ConnectionOverview } from '@/components/producthub/ConnectionOverview';
 import { ReleaseDashboard } from '@/components/producthub/ReleaseDashboard';
 
+import { loadAllById } from '@/lib/producthub/v2Preview';
 const db = supabase as any;
 const COMPARE_FIELDS = ['name', 'model', 'short_description', 'wavelengths', 'power', 'fluence', 'pulse_duration', 'frequency', 'spot_sizes', 'cooling', 'laser_class', 'mdr_status', 'ce_status', 'seo_title', 'seo_description'];
 
@@ -37,15 +38,7 @@ export default function ProductHubWebseiten() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [run, setRun] = useState<{ domain: string; total: number; results: DomainResult[] } | null>(null);
 
-  const readAll = async (table: string) => {
-    const rows: any[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const { data, error } = await db.from(table).select('*').order('id').range(offset, offset + 499);
-      if (error) throw error;
-      rows.push(...(data || []));
-      if ((data || []).length < 500) return rows;
-    }
-  };
+  const readAll = (table: string) => loadAllById(db, table, '*', undefined, 500);
 
   const load = async () => {
     try {

@@ -9,16 +9,10 @@ import { publishAllProducts, type BulkProduct, type BulkSite, type BulkMapping, 
 import { toast } from 'sonner';
 import { pushGlobalProduct } from '@/lib/producthub/globalRelease';
 
+import { loadAllById } from '@/lib/producthub/v2Preview';
+
 const db = supabase as any;
-async function readAll<T>(table: string, fields: string): Promise<T[]> {
-  const rows: T[] = [];
-  for (let start = 0; ; start += 500) {
-    const { data, error } = await db.from(table).select(fields).order('id').range(start, start + 499);
-    if (error) throw error;
-    rows.push(...(data || []));
-    if ((data || []).length < 500) return rows;
-  }
-}
+const readAll = <T,>(table: string, fields: string): Promise<T[]> => loadAllById(db, table, fields, undefined, 500);
 
 export function BulkPublishButton({ onDone }: { onDone: () => void | Promise<void> }) {
   const [open, setOpen] = useState(false);
