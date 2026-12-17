@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Search, Plus, Pencil, RefreshCw, ExternalLink, Lock, CircleHelp, Power, Globe, Boxes, ScrollText, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { ACTIVE_COLUMN, normalizeChannel, newestLogs, previewState, type QueueLog } from '@/lib/producthub/v2Preview';
+import { ACTIVE_COLUMN, normalizeChannel, newestLogs, previewState, loadAllById, loadErrorText, type QueueLog } from '@/lib/producthub/v2Preview';
 import { ReleaseDashboard } from '@/components/producthub/ReleaseDashboard';
 const db = supabase as any;
 type Site = { code: string; name: string; base_url: string | null; is_active: boolean };
@@ -23,17 +23,7 @@ function ProductThumbnail({ url }: { url?: string | null }) {
   return <div className="w-11 h-11 shrink-0 bg-muted rounded overflow-hidden">{url && !failed ? <img className="w-full h-full object-contain" src={url} alt="" loading="lazy" onError={() => setFailed(true)} /> : <Boxes className="w-5 h-5 m-3 text-muted-foreground" />}</div>;
 }
 
-async function allRows(table: string, fields: string, operation?: string) {
-  const rows: any[] = [];
-  for (let offset = 0; ; offset += 250) {
-    let query = db.from(table).select(fields).order('id').range(offset, offset + 249);
-    if (operation) query = query.eq('operation', operation);
-    const { data, error } = await query;
-    if (error) throw error;
-    rows.push(...(data ?? []));
-    if (!data || data.length < 250) return rows;
-  }
-}
+const allRows = (table: string, fields: string, operation?: string) => loadAllById(db, table, fields, operation);
 export default function ProductHubV2Preview() {
   const nav = useNavigate(), { roles } = useAuth();
   const superAdmin = roles?.includes('Super Admin') ?? false;
@@ -61,7 +51,7 @@ export default function ProductHubV2Preview() {
       setProducts(p.sort((a,b) => a.name.localeCompare(b.name, 'de')));
       setSites(s.filter(x => !['us','usa'].includes(x.code)).sort((a,b) => a.sort_order-b.sort_order));
       setChannels(c); setLogs(l);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Daten konnten nicht geladen werden'); }
+    } catch (e) { setError(loadErrorText(e)); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);

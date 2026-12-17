@@ -30,3 +30,29 @@ export function newestLogs(logs: QueueLog[]) {
   }
   return result;
 }
+/**
+ * Lädt alle Zeilen seitenweise über die ID der letzten Zeile statt über einen Versatz:
+ * so prüft die Datenbank je Seite nur die gelieferten Zeilen und läuft bei einem
+ * langen Protokoll nicht in die Zeitgrenze.
+ */
+export async function loadAllById(db: any, table: string, fields: string, operation?: string, pageSize = 250) {
+  const rows: any[] = [];
+  let after: string | null = null;
+  for (;;) {
+    let query = db.from(table).select(fields).order('id').limit(pageSize);
+    if (operation) query = query.eq('operation', operation);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+    after = page[page.length - 1].id;
+  }
+}
+
+/** Deutscher Hinweis statt einer technischen Datenbankmeldung. */
+export function loadErrorText(e: any) {
+  if (e?.code === '57014') return 'Die Daten konnten nicht rechtzeitig geladen werden. Bitte erneut laden.';
+  return 'Daten konnten nicht geladen werden' + (e?.message ? `: ${e.message}` : '');
+}
