@@ -4,7 +4,7 @@ import { COMMERCE_PAGE_SIZE, COMMERCE_READS, loadCommerceData, readAllPages } fr
 
 /** Nur lesender Testclient: jede andere Operation als select/eq/order/range schlägt fehl. */
 function readOnlyClient(tables: Record<string, any[]>) {
-  const calls: { table: string; columns: string; eq?: [string, string]; from: number; to: number }[] = [];
+  const calls: { table: string; columns: string; eq?: [string, string]; after?: string; limit: number }[] = [];
   const forbidden = ['insert', 'update', 'upsert', 'delete', 'rpc'];
   const client: any = {
     from(table: string) {
@@ -13,11 +13,13 @@ function readOnlyClient(tables: Record<string, any[]>) {
         select(columns: string) { call.columns = columns; return q; },
         eq(col: string, val: string) { call.eq = [col, val]; return q; },
         order() { return q; },
-        range(from: number, to: number) {
-          call.from = from; call.to = to; calls.push(call);
-          let rows = tables[table] ?? [];
+        gt(_col: string, val: string) { call.after = val; return q; },
+        limit(n: number) {
+          call.limit = n; calls.push(call);
+          let rows = [...(tables[table] ?? [])].sort((x, y) => String(x.id).localeCompare(String(y.id)));
           if (call.eq) rows = rows.filter(r => r[call.eq[0]] === call.eq[1]);
-          return Promise.resolve({ data: rows.slice(from, to + 1), error: null });
+          if (call.after) rows = rows.filter(r => String(r.id) > call.after);
+          return Promise.resolve({ data: rows.slice(0, n), error: null });
         },
       };
       for (const name of forbidden) q[name] = () => { throw new Error(`Schreibzugriff ${name} auf ${table}`); };
@@ -35,7 +37,8 @@ describe('ALIX Commerce Lesezugriff', () => {
     const rows = await readAllPages<any>(client, 'ph_products', 'id');
     expect(rows).toHaveLength(1648);
     expect(new Set(rows.map(r => r.id)).size).toBe(1648);
-    expect(calls.map(c => [c.from, c.to])).toEqual([[0, 499], [500, 999], [1000, 1499], [1500, 1999]]);
+    expect(calls.map(c => c.after)).toEqual([undefined, 'id-00499', 'id-00999', 'id-01499']);
+    expect(calls.every(c => c.limit === COMMERCE_PAGE_SIZE)).toBe(true);
   });
   it('fragt bei genau voller letzter Seite noch einmal nach und endet leer', async () => {
     const { client, calls } = readOnlyClient({ ph_products: many(COMMERCE_PAGE_SIZE) });
@@ -58,8 +61,12 @@ describe('ALIX Commerce Lesezugriff', () => {
     }
   });
   it('meldet Lesefehler statt Teilzahlen', async () => {
-    const client: any = { from: () => ({ select: () => ({ order: () => ({ range: () => Promise.resolve({ data: null, error: { message: 'nicht erreichbar' } }) }) }) }) };
+    const client: any = { from: () => ({ select: () => ({ order: () => ({ limit: () => Promise.resolve({ data: null, error: { message: 'nicht erreichbar' } }) }) }) }) };
     await expect(readAllPages(client, 'ph_products', 'id')).rejects.toThrow('nicht erreichbar');
+  });
+  it('nennt eine Zeitüberschreitung verständlich statt mit der Datenbankmeldung', async () => {
+    const client: any = { from: () => ({ select: () => ({ order: () => ({ limit: () => Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }) }) }) }) };
+    await expect(readAllPages(client, 'ph_products', 'id')).rejects.toThrow('nicht rechtzeitig');
   });
   it('enthält außerhalb des Schalters keine Schreib-, Funktions- oder Freigabeaufrufe', () => {
     for (const file of ['src/lib/producthub/commerceRead.ts', 'src/lib/producthub/commerceReadiness.ts', 'src/components/producthub/CommerceCockpit.tsx', 'src/pages/ProductHub/Commerce.tsx']) {
