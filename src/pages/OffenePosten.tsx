@@ -31,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -191,22 +192,22 @@ export default function OffenePosten() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    // Je Abruf kommen höchstens 1000 Zeilen zurück – deshalb seitenweise laden, sonst fehlen offene Posten.
+    const allOpen = (table: 'zoho_invoices' | 'zoho_recurring_invoices') =>
+      loadAllPages<any>((from, to) => supabase
+        .from(table)
+        .select('id, invoice_number, reference_number, customer_name, city, billing_address, due_date, total, balance, currency, status, zoho_invoice_id, source_system')
+        .in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any)
+        .gt('balance', 0)
+        .order('due_date', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to) as any, 1000)
+        .then((data) => ({ data, error: null as { message: string } | null }))
+        .catch((e: Error) => ({ data: [] as any[], error: { message: e.message } }));
     const [{ data: invoices, error: e1 }, { data: recurring, error: e2 }, { data: wf, error: e3 }, { data: journals, error: e4 }] =
       await Promise.all([
-        supabase
-          .from('zoho_invoices')
-          .select('id, invoice_number, reference_number, customer_name, city, billing_address, due_date, total, balance, currency, status, zoho_invoice_id, source_system')
-          .in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any)
-          .gt('balance', 0)
-          .order('due_date', { ascending: true })
-          .limit(2000),
-        supabase
-          .from('zoho_recurring_invoices')
-          .select('id, invoice_number, reference_number, customer_name, city, billing_address, due_date, total, balance, currency, status, zoho_invoice_id, source_system')
-          .in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any)
-          .gt('balance', 0)
-          .order('due_date', { ascending: true })
-          .limit(2000),
+        allOpen('zoho_invoices'),
+        allOpen('zoho_recurring_invoices'),
         supabase
           .from('invoice_workflow_states')
           .select('source, invoice_key, workflow_status, note, updated_at')

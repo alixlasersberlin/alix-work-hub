@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
 
 export interface OpenInvoice {
   id: string;
@@ -61,27 +62,26 @@ export async function loadOpenOrders(region: 'EU' | 'CH', limit = 1000): Promise
 }
 
 /** Lädt offene Rechnungen einer Buchhaltungsregion (Saldo > 0) inkl. Ratenrechnungen und offener Aufträge. */
-export async function loadOpenInvoices(region: 'EU' | 'CH', limit = 2000): Promise<OpenInvoice[]> {
+export async function loadOpenInvoices(region: 'EU' | 'CH'): Promise<OpenInvoice[]> {
+  // Je Abruf kommen höchstens 1000 Zeilen zurück – seitenweise laden, damit keine offene Rechnung als Kandidat fehlt.
+  const all = (table: 'zoho_invoices' | 'zoho_recurring_invoices') =>
+    loadAllPages<any>((from, to) => supabase
+      .from(table)
+      .select(INV_COLS)
+      .eq('accounting_region', region as any)
+      .gt('balance', 0)
+      .not('status', 'in', '("void","cancelled","storniert")')
+      .order('invoice_date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to) as any, 1000)
+      .then((data) => ({ data, error: null as { message: string } | null }))
+      .catch((e: Error) => ({ data: [] as any[], error: { message: e.message } }));
   const [std, rec, orders] = await Promise.all([
-    supabase
-      .from('zoho_invoices')
-      .select(INV_COLS)
-      .eq('accounting_region', region as any)
-      .gt('balance', 0)
-      .not('status', 'in', '("void","cancelled","storniert")')
-      .order('invoice_date', { ascending: false })
-      .limit(limit),
-    supabase
-      .from('zoho_recurring_invoices')
-      .select(INV_COLS)
-      .eq('accounting_region', region as any)
-      .gt('balance', 0)
-      .not('status', 'in', '("void","cancelled","storniert")')
-      .order('invoice_date', { ascending: false })
-      .limit(limit),
+    all('zoho_invoices'),
+    all('zoho_recurring_invoices'),
     loadOpenOrders(region).catch(() => [] as OpenInvoice[]),
   ]);
-  if (std.error) throw std.error;
+  if (std.error) throw new Error(std.error.message);
   return [
     ...((std.data ?? []) as any[]).map(i => ({ ...i, source: 'zoho' as const })),
     ...((rec.data ?? []) as any[]).map(i => ({ ...i, source: 'recurring' as const })),
