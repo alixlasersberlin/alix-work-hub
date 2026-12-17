@@ -1,5 +1,7 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
+import { LOST_LOGIN_TEXT } from './useLostLoginNotice';
 
 interface DrivingResult {
   duration_text: string;
@@ -108,10 +110,31 @@ export function useDrivingTimes() {
 
     setLoading(true);
     try {
+      // A locally stored token can outlive its server session. Do not call the
+      // protected calculator until Auth has confirmed that session still exists.
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session) {
+        toast.error(LOST_LOGIN_TEXT, { id: 'lost-login' });
+        return;
+      }
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user) {
+        if (!userError || userError.status === 401 || userError.status === 403) {
+          toast.error(LOST_LOGIN_TEXT, { id: 'lost-login' });
+        } else {
+          toast.error('Die Anmeldung konnte nicht geprüft werden. Bitte versuchen Sie die Fahrzeitberechnung später erneut.');
+        }
+        return;
+      }
       const { data, error } = await supabase.functions.invoke('calculate-driving-time', {
         body: { destinations: toFetch },
       });
 
+      // The session can also end between the preflight and the calculation.
+      if (error?.context?.status === 401) {
+        toast.error(LOST_LOGIN_TEXT, { id: 'lost-login' });
+        return;
+      }
       if (!error && data?.results) {
         const results = data.results as DrivingTimeMap;
         // Cache schreiben (mit jeweiliger aktueller Adresse als Key)
