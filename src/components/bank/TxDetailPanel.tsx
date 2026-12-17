@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { CheckCircle2, Undo2, PauseCircle, XCircle, Pencil } from 'lucide-react';
 import { getAllocations, getMatches, getTxAudit, setTxStatus, bookTransaction, reverseTransaction } from '@/lib/bank/api';
+import { clearSuggestionCache, freshSuggestions, needsFreshSuggestions } from '@/lib/bank/matching';
 import BankStatusBadge from './BankStatusBadge';
 import ManualMatchDialog from './ManualMatchDialog';
 import ReturnDebitDialog from './ReturnDebitDialog';
@@ -22,17 +23,35 @@ export function TxDetailPanel({
   const [audit, setAudit] = useState<any[]>([]);
   const [manual, setManual] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
+  // 'live' = aus dem aktuellen Rechnungsstand, 'stored' = Stand vom Import
+  const [suggest, setSuggest] = useState<'loading' | 'live' | 'stored' | 'failed'>('stored');
 
   useEffect(() => {
     if (!tx) return;
+    let stale = false;
+    const fresh = needsFreshSuggestions(tx);
+    setMatches([]);
+    setSuggest(fresh ? 'loading' : 'stored');
     (async () => {
       const [m, a, l] = await Promise.all([getMatches(tx.id), getAllocations(tx.id), getTxAudit(tx.id)]);
-      setMatches(m); setAllocs(a); setAudit(l);
+      if (stale) return;
+      setAllocs(a); setAudit(l);
+      if (!fresh) { setMatches(m); return; }
+      // Noch offene Buchung: Vorschläge neu berechnen, damit später angelegte Belege erscheinen.
+      try {
+        const live = await freshSuggestions(tx, region);
+        if (stale) return;
+        setMatches(live); setSuggest('live');
+      } catch {
+        if (stale) return;
+        setMatches(m); setSuggest('failed');
+      }
     })();
-  }, [tx?.id]);
+    return () => { stale = true; };
+  }, [tx?.id, tx?.status, region]);
 
   const act = async (fn: () => Promise<any>, msg: string) => {
-    try { await fn(); toast.success(msg); onChanged(); onClose(); }
+    try { await fn(); clearSuggestionCache(); toast.success(msg); onChanged(); onClose(); }
     catch (e: any) { toast.error(e.message); }
   };
 
@@ -71,7 +90,10 @@ export function TxDetailPanel({
 
                 <section className="space-y-2">
                   <h4 className="font-semibold text-xs uppercase text-muted-foreground">Vorgeschlagene Zuordnungen</h4>
-                  {!matches.length && <p className="text-muted-foreground text-xs">Keine automatischen Treffer.</p>}
+                  {suggest === 'loading' && <p className="text-muted-foreground text-xs">Vorschläge werden aus den aktuell offenen Rechnungen neu berechnet …</p>}
+                  {suggest === 'live' && <p className="text-muted-foreground text-xs">Neu berechnet aus den aktuell offenen Rechnungen.</p>}
+                  {suggest === 'failed' && <p className="text-amber-500 text-xs">Neuberechnung nicht möglich – angezeigt wird der Stand vom Import. Später angelegte Belege können fehlen.</p>}
+                  {suggest !== 'loading' && !matches.length && <p className="text-muted-foreground text-xs">Keine automatischen Treffer.</p>}
                   {matches.map(m => (
                     <div key={m.id} className="rounded-md border border-border p-2">
                       <div className="flex items-center justify-between">
@@ -151,7 +173,7 @@ export function TxDetailPanel({
           )}
         </SheetContent>
       </Sheet>
-      {tx && <ManualMatchDialog tx={tx} region={region} open={manual} onOpenChange={setManual} onBooked={() => { onChanged(); onClose(); }} />}
+      {tx && <ManualMatchDialog tx={tx} region={region} open={manual} onOpenChange={setManual} onBooked={() => { clearSuggestionCache(); onChanged(); onClose(); }} />}
       {tx && returnOpen && (
         <ReturnDebitDialog tx={tx} region={region} open={returnOpen} onOpenChange={setReturnOpen}
           onChanged={() => { onChanged(); onClose(); }} />

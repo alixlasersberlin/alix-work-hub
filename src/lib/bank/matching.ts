@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
+import { loadMatchRules, payerKey } from './rules';
 
 export interface OpenInvoice {
   id: string;
@@ -177,4 +178,64 @@ export function scoreColor(score: number): 'gruen' | 'gelb' | 'rot' {
   if (score >= 95) return 'gruen';
   if (score >= 75) return 'gelb';
   return 'rot';
+}
+
+/* ------------------------------------------------ Vorschläge beim Öffnen neu berechnen */
+
+/** Liegt zu einem Auftrag eine offene Rechnung mit dessen Nummer als Referenz vor, steht die Rechnung vor dem Auftrag. */
+export function preferInvoicesOverOrders(cands: MatchCandidate[]): MatchCandidate[] {
+  const out = [...cands];
+  for (const order of cands.filter(c => c.invoice.source === 'order')) {
+    const key = norm(order.invoice.invoice_number);
+    if (!key) continue;
+    const refs = (c: MatchCandidate) => c.invoice.source !== 'order' && norm(c.invoice.reference_number) === key;
+    const from = out.indexOf(order);
+    let last = -1;
+    out.forEach((c, i) => { if (refs(c)) last = i; });
+    if (last > from) { out.splice(from, 1); out.splice(last, 0, order); }
+  }
+  return out;
+}
+
+/** Vorschläge werden nur für noch nicht erledigte Buchungen neu berechnet. */
+export function needsFreshSuggestions(tx: { status?: string | null; is_duplicate?: boolean | null; is_return_debit?: boolean | null }): boolean {
+  return !['verbucht', 'ignoriert'].includes(String(tx.status ?? '')) && !tx.is_duplicate && !tx.is_return_debit;
+}
+
+const OPEN_TTL_MS = 30_000;
+const openCache = new Map<string, { at: number; data: Promise<[OpenInvoice[], Map<string, { customer_id?: string | null }>]> }>();
+
+/** Nach einer Verbuchung aufrufen, damit der nächste Vorschlag den neuen Stand liest. */
+export function clearSuggestionCache() { openCache.clear(); }
+
+/**
+ * Berechnet die Zuordnungsvorschläge einer Bankbuchung aus dem aktuellen Stand der offenen Rechnungen –
+ * nur lesend, in der Form der gespeicherten Vorschläge. So erscheinen auch Belege, die nach dem Import entstanden sind.
+ */
+export async function freshSuggestions(tx: any, region: 'EU' | 'CH'): Promise<any[]> {
+  let hit = openCache.get(region);
+  if (!hit || Date.now() - hit.at > OPEN_TTL_MS) {
+    hit = { at: Date.now(), data: Promise.all([loadOpenInvoices(region), loadMatchRules(region)]) as any };
+    openCache.set(region, hit);
+    hit.data.catch(() => openCache.delete(region));
+  }
+  const [invoices, rules] = await hit.data;
+  const key = payerKey(tx);
+  const rule = key ? rules.get(key) : undefined;
+  const cands = preferInvoicesOverOrders(scoreInvoices(tx, invoices, new Set(), rule?.customer_id ?? null));
+  return cands.slice(0, 5).map(c => {
+    const isOrder = c.invoice.source === 'order';
+    return {
+      id: `live-${c.invoice.source}-${c.invoice.id}`,
+      bank_transaction_id: tx.id,
+      invoice_id: isOrder ? null : c.invoice.id,
+      order_id: isOrder ? c.invoice.id : null,
+      invoice_number: c.invoice.invoice_number,
+      customer_id: isOrder ? (c.invoice.customer_id ?? null) : null,
+      suggested_amount: Math.abs(Number(tx.amount)),
+      matching_score: c.score,
+      matching_reasons: c.reasons,
+      status: 'vorschlag',
+    };
+  });
 }
