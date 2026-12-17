@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useCallback, ReactNode 
 import { supabase } from '@/integrations/supabase/client';
 import type { User, Session } from '@supabase/supabase-js';
 import { useLostLoginNotice } from './useLostLoginNotice';
+import { authIdleMinutes } from './authIdleTimeout';
 
 interface UserProfile {
   id: string;
@@ -411,13 +412,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, roles, isPrivilegedSession]);
 
   // Idle-Auto-Logout nach Inaktivität (Security-Baseline)
-  // Super Admin: 4 Std. · Mobil ohne Admin-Rechte: 15 Min. · sonst: 30 Min.
+  // Super Admin: 24 Std. · Mobil ohne Admin-Rechte: 15 Min. · sonst: 30 Min.
   const isSuperAdminSession = roles.includes('Super Admin');
   useEffect(() => {
     if (!user) return;
     const isMobileSession = typeof window !== 'undefined'
       && (window.matchMedia?.('(max-width: 768px)').matches || /iPhone|Android|iPad|Mobile/i.test(navigator.userAgent));
-    const IDLE_MINUTES = isSuperAdminSession ? 240 : (isMobileSession && !isPrivilegedSession ? 15 : 30);
+    const IDLE_MINUTES = authIdleMinutes(isSuperAdminSession, isPrivilegedSession, isMobileSession);
     const IDLE_MS = IDLE_MINUTES * 60 * 1000;
     let timer: number | undefined;
 
