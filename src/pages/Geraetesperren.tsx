@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { formatLastSend, loadLastSendDates } from '@/lib/geraetesperren/lastSend';
+import { LockStatistics } from '@/components/geraetesperren/LockStatistics';
+import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
+import { useQueryClient } from '@tanstack/react-query';
 import { Lock, RefreshCw, Unlock, Pencil, Wallet, ChevronDown, ChevronRight, FileDown, Table as TableIcon, Mail, MessageSquare } from 'lucide-react';
 import { ClipboardList } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -58,6 +61,8 @@ function StatusBadge({ status }: { status: string | null }) {
 export default function Geraetesperren() {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'alle' | StatusKey>('aktiv');
   const { hasAnyRole } = useAuth();
@@ -90,14 +95,16 @@ export default function Geraetesperren() {
 
   async function load() {
     setLoading(true);
-    const { data, error } = await supabase
-      .from('device_locks' as any)
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(1000);
-    if (error) toast.error(error.message);
-    setRows((data as any[]) ?? []);
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const data = await loadAllPages<any>((from, to) => supabase.from('device_locks' as any)
+        .select('*').order('created_at', { ascending: false }).order('id').range(from, to));
+      setRows(data);
+      void queryClient.invalidateQueries({ queryKey: ['device-lock-payment-evidence'] });
+    } catch (e: any) {
+      setLoadError(e.message);
+      toast.error(e.message);
+    } finally { setLoading(false); }
   }
   useEffect(() => { load(); }, []);
 
@@ -459,6 +466,8 @@ export default function Geraetesperren() {
     <div className="container mx-auto px-4 py-8 space-y-6">
       <PageHeader icon={Lock} title="Gerätesperren" subtitle="Übersicht und Verwaltung gesperrter Geräte" noBreadcrumbs />
       <GeraetesperrenTabs />
+
+      <LockStatistics locks={rows} loading={loading} error={loadError} />
 
       <Card className="border-red-500/30">
         <CardHeader className="space-y-3">

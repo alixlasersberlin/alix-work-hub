@@ -1,3 +1,8 @@
+## Gerätesperren-Statistik (18.12.2026)
+- [x] Belegte Zahlungsdauer, kundenbezogene Zahlerquote (alle Fälle beglichen), Median, Spannweite, Teilzahlungen, Betragsquote je Währung und Diagramme mit Datumsfilter ergänzt; keine Buchungen oder Nachrichten ausgelöst.
+- [x] 13 Tests bestanden; isolierte Browserprüfung mit synthetischen Nachweisen prüft Diagramme, Kennzahlen, Datumsfilter und mobile Ansicht. Build OK.
+- [ ] Echte angemeldete Gerätesperren-Statistik prüfen – externe Supabase stellt keine Mitarbeiter-Sitzung bereit; fehlende/unsichtbare Zahlungsnachweise werden nicht als bezahlt angenommen.
+
 ## ALIX SIGN ohne E-Mail (11.12.2026)
 - [x] Hinweis „Bitte zuerst den Mandanten bestätigen“ nachvollzogen: Bestätigung direkt über die Aktionsbuttons verschoben. Isolierter Browserablauf bei 1203 × 817 prüft sichtbare Bestätigung, Link ohne E-Mail und bisherigen Versandbutton; drei Mandantenregeltests bestanden, Austria-Sperre unverändert.
 - [x] Zusätzlicher Button „ALIX SIGN OeMail“ im Angebotseditor; bestehende Speicherung, vollständiges Angebots-PDF und Mandantenbestätigung wiederverwendet; Link sichtbar und kopierbar.
