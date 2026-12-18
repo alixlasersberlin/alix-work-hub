@@ -14,9 +14,9 @@ async function loadHandlers(){
   Deno.serve=((handler:Handler)=>{captured=handler;return {finished:Promise.resolve()};}) as unknown as typeof Deno.serve;
   try{for(const name of ['send-customer-sms','op-light-send-sms']){captured=undefined;await import(`../${name}/index.ts`);if(!captured)throw new Error('Missing SMS handler');handlers.set(name,captured);}}finally{Deno.serve=original;}
 }
-type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;hold:boolean;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean};
+type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;hold:boolean;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean;lockVisible:boolean;lockInvoice:string|null;lockCustomer:string|null;customerVisible:boolean;lockNumber:string};
 async function fixture(run:(s:State)=>Promise<void>){
- const s:State={active:true,role:'Admin',assigned:true,visible:true,source:'fixture-source',hold:false,limit:{allowed:true},limitFails:false,intentFails:false,providerCalls:0,quota:[],audits:[],callerParentRead:false};
+ const s:State={active:true,role:'Admin',assigned:true,visible:true,source:'fixture-source',hold:false,limit:{allowed:true},limitFails:false,intentFails:false,providerCalls:0,quota:[],audits:[],callerParentRead:false,lockVisible:true,lockInvoice:null,lockCustomer:customer,customerVisible:true,lockNumber:'external-fixture'};
  const previous=globalThis.fetch;
  globalThis.fetch=async(input,init)=>{
   const r=input instanceof Request?input:new Request(input,init);const u=new URL(r.url);
@@ -34,14 +34,17 @@ async function fixture(run:(s:State)=>Promise<void>){
   if(u.pathname.endsWith('/rpc/sms_effective_config')){assert(machine);return j({account_sid:'boundary-account',auth_token:'boundary-token',from_number:'FIXTURE'});}
   if(u.pathname.endsWith('/rpc/sms_reserve_send')){assert(machine);s.quota.push(await r.json());return s.limitFails?j({message:'quota unavailable'},503):j(s.limit);}
   if(u.pathname.endsWith('/audit_logs')){assert(machine);s.audits.push(await r.json());return s.intentFails?j({message:'intent unavailable'},503):new Response(null,{status:201});}
+  if(machine && u.pathname.endsWith('/device_locks')){assertEquals(r.method,'GET');return j([{invoice_id:s.lockInvoice,invoice_number:'LOCK-FIXTURE'}]);}
+  if(machine && (u.pathname.endsWith('/zoho_invoices') || u.pathname.endsWith('/zoho_recurring_invoices'))){assertEquals(r.method,'GET');assert(u.searchParams.has('handed_over_to'));return j([]);}
   if(u.pathname.endsWith('/customer_sms_logs')){assert(machine);return new Response(null,{status:201});}
   if(u.pathname.endsWith('/order_documents')){
    if(machine){assert(s.callerParentRead);assertEquals(r.method,'GET');assert(s.audits.length>0);return j({id:record,download_token:'fixture-existing-token-12345',file_name:'fixture.pdf'});}
    s.callerParentRead=true;return j(s.visible?{id:record,order_id:order,document_type:'invoice'}:null);
   }
   assertEquals(machine,false,'Business reads must respect caller RLS');
+  if(u.pathname.endsWith('/device_locks'))return j(s.lockVisible?{id:record,invoice_id:s.lockInvoice,customer_id:s.lockCustomer,customer_number:s.lockNumber,invoice_number:'LOCK-FIXTURE'}:null);
   if(u.pathname.endsWith('/orders'))return j({id:order,customer_id:customer,order_number:'FIXTURE',source_system:s.source});
-  if(u.pathname.endsWith('/customers'))return j({id:customer,phone:'+491711234567',source_system:s.source,company_name:'Fixture'});
+  if(u.pathname.endsWith('/customers'))return j(s.customerVisible?{id:customer,phone:'+491711234567',source_system:s.source,external_customer_id:'external-fixture',company_name:'Fixture'}:null);
   if(u.pathname.endsWith('/zoho_invoices'))return j(s.visible?{id:record,customer_id:customer,source_system:s.source,invoice_number:'FIXTURE'}:null);
   if(u.pathname.endsWith('/zoho_recurring_invoices'))return j(null);
   throw new Error('Unexpected SMS fixture operation');
@@ -66,3 +69,9 @@ Deno.test('SMS customer handlers fail closed on quota outage',()=>fixture(async 
 Deno.test('SMS customer handlers fail closed when intent cannot be recorded',()=>fixture(async s=>{s.intentFails=true;for(const name of names)assertEquals((await call(name)).status,503);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));
 Deno.test('SMS OP preview does not spend quota or send',()=>fixture(async s=>{const r=await call('op-light-send-sms',{preview:true});assertEquals(r.status,200);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);assertEquals(s.audits.length,0);}));
 Deno.test('SMS OP permanent incident hold blocks even an active administrator before quota and provider',()=>fixture(async s=>{s.hold=true;const r=await call('op-light-send-sms');assertEquals(r.status,423);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));
+Deno.test('SMS lock preview resolves an exact caller-readable customer without an invoice link',()=>fixture(async s=>{const r=await call('op-light-send-sms',{record_type:'device_lock',preview:true});assertEquals(r.status,200);const b=await r.json();assertEquals(b.stored_phone,'+491711234567');assertEquals(b.record_number,'LOCK-FIXTURE');assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);assertEquals(s.audits.length,0);}));
+Deno.test('SMS lock preview denies inaccessible locks and customers',()=>fixture(async s=>{s.lockVisible=false;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);s.lockVisible=true;s.customerVisible=false;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS lock preview denies a customer outside assigned companies',()=>fixture(async s=>{s.source='foreign-source';assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS lock preview never falls back around an inaccessible linked invoice',()=>fixture(async s=>{s.lockInvoice=record;s.visible=false;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS lock preview rejects missing and conflicting customer identities',()=>fixture(async s=>{s.lockCustomer=null;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);s.lockCustomer=customer;s.lockNumber='different-customer';assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS lock preview still applies financial incident holds',()=>fixture(async s=>{s.hold=true;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,423);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));

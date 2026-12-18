@@ -29,10 +29,21 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
     } source = tenants.find(t => t.id === deposit.tenant_id)?.zoho_source_system ?? null;
     number = deposit.invoice_number ?? deposit.deposit_number ?? id;
   } else if (kind === 'device_lock') {
-    const { data: lock, error } = await client.from('device_locks').select('id,invoice_id').eq('id',id).maybeSingle();
-    if (error || !lock?.invoice_id) return null;
-    const context = await resolveSmsContext(client,tenants,'invoice',lock.invoice_id);
-    return context ? {...context,recordId:id} : null;
+    const { data: lock, error } = await client.from('device_locks').select('id,invoice_id,customer_id,customer_number,invoice_number').eq('id',id).maybeSingle();
+    if (error || !lock) return null;
+    // A stored invoice link remains authoritative: never bypass an inaccessible invoice.
+    if (lock.invoice_id) {
+      const context = await resolveSmsContext(client,tenants,'invoice',lock.invoice_id);
+      return context ? {...context,recordId:id} : null;
+    }
+    // Imported locks may have no invoice link but already store the exact internal customer ID.
+    // Both reads use caller RLS; the customer's own source must belong to an assigned tenant.
+    if (!isUuid(lock.customer_id ?? '')) return null;
+    const { data: customer, error: customerError } = await client.from('customers')
+      .select('id,phone,source_system,external_customer_id').eq('id',lock.customer_id).maybeSingle();
+    if (customerError || !customer || !customer.source_system || !tenants.some(t => t.zoho_source_system === customer.source_system)) return null;
+    if (lock.customer_number && customer.external_customer_id && String(lock.customer_number) !== String(customer.external_customer_id)) return null;
+    return {customerId:customer.id,recordId:id,recordNumber:lock.invoice_number ?? id,storedPhones:[customer.phone]};
   } else if (kind === 'prenotification') {
     const { data: notice, error } = await client.from('rp_prenotifications').select('id,item_id,invoice_id,customer_id').eq('id',id).maybeSingle();
     if (error || !notice) return null;

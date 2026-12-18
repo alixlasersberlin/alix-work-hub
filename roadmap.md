@@ -1,3 +1,8 @@
+## SMS-Gerätesperren: fehlender Rechnungslink (18.12.2026)
+- [x] 404 bei zwei Vorschauaufrufen bestätigt: Sperren haben gültige interne Kunden-IDs, aber keine invoice_id. Caller-RLS-Kundenauflösung ohne Rechnungslink ergänzt; vorhandene Rechnungslinks bleiben maßgeblich, Mandanten- und Mahnsperren unverändert.
+- [x] 26 Serverprüfungen bestanden; op-light-send-sms bereitgestellt, keine echten SMS gesendet.
+- [ ] Angemeldete SMS-Vorschau in Gerätesperren prüfen – Werkzeug erhält bei externem Supabase keine Sitzung (401).
+
 ## Gerätesperren-Statistik (18.12.2026)
 - [x] Belegte Zahlungsdauer, kundenbezogene Zahlerquote (alle Fälle beglichen), Median, Spannweite, Teilzahlungen, Betragsquote je Währung und Diagramme mit Datumsfilter ergänzt; keine Buchungen oder Nachrichten ausgelöst.
 - [x] 13 Tests bestanden; isolierte Browserprüfung mit synthetischen Nachweisen prüft Diagramme, Kennzahlen, Datumsfilter und mobile Ansicht. Build OK.
