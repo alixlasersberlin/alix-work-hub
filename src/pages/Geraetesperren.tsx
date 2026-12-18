@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { formatLastSend, loadLastSendDates } from '@/lib/geraetesperren/lastSend';
 import { Lock, RefreshCw, Unlock, Pencil, Wallet, ChevronDown, ChevronRight, FileDown, Table as TableIcon, Mail, MessageSquare } from 'lucide-react';
 import { ClipboardList } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -63,6 +65,14 @@ export default function Geraetesperren() {
   const [editLock, setEditLock] = useState<DeviceLock | null>(null);
   const [bookLock, setBookLock] = useState<DeviceLock | null>(null);
   const [pdfInvoice, setPdfInvoice] = useState<PdfInvoiceRef | null>(null);
+  const lockKeys = useMemo(() => rows.map(r => ({ id: r.id, key: String(r.customer_number ?? r.customer_id ?? r.customer_name ?? r.id) })), [rows]);
+  const lastSend = useQuery({
+    queryKey: ['geraetesperren-last-send', lockKeys],
+    queryFn: () => loadLastSendDates(lockKeys),
+    enabled: !loading,
+  });
+  const sendDate = (key: string, channel: 'email' | 'sms') => lastSend.isError ? 'Nicht verfügbar'
+    : lastSend.isPending ? 'Lädt…' : formatLastSend(lastSend.data?.[key]?.[channel]);
 
   async function openPdf(r: any) {
     let q = supabase.from('zoho_invoices').select('zoho_invoice_id,invoice_number,source_system').limit(1);
@@ -357,6 +367,7 @@ export default function Geraetesperren() {
     setMailBusy(false);
     setProgress('');
     setMailOpen(false);
+    void lastSend.refetch();
     showReport(run.id);
     if (stopped) toast.error(REPORT_STOPPED, { duration: 15000 });
     toast[fail ? 'error' : 'success'](
@@ -425,6 +436,7 @@ export default function Geraetesperren() {
     setSmsBusy(false);
     setProgress('');
     setSmsOpen(false);
+    void lastSend.refetch();
     showReport(run.id);
     if (stopped) toast.error(REPORT_STOPPED, { duration: 15000 });
     if (errors.length) console.error('Kunden-SMS fehlgeschlagen:',errors.length);
@@ -461,7 +473,7 @@ export default function Geraetesperren() {
               <Button variant="outline" size="sm" onClick={() => showReport(null)}><ClipboardList className="w-4 h-4 mr-1" /> Versandbericht</Button>
               <Button variant="outline" size="sm" onClick={exportPdf}><FileDown className="w-4 h-4 mr-1" /> PDF</Button>
               <Button variant="outline" size="sm" onClick={exportCsv}><TableIcon className="w-4 h-4 mr-1" /> CSV</Button>
-              <Button variant="ghost" size="sm" onClick={load}><RefreshCw className="w-4 h-4" /></Button>
+              <Button variant="ghost" size="sm" aria-label="Aktualisieren" onClick={() => { void load(); void lastSend.refetch(); }}><RefreshCw className="w-4 h-4" /></Button>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -489,6 +501,10 @@ export default function Geraetesperren() {
           </p>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
+          <p className="px-4 py-2 text-xs text-muted-foreground">
+            Letzter bestätigter Versand aus den für Sie zugänglichen Protokollen · deutsche Ortszeit · „—“ = kein Nachweis. Keine Zustell- oder Lesebestätigung.
+          </p>
+          {lastSend.isError && <p role="alert" className="px-4 pb-2 text-sm text-destructive">Versanddaten konnten nicht geladen werden. Bitte aktualisieren.</p>}
           {loading ? (
             <p className="p-6 text-sm text-muted-foreground text-center">Lädt…</p>
           ) : filtered.length === 0 ? (
@@ -504,6 +520,8 @@ export default function Geraetesperren() {
                   <th className="p-2">Status</th>
                   <th className="p-2 text-right">Betrag</th>
                   <th className="p-2">Rückl.-Datum</th>
+                  <th className="p-2 whitespace-nowrap">Letzte E-Mail</th>
+                  <th className="p-2 whitespace-nowrap">Letzte SMS</th>
                   <th className="p-2"></th>
                 </tr>
               </thead>
@@ -567,6 +585,8 @@ export default function Geraetesperren() {
                         <td className="p-2 whitespace-nowrap">
                           {g.items.map((i) => i.return_date).filter(Boolean).sort().slice(-1)[0] ?? '—'}
                         </td>
+                        <td className="p-2 whitespace-nowrap">{sendDate(g.key, 'email')}</td>
+                        <td className="p-2 whitespace-nowrap">{sendDate(g.key, 'sms')}</td>
                         <td className="p-2 text-right">{g.items.length === 1 ? actions(head) : null}</td>
                       </tr>
 
@@ -592,6 +612,8 @@ export default function Geraetesperren() {
                           <td className="p-2 whitespace-nowrap"><StatusBadge status={r.status} /></td>
                           <td className="p-2 text-right whitespace-nowrap">{fmt(r.amount)}</td>
                           <td className="p-2 whitespace-nowrap">{r.return_date ?? '—'}</td>
+                          <td className="p-2 whitespace-nowrap">{sendDate(g.key, 'email')}</td>
+                          <td className="p-2 whitespace-nowrap">{sendDate(g.key, 'sms')}</td>
                           <td className="p-2 text-right">{actions(r)}</td>
                         </tr>
                       ))}
