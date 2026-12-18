@@ -17,6 +17,7 @@ export const SWITCH_MESSAGES: Record<string, string> = {
   verified_super_admin_required: 'Abgelehnt: Umschalten darf nur ein angemeldeter Super Admin, dessen Sitzung mit der Authenticator-App (zweiter Faktor) bestätigt ist.',
   confirmation_required: 'Die Angabe an/aus fehlt.',
   product_not_found: 'Das Gerät wurde nicht mehr gefunden.',
+  state_not_stored: 'Der Schalter wurde nicht geändert: Der Server konnte den neuen Zustand nicht bestätigen. Es gilt weiter der bisherige Zustand.',
   other_channel_activation_requires_review: 'Die Webseiten-Aktivierung im Product Hub ist nicht ausgeschaltet. Solange das so ist, nimmt der Server keine Änderung am Shop-Schalter an, damit keine Webseite berührt wird.',
 };
 

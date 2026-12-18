@@ -86,4 +86,14 @@ describe('ALIX Commerce Schalter', () => {
     await expect(runCommerceSwitchBulk(items, true, { getAal: async () => 'aal1', set: never })).rejects.toMatchObject({ code: 'verified_super_admin_required' });
     expect(never).not.toHaveBeenCalled();
   });
+  it('meldet keinen Erfolg, wenn der Server den gespeicherten Zustand nicht bestätigt', async () => {
+    const client = { rpc: async () => ({ data: null, error: { code: '40000', message: 'state_not_stored' } }) };
+    await expect(setCommerceEnabled(client, 'p1', false)).rejects.toMatchObject({ code: 'state_not_stored' });
+  });
+
+  it('gibt den vom Server gemeldeten gespeicherten Zustand unverändert zurück', async () => {
+    const stored = { product_id: 'p1', channel: 'commerce', enabled: true, previous_enabled: true, changed: false };
+    const client = { rpc: async () => ({ data: stored, error: null }) };
+    await expect(setCommerceEnabled(client, 'p1', true)).resolves.toEqual(stored);
+  });
 });
