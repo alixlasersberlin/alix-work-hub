@@ -49,3 +49,4 @@
 - Offer finance previews reuse existing installment/lease PDF generators in an explicit demo-only mode with local Blob downloads; disable finance writes, document capture, facsimiles and unrelated offer lookup so previews never create live obligations.
 
 - Lost logins get a plain German notice (useLostLoginNotice, phRequireLogin); never sign users out there.
+- Gerätesperren customer mailings record an append-only run report (start, per-customer result, end) in the existing WORM finance audit trail and derive status from it; sending is refused when the start entry cannot be written, so every send stays traceable without a new table.

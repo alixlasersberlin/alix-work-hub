@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Lock, RefreshCw, Unlock, Pencil, Wallet, ChevronDown, ChevronRight, FileDown, Table as TableIcon, Mail, MessageSquare } from 'lucide-react';
+import { ClipboardList } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { PageHeader } from '@/components/infinity/PageHeader';
@@ -15,6 +16,8 @@ import { toast } from 'sonner';
 import { GeraetesperrenTabs } from './GeraetesperrenTabs';
 import { fillLockText, lockRecipients, smsPauseMs, SMS_PER_MINUTE, type LockRecipient } from '@/lib/geraetesperren/recipients';
 import { useAuth } from '@/hooks/useAuth';
+import { SendReportDialog } from '@/components/geraetesperren/SendReportDialog';
+import { endSendRun, invokeErrorText, logSendResult, startSendRun, type SendRun } from '@/lib/geraetesperren/sendReportStore';
 import { DeviceLockEditDialog, DeviceLockBookDialog, type DeviceLock } from '@/components/finance/DeviceLockDialogs';
 import { InvoicePdfDialog, type PdfInvoiceRef } from '@/components/finance/InvoicePdfDialog';
 
@@ -278,6 +281,14 @@ export default function Geraetesperren() {
     'Zur Freischaltung senden Sie bitte den Einzahlungsschein über {betrag} an service@alix-lasers.com.';
   const messageTargets = () => (selectedRows.length ? selectedRows : filtered);
   const [progress, setProgress] = useState('');
+  // Versandbericht: wird vor der ersten Nachricht angelegt und je Kunde fortgeschrieben.
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportRun, setReportRun] = useState<string | null>(null);
+  const showReport = (runId: string | null) => { setReportRun(runId); setReportOpen(true); };
+  const asRecipient = (g: LockRecipient, address: string, ref?: string) =>
+    ({ key: g.key, name: g.name, address: address.trim(), invoices: g.invoices, total: g.total, ...(ref ? { ref } : {}) });
+  const REPORT_BLOCKED = 'Der Versandbericht konnte nicht angelegt werden – es wurde nichts versendet';
+  const REPORT_STOPPED = 'Versand angehalten: Das Ergebnis konnte nicht im Versandbericht gespeichert werden. Bitte den Bericht prüfen, bevor erneut gesendet wird.';
 
   const [mailOpen, setMailOpen] = useState(false);
   const [mailBusy, setMailBusy] = useState(false);
@@ -306,7 +317,20 @@ export default function Geraetesperren() {
     if (!mailSubject.trim() || !mailText.trim()) return toast.error('Bitte Betreff und Text eingeben');
     if (!mailChosen.length) return toast.error('Bitte mindestens einen Kunden auswählen');
     setMailBusy(true);
-    let ok = 0, fail = 0, skipped = 0, plain = 0;
+    const stamp = Date.now();
+    const refs = new Map(mailChosen.map((g) => [g.key, `device-lock-${g.key}-${stamp}`]));
+    let run: SendRun;
+    try {
+      run = await startSendRun({
+        channel: 'email', subject: mailSubject.trim(), text: mailText,
+        recipients: mailChosen.map((g) => asRecipient(g, g.email, refs.get(g.key))),
+        notSelected: mailRows.filter((g) => !g.checked).map((g) => asRecipient(g, g.email)),
+      });
+    } catch (e: any) {
+      setMailBusy(false);
+      return toast.error(REPORT_BLOCKED, { description: e?.message, duration: 12000 });
+    }
+    let ok = 0, fail = 0, skipped = 0, plain = 0, stopped = false;
     const errors: string[] = [];
     for (const [i, g] of mailChosen.entries()) {
       setProgress(`${i + 1} / ${mailChosen.length}`);
@@ -315,18 +339,26 @@ export default function Geraetesperren() {
         body: {
           templateName: 'customer-shipping-notice',
           recipientEmail: g.email.trim(),
-          idempotencyKey: `device-lock-${g.key}-${Date.now()}`,
+          idempotencyKey: refs.get(g.key),
           highPriority: true,
           readReceipt: true,
           templateData: { subject: fillLockText(mailSubject.trim(), g, fmt), body: fillLockText(mailText, g, fmt) },
         },
       });
-      if (error || (data as any)?.error) { fail++; errors.push(g.name); }
-      else { ok++; if ((data as any)?.urgent_applied === false) plain++; }
+      const failed = !!(error || (data as any)?.error);
+      const isPlain = !failed && (data as any)?.urgent_applied === false;
+      if (failed) { fail++; errors.push(g.name); }
+      else { ok++; if (isPlain) plain++; }
+      try {
+        await logSendResult(run, g.key, failed ? { status: 'failed', error: await invokeErrorText(data, error) } : { status: 'sent', plain: isPlain });
+      } catch { stopped = true; break; }
     }
+    try { await endSendRun(run, stopped ? 'report_write_failed' : 'complete'); } catch { /* Bericht zeigt den Lauf dann als abgebrochen */ }
     setMailBusy(false);
     setProgress('');
     setMailOpen(false);
+    showReport(run.id);
+    if (stopped) toast.error(REPORT_STOPPED, { duration: 15000 });
     toast[fail ? 'error' : 'success'](
       `${ok} gesendet${fail ? `, ${fail} fehlgeschlagen` : ''}${skipped ? `, ${skipped} ohne E-Mail übersprungen` : ''}${plain ? `, davon ${plain} ohne Prioritätskennzeichen` : ''}`,
       fail ? { description: `Nicht gesendet: ${errors.slice(0, 5).join(', ')}`, duration: 12000 } : undefined,
@@ -356,7 +388,18 @@ export default function Geraetesperren() {
     if (!smsChosen.length) return toast.error('Bitte mindestens einen Kunden auswählen');
     for(const g of smsChosen){if(!g.phone.trim()) continue;const check=smsReview(g.phone,[g.review.storedPhone],g.review.canOverride,g.review.confirmed,g.review.reason);if('error' in check){toast.error(check.error);return;}}
     setSmsBusy(true);
-    let ok = 0, fail = 0, skipped = 0;
+    let run: SendRun;
+    try {
+      run = await startSendRun({
+        channel: 'sms', subject: '', text: smsText,
+        recipients: smsChosen.map((g) => asRecipient(g, g.phone)),
+        notSelected: smsRows.filter((g) => !g.checked).map((g) => asRecipient(g, g.phone)),
+      });
+    } catch (e: any) {
+      setSmsBusy(false);
+      return toast.error(REPORT_BLOCKED, { description: e?.message, duration: 12000 });
+    }
+    let ok = 0, fail = 0, skipped = 0, stopped = false;
     const errors: string[] = [];
     const pause = smsPauseMs(smsChosen.filter((g) => g.phone.trim()).length);
     let sentAny = false;
@@ -366,17 +409,24 @@ export default function Geraetesperren() {
       if (pause && sentAny) await new Promise((r) => setTimeout(r, pause));
       sentAny = true;
       const message = fillLockText(smsText, g, fmt);
+      let failText = '';
       try {
         const { data, error } = await supabase.functions.invoke('op-light-send-sms', {
           body: { to: g.phone.trim(), message,record_type:'device_lock',record_id:g.ids[0],record_ids:g.ids,alternative_phone_confirmed:g.review.confirmed,alternative_phone_reason:g.review.reason },
         });
-        if (error || (data as any)?.error) { fail++; errors.push(`${g.name}: ${(data as any)?.error || error?.message}`); }
+        if (error || (data as any)?.error) { fail++; failText = await invokeErrorText(data, error); errors.push(`${g.name}: ${failText}`); }
         else ok++;
-      } catch (e: any) { fail++; errors.push(`${g.name}: ${e?.message ?? 'Fehler'}`); }
+      } catch (e: any) { fail++; failText = e?.message ?? 'Fehler'; errors.push(`${g.name}: ${failText}`); }
+      try {
+        await logSendResult(run, g.key, failText ? { status: 'failed', error: failText } : { status: 'sent' });
+      } catch { stopped = true; break; }
     }
+    try { await endSendRun(run, stopped ? 'report_write_failed' : 'complete'); } catch { /* Bericht zeigt den Lauf dann als abgebrochen */ }
     setSmsBusy(false);
     setProgress('');
     setSmsOpen(false);
+    showReport(run.id);
+    if (stopped) toast.error(REPORT_STOPPED, { duration: 15000 });
     if (errors.length) console.error('Kunden-SMS fehlgeschlagen:',errors.length);
     toast[fail ? 'error' : 'success'](`${ok} SMS gesendet${fail ? `, ${fail} fehlgeschlagen` : ''}${skipped ? `, ${skipped} ohne Nummer übersprungen` : ''}`,
       fail ? { description: errors.slice(0, 3).join(' · '), duration: 12000 } : undefined);
@@ -408,6 +458,7 @@ export default function Geraetesperren() {
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechnung / Kd.-Nr. / Kunde suchen…" className="w-64" />
               <Button variant="destructive" size="sm" onClick={openMail}><Mail className="w-4 h-4 mr-1" /> E-Mail senden</Button>
               <Button variant="outline" size="sm" onClick={openSms}><MessageSquare className="w-4 h-4 mr-1" /> SMS senden</Button>
+              <Button variant="outline" size="sm" onClick={() => showReport(null)}><ClipboardList className="w-4 h-4 mr-1" /> Versandbericht</Button>
               <Button variant="outline" size="sm" onClick={exportPdf}><FileDown className="w-4 h-4 mr-1" /> PDF</Button>
               <Button variant="outline" size="sm" onClick={exportCsv}><TableIcon className="w-4 h-4 mr-1" /> CSV</Button>
               <Button variant="ghost" size="sm" onClick={load}><RefreshCw className="w-4 h-4" /></Button>
@@ -572,6 +623,7 @@ export default function Geraetesperren() {
         open={!!pdfInvoice}
         onOpenChange={(v) => !v && setPdfInvoice(null)}
       />
+      <SendReportDialog open={reportOpen} onOpenChange={setReportOpen} focusRunId={reportRun} />
       <Dialog open={mailOpen} onOpenChange={(v) => !mailBusy && setMailOpen(v)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader><DialogTitle>E-Mail an Kunden senden</DialogTitle></DialogHeader>
