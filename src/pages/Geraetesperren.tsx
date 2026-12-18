@@ -13,6 +13,7 @@ import { SmsAlternativeFields } from '@/components/SmsAlternativeFields';
 import { prepareSmsReview, smsReview, type SmsReviewState } from '@/lib/sms-review';
 import { toast } from 'sonner';
 import { GeraetesperrenTabs } from './GeraetesperrenTabs';
+import { fillLockText, lockRecipients, smsPauseMs, SMS_PER_MINUTE, type LockRecipient } from '@/lib/geraetesperren/recipients';
 import { useAuth } from '@/hooks/useAuth';
 import { DeviceLockEditDialog, DeviceLockBookDialog, type DeviceLock } from '@/components/finance/DeviceLockDialogs';
 import { InvoicePdfDialog, type PdfInvoiceRef } from '@/components/finance/InvoicePdfDialog';
@@ -263,107 +264,108 @@ export default function Geraetesperren() {
       toast.error('PDF-Export fehlgeschlagen: ' + e.message);
     }
   }
-  // ---------- E-Mail: Sperrankündigung ----------
+  // ---------- Kundenmitteilung per E-Mail oder SMS ----------
+  // Empfänger: die markierten Sperren, ohne Markierung alle angezeigten. Im Dialog lässt sich jeder Kunde ab- und anwählen.
+  const LOCK_MAIL_SUBJECT = 'Sperrung Ihres Gerätes aufgrund offener Posten';
   const DEFAULT_LOCK_TEXT =
     'Sehr geehrte Kundin, sehr geehrter Kunde,\n\n' +
     'aufgrund offener Posten in Höhe von {betrag} (Rechnung(en): {rechnungen}) wird Ihr Gerät nun gesperrt.\n\n' +
     'Um das Gerät erneut zu aktivieren, senden Sie bitte den Einzahlungsschein über die volle offene Summe von {betrag} an service@alix-lasers.com.\n\n' +
     'Nach Prüfung des Zahlungseingangs wird Ihr Gerät umgehend wieder freigeschaltet.\n\n' +
     'Mit freundlichen Grüßen\nAlix Lasers – Buchhaltung';
+  const DEFAULT_LOCK_SMS =
+    'Alix Lasers: Aufgrund offener Posten von {betrag} wird Ihr Gerät gesperrt. ' +
+    'Zur Freischaltung senden Sie bitte den Einzahlungsschein über {betrag} an service@alix-lasers.com.';
+  const messageTargets = () => (selectedRows.length ? selectedRows : filtered);
+  const [progress, setProgress] = useState('');
+
   const [mailOpen, setMailOpen] = useState(false);
   const [mailBusy, setMailBusy] = useState(false);
-  const [mailText, setMailText] = useState(DEFAULT_LOCK_TEXT);
-  const [mailRows, setMailRows] = useState<{ key: string; name: string; email: string; total: number; invoices: string[] }[]>([]);
+  const [mailSubject, setMailSubject] = useState('');
+  const [mailText, setMailText] = useState('');
+  const [mailRows, setMailRows] = useState<(LockRecipient & { email: string })[]>([]);
+  const mailChosen = mailRows.filter((g) => g.checked);
 
   async function openMail() {
-    if (!selectedRows.length) return toast.error('Bitte zuerst Sperren markieren');
-    const map = new Map<string, { key: string; name: string; email: string; total: number; invoices: string[] }>();
-    for (const r of selectedRows) {
-      const key = String(r.customer_number ?? r.customer_id ?? r.customer_name ?? r.id);
-      const g = map.get(key) ?? { key, name: r.customer_name ?? '—', email: '', total: 0, invoices: [] };
-      g.total += Number(r.amount) || 0;
-      if (r.invoice_number) g.invoices.push(r.invoice_number);
-      if (!g.email && r.customer_email) g.email = r.customer_email;
-      map.set(key, g);
-    }
-    const list = [...map.values()];
+    const list = lockRecipients(messageTargets()).map((g) => ({ ...g, email: '' }));
+    if (!list.length) return toast.error('Keine Kunden in dieser Auswahl');
     await Promise.all(list.map(async (g) => {
-      if (g.email || !g.name || g.name === '—') return;
+      if (!g.name || g.name === '—') return;
       const esc = `%${g.name.replace(/[%,()]/g, ' ').trim()}%`;
       const { data } = await supabase.from('customers').select('email')
         .or(`company_name.ilike.${esc},contact_name.ilike.${esc}`).limit(5);
       g.email = (data ?? []).find((c: any) => c.email)?.email ?? '';
     }));
     setMailRows(list);
-    setMailText(DEFAULT_LOCK_TEXT);
+    setMailSubject('');
+    setMailText('');
     setMailOpen(true);
   }
 
   async function sendMails() {
+    if (!mailSubject.trim() || !mailText.trim()) return toast.error('Bitte Betreff und Text eingeben');
+    if (!mailChosen.length) return toast.error('Bitte mindestens einen Kunden auswählen');
     setMailBusy(true);
-    let ok = 0, fail = 0, skipped = 0;
-    for (const g of mailRows) {
+    let ok = 0, fail = 0, skipped = 0, plain = 0;
+    const errors: string[] = [];
+    for (const [i, g] of mailChosen.entries()) {
+      setProgress(`${i + 1} / ${mailChosen.length}`);
       if (!g.email.trim()) { skipped++; continue; }
-      const body = mailText
-        .replace(/\{betrag\}/g, fmt(g.total))
-        .replace(/\{rechnungen\}/g, g.invoices.join(', ') || '—')
-        .replace(/\{kunde\}/g, g.name);
-      const { error } = await supabase.functions.invoke('send-transactional-email', {
+      const { data, error } = await supabase.functions.invoke('send-transactional-email', {
         body: {
           templateName: 'customer-shipping-notice',
           recipientEmail: g.email.trim(),
           idempotencyKey: `device-lock-${g.key}-${Date.now()}`,
-          templateData: { subject: 'Sperrung Ihres Gerätes aufgrund offener Posten', body },
+          highPriority: true,
+          readReceipt: true,
+          templateData: { subject: fillLockText(mailSubject.trim(), g, fmt), body: fillLockText(mailText, g, fmt) },
         },
       });
-      if (error) fail++; else ok++;
+      if (error || (data as any)?.error) { fail++; errors.push(g.name); }
+      else { ok++; if ((data as any)?.urgent_applied === false) plain++; }
     }
     setMailBusy(false);
+    setProgress('');
     setMailOpen(false);
-    toast[fail ? 'error' : 'success'](`${ok} gesendet${fail ? `, ${fail} fehlgeschlagen` : ''}${skipped ? `, ${skipped} ohne E-Mail übersprungen` : ''}`);
+    toast[fail ? 'error' : 'success'](
+      `${ok} gesendet${fail ? `, ${fail} fehlgeschlagen` : ''}${skipped ? `, ${skipped} ohne E-Mail übersprungen` : ''}${plain ? `, davon ${plain} ohne Prioritätskennzeichen` : ''}`,
+      fail ? { description: `Nicht gesendet: ${errors.slice(0, 5).join(', ')}`, duration: 12000 } : undefined,
+    );
   }
 
-  // ---------- SMS: Sperrankündigung (Twilio über op-light-send-sms) ----------
-  const DEFAULT_LOCK_SMS =
-    'Alix Lasers: Aufgrund offener Posten von {betrag} wird Ihr Gerät gesperrt. ' +
-    'Zur Freischaltung senden Sie bitte den Einzahlungsschein über {betrag} an service@alix-lasers.com.';
   const [smsOpen, setSmsOpen] = useState(false);
   const [smsBusy, setSmsBusy] = useState(false);
-  const [smsText, setSmsText] = useState(DEFAULT_LOCK_SMS);
-  const [smsRows, setSmsRows] = useState<{ key: string; name: string; phone: string; total: number; invoices: string[]; ids:string[]; review:SmsReviewState }[]>([]);
+  const [smsText, setSmsText] = useState('');
+  const [smsRows, setSmsRows] = useState<(LockRecipient & { phone: string; review: SmsReviewState })[]>([]);
+  const smsChosen = smsRows.filter((g) => g.checked);
 
   async function openSms() {
-    if (!selectedRows.length) return toast.error('Bitte zuerst Sperren markieren');
-    const map = new Map<string, { key: string; name: string; phone: string; total: number; invoices: string[]; ids:string[]; review:SmsReviewState }>();
-    for (const r of selectedRows) {
-      const key = String(r.customer_number ?? r.customer_id ?? r.customer_name ?? r.id);
-      const g = map.get(key) ?? { key, name: r.customer_name ?? '—', phone: '', total: 0, invoices: [],ids:[],review:{storedPhone:'',canOverride:false,reason:'',confirmed:false} };
-      g.total += Number(r.amount) || 0; g.ids.push(r.id);
-      if (r.invoice_number) g.invoices.push(r.invoice_number);
-      if (!g.phone && (r.customer_phone || r.phone)) g.phone = r.customer_phone || r.phone;
-      map.set(key, g);
-    }
-    const list = [...map.values()];
+    const list = lockRecipients(messageTargets()).map((g) => ({ ...g, phone: '', review: { storedPhone: '', canOverride: false, reason: '', confirmed: false } as SmsReviewState }));
+    if (!list.length) return toast.error('Keine Kunden in dieser Auswahl');
     const ok=await Promise.all(list.map(async g=>{try{const id=g.ids[0];if (!id) return false;const review=await prepareSmsReview('device_lock',id);g.review=review;g.phone=review.storedPhone;return true;}catch{return false;}}));
     const usable=list.filter((_,i)=>ok[i]);
     if (usable.length===0){toast.error('SMS-Vorgang nicht zugänglich');return;}
     if (usable.length<list.length) toast.warning(`${list.length-usable.length} Kunde(n) ohne zugänglichen Vorgang übersprungen.`);
     setSmsRows(usable);
-    setSmsText(DEFAULT_LOCK_SMS);
+    setSmsText('');
     setSmsOpen(true);
   }
 
   async function sendSms() {
-    for(const g of smsRows){if(!g.phone.trim()) continue;const check=smsReview(g.phone,[g.review.storedPhone],g.review.canOverride,g.review.confirmed,g.review.reason);if('error' in check){toast.error(check.error);return;}}
+    if (!smsText.trim()) return toast.error('Bitte einen Text eingeben');
+    if (!smsChosen.length) return toast.error('Bitte mindestens einen Kunden auswählen');
+    for(const g of smsChosen){if(!g.phone.trim()) continue;const check=smsReview(g.phone,[g.review.storedPhone],g.review.canOverride,g.review.confirmed,g.review.reason);if('error' in check){toast.error(check.error);return;}}
     setSmsBusy(true);
     let ok = 0, fail = 0, skipped = 0;
     const errors: string[] = [];
-    for (const g of smsRows) {
+    const pause = smsPauseMs(smsChosen.filter((g) => g.phone.trim()).length);
+    let sentAny = false;
+    for (const [i, g] of smsChosen.entries()) {
+      setProgress(`${i + 1} / ${smsChosen.length}`);
       if (!g.phone.trim()) { skipped++; continue; }
-      const message = smsText
-        .replace(/\{betrag\}/g, fmt(g.total))
-        .replace(/\{rechnungen\}/g, g.invoices.join(', ') || '—')
-        .replace(/\{kunde\}/g, g.name);
+      if (pause && sentAny) await new Promise((r) => setTimeout(r, pause));
+      sentAny = true;
+      const message = fillLockText(smsText, g, fmt);
       try {
         const { data, error } = await supabase.functions.invoke('op-light-send-sms', {
           body: { to: g.phone.trim(), message,record_type:'device_lock',record_id:g.ids[0],record_ids:g.ids,alternative_phone_confirmed:g.review.confirmed,alternative_phone_reason:g.review.reason },
@@ -373,12 +375,23 @@ export default function Geraetesperren() {
       } catch (e: any) { fail++; errors.push(`${g.name}: ${e?.message ?? 'Fehler'}`); }
     }
     setSmsBusy(false);
+    setProgress('');
     setSmsOpen(false);
-    if (errors.length) console.error('Sperr-SMS fehlgeschlagen:',errors.length);
+    if (errors.length) console.error('Kunden-SMS fehlgeschlagen:',errors.length);
     toast[fail ? 'error' : 'success'](`${ok} SMS gesendet${fail ? `, ${fail} fehlgeschlagen` : ''}${skipped ? `, ${skipped} ohne Nummer übersprungen` : ''}`,
       fail ? { description: errors.slice(0, 3).join(' · '), duration: 12000 } : undefined);
   }
 
+  const pickAll = <T extends LockRecipient>(rows: T[], set: (fn: (rs: T[]) => T[]) => void) => {
+    const all = rows.length > 0 && rows.every((g) => g.checked);
+    return (
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <Checkbox checked={all ? true : rows.some((g) => g.checked) ? 'indeterminate' : false}
+          onCheckedChange={() => set((rs) => rs.map((x) => ({ ...x, checked: !all })))} />
+        Alle auswählen · {rows.filter((g) => g.checked).length} von {rows.length} Kunden
+      </label>
+    );
+  };
 
   return (
     <div className="container mx-auto px-4 py-8 space-y-6">
@@ -393,6 +406,8 @@ export default function Geraetesperren() {
             </CardTitle>
             <div className="flex items-center gap-2 flex-wrap">
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechnung / Kd.-Nr. / Kunde suchen…" className="w-64" />
+              <Button variant="destructive" size="sm" onClick={openMail}><Mail className="w-4 h-4 mr-1" /> E-Mail senden</Button>
+              <Button variant="outline" size="sm" onClick={openSms}><MessageSquare className="w-4 h-4 mr-1" /> SMS senden</Button>
               <Button variant="outline" size="sm" onClick={exportPdf}><FileDown className="w-4 h-4 mr-1" /> PDF</Button>
               <Button variant="outline" size="sm" onClick={exportCsv}><TableIcon className="w-4 h-4 mr-1" /> CSV</Button>
               <Button variant="ghost" size="sm" onClick={load}><RefreshCw className="w-4 h-4" /></Button>
@@ -413,20 +428,12 @@ export default function Geraetesperren() {
           </div>
           <p className="text-xs text-muted-foreground">
             {selectedRows.length > 0
-              ? `${selectedRows.length} markiert – Export nur der Markierung`
-              : 'Keine Markierung – Export aller angezeigten Sperren'}
+              ? `${selectedRows.length} markiert – Export und Versand nur für die Markierung`
+              : 'Keine Markierung – Export und Versand für alle angezeigten Sperren'}
             {selectedRows.length > 0 && (
-              <>
-                <Button variant="link" size="sm" className="h-auto p-0 ml-2" onClick={() => setSelected({})}>
-                  Auswahl zurücksetzen
-                </Button>
-                <Button variant="destructive" size="sm" className="ml-3 h-7" onClick={openMail}>
-                  <Mail className="w-3.5 h-3.5 mr-1" /> Sperr-E-Mail senden
-                </Button>
-                <Button variant="outline" size="sm" className="ml-2 h-7" onClick={openSms}>
-                  <MessageSquare className="w-3.5 h-3.5 mr-1" /> Sperr-SMS senden
-                </Button>
-              </>
+              <Button variant="link" size="sm" className="h-auto p-0 ml-2" onClick={() => setSelected({})}>
+                Auswahl zurücksetzen
+              </Button>
             )}
           </p>
         </CardHeader>
@@ -565,18 +572,30 @@ export default function Geraetesperren() {
         open={!!pdfInvoice}
         onOpenChange={(v) => !v && setPdfInvoice(null)}
       />
-      <Dialog open={mailOpen} onOpenChange={setMailOpen}>
+      <Dialog open={mailOpen} onOpenChange={(v) => !mailBusy && setMailOpen(v)}>
         <DialogContent className="max-w-2xl">
-          <DialogHeader><DialogTitle>Sperr-E-Mail an {mailRows.length} Kunde(n)</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>E-Mail an Kunden senden</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">Platzhalter: {'{betrag}'} {'{rechnungen}'} {'{kunde}'} – pro Kunde wird die volle offene Summe eingesetzt.</p>
-            <Textarea rows={10} value={mailText} onChange={(e) => setMailText(e.target.value)} />
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge variant="destructive">Höchste Priorität</Badge>
+              <Badge variant="outline">Lesebestätigung angefordert</Badge>
+              <Button variant="link" size="sm" className="h-auto p-0 ml-auto"
+                onClick={() => { setMailSubject(LOCK_MAIL_SUBJECT); setMailText(DEFAULT_LOCK_TEXT); }}>
+                Vorlage Sperrankündigung einfügen
+              </Button>
+            </div>
+            <Input placeholder="Betreff" maxLength={200} value={mailSubject} onChange={(e) => setMailSubject(e.target.value)} />
+            <Textarea rows={9} placeholder="Ihr Text an den Kunden …" value={mailText} onChange={(e) => setMailText(e.target.value)} />
+            <p className="text-xs text-muted-foreground">Platzhalter: {'{betrag}'} {'{rechnungen}'} {'{kunde}'} – werden je Kunde eingesetzt. Jeder Kunde erhält eine eigene E-Mail.</p>
+            {pickAll(mailRows, setMailRows)}
             <div className="max-h-56 overflow-y-auto space-y-2 border border-border rounded-md p-2">
               {mailRows.map((g, i) => (
                 <div key={g.key} className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={g.checked} aria-label={`${g.name} auswählen`}
+                    onCheckedChange={(v) => setMailRows((rs) => rs.map((x, j) => j === i ? { ...x, checked: v === true } : x))} />
                   <div className="flex-1 min-w-0">
                     <div className="truncate font-medium">{g.name}</div>
-                    <div className="text-xs text-muted-foreground">{fmt(g.total)} · {g.invoices.join(', ')}</div>
+                    <div className="text-xs text-muted-foreground truncate">{fmt(g.total)} · {g.invoices.join(', ')}</div>
                   </div>
                   <Input className="w-64" placeholder="E-Mail fehlt" value={g.email}
                     onChange={(e) => setMailRows((rs) => rs.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} />
@@ -585,25 +604,36 @@ export default function Geraetesperren() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setMailOpen(false)}>Abbrechen</Button>
-            <Button variant="destructive" onClick={sendMails} disabled={mailBusy}>
-              <Mail className="w-4 h-4 mr-1" /> {mailBusy ? 'Sendet…' : 'Jetzt senden'}
+            <Button variant="outline" onClick={() => setMailOpen(false)} disabled={mailBusy}>Abbrechen</Button>
+            <Button variant="destructive" onClick={sendMails} disabled={mailBusy || !mailChosen.length}>
+              <Mail className="w-4 h-4 mr-1" /> {mailBusy ? `Sendet… ${progress}` : `An ${mailChosen.length} Kunde(n) senden`}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={smsOpen} onOpenChange={setSmsOpen}>
+      <Dialog open={smsOpen} onOpenChange={(v) => !smsBusy && setSmsOpen(v)}>
         <DialogContent className="max-w-2xl">
-          <DialogHeader><DialogTitle>Sperr-SMS an {smsRows.length} Kunde(n)</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>SMS an Kunden senden</DialogTitle></DialogHeader>
           <div className="space-y-3">
+            <div className="flex items-center">
+              <Button variant="link" size="sm" className="h-auto p-0 ml-auto" onClick={() => setSmsText(DEFAULT_LOCK_SMS)}>
+                Vorlage Sperrankündigung einfügen
+              </Button>
+            </div>
+            <Textarea rows={5} maxLength={600} placeholder="Ihr Text an den Kunden …" value={smsText} onChange={(e) => setSmsText(e.target.value)} />
             <p className="text-xs text-muted-foreground">Platzhalter: {'{betrag}'} {'{rechnungen}'} {'{kunde}'} · {smsText.length} Zeichen (max. 600)</p>
-            <Textarea rows={5} maxLength={600} value={smsText} onChange={(e) => setSmsText(e.target.value)} />
+            {smsChosen.length > SMS_PER_MINUTE && (
+              <p className="text-xs text-amber-500">Bei mehr als {SMS_PER_MINUTE} Empfängern wird gleichmäßig verteilt gesendet (etwa {SMS_PER_MINUTE} SMS je Minute). Bitte das Fenster bis zum Abschluss geöffnet lassen.</p>
+            )}
+            {pickAll(smsRows, setSmsRows)}
             <div className="max-h-56 overflow-y-auto space-y-2 border border-border rounded-md p-2">
               {smsRows.map((g, i) => (
                 <div key={g.key} className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={g.checked} aria-label={`${g.name} auswählen`}
+                    onCheckedChange={(v) => setSmsRows((rs) => rs.map((x, j) => j === i ? { ...x, checked: v === true } : x))} />
                   <div className="flex-1 min-w-0">
                     <div className="truncate font-medium">{g.name}</div>
-                    <div className="text-xs text-muted-foreground">{fmt(g.total)} · {g.invoices.join(', ')}</div>
+                    <div className="text-xs text-muted-foreground truncate">{fmt(g.total)} · {g.invoices.join(', ')}</div>
                   </div>
                   <SmsAlternativeFields phone={g.phone} review={g.review} recordNumber={g.invoices.join(', ')} onPhone={phone=>setSmsRows(rs=>rs.map((x,j)=>j===i?{...x,phone}:x))} onReview={patch=>setSmsRows(rs=>rs.map((x,j)=>j===i?{...x,review:{...x.review,...patch}}:x))} />
                 </div>
@@ -611,9 +641,9 @@ export default function Geraetesperren() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setSmsOpen(false)}>Abbrechen</Button>
-            <Button variant="destructive" onClick={sendSms} disabled={smsBusy}>
-              <MessageSquare className="w-4 h-4 mr-1" /> {smsBusy ? 'Sendet…' : 'SMS jetzt senden'}
+            <Button variant="outline" onClick={() => setSmsOpen(false)} disabled={smsBusy}>Abbrechen</Button>
+            <Button variant="destructive" onClick={sendSms} disabled={smsBusy || !smsChosen.length}>
+              <MessageSquare className="w-4 h-4 mr-1" /> {smsBusy ? `Sendet… ${progress}` : `An ${smsChosen.length} Kunde(n) senden`}
             </Button>
           </DialogFooter>
         </DialogContent>

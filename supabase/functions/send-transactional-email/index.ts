@@ -6,6 +6,7 @@ import { sendLovableEmail } from 'npm:@lovable.dev/email-js@0.0.4'
 import { TEMPLATES } from '../_shared/transactional-email-templates/registry.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { maskEmail } from '../_shared/security-core.ts';
+import { urgentMailHeaders } from '../_shared/mail-priority.ts';
 import { requireProcessAccess } from '../_shared/process-access.ts';
 import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
 import { assertFinancialRecipientAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
@@ -95,6 +96,8 @@ Deno.serve(async (req) => {
   let skipDefaultCopies = false
   let attachments: Array<{ filename: string; content: string; contentType?: string; content_type?: string }> = []
   let trackingPixelUrl = ''
+  let highPriority = false
+  let readReceipt = false
 
   try {
     const body = await req.json()
@@ -111,6 +114,8 @@ Deno.serve(async (req) => {
       bccEmails = body.bcc.filter((e: any) => typeof e === 'string' && e.includes('@'))
     }
     if (body.skipDefaultCopies === true) skipDefaultCopies = true
+    if (body.highPriority === true) highPriority = true
+    if (body.readReceipt === true) readReceipt = true
     if (typeof body.trackingPixelUrl === 'string' && body.trackingPixelUrl.startsWith('https://')) {
       trackingPixelUrl = body.trackingPixelUrl
     }
@@ -309,6 +314,10 @@ Deno.serve(async (req) => {
     let senderIdx = 0
     let attachmentSenderIdx = 0
     let resendDisabled = false
+    // Priorität und Lesebestätigung gehen nur über den Versandweg mit eigenen Kopfzeilen;
+    // der Aufrufer erfährt, ob sie die Kundenmail tatsächlich getragen hat.
+    const urgentHeaders = urgentMailHeaders({ highPriority, readReceiptTo: readReceipt ? REPLY_TO : null })
+    let urgentApplied = false
     const usedSenders: string[] = []
 
     // Versand über den Resend-Gateway: hier bestimmen wir den kompletten
@@ -336,6 +345,7 @@ Deno.serve(async (req) => {
           // service@alix-lasers.com ist beim Anbieter gesperrt und würde die ganze Mail unterdrücken – keine Service-Kopie.
           headers: {
             ...(isOffer ? { 'X-Alix-No-System-Copies': '1' } : {}),
+            ...(r.keySuffix === 'primary' ? urgentHeaders : {}),
             'List-Unsubscribe': `<mailto:${REPLY_TO}?subject=unsubscribe>, <${UNSUBSCRIBE_URL}>`,
           },
           ...(attachments.length > 0
@@ -351,6 +361,7 @@ Deno.serve(async (req) => {
       })
       const txt = await res.text()
       if (!res.ok) throw new Error(`Resend ${res.status}: ${txt.slice(0, 300)}`)
+      if (r.keySuffix === 'primary') urgentApplied = true
       try { return JSON.parse(txt) } catch { return { id: null } }
     }
 
@@ -515,7 +526,10 @@ Deno.serve(async (req) => {
       )
     }
 
-    return new Response(JSON.stringify({ success: true }), {
+    return new Response(JSON.stringify({
+      success: true,
+      ...(highPriority || readReceipt ? { urgent_applied: urgentApplied } : {}),
+    }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
