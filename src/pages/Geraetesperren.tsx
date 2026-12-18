@@ -395,7 +395,7 @@ export default function Geraetesperren() {
     const ok=await Promise.all(list.map(async g=>{try{const id=g.ids[0];if (!id) return false;const review=await prepareSmsReview('device_lock',id);g.review=review;g.phone=review.storedPhone;return true;}catch{return false;}}));
     const usable=list.filter((_,i)=>ok[i]);
     if (usable.length===0){toast.error('SMS-Vorgang nicht zugänglich');return;}
-    if (usable.length<list.length) toast.warning(`${list.length-usable.length} Kunde(n) ohne zugänglichen Vorgang übersprungen.`);
+    if (usable.length<list.length) toast.warning(`${list.length-usable.length} Kunde(n) ohne zugeordneten Kunden übersprungen`,{description:list.filter((_,i)=>!ok[i]).map(g=>g.name).slice(0,8).join(', '),duration:12000});
     setSmsRows(usable);
     setSmsText('');
     setSmsOpen(true);

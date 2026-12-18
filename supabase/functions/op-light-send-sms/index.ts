@@ -56,7 +56,8 @@ Deno.serve(async (req) => {
     if (!parsed.success) return json({error:parsed.error.flatten()},400);
     const body = parsed.data;
     const context = await resolveSmsContext(access.caller,access.tenants,body.record_type,body.record_id);
-    if (!context) return json({error:'SMS-Vorgang oder Kunde nicht zugänglich'},404);
+    // Preview is a lookup: an unlinked record is an expected answer, not a failed request.
+    if (!context) return json({error:'SMS-Vorgang oder Kunde nicht zugänglich'},body.preview ? 200 : 404);
     await assertCustomerActionAllowed(admin, context.customerId);
     if (body.record_type === 'invoice') await assertInvoiceActionAllowed(admin, body.record_id);
     // Grouped lock notices may contain only independently authorized records for this customer.
