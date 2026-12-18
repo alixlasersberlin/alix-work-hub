@@ -1,3 +1,9 @@
+## Erneuter SMS-404 (18.12.2026)
+- [x] Alle fünf fehlgeschlagenen Vorschauen geprüft: vier Sperren ohne Kunden-/Rechnungslink, eine interne Monatslauf-Rechnung. Exakte lesbare Rechnungsnummernauflösung mit eindeutiger Kunden-/Mandantenidentität; interne Rechnungen nutzen bestehende DE-Zuordnung.
+- [x] Gemeinsamen Ablauf für Gerätesperren, OP Light (Rechnung/Anzahlung), Offene Anzahlungen und Vorankündigungen gelesen; separaten Kunden-Dokumentversand ebenfalls auf bestehende Herkunftszuordnung umgestellt. Keine Bestandsdaten, Rollen oder Versandaufträge geändert.
+- [x] 33 isolierte SMS-Prüfungen bestanden, darunter mehrdeutige Nummern, fremde Mandanten, Mahnsperren und Vorschau ohne Versand.
+- [ ] Angemeldeten Ablauf mit echten Daten prüfen – externe Supabase stellt keine Vorschau-Sitzung für das Prüfwerkzeug bereit.
+
 ## SMS-Gerätesperren: fehlender Rechnungslink (18.12.2026)
 - [x] 404 bei zwei Vorschauaufrufen bestätigt: Sperren haben gültige interne Kunden-IDs, aber keine invoice_id. Caller-RLS-Kundenauflösung ohne Rechnungslink ergänzt; vorhandene Rechnungslinks bleiben maßgeblich, Mandanten- und Mahnsperren unverändert.
 - [x] 26 Serverprüfungen bestanden; op-light-send-sms bereitgestellt, keine echten SMS gesendet.

@@ -14,7 +14,7 @@ async function loadHandlers(){
   Deno.serve=((handler:Handler)=>{captured=handler;return {finished:Promise.resolve()};}) as unknown as typeof Deno.serve;
   try{for(const name of ['send-customer-sms','op-light-send-sms']){captured=undefined;await import(`../${name}/index.ts`);if(!captured)throw new Error('Missing SMS handler');handlers.set(name,captured);}}finally{Deno.serve=original;}
 }
-type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;hold:boolean;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean;lockVisible:boolean;lockInvoice:string|null;lockCustomer:string|null;customerVisible:boolean;lockNumber:string};
+type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;hold:boolean;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean;lockVisible:boolean;lockInvoice:string|null;lockCustomer:string|null;customerVisible:boolean;lockNumber:string|null;invoiceSource?:string;invoiceTenant?:string;numberMatches?:{id:string;source_system:string;tenant_id?:string}[];mirrorMatches?:{id:string;source_system:string;tenant_id?:string}[];conflictingCustomer?:boolean};
 async function fixture(run:(s:State)=>Promise<void>){
  const s:State={active:true,role:'Admin',assigned:true,visible:true,source:'fixture-source',hold:false,limit:{allowed:true},limitFails:false,intentFails:false,providerCalls:0,quota:[],audits:[],callerParentRead:false,lockVisible:true,lockInvoice:null,lockCustomer:customer,customerVisible:true,lockNumber:'external-fixture'};
  const previous=globalThis.fetch;
@@ -27,7 +27,7 @@ async function fixture(run:(s:State)=>Promise<void>){
   if(u.pathname.endsWith('/user_profiles'))return j({is_active:s.active,account_status:s.active?'active':'disabled',invitation_status:'accepted',password_reset_required:false});
   if(u.pathname.endsWith('/user_roles'))return j([{roles:{name:s.role}}]);
   if(u.pathname.endsWith('/user_tenant_access'))return j(s.assigned?[{tenant_id:tenant}]:[]);
-  if(u.pathname.endsWith('/tenants'))return j([{id:tenant,zoho_source_system:'fixture-source'}]);
+  if(u.pathname.endsWith('/tenants'))return j([{id:tenant,code:'DE',zoho_source_system:'fixture-source'}]);
   const machine=r.headers.get('Authorization')==='Bearer boundary-service';
   if(u.pathname.endsWith('/rpc/collect_customer_security_held') || u.pathname.endsWith('/rpc/collect_invoice_security_held')){assert(machine);return j(s.hold);}
   if(u.pathname.endsWith('/rpc/security_has_permission')){assertEquals(machine,false);return j(false);}
@@ -43,10 +43,13 @@ async function fixture(run:(s:State)=>Promise<void>){
   }
   assertEquals(machine,false,'Business reads must respect caller RLS');
   if(u.pathname.endsWith('/device_locks'))return j(s.lockVisible?{id:record,invoice_id:s.lockInvoice,customer_id:s.lockCustomer,customer_number:s.lockNumber,invoice_number:'LOCK-FIXTURE'}:null);
-  if(u.pathname.endsWith('/orders'))return j({id:order,customer_id:customer,order_number:'FIXTURE',source_system:s.source});
-  if(u.pathname.endsWith('/customers'))return j(s.customerVisible?{id:customer,phone:'+491711234567',source_system:s.source,external_customer_id:'external-fixture',company_name:'Fixture'}:null);
-  if(u.pathname.endsWith('/zoho_invoices'))return j(s.visible?{id:record,customer_id:customer,source_system:s.source,invoice_number:'FIXTURE'}:null);
-  if(u.pathname.endsWith('/zoho_recurring_invoices'))return j(null);
+  if(u.pathname.endsWith('/orders'))return j({id:order,customer_id:customer,order_number:'FIXTURE',source_system:s.invoiceSource??s.source});
+  if(u.pathname.endsWith('/customers'))return j(s.customerVisible?{id:s.conflictingCustomer && u.searchParams.get('id')===`eq.${order}`?order:customer,phone:'+491711234567',source_system:s.source,external_customer_id:'external-fixture',company_name:'Fixture'}:null);
+  if(u.pathname.endsWith('/zoho_invoices')){
+   if(u.searchParams.has('invoice_number'))return j(s.visible?(s.numberMatches??[]):[]);
+   return j(s.visible?{id:record,customer_id:s.conflictingCustomer && u.searchParams.get('id')===`eq.${order}`?order:customer,source_system:s.invoiceSource??s.source,tenant_id:s.invoiceTenant??tenant,invoice_number:'FIXTURE'}:null);
+  }
+  if(u.pathname.endsWith('/zoho_recurring_invoices'))return j(u.searchParams.has('invoice_number')?(s.mirrorMatches??[]):null);
   throw new Error('Unexpected SMS fixture operation');
  };
  try{await run(s);}finally{globalThis.fetch=previous;}
@@ -59,7 +62,7 @@ Deno.test('SMS customer handlers reject inactive staff before reads or sends',()
 Deno.test('SMS customer handlers reject unrelated assigned roles',()=>fixture(async s=>{s.role='QM';for(const name of names)assertEquals((await call(name)).status,403);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS customer handlers reject missing company assignment',()=>fixture(async s=>{s.assigned=false;for(const name of names)assertEquals((await call(name)).status,403);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS customer handlers reject inaccessible parent records through caller RLS',()=>fixture(async s=>{s.visible=false;for(const name of names)assertEquals((await call(name)).status,404);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));
-Deno.test('SMS customer handlers reject foreign company sources',()=>fixture(async s=>{s.source='foreign-source';assertEquals((await call('send-customer-sms')).status,403);assertEquals((await call('op-light-send-sms')).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS customer handlers reject foreign company sources',()=>fixture(async s=>{s.source='zoho_foreign';assertEquals((await call('send-customer-sms')).status,403);assertEquals((await call('op-light-send-sms')).status,404);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS document cannot be moved to another customer in the request',()=>fixture(async s=>{assertEquals((await call('send-customer-sms',{customer_id:tenant})).status,403);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS customer handlers deny alternative recipients without separate permission',()=>fixture(async s=>{s.role='Service';assertEquals((await call('send-customer-sms',{phone:'+491721234567',alternative_phone_confirmed:true,alternative_phone_reason:'Fixture'})).status,403);s.role='Finance';assertEquals((await call('op-light-send-sms',{to:'+491721234567',alternative_phone_confirmed:true,alternative_phone_reason:'Fixture'})).status,403);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS customer handlers require confirmation and reason even for administrators',()=>fixture(async s=>{for(const name of names){const recipient=name==='send-customer-sms'?{phone:'+491721234567'}:{to:'+491721234567'};assertEquals((await call(name,recipient)).status,400);assertEquals((await call(name,{...recipient,alternative_phone_confirmed:true})).status,400);}assertEquals(s.providerCalls,0);}));
@@ -75,3 +78,10 @@ Deno.test('SMS lock preview denies a customer outside assigned companies',()=>fi
 Deno.test('SMS lock preview never falls back around an inaccessible linked invoice',()=>fixture(async s=>{s.lockInvoice=record;s.visible=false;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS lock preview rejects missing and conflicting customer identities',()=>fixture(async s=>{s.lockCustomer=null;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);s.lockCustomer=customer;s.lockNumber='different-customer';assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
 Deno.test('SMS lock preview still applies financial incident holds',()=>fixture(async s=>{s.hold=true;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,423);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));
+Deno.test('SMS internal monthly invoice uses its assigned German company',()=>fixture(async s=>{s.lockInvoice=record;s.invoiceSource='internal';const r=await call('op-light-send-sms',{record_type:'device_lock',preview:true});assertEquals(r.status,200);assertEquals((await r.json()).stored_phone,'+491711234567');assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));
+Deno.test('SMS internal invoice rejects conflicting stored tenant',()=>fixture(async s=>{s.invoiceSource='internal';s.invoiceTenant=order;assertEquals((await call('op-light-send-sms',{preview:true})).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS number-only lock resolves matching invoice and its mirror without sending',()=>fixture(async s=>{s.lockCustomer=null;s.lockNumber=null;s.numberMatches=[{id:record,source_system:s.source}];s.mirrorMatches=[{id:record,source_system:s.source}];const r=await call('op-light-send-sms',{record_type:'device_lock',preview:true});assertEquals(r.status,200);assertEquals((await r.json()).stored_phone,'+491711234567');assertEquals(s.providerCalls,0);assertEquals(s.audits.length,0);assertEquals(s.quota.length,0);}));
+Deno.test('SMS number-only lock rejects absent or inaccessible invoices',()=>fixture(async s=>{s.lockCustomer=null;s.lockNumber=null;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);s.numberMatches=[{id:record,source_system:s.source}];s.visible=false;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS number-only lock rejects ambiguous customer and foreign company',()=>fixture(async s=>{s.lockCustomer=null;s.lockNumber=null;s.numberMatches=[{id:record,source_system:s.source},{id:order,source_system:s.source}];s.conflictingCustomer=true;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);s.numberMatches=[{id:record,source_system:'zoho_foreign'}];assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,404);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS number-only lock retains financial incident hold',()=>fixture(async s=>{s.lockCustomer=null;s.lockNumber=null;s.numberMatches=[{id:record,source_system:s.source}];s.hold=true;assertEquals((await call('op-light-send-sms',{record_type:'device_lock',preview:true})).status,423);assertEquals(s.providerCalls,0);}));
+Deno.test('SMS customer document accepts internal order only in the same assigned company',()=>fixture(async s=>{s.invoiceSource='internal';assertEquals((await call('send-customer-sms')).status,200);assertEquals(s.providerCalls,1);s.source='zoho_foreign';assertEquals((await call('send-customer-sms')).status,403);assertEquals(s.providerCalls,1);}));

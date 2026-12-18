@@ -1,6 +1,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { isUuid } from './security-core.ts';
-type Tenant = { id: string; zoho_source_system: string | null };
+import { tenantForSource } from './parent-tenant.ts';
+type Tenant = { id: string; code?: string | null; zoho_source_system: string | null };
 export type SmsContext = { customerId: string; recordId: string; recordNumber: string; storedPhones: unknown[] };
 /** Reads use the caller's RLS client; explicit source checks remain mandatory. */
 export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[], kind: string, id: string): Promise<SmsContext | null> {
@@ -11,12 +12,14 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
   if (kind === 'invoice') {
     let invoice: Record<string, unknown> | null = null;
     for (const table of ['zoho_invoices','zoho_recurring_invoices']) {
-      const { data, error } = await client.from(table).select('id,customer_id,source_system,invoice_number').eq('id',id).maybeSingle();
+      const { data, error } = await client.from(table).select('id,customer_id,source_system,tenant_id,invoice_number').eq('id',id).maybeSingle();
       if (error) return null;
       if (data) { invoice = data; break; }
     }
     if (!invoice) return null;
-    customerId = String(invoice.customer_id ?? ''); source = String(invoice.source_system ?? ''); number = String(invoice.invoice_number ?? id);
+    const tenant = tenantForSource(tenants, String(invoice.source_system ?? ''));
+    if (!tenant || (invoice.tenant_id && invoice.tenant_id !== tenant.id)) return null;
+    customerId = String(invoice.customer_id ?? ''); source = tenant.zoho_source_system; number = String(invoice.invoice_number ?? id);
   } else if (kind === 'deposit') {
     const { data: deposit, error } = await client.from('finance_deposits').select('id,customer_id,order_id,tenant_id,invoice_number,deposit_number').eq('id',id).maybeSingle();
     if (error || !deposit) return null;
@@ -38,6 +41,26 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
     }
     // Imported locks may have no invoice link but already store the exact internal customer ID.
     // Both reads use caller RLS; the customer's own source must belong to an assigned tenant.
+    if (!lock.customer_id && !lock.customer_number && lock.invoice_number) {
+      // Legacy imports can store only the invoice number. Resolve exact caller-readable
+      // invoices, allowing mirrored rows only when they identify the same customer/company.
+      let found: SmsContext | null = null;
+      let foundTenant: string | null = null;
+      for (const table of ['zoho_invoices','zoho_recurring_invoices']) {
+        const { data: invoices, error: lookupError } = await client.from(table)
+          .select('id,source_system,tenant_id').eq('invoice_number',lock.invoice_number).limit(3);
+        if (lookupError || (invoices?.length ?? 0) >= 3) return null;
+        for (const invoice of invoices ?? []) {
+          const tenant = tenantForSource(tenants, invoice.source_system);
+          if (!tenant || (invoice.tenant_id && invoice.tenant_id !== tenant.id)) return null;
+          const candidate = await resolveSmsContext(client,tenants,'invoice',invoice.id);
+          if (!candidate || (found && (found.customerId !== candidate.customerId || foundTenant !== tenant.id))) return null;
+          found = candidate;
+          foundTenant = tenant.id;
+        }
+      }
+      return found ? {...found,recordId:id} : null;
+    }
     if (!isUuid(lock.customer_id ?? '')) return null;
     const { data: customer, error: customerError } = await client.from('customers')
       .select('id,phone,source_system,external_customer_id').eq('id',lock.customer_id).maybeSingle();
@@ -57,10 +80,10 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
     return {...invoice,recordId:id,storedPhones:[...invoice.storedPhones,extraPhone]};
   } else return null;
   if (!customerId || !source || !tenants.some(t => t.zoho_source_system === source)) return null;
-  let query = client.from('customers').select('id,phone').eq('source_system',source);
+  let query = client.from('customers').select('id,phone,source_system').eq('source_system',source);
   // Zoho invoice identities map only through the source-scoped external customer ID.
   query = isUuid(customerId) ? query.eq('id',customerId) : query.eq('external_customer_id',customerId);
   const { data: customer, error } = await query.maybeSingle();
-  if (error || !customer) return null;
+  if (error || !customer || customer.source_system !== source) return null;
   return {customerId:customer.id,recordId:id,recordNumber:number,storedPhones:[customer.phone]};
 }

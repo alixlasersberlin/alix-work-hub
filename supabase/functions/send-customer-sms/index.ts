@@ -5,6 +5,7 @@ import { smsReview } from "../_shared/sms-policy.ts";
 import { reserveSmsSend, smsLimitWithCors } from "../_shared/sms-limit.ts";
 import { loadTwilioConfig as loadProtectedTwilioConfig } from "../_shared/twilio-config.ts";
 import { maskPhone } from "../_shared/security-core.ts";
+import { tenantForSource } from "../_shared/parent-tenant.ts";
 import { z } from "npm:zod@3";
 
 const corsHeaders = {
@@ -113,7 +114,9 @@ Deno.serve(async (req) => {
     const { data: order, error: orderError } = await access.caller.from('orders').select('id,customer_id,order_number,source_system').eq('id',doc.order_id).maybeSingle();
     if (orderError || !order || order.customer_id !== customer_id || (order_id && order_id !== order.id)) return json({error:'Dokument, Auftrag und Kunde stimmen nicht überein'},403);
     const { data: customer, error: customerError } = await access.caller.from('customers').select('id,phone,company_name,contact_name,source_system').eq('id',customer_id).maybeSingle();
-    if (customerError || !customer || customer.source_system !== order.source_system || !access.tenants.some(t => t.zoho_source_system === order.source_system)) return json({error:'Kunde nicht zugänglich'},403);
+    const orderTenant = tenantForSource(access.tenants, order.source_system);
+    const customerTenant = tenantForSource(access.tenants, customer?.source_system);
+    if (customerError || !customer || !orderTenant || !customerTenant || orderTenant.id !== customerTenant.id) return json({error:'Kunde nicht zugänglich'},403);
     const { data: overridePermission } = await access.caller.rpc('security_has_permission',{_user_id:userId,_permission_key:'sms.send_alternative_phone'});
     const canOverride = access.roles.some(r => r === 'Admin' || r === 'Super Admin') || overridePermission === true;
     const review = smsReview(phone,[customer.phone],canOverride,body.alternative_phone_confirmed,body.alternative_phone_reason);
