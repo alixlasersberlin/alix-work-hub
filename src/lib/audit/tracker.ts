@@ -81,6 +81,10 @@ class AuditTracker {
       const info = collectDeviceInfo();
       const { data, error } = await this.postAudit(info, "audit-session-start");
       if (error) throw error;
+      if ((data as any)?.skipped === 'database_unavailable') {
+        // Use the existing bounded backoff, not auth refresh or a fake session.
+        throw new Error('Audit database temporarily unavailable');
+      }
       if ((data as any)?.skipped === "unauthorized") {
         this.started = false;
         await this.handleUnauthorized();

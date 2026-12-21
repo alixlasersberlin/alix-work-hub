@@ -1,5 +1,6 @@
 // ALIX Audit Center — session start
 import { corsHeaders, createAuditServiceClient, jsonResponse, requireAuditUser } from "../_shared/audit-auth.ts";
+import { isSchemaCacheUnavailable } from "./unavailable.ts";
 
 async function geoLookup(ip: string) {
   try {
@@ -40,7 +41,14 @@ Deno.serve(async (req) => {
       device_id: device_id ?? null,
       ip_hash: ipHash,
     }).select("id").single();
-    if (sErr) throw sErr;
+    if (sErr) {
+      if (isSchemaCacheUnavailable(sErr)) {
+        console.warn('[audit-session-start] session not recorded: schema cache unavailable');
+        // No session was inserted. The caller may retry, without disturbing login.
+        return jsonResponse({ skipped: 'database_unavailable', retryable: true }, 200);
+      }
+      throw sErr;
+    }
 
     if (device_id) {
       await supabase.from("audit_devices").insert({
