@@ -2,6 +2,7 @@
 // Sichere serverseitige Analyse. Die KI schlaegt ausschliesslich vor:
 // Es wird NIEMALS automatisch eine Nachricht an Kunden gesendet.
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { replyLanguage } from './language.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { getProvider } from './provider.ts';
 import {
@@ -214,8 +215,8 @@ Deno.serve(async (req) => {
 
     // ---------- Übrige Analysearten ----------
     const tone = TONES[String(body.tone ?? 'PROFESSIONELL').toUpperCase()] ? String(body.tone).toUpperCase() : 'PROFESSIONELL';
-    // Language names only (letters, spaces, hyphen): the value is embedded in the server-owned instruction.
-    const language = typeof body.language === 'string' && /^[\p{L} -]{2,30}$/u.test(body.language.trim()) ? body.language.trim() : null;
+    // Only known language names reach the server-owned instruction; anything else is ignored.
+    const language = replyLanguage(body.language);
 
     let system = '';
     let user = contextText;

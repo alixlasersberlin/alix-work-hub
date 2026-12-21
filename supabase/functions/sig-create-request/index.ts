@@ -1,5 +1,6 @@
 // Create a new signature request: document + signers + token, send invite email
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { approvedAppOrigin } from '../_shared/security-v42-mail.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -67,7 +68,7 @@ Deno.serve(async (req) => {
   const {
     title, document_type, entity_type = null, entity_id = null, customer_id = null,
     pdf_base64, fields = [], signers = [], channel = 'email', otp_required = true,
-    expires_days = 14, template_id = null, base_url = 'https://alixwork.de',
+    expires_days = 14, template_id = null, base_url: requestedBaseUrl,
   } = body || {};
 
   if (!title || !document_type || !pdf_base64 || !Array.isArray(signers) || signers.length === 0) {
@@ -163,6 +164,8 @@ Deno.serve(async (req) => {
     details: { document_type, signer_count: signers.length },
   });
 
+  // The signing link carries the token, so it may only point to one of the app's own hosts.
+  const base_url = approvedAppOrigin(requestedBaseUrl, 'https://alixwork.de');
   const signUrl = `${base_url.replace(/\/$/, '')}/sign-doc/${token}`;
 
   // Try to send invite email (best effort)

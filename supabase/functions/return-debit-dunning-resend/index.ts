@@ -128,8 +128,9 @@ Deno.serve(async (req) => {
     })
     const text = await res.text()
     if (!res.ok) {
-      console.error(`send-transactional-email failed [${res.status}]: ${text}`)
-      return new Response(JSON.stringify({ error: 'Versand fehlgeschlagen', status: res.status, details: text }), {
+      // The provider answer can repeat the recipient address, so it is neither logged nor returned.
+      console.error(`send-transactional-email failed [${res.status}]`)
+      return new Response(JSON.stringify({ error: 'Versand fehlgeschlagen', status: res.status }), {
         status: res.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }

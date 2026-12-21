@@ -1,3 +1,7 @@
+## Ausgewählte Sicherheitsmeldungen (21.12.2026)
+- [x] 4 von 255 ausgewählten Meldungen technisch korrigiert, bereitgestellt und als behoben gemeldet: Signaturlinks (ALIX SIGN, Digitale Signatur) nur noch auf eigene App-Adressen, Sprachangabe der Antwortvorschläge nur aus fester Liste, Empfängeradresse nicht mehr im Protokoll des Rücklastschrift-Mahnversands. 9 neue/bestehende Serverprüfungen bestanden. Eine Datenbankmeldung (Kunden zusammenführen) nach Prüfung der Funktionsdefinition als nicht zutreffend abgelegt.
+- [ ] Wartet auf Nutzer: 250 übrige ausgewählte Meldungen ändern Zugriffsrechte, Mandantengrenzen oder freie Kundenanschreiben (Vorgabe 06.12.2026: nur mit ausdrücklicher Freigabe je Gruppe). Gruppen: freier Text/Empfänger bei E-Mail/SMS/WhatsApp (~150), Mandanten-/Regionsgrenzen in Dokumenten- und Finanzfunktionen (~55), Freigabe-/Rollenprüfungen (~13), öffentliche Formulare und KI-Zugänge (~15), Links nach Widerruf (~10), Upload-Grenzen und Sonstiges (~7).
+
 ## Erneuter SMS-404 (18.12.2026)
 - [x] Alle fünf fehlgeschlagenen Vorschauen geprüft: vier Sperren ohne Kunden-/Rechnungslink, eine interne Monatslauf-Rechnung. Exakte lesbare Rechnungsnummernauflösung mit eindeutiger Kunden-/Mandantenidentität; interne Rechnungen nutzen bestehende DE-Zuordnung.
 - [x] Gemeinsamen Ablauf für Gerätesperren, OP Light (Rechnung/Anzahlung), Offene Anzahlungen und Vorankündigungen gelesen; separaten Kunden-Dokumentversand ebenfalls auf bestehende Herkunftszuordnung umgestellt. Keine Bestandsdaten, Rollen oder Versandaufträge geändert.
