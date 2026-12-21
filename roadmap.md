@@ -1,7 +1,10 @@
 ## Supabase-Ausfallwarnungen (21.12.2026)
 - [x] Persönliche E-Mail-Adresse und SMS-Mobilnummer vom Nutzer bestätigt und in der Projekt-Memory festgehalten.
 - [x] Unabhängige Überwachung als Voraussetzung geprüft; ein Datenbank-Zeitplan fällt mit der überwachten Datenbank aus. UptimeRobot unterstützt externe Prüfungen sowie E-Mail- und SMS-Warnungen laut Anbieter.
-- [ ] Wartet auf Zustimmung zur Nutzung von UptimeRobot und Übermittlung der bestätigten Kontaktdaten; anschließend Verbindung/Konto und mögliche SMS-Kosten klären. Noch keine Überwachung aktiviert oder Nachrichten versendet.
+- [x] UptimeRobot vom Nutzer freigegeben und verbunden; bestätigte E-Mail-Adresse als aktiver UpAndDown-Kontakt angelegt und ausschließlich dem neuen Monitor „AlixWork · Supabase-Datenbank“ zugewiesen. Bestehender Webseitenmonitor unverändert.
+- [x] Unabhängige Prüfung alle 60 Sekunden eingerichtet: GET auf system_maintenance mit limit=0, öffentlicher App-Schlüssel, ausschließlich HTTP 200 erfolgreich, keine Weiterleitungen, 15 Sekunden Zeitgrenze, keine Wiederholungsalarme. Direkter Probeabruf ergibt 200 und []; gespeicherte Einstellungen erneut kontrolliert. Bestehender Solo-Tarif und 10 SMS-Credits geprüft; nichts gebucht.
+- [ ] Wartet auf Nutzer: Mobilnummer als persönlichen SMS-Kontakt bei UptimeRobot bestätigen. Die API erlaubt keine Anlage von ProSms ohne dortige Telefonnummernprüfung. Danach den bestätigten Kontakt diesem Monitor hinzufügen; bis dahin ist nur E-Mail eingerichtet.
+- [ ] Erste externe Prüfung und tatsächliche E-Mail-/SMS-Zustellung noch nicht nachgewiesen; letzter gelesener Monitorstatus STARTED. Keine Störung zu Testzwecken ausgelöst und keine Testnachricht verschickt.
 
 ## Ausgewählte Sicherheitsmeldungen (21.12.2026)
 - [x] 4 von 255 ausgewählten Meldungen technisch korrigiert, bereitgestellt und als behoben gemeldet: Signaturlinks (ALIX SIGN, Digitale Signatur) nur noch auf eigene App-Adressen, Sprachangabe der Antwortvorschläge nur aus fester Liste, Empfängeradresse nicht mehr im Protokoll des Rücklastschrift-Mahnversands. 9 neue/bestehende Serverprüfungen bestanden. Eine Datenbankmeldung (Kunden zusammenführen) nach Prüfung der Funktionsdefinition als nicht zutreffend abgelegt.
