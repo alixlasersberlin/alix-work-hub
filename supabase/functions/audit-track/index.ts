@@ -1,5 +1,6 @@
 // ALIX Audit Center — action tracker (batch)
 import { corsHeaders, createAuditServiceClient, jsonResponse, requireAuditUser } from "../_shared/audit-auth.ts";
+import { AUDIT_UNAVAILABLE, auditFailureText } from "./failure.ts";
 
 type Action = {
   ts?: string;
@@ -122,7 +123,9 @@ Deno.serve(async (req) => {
     if (error) throw error;
 
     return jsonResponse({ ok: true, inserted: rows.length });
-  } catch (e: any) {
-    return jsonResponse({ error: e?.message ?? String(e) }, 500);
+  } catch (e: unknown) {
+    // Nicht gespeichert: lesbar protokollieren, die App aber nicht mit einem Fehler stören.
+    console.error("[audit-track] not stored:", auditFailureText(e));
+    return jsonResponse(AUDIT_UNAVAILABLE, 200);
   }
 });

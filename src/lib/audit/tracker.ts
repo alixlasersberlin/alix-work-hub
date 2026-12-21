@@ -242,6 +242,8 @@ class AuditTracker {
       let data: any = null;
       try { data = await res.json(); } catch { /* ignore */ }
       if (!res.ok) return { data, error: { message: `${res.status} ${data?.code ?? ""}`, status: res.status } };
+      // Server meldet „nicht gespeichert“: wie einen vorübergehenden Fehler behandeln (erneut einreihen, pausieren).
+      if (data?.skipped === "audit_unavailable") return { data, error: { message: "audit_unavailable", status: 0 } };
       return { data, error: null };
     } catch (e: any) {
       return { data: null, error: { message: String(e?.message ?? "network"), status: 0 } };
