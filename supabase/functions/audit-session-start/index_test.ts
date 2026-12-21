@@ -18,6 +18,7 @@ Deno.test('session handler reports a schema outage without success or additional
     if (path.endsWith('/auth/v1/user')) return Response.json({ id: '11111111-1111-4111-8111-111111111111' });
     if (path.endsWith('/audit_sessions')) {
       writes++;
+      if (failureCode === '522') return Response.json({ title: 'Error 522: Connection timed out', status: 522, error_code: 522 }, { status: 522 });
       return Response.json({ code: failureCode, message: failureCode === 'PGRST002' ? 'Could not query the database for the schema cache. Retrying.' : 'permission denied' }, { status: 503 });
     }
     throw new Error(`Unexpected request: ${path}`);
@@ -30,11 +31,15 @@ Deno.test('session handler reports a schema outage without success or additional
     assertEquals(response.status, 200);
     assertEquals(await response.json(), { skipped: 'database_unavailable', retryable: true });
     assertEquals(writes, 1);
+    failureCode = '522';
+    const unreachable = await handler(request());
+    assertEquals(unreachable.status, 200);
+    assertEquals(await unreachable.json(), { skipped: 'database_unavailable', retryable: true });
     failureCode = '42501';
     assertEquals((await handler(request())).status, 500);
     const denied = await handler(new Request('https://audit.example.test', { method: 'POST' }));
     assertEquals(await denied.json(), { skipped: 'unauthorized' });
-    assertEquals(writes, 2);
+    assertEquals(writes, 3);
   } finally {
     Deno.serve = serve;
     globalThis.fetch = fetch;

@@ -1,6 +1,7 @@
 // ALIX Audit Center — session start
 import { corsHeaders, createAuditServiceClient, jsonResponse, requireAuditUser } from "../_shared/audit-auth.ts";
-import { isSchemaCacheUnavailable } from "./unavailable.ts";
+import { isOriginUnreachable, isSchemaCacheUnavailable } from "./unavailable.ts";
+import { auditFailureText } from "../_shared/audit-failure.ts";
 
 async function geoLookup(ip: string) {
   try {
@@ -42,8 +43,8 @@ Deno.serve(async (req) => {
       ip_hash: ipHash,
     }).select("id").single();
     if (sErr) {
-      if (isSchemaCacheUnavailable(sErr)) {
-        console.warn('[audit-session-start] session not recorded: schema cache unavailable');
+      if (isSchemaCacheUnavailable(sErr) || isOriginUnreachable(sErr)) {
+        console.warn('[audit-session-start] session not recorded: database unavailable');
         // No session was inserted. The caller may retry, without disturbing login.
         return jsonResponse({ skipped: 'database_unavailable', retryable: true }, 200);
       }
@@ -83,6 +84,8 @@ Deno.serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e: any) {
-    return jsonResponse({ error: e?.message ?? String(e) }, 500);
+    const reason = auditFailureText(e);
+    console.error('[audit-session-start] failed:', reason);
+    return jsonResponse({ error: reason }, 500);
   }
 });

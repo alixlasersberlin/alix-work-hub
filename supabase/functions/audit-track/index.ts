@@ -1,6 +1,6 @@
 // ALIX Audit Center — action tracker (batch)
 import { corsHeaders, createAuditServiceClient, jsonResponse, requireAuditUser } from "../_shared/audit-auth.ts";
-import { AUDIT_UNAVAILABLE, auditFailureText } from "./failure.ts";
+import { AUDIT_UNAVAILABLE, auditFailureText } from "../_shared/audit-failure.ts";
 
 type Action = {
   ts?: string;

@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { AUDIT_UNAVAILABLE, auditFailureText } from './failure.ts';
+import { AUDIT_UNAVAILABLE, auditFailureText } from './audit-failure.ts';
 
 Deno.test('database errors without a message stay readable', () => {
   assertEquals(auditFailureText({ code: 'PGRST002', details: 'schema cache' }), 'PGRST002 · schema cache');
