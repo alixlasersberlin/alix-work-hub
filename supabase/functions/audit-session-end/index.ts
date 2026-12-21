@@ -62,6 +62,8 @@ Deno.serve(async (req) => {
     return jsonResponse({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return jsonResponse({ error: message }, 500);
+    // Background audit must never surface as an app error: report it as not stored.
+    console.error("[audit-session-end] not stored:", message);
+    return jsonResponse({ ok: false, skipped: "audit_unavailable" });
   }
 });
