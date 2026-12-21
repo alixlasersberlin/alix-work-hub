@@ -58780,6 +58780,7 @@ export type Database = {
           relationships_created: number
         }[]
       }
+      alix_zmail: { Args: { op: string; p: Json }; Returns: Json }
       alixdocs_can_manage_status: {
         Args: Record<PropertyKey, never>
         Returns: boolean
