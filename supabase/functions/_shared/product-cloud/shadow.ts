@@ -121,6 +121,8 @@ export async function buildEntry(input: {
     alix_product_id: row.alix_product_id as string, online: true, product_version: row.updated_at ?? null,
     locale_status: loc.locale_status, fallback_fields: loc.fallback_fields, localized_slug: loc.localized_slug,
     product: loc.product, price_public, price, hero_image: hero, media, documents,
+    // Nur Commerce: bisherige Gerätenummer, aus der der Shop Geräteadresse und Warenkorb bildet (Entscheidung 22.12.2026).
+    ...(channel === 'commerce' ? { commerce_hub_id: row.id as string } : {}),
   };
   return {
     entry: { ...body, content_sha256: await sha256Hex(canonical(body)) } as Entry,

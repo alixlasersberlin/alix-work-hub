@@ -64,3 +64,8 @@ und Aktionsname werden nicht mehr ausgegeben.
 3. ALIX Commerce: Preis bleibt in v1 aus; ein „fester öffentlicher Preis“ bräuchte eine eigene Regel.
 4. Inhalte aus dem Content Hub (`ch_channel_state.payload`) sind noch nicht feldweise geprüft und deshalb
    in v1 nicht enthalten.
+
+## Nachtrag 22.12.2026 – ALIX Commerce
+
+- Preis: `price` = `{currency:"EUR", vat_rate, net_cents, gross_cents}` nur bei Preisfreigabe am Gerät und für DE, EUR, dokumentiertem Steuersatz, ohne aktive Aktion und eindeutigem Festpreis; sonst `null` („Preis auf Anfrage“). Verkaufsgrenzen und UVP erscheinen nie.
+- `commerce_hub_id`: bisherige Gerätenummer, ausschließlich im Kanal `commerce` (Geräteadresse und Warenkorb des Shops).

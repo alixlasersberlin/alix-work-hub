@@ -1,7 +1,7 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
 import {
   DOCUMENT_FIELDS, FORBIDDEN_KEYS, MEDIA_FIELDS, PRICE_FIELDS, PRODUCT_FIELDS, TRANSLATION_FIELDS,
-  dropForbidden, forbiddenPaths, publicMedia, publicPrice, publicProduct,
+  commerceFixedPrice, dropForbidden, forbiddenPaths, publicMedia, publicPrice, publicProduct,
 } from './fields.ts';
 
 const master = {
@@ -44,7 +44,7 @@ Deno.test('Sonderpreis ersetzt die UVP', () => {
   assertEquals(p.price_label, 'Sonderpreis');
 });
 
-Deno.test('Beauty und Commerce erhalten nie einen Preis; fehlender Betrag ergibt keinen Preis', () => {
+Deno.test('Beauty erhält nie einen Preis, Commerce keinen Länderpreis; fehlender Betrag ergibt keinen Preis', () => {
   const all = { de: { public: true, uvp: 100 }, beautyco: { public: true, uvp: 100 } };
   assertEquals(publicPrice(all, 'beautyco'), null);
   assertEquals(publicPrice(all, 'commerce'), null);
@@ -70,4 +70,29 @@ Deno.test('verschachtelte Angaben: Redaktionsnotizen und Importherkunft werden e
   assertEquals(out.tech_specs, { Leistung: '2000 W', Details: [{ Wert: 1 }] });
   assertEquals(forbiddenPaths(out), []);
   assertEquals(dropForbidden(['a', { notes: 'x', b: 1 }]), ['a', { b: 1 }]);
+});
+
+Deno.test('Commerce: fester Preis nur bei Freigabe und eindeutigem Festpreis, sonst Preis auf Anfrage', () => {
+  const de = { public: true, currency: 'EUR', vat_rate: 19, input_mode: 'net', uvp: 14900, promo_active: false,
+    vk_min_mode: 'fixed', vk_min_value: 10900, vk_max_mode: 'fixed', vk_max_value: 10900 };
+  const row = (over: Record<string, unknown> = {}, top: Record<string, unknown> = {}) =>
+    ({ id: 'x', name: 'Alix O2', price_public: true, price_countries: { de: { ...de, ...over } }, ...top });
+  // Alix O2: 10.900 € netto = 12.971 € brutto
+  assertEquals(commerceFixedPrice(row()), { currency: 'EUR', vat_rate: 19, net_cents: 1090000, gross_cents: 1297100 });
+  const gross = commerceFixedPrice(row({ input_mode: 'gross', vk_min_value: 1299, vk_max_value: 1299 }))!;
+  assertEquals(gross.gross_cents, 129900);
+  assertEquals(Math.round(gross.net_cents * 1.19), 129900);
+  assertEquals(commerceFixedPrice(row({ vk_max_value: null })), null); // nur Untergrenze
+  assertEquals(commerceFixedPrice(row({ vk_max_value: 11900 })), null); // Spanne
+  assertEquals(commerceFixedPrice(row({ vk_min_mode: 'percent' })), null);
+  assertEquals(commerceFixedPrice(row({ promo_active: true })), null);
+  assertEquals(commerceFixedPrice(row({ public: false })), null);
+  assertEquals(commerceFixedPrice(row({ currency: 'CHF' })), null);
+  assertEquals(commerceFixedPrice(row({}, { price_public: false })), null);
+  // Der UVP wird nie zum Commerce-Preis, und die Grenzen selbst erscheinen nicht.
+  const pub = publicProduct(row(), 'commerce');
+  assertEquals(pub.price_public, true);
+  assertEquals(forbiddenPaths(pub), []);
+  assertEquals(JSON.stringify(pub).includes('14900'), false);
+  assertEquals(publicProduct(row({ vk_max_value: null }), 'commerce').price, null);
 });

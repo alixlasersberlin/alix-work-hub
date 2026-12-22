@@ -102,4 +102,8 @@ Deno.test('Eintrag: keine internen Angaben, keine Quelladresse privater Bilder, 
   assertEquals(c.entry.price, null);
   assertEquals(c.heroMissing, true);
   assertEquals(c.entry.media, []);
+  // Gerätenummer nur im Commerce-Stand; kein verbotener Schlüssel entsteht.
+  assertEquals(c.entry.commerce_hub_id, base.id);
+  assertEquals('commerce_hub_id' in a.entry, false);
+  assertEquals(forbiddenPaths(c.entry), []);
 });

@@ -81,9 +81,36 @@ export function publicPrice(priceCountries: unknown, channel: CloudChannel): Pub
   };
 }
 
+export type CommercePrice = { currency: 'EUR'; vat_rate: number; net_cents: number; gross_cents: number };
+
+/**
+ * ALIX Commerce (Entscheidung 22.12.2026): fester öffentlicher DE-Preis wie im bisherigen Katalog – nur bei
+ * Preisfreigabe am Gerät und für DE, EUR, dokumentiertem Steuersatz, ohne aktive Aktion und eindeutigem Festpreis
+ * (Untergrenze = Obergrenze, beide fest, > 0). Sonst null = „Preis auf Anfrage“. Die Grenzen selbst verlassen AlixWork nie.
+ */
+export function commerceFixedPrice(row: Row): CommercePrice | null {
+  const pc = row.price_countries;
+  if (row.price_public !== true || !pc || typeof pc !== 'object' || Array.isArray(pc)) return null;
+  const de = (pc as Record<string, Row>).de;
+  if (!de || typeof de !== 'object' || de.public !== true) return null;
+  if (String(de.currency ?? '').toUpperCase() !== 'EUR') return null;
+  const vat = de.vat_rate;
+  if (typeof vat !== 'number' || !Number.isFinite(vat) || vat < 0 || vat > 100) return null;
+  if (de.input_mode !== 'gross' && de.input_mode !== 'net') return null;
+  if (de.promo_active === true || de.vk_min_mode !== 'fixed' || de.vk_max_mode !== 'fixed') return null;
+  const min = de.vk_min_value, max = de.vk_max_value;
+  if (typeof min !== 'number' || typeof max !== 'number' || min !== max || !(min > 0)) return null;
+  const factor = 1 + vat / 100, cents = Math.round(min * 100), grossOf = (net: number) => Math.round(net * factor);
+  if (de.input_mode === 'net') return { currency: 'EUR', vat_rate: vat, net_cents: cents, gross_cents: grossOf(cents) };
+  // Bruttoeingabe: Netto so wählen, dass Commerce daraus exakt denselben Bruttobetrag errechnet; sonst kein Preis.
+  const guess = Math.round(cents / factor);
+  const net = [guess, guess - 1, guess + 1].find((n) => n > 0 && grossOf(n) === cents);
+  return net === undefined ? null : { currency: 'EUR', vat_rate: vat, net_cents: net, gross_cents: cents };
+}
+
 /** Öffentliche Fassung eines Geräts für genau einen Kanal. */
 export function publicProduct(row: Row, channel: CloudChannel) {
-  const price = publicPrice(row.price_countries, channel);
+  const price = channel === 'commerce' ? commerceFixedPrice(row) : publicPrice(row.price_countries, channel);
   return { ...(dropForbidden(pick(row, PRODUCT_FIELDS)) as Row), price_public: price !== null, price };
 }
 

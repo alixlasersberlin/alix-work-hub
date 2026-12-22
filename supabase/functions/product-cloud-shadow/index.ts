@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
       }
     };
     const [products, links, channels, translations, media, documents] = await Promise.all([
-      readAll('ph_products', `id,status,active_de,active_com,active_dubai,price_countries,${PRODUCT_FIELDS.join(',')}`, undefined, 100),
+      readAll('ph_products', `id,status,active_de,active_com,active_dubai,price_public,price_countries,${PRODUCT_FIELDS.join(',')}`, undefined, 100),
       readAll('ph_product_channels', 'id,product_id,channel_code,status,publish_state,hold', undefined, 1000),
       readAll('ph_channels', 'id,code,is_active'),
       readAll('ph_product_translations', `id,product_id,locale,status,approved_at,${TRANSLATION_FIELDS.join(',')}`,
