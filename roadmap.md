@@ -387,3 +387,8 @@
 - [ ] Offen: rechtliche Sperrvermerke haben noch keine Datenquelle (Liste `blocked` bleibt leer); Regel selbst geprüft.
 - [ ] Offen: DB-Ausfall nur am Ablauf geprüft (leerer/fehlgeschlagener Abruf bricht vor dem Schreiben ab), nicht durch echtes Abschalten der Datenbank.
 - [ ] Wartet auf Nutzer: Beobachtung bis 29.12.2026, danach Freigabe für Stufe 4 (Umschaltung je Webseite).
+
+## Product Cloud: Stufe 4 – Umschaltung (22.12.2026, Nutzerfreigabe 02:16 UTC)
+- [ ] Echtbereich (media/, snapshots/, current/) befüllen und alle fünf Minuten aktuell halten.
+- [ ] Auftragstexte für die Webseitenprojekte (UAE, Global DE/COM, Beauty, Commerce) – dort nicht aus AlixWork änderbar.
+- [ ] Nutzernachricht 02:29 UTC „phase 2“ – Bedeutung klären (nächste Stufe der Umschaltung?).
