@@ -524,3 +524,6 @@ verify_jwt = false
 
 [functions.invoice-pdf-archive]
 verify_jwt = false
+
+[functions.product-cloud-shadow]
+verify_jwt = false
