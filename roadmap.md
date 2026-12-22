@@ -367,7 +367,7 @@
 - [x] Plan freigegeben; Stufe 1 erledigt: Positivliste öffentlicher Felder mit 7 Prüfungen, Snapshot-Vertrag v1, Medieninventur (docs/product-cloud). Keine Datenbankänderung, keine Bereitstellung.
 - [x] Entscheidungen 22.12.2026: eigene Medienadresse ja, Verkaufsgrenzen und Aktionsname nie öffentlich (laufende Schnittstelle korrigiert), Schwelle 20 % / 5 Geräte.
 - [x] Medienspeicher: Cloudflare R2 `alix-product-cloud`, Adresse media.alix-lasers.com verbunden.
-- [ ] R2-Zugangsschlüssel (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) — wartet auf Nutzer: Eingabe im gesicherten Formular.
+- [x] R2-Zugangsschlüssel (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) hinterlegt.
 - [x] Shadow-Sync vorbereitet: Snapshot-Regeln und Speicherzugriff nur unter shadow/ (17 Prüfungen), nichts bereitgestellt oder geschrieben.
 - [x] product-hub-api bereitgestellt (Verkaufsgrenzen/Aktionsname entfernt), Ausgabe für DE/COM/Dubai/Beauty geprüft.
 - [ ] 10 tote Datenblatt-Verweise und 1 defektes Galeriebild (Alix Carbon Peeling) bereinigen — wartet auf Auftrag.
