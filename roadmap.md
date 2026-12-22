@@ -374,8 +374,8 @@
 - [x] Stufe 2 freigegeben (22.12.2026); erster Shadow-Sync-Lauf: 25 Stände, 487 von 562 Bildern, nur unter shadow/ (docs/product-cloud/snapshot-vertrag-v1.md, Abschnitt 9).
 - [x] product-cloud-shadow bereitgestellt; Serverlauf abgeschlossen (HTTP 200): 561 von 562 Bildern verfügbar, alle 74 privaten Bilder nachgeholt; 25 Stände mit Laufnummer 2 unabhängig über die Medienadresse auf Hash, Vollständigkeit und verbotene Felder geprüft.
 - [x] Ein vollständiger Schattenabgleich alle fünf Minuten eingerichtet (288/Tag, inklusive Nacht; Job 185). Vorhandener Vault-Zugang, keine neuen Schlüssel; automatische Entfernung nach dem 30.12.2026, 01:30 UTC. Keine produktiven Geräte-/Kundenänderungen.
-- [ ] Beobachtung und Vergleich Schatten gegen Live über mindestens 7 Tage abschließen — Beobachtungszeit noch nicht verstrichen; Stufen 3–5 weiterhin nicht freigegeben.
-- [ ] Entscheidung: Redaktionsnotizen (smart_ki.notes, 7 Geräte) auch aus der heutigen Live-Schnittstelle entfernen? — wartet auf Nutzer.
+- [x] Beobachtung vom Nutzer verkürzt (22.12.2026); Slug-Vergleich gegen die Schnittstelle ohne Abweichung.
+- [x] Redaktionsnotizen aus der Live-Schnittstelle entfernt (Nutzerentscheid).
 - [ ] Cloudflare- und UptimeRobot-Verbindung sind vom Projekt gelöst (im Arbeitsbereich weiter vorhanden; Überwachung läuft unverändert bei UptimeRobot).
 
 ## Product Cloud: Folgeschritte (22.12.2026, Nutzerentscheid 01:42 UTC)
@@ -386,9 +386,11 @@
 - [x] Product-Cloud-Warnung eingerichtet (22.12.2026): UptimeRobot-Monitor „AlixWork · Product Cloud Schattenabgleich“ prüft alle 60 Sekunden; E-Mail homebln@icloud.com und aktiver Pro-SMS-Kontakt +491711651000 gespeichert, keine Wiederholungsalarme. Regulärer Lauf am 22.12. um 02:07 UTC: Statusdienst 200, externer Monitor UP; Alarmempfänger erst danach zugeordnet. 44 Schattenabgleichtests bestanden; keine Buchung/Produktivumschaltung. Tatsächliche Zustellung ohne ausgelösten Alarm noch nicht nachgewiesen.
 - [ ] Offen: rechtliche Sperrvermerke haben noch keine Datenquelle (Liste `blocked` bleibt leer); Regel selbst geprüft.
 - [ ] Offen: DB-Ausfall nur am Ablauf geprüft (leerer/fehlgeschlagener Abruf bricht vor dem Schreiben ab), nicht durch echtes Abschalten der Datenbank.
-- [ ] Wartet auf Nutzer: Beobachtung bis 29.12.2026, danach Freigabe für Stufe 4 (Umschaltung je Webseite).
+- [x] Stufe 4 vom Nutzer am 22.12.2026 vorgezogen freigegeben (Beobachtung verkürzt).
 
 ## Product Cloud: Stufe 4 – Umschaltung (22.12.2026, Nutzerfreigabe 02:16 UTC)
-- [ ] Echtbereich (media/, snapshots/, current/) befüllen und alle fünf Minuten aktuell halten.
-- [ ] Auftragstexte für die Webseitenprojekte (UAE, Global DE/COM, Beauty, Commerce) – dort nicht aus AlixWork änderbar.
+- [x] Echtbereich befüllt (541 Bilder, 25 Stände, unabhängig geprüft, Gerätelisten DE/COM/Dubai/Beauty wie heutige Schnittstelle); Job 185 schreibt dauerhaft alle fünf Minuten dorthin (288/Tag, kein Enddatum).
+- [x] Auftragstexte erstellt (/mnt/documents/Product-Cloud_Auftraege_Webseiten.md).
+- [ ] Wartet auf Nutzer: Aufträge in den Webseitenprojekten ausführen (UAE zuerst); Umschaltung dort nicht aus AlixWork möglich.
+- [ ] Eigene Signaturschlüssel für Dubai, Beauty, Commerce (heute vorläufig).
 - [ ] Nutzernachricht 02:29 UTC „phase 2“ – Bedeutung klären (nächste Stufe der Umschaltung?).

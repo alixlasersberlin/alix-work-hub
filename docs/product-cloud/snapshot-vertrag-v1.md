@@ -167,3 +167,16 @@ Nutzerfreigabe 02:01 UTC: UptimeRobot prüft zusätzlich zum bestehenden Datenba
 - Der befristete Schattenzeitplan endet weiterhin nach dem 30.12.2026, 01:30 UTC. Ohne Verlängerung oder bewusstes Pausieren des Monitors wird dann eine Ausbleibewarnung erwartet. Keine automatische Verlängerung oder Webseitenumschaltung.
 
 Abgeschlossen: Der reguläre Lauf um 02:07 UTC bestätigte den Gesundheitsnachweis; der unabhängige Abruf lieferte um 02:07:18 UTC HTTP 200. UptimeRobot meldet UP. Anschließend wurden ausschließlich die bestätigten E-Mail- und SMS-Kontakte mit threshold=0 und recurrence=0 zugeordnet; gespeicherte Zuordnung und aktiver SMS-Status erneut gelesen. Monitor: „AlixWork · Product Cloud Schattenabgleich“, ID 805119902. Der aufgezeichnete Startvorfall (fehlender Nachweis vor dem ersten Lauf) wurde vor der Kontaktzuordnung behoben und hatte keine zugeordneten Alarmempfänger. 44 Product-Cloud-Tests bestanden. Kein Testalarm, keine nachgewiesene Nachrichtenzustellung und keine Buchung.
+
+## 13. Stufe 4 – Echtbereich in Betrieb (22.12.2026)
+
+Nutzerfreigabe 02:16 UTC („Umschalten aller Webseiten beginnen“); die siebentägige Beobachtung wurde damit bewusst verkürzt.
+
+- Der Speicherzugriff ist je Bereich gebunden (`cloudStore(cred, 'shadow' | 'live')`). Der Echtbereich nimmt nur die Ablageorte aus Abschnitt 1 sowie `media-src/`, `runs/` und `health.json` an; `shadow/` und alles andere im Bucket bleibt für ihn gesperrt.
+- Die 541 bereits geprüften Bilddateien (167 MB) wurden serverseitig aus `shadow/media/` nach `media/` kopiert, die 561 Kopiernachweise mit neuem Pfad nach `media-src/` geschrieben. Kein erneuter Abruf fremder Quellen.
+- Erster Lauf im Echtbereich 02:29 UTC: 25 Stände mit Laufnummer 1. Unabhängig über `media.alix-lasers.com` geprüft: Hash, Ziel, `complete`, keine verbotenen Schlüssel, keine `shadow/`-Pfade; zehn Bilder per Hash bestätigt. Online: de 15, com 16, dubai 33, beautyco 35, commerce 375.
+- Vergleich mit der heutigen Schnittstelle `product-hub-api` (Slugs je Kanal): de, com, dubai, beautyco ohne Abweichung. Commerce nicht verglichen (liest heute eine Datenbanksicht).
+- Zeitplan Job 185 schreibt seitdem dauerhaft in den Echtbereich (288 Läufe täglich, kein Enddatum mehr). Der Schattenbereich wird nicht mehr fortgeschrieben.
+- Statusprüfung: gesund, wenn `health.json` (Echtbereich) frisch bestätigt ist; der alte Schattennachweis gilt nur noch bis zu seinem Ablauf.
+- Signatur: DE/COM mit vorhandenem Kanalschlüssel. Dubai, Beauty und Commerce tragen weiterhin eine vorläufige Signatur; diese Webseiten prüfen Herkunft (eigene Medienadresse, TLS) und Hash, bis je Kanal ein eigener Schlüssel hinterlegt ist.
+- Die Webseiten selbst sind getrennte Projekte und aus AlixWork nicht änderbar. Die Umstellung dort erfolgt über Auftragstexte; `product-hub-api` bleibt als Rückfall unverändert in Betrieb.
