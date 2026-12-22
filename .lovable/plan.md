@@ -1,6 +1,6 @@
 # ALIX Product Cloud – Phase 1: Plan zur Freigabe
 
-Ziel: Die Webseiten zeigen Geräte auch dann vollständig, wenn AlixWork oder dessen Datenbank ausfällt. AlixWork bleibt alleiniger Master. In dieser Phase wird nichts an der produktiven Datenbank geändert, nichts bereitgestellt und nichts Kostenpflichtiges gebucht.
+Ziel: Die Webseiten zeigen Geräte auch bei einem Ausfall von AlixWork vollständig. AlixWork bleibt Master. In dieser Phase: keine Änderung an der produktiven Datenbank, keine Bereitstellung, keine Kosten.
 
 ## 1. Befund (heute geprüft, nur lesend)
 
@@ -61,8 +61,8 @@ Grundsätze:
 - **Keine Live-Abhängigkeit:** Kein Seitenaufruf einer Webseite ruft AlixWork oder dessen Datenbank auf.
 - **Last-known-good:** Der Zeiger wechselt nur auf einen vollständig geschriebenen, geprüften Snapshot. Schlägt irgendetwas fehl, bleibt alles beim alten Stand.
 - **Idempotent:** Version = Inhalts-Hash + fortlaufende Nummer; dieselbe Version doppelt anzuwenden ändert nichts, ältere Versionen werden abgelehnt.
-- **Retry/Backoff:** vorhandene Stufen 2 s, 10 s, 30 s, 2 min, 10 min; danach holt der 5-Minuten-Abgleich nach, nachts Vollabgleich mit Hash-Vergleich aller Geräte und Medien.
-- **Nur öffentliche Felder:** eine feste Positivliste je Kanal; ausgeschlossen sind interne Namen, Notizen, Verkaufsgrenzen, Einkaufs-/Händlerpreise, Preis-Historie, Bearbeiter, Kundendaten. Öffentlicher Preis nur, wenn das Land freigegeben ist; Beauty immer ohne Preis.
+- **Retry/Backoff:** vorhandene Stufen 2 s bis 10 min; danach 5-Minuten-Abgleich, nachts Vollabgleich mit Hash-Vergleich aller Geräte und Medien.
+- **Nur öffentliche Felder:** feste Positivliste je Kanal; nie interne Namen, Notizen, Verkaufsgrenzen, interne Preise, Bearbeiter, Kundendaten. Öffentlicher Preis nur bei freigegebenem Land; Beauty ohne Preis.
 - **Kanal-/Sprachfilter:** je Kanal nur dessen Geräte; je Sprache nur freigegebene Fassungen, sonst deutscher Rückfall mit Kennzeichnung (heutige Regel).
 
 ## 3. Schutzregeln beim Übernehmen
@@ -77,7 +77,7 @@ Grundsätze:
 | Sicherheitskritische Sperre (rechtliche Sperre, zurückgezogene Aussage) | eigener signierter Sperrvermerk mit Vorrang: wirkt sofort, auch wenn die Mengenschwelle greift, und wird zuerst zugestellt |
 | Bild fehlt oder Kopie beschädigt | Gerät bleibt beim bisherigen Bild; Snapshot gilt für dieses Gerät als nicht übernommen |
 
-URLs und SEO: Slugs, lokalisierte Slugs, Seitentitel und Beschreibungen kommen unverändert aus dem Master; ein geänderter Slug wird nur zusammen mit einer Weiterleitung vom alten Pfad übernommen. Ausgeblendete Geräte verschwinden aus der Sitemap, die Adresse bleibt reserviert. Bildadressen wechseln einmalig auf die eigene Medienadresse.
+URLs und SEO: Slugs, Seitentitel und Beschreibungen bleiben unverändert; ein geänderter Slug wird nur mit Weiterleitung vom alten Pfad übernommen. Ausgeblendete Geräte verlassen die Sitemap, ihre Adresse bleibt reserviert.
 
 ## 4. Vorgehen in Stufen (jede Stufe eigene Freigabe)
 
@@ -88,7 +88,7 @@ URLs und SEO: Slugs, lokalisierte Slugs, Seitentitel und Beschreibungen kommen u
 
 **Stufe 2 – Shadow-Sync (kein Besucher sieht etwas)**
 - Erzeuger baut Snapshots in einen getrennten Schattenbereich des Speichers; Zeiger der Webseiten bleiben unberührt.
-- Jedes Zielprojekt liest den Schatten-Snapshot und vergleicht ihn mit dem, was es heute anzeigt – ohne zu übernehmen. Ergebnis: Abweichungsbericht je Kanal/Sprache/Gerät/Feld/Bild.
+- Jedes Zielprojekt vergleicht den Schatten-Snapshot mit seiner heutigen Anzeige, ohne zu übernehmen; Ergebnis ist ein Abweichungsbericht je Kanal, Sprache, Gerät und Feld.
 - Laufzeit mindestens 7 Tage mit 5-Minuten-Lauf und Nachtlauf; Ziel: keine ungeklärte Abweichung.
 
 **Stufe 3 – Ausfalltests (im Schattenbereich bzw. Testumgebung)**
@@ -101,19 +101,19 @@ Erwartung in jedem Fall: Webseite zeigt den letzten gültigen Stand, Warnung geh
 
 ## 5. Monitoring und Rollback
 - Kennzahlen je Kanal: Alter des aktuellen Snapshots, Version Master vs. Ziel, abgelehnte Snapshots, offene Wiederholungen, fehlende Medien.
-- Warnung per E-Mail/SMS über die vorhandene UptimeRobot-Anbindung: Snapshot älter als 30 Min, zwei abgelehnte Snapshots in Folge, Nachtlauf mit Abweichung.
+- Warnung per E-Mail/SMS über UptimeRobot: Snapshot älter als 30 Min, zwei Ablehnungen in Folge, Nachtlauf mit Abweichung.
 - Rollback: Zeiger auf eine der letzten 30 Versionen zurücksetzen (Super Admin, protokolliert); Zielprojekte übernehmen sie wie jede andere Version. Der bestehende Notstopp hält zusätzlich jede neue Verteilung an.
 
 ## 6. Technische Details
 
 **AlixWork – neue Dateien (ab Stufe 2)**
-- `supabase/functions/_shared/product-cloud/fields.ts` (Positivliste), `snapshot.ts` (Aufbau, Hash, Prüfungen), `guards.ts` (Schwellen, Abschalt-/Sperrvermerke), jeweils mit Tests.
-- `supabase/functions/product-cloud-build/` (Erzeuger, nur mit `CRON_SECRET`), `product-cloud-media/` (Medienkopie nach dem Muster von `backup-external-media`), `product-cloud-status/` (Rückmeldungen, Muster `ph-status-receipt`).
+- `supabase/functions/_shared/product-cloud/` mit `fields.ts` (Positivliste), `snapshot.ts` (Aufbau, Hash, Prüfungen), `guards.ts` (Schwellen, Vermerke) und Tests.
+- Funktionen `product-cloud-build` (Erzeuger, nur mit `CRON_SECRET`), `product-cloud-media` (Medienkopie), `product-cloud-status` (Rückmeldungen).
 - Anzeige: Karte im vorhandenen „Release Control“ (`ReleaseDashboard`).
 
 **AlixWork – unverändert weitergenutzt**
 - `product-hub-api` bleibt bis Stufe 5 unverändert in Betrieb (Rückfall).
-- **Keine neuen Tabellen:** Laufprotokoll in `ph_sync_log` (neue `operation`-Werte), Zeiger/Einstellungen in `ph_settings`, Snapshots als Dateien. Datenbankänderungen erst ab Stufe 2 und nur: zwei Zeitpläne (5 Min, nachts) und ein Index auf `ph_sync_log`.
+- **Keine neuen Tabellen:** Protokoll in `ph_sync_log`, Zeiger in `ph_settings`, Snapshots als Dateien. Datenbankänderungen erst ab Stufe 2: zwei Zeitpläne (5 Min, nachts).
 
 **Zielprojekte (Aufträge an die jeweiligen Projekte, nicht aus AlixWork änderbar)**
 - Global: vorhandene Tabellen `product_hub_snapshot_baselines`/`product_hub_published_snapshots` und `src/lib/product-hub-catalog.server.ts` auf Snapshot-Zeiger umstellen; eigener 5-Minuten-Lauf.
