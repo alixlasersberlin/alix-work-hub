@@ -1,4 +1,8 @@
 import { stripPrices } from './prices.ts';
+import { dropInternalNotes } from './internal.ts';
+
+/** Öffentliche Fassung eines Geräts: Preise nach Freigabe, nie interne Notizen. */
+const publicRow = (r: any, channel?: string | null, noPrices = false) => dropInternalNotes(stripPrices(r, channel, noPrices));
 import { channelAllowed, type OperatingGate } from '../_shared/ph-operating-mode.ts';
 // ALIXWORK PRODUCT HUB – öffentliche, serverseitige Lese-API für die Webseiten (COM/DE).
 // Auth über Header x-api-key = PRODUCT_HUB_API_KEY. Keine Secrets im Frontend.
@@ -259,7 +263,7 @@ Deno.serve(async (req) => {
         sync_scope: syncScope(gate, channel, pilotHubId),
         ...(offline ? { offline_products: offline, catalog_complete: true } : {}),
         products: rows.map((r) => {
-          const { id, ...rest } = applyLocale(withUae(stripPrices(r, channel, noPrices), comps[r.id]), trs[r.id], locale);
+          const { id, ...rest } = applyLocale(withUae(publicRow(r, channel, noPrices), comps[r.id]), trs[r.id], locale);
           const c = contentBy[r.id];
           return {
             ...rest, ...AUTO_PUBLISH,
@@ -346,7 +350,7 @@ Deno.serve(async (req) => {
       return json(200, {
         locale,
         products: rows.map((r) => {
-          const { id, ...rest } = applyLocale(withUae(stripPrices(r, channel, noPrices), comps[r.id]), trs[r.id], locale);
+          const { id, ...rest } = applyLocale(withUae(publicRow(r, channel, noPrices), comps[r.id]), trs[r.id], locale);
           return { ...rest, ...AUTO_PUBLISH, ...(protocol2 ? { product_version: versions[r.id] ?? r.updated_at, publication_state: 'ONLINE' } : {}) };
         }),
       });
@@ -368,7 +372,7 @@ Deno.serve(async (req) => {
     const comps1 = await complianceMap(supabase, [(prod as any).id]);
     const trs1 = await translationMap(supabase, [(prod as any).id], locale);
     const pubProd = applyLocale(
-      withUae(stripPrices(prod as any, channel, noPrices), comps1[(prod as any).id]),
+      withUae(publicRow(prod as any, channel, noPrices), comps1[(prod as any).id]),
       trs1[(prod as any).id],
       locale,
     );

@@ -132,3 +132,24 @@ Ergänzungen am Vertrag aus dem Lauf:
   Die mindestens siebentägige Beobachtung ist noch nicht abgeschlossen; Stufen 3–5 bleiben gesperrt.
 - 30 bestehende Product-Cloud-Tests bestanden. Die 295 vom Migrationswerkzeug genannten Sicherheitswarnungen
   bestanden bereits zuvor; diese Fortsetzung führte keine neue Warnung ein und änderte keine Zugriffsregeln.
+
+## 11. Stufe 3 – Ausfalltests (22.12.2026)
+
+Zehn Tests mit dem echten Ablauf (`runShadow`) gegen einen Speicher im Arbeitsspeicher, der sich wie R2 verhält und in den Störungen eingespielt werden (`supabase/functions/_shared/product-cloud/outage_test.ts`). Der echte Speicher, die Webseiten und die Gerätedaten wurden nicht berührt.
+
+| Nr. | Störung | Ergebnis |
+|---|---|---|
+| 1 | Datenbank nicht erreichbar / Abruf ohne Geräte | Lauf bricht vor dem ersten Schreiben ab, Stand bleibt |
+| 2 | Leere Antwort (kein Gerät mehr aktiv) | abgelehnt, Stand bleibt |
+| 3 | Abbruch mitten im Schreiben | alter Zeiger gilt weiter, nächster Lauf holt nach |
+| 4 | Falscher Hash (neue oder alte Datei beschädigt) | Zeiger wird nicht umgesetzt |
+| 5 | Speicher nicht erreichbar | Lauf scheitert, nichts verändert |
+| 6 | Bildquelle fällt aus | Gerät behält bisherigen Eintrag |
+| 7 | Doppelte / veraltete Version | kein neuer Stand, Datei wird nicht überschrieben |
+| 8 | Massenabschaltung | 2 von 10 zulässig, 3 von 10 abgelehnt |
+| 9 | Sperre während einer Störung | Abschaltung wirkt trotz Bildausfall; Sperrvermerke zählen nicht zur Schwelle |
+| 10 | Rückkehr auf die Vorversion | alter geprüfter Stand sichtbar und festgehalten bis zur Freigabe |
+
+Befund und Korrektur: Eine Rückkehr auf die Vorversion wurde vom nächsten Lauf wieder überschrieben. Der Zeiger trägt dafür jetzt `pinned: true`; ein Lauf setzt einen festgehaltenen Zeiger nicht vor (`rollbackShadow`, Freigabe mit `pinned: false`). Webseiten müssen einen festgehaltenen Zeiger mit kleinerer Laufnummer annehmen.
+
+Nicht abgedeckt: echter Datenbankausfall (nur Ablauf geprüft), Warnungen per E-Mail/SMS (nicht eingerichtet), Datenquelle für rechtliche Sperrvermerke, Bedienung der Rückkehr in der App.

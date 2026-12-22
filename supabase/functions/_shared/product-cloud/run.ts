@@ -3,6 +3,7 @@
 // Schreibt ausschließlich über shadowStore, also nur unter shadow/.
 import { CLOUD_CHANNELS, CLOUD_LOCALES, type CloudChannel } from './fields.ts';
 import type { shadowStore } from './r2.ts';
+import { SNAPSHOT_CONTRACT } from './fields.ts';
 import {
   buildPointer, buildSnapshot, canonical, contentHash, type Entry, rejectReasons, sha256Hex, shadowPaths, type Snapshot,
 } from './snapshot.ts';
@@ -104,6 +105,8 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
         const raw = await store.read(shadowPaths.pointer(channel, locale));
         if (raw) {
           const pointer = JSON.parse(dec.decode(raw));
+          // Festgehaltener Stand (Rückkehr auf eine Vorversion): der Lauf setzt den Zeiger nicht wieder vor.
+          if (pointer.pinned === true) { result.status = 'pinned'; result.seq = pointer.seq; return; }
           const file = await store.read(pointer.path);
           if (!file || await sha256Hex(file) !== pointer.sha256) throw new Error('previous_snapshot_unreadable');
           previous = JSON.parse(dec.decode(file)) as Snapshot;
@@ -153,4 +156,25 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
   const report = { status: mode === 'run' ? 'done' : 'checked', mode, generated_at: now, products_read: products.length, media: mediaReport, targets: results };
   if (mode === 'run') await store.writeOnce(`shadow/runs/${now.replace(/[-:.]/g, '').toLowerCase()}.json`, enc.encode(JSON.stringify(report)), 'application/json');
   return { ...report, elapsed_ms: Date.now() - started };
+}
+
+/**
+ * Rückkehr auf eine frühere Version: setzt den Schattenzeiger auf einen vorhandenen, geprüften Snapshot und hält ihn
+ * fest (pinned), damit der nächste Lauf ihn nicht wieder vorsetzt. Mit pinned=false wird der Zeiger wieder freigegeben.
+ */
+export async function rollbackShadow(store: ReturnType<typeof shadowStore>, input: {
+  channel: CloudChannel; locale: string; path: string; secret: string; now: string; pinned?: boolean;
+}) {
+  const { channel, locale, path } = input;
+  if (!path.startsWith(`shadow/snapshots/${channel}/${locale}/`)) throw new Error('rollback_wrong_target');
+  const file = await store.read(path);
+  if (!file) throw new Error('rollback_snapshot_missing');
+  const sha256 = await sha256Hex(file);
+  let s: Snapshot;
+  try { s = JSON.parse(dec.decode(file)) as Snapshot; } catch { throw new Error('rollback_snapshot_unreadable'); }
+  if (path !== shadowPaths.snapshot(channel, locale, s.seq, sha256)) throw new Error('rollback_hash_mismatch');
+  if (s.contract !== SNAPSHOT_CONTRACT || s.channel !== channel || s.locale !== locale || s.complete !== true) throw new Error('rollback_wrong_target');
+  const pointer = { ...await buildPointer(s, sha256, path, input.now, null, input.secret), pinned: input.pinned !== false };
+  await store.writePointer(shadowPaths.pointer(channel, locale), JSON.stringify(pointer));
+  return pointer;
 }

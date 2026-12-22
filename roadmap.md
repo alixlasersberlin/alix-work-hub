@@ -377,3 +377,13 @@
 - [ ] Beobachtung und Vergleich Schatten gegen Live über mindestens 7 Tage abschließen — Beobachtungszeit noch nicht verstrichen; Stufen 3–5 weiterhin nicht freigegeben.
 - [ ] Entscheidung: Redaktionsnotizen (smart_ki.notes, 7 Geräte) auch aus der heutigen Live-Schnittstelle entfernen? — wartet auf Nutzer.
 - [ ] Cloudflare- und UptimeRobot-Verbindung sind vom Projekt gelöst (im Arbeitsbereich weiter vorhanden; Überwachung läuft unverändert bei UptimeRobot).
+
+## Product Cloud: Folgeschritte (22.12.2026, Nutzerentscheid 01:42 UTC)
+- [x] Redaktionsnotizen (`smart_ki.notes`) und Importherkunft (`source_hash`, `source_project`) werden in `product-hub-api` aus den freien Geräteangaben entfernt (`internal.ts`, 2 Tests).
+- [x] Stufe 3: zehn Ausfalltests mit dem echten Ablauf gegen einen Speicher im Arbeitsspeicher mit eingespielten Störungen bestanden (`_shared/product-cloud/outage_test.ts`); echter Speicher, Webseiten und Gerätedaten unberührt.
+- [x] Befund aus Test 10 behoben: Rückkehr auf eine Vorversion wurde vom nächsten Lauf wieder überschrieben; festgehaltene Zeiger (`pinned`) setzt der Lauf nicht mehr vor (`rollbackShadow`). Noch ohne Bedienung in der App.
+- [x] Zeitplan: Lauf um 01:37 UTC fehlte, weil der Planer die ganze Minute für alle Aufgaben ausließ; 01:32 und 01:42 erfolgreich.
+- [ ] Offen: Warnung per E-Mail/SMS bei ausbleibendem oder abgelehntem Abgleich ist noch nicht eingerichtet (UptimeRobot-Verbindung derzeit vom Projekt getrennt).
+- [ ] Offen: rechtliche Sperrvermerke haben noch keine Datenquelle (Liste `blocked` bleibt leer); Regel selbst geprüft.
+- [ ] Offen: DB-Ausfall nur am Ablauf geprüft (leerer/fehlgeschlagener Abruf bricht vor dem Schreiben ab), nicht durch echtes Abschalten der Datenbank.
+- [ ] Wartet auf Nutzer: Beobachtung bis 29.12.2026, danach Freigabe für Stufe 4 (Umschaltung je Webseite).
