@@ -1,0 +1,84 @@
+import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
+import { shadowStore } from './r2.ts';
+import { type MasterData, runShadow, type ShadowIo } from './run.ts';
+
+const P = 'https://xmrmkgfgpoundfwhnxfs.supabase.co';
+const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+
+/** Speicher im Arbeitsspeicher mit dem Verhalten von R2 (HEAD/GET/PUT, if-none-match). */
+function memory() {
+  const files = new Map<string, Uint8Array>();
+  const fetcher = (async (url: string, init: RequestInit) => {
+    const key = decodeURIComponent(new URL(url).pathname.split('/').slice(2).join('/'));
+    const h = init.headers as Record<string, string>;
+    if (init.method === 'PUT') {
+      if (h['if-none-match'] === '*' && files.has(key)) return new Response(null, { status: 412 });
+      files.set(key, new Uint8Array(init.body as Uint8Array));
+      return new Response(null, { status: 200 });
+    }
+    const f = files.get(key);
+    return f ? new Response(init.method === 'HEAD' ? null : f as BodyInit, { status: 200 }) : new Response(null, { status: 404 });
+  }) as typeof fetch;
+  return { files, store: shadowStore({ accessKeyId: 'a', secretAccessKey: 'b' }, fetcher) };
+}
+const product = (n: number, extra = {}) => ({ id: `u${n}`, alix_product_id: `ALX-${n}`, name: `Gerät ${n}`, slug: `geraet-${n}`, status: 'published',
+  updated_at: '2026-12-20T10:00:00Z', active_de: true, active_com: true, active_dubai: false, notes: 'intern',
+  hero_image_url: `https://cdn.shopify.com/s/${n}.png`, price_countries: {}, ...extra });
+const data = (): MasterData => ({
+  products: [product(1), product(2), product(3, { status: 'draft' })], links: [], channels: [], translations: [],
+  media: [{ id: 'm1', product_id: 'u1', url: `${P}/storage/v1/object/sign/product-hub-docs/images/u1/a.png?token=t`, storage_path: 'images/u1/a.png', media_type: 'image', channels: [], sort_order: 0 }],
+  documents: [],
+});
+const io = (m: ReturnType<typeof memory>, broken: string[] = []): ShadowIo => ({
+  store: m.store, projectUrl: P, masterKey: 'k', env: () => 'channel-key',
+  fetcher: (async (url: string) => broken.some((b) => String(url).includes(b))
+    ? new Response('x', { status: 400 }) : new Response(png, { headers: { 'content-type': 'image/png' } })) as typeof fetch,
+  readPrivate: async () => ({ bytes: new Uint8Array([9, 9, 9]), type: 'image/png' }),
+});
+const opts = { mode: 'run' as const, limit: 80, budgetMs: 60_000 };
+
+Deno.test('Lauf schreibt nur unter shadow/, ist wiederholbar und meldet unveränderte Stände', async () => {
+  const m = memory();
+  const first = await runShadow(data(), io(m), opts) as any;
+  assertEquals(first.status, 'done');
+  const de = first.targets.find((t: any) => t.channel === 'de' && t.locale === 'de');
+  assertEquals([de.status, de.seq, de.online, de.offline, de.media], ['written', 1, 2, 1, 1]);
+  assertEquals(first.targets.find((t: any) => t.channel === 'dubai' && t.locale === 'de').online, 0);
+  assertEquals([...m.files.keys()].every((k) => k.startsWith('shadow/')), true);
+  const text = [...m.files.entries()].filter(([k]) => k.endsWith('.json')).map(([, v]) => new TextDecoder().decode(v)).join('\n');
+  assertEquals(/token=|"notes"|intern/.test(text), false);
+  const pointer = JSON.parse(new TextDecoder().decode(m.files.get('shadow/current/de/de.json')!));
+  assertEquals(pointer.path, de.path);
+  const before = m.files.size;
+  const second = await runShadow(data(), io(m), opts) as any;
+  assertEquals(second.targets.every((t: any) => t.status === 'unchanged'), true);
+  assertEquals(m.files.size, before + 1); // nur der Laufbericht
+});
+
+Deno.test('Prüfmodus schreibt nichts', async () => {
+  const m = memory();
+  const out = await runShadow(data(), io(m), { ...opts, mode: 'check' }) as any;
+  assertEquals(out.status, 'checked');
+  assertEquals(m.files.size, 0);
+});
+
+Deno.test('offene Bilder: erst kopieren, dann Snapshot – kein Zeiger vorher', async () => {
+  const m = memory();
+  const out = await runShadow(data(), io(m), { ...opts, limit: 1 }) as any;
+  assertEquals(out.status, 'media_pending');
+  assertEquals([...m.files.keys()].some((k) => k.startsWith('shadow/current/') || k.startsWith('shadow/snapshots/')), false);
+});
+
+Deno.test('Hauptbild nicht kopierbar: Eintrag der Vorversion bleibt, verschwundenes Gerät wird abgelehnt', async () => {
+  const m = memory();
+  await runShadow(data(), io(m), opts);
+  const changed = data();
+  changed.products[0] = product(1, { name: 'Neuer Name', hero_image_url: 'https://cdn.shopify.com/s/kaputt.png' });
+  const out = await runShadow(changed, io(m, ['kaputt']), opts) as any;
+  const de = out.targets.find((t: any) => t.channel === 'de' && t.locale === 'de');
+  assertEquals([de.status, de.hero_kept], ['unchanged', ['ALX-1']]);
+  const gone = data();
+  gone.products.splice(1, 1);
+  const rejected = (await runShadow(gone, io(m), opts) as any).targets.find((t: any) => t.channel === 'de' && t.locale === 'de');
+  assertEquals([rejected.status, rejected.reasons], ['rejected', ['missing_without_note:1']]);
+});

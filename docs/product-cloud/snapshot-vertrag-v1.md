@@ -85,3 +85,32 @@ Vorbereitet für Stufe 2, aber nicht in Betrieb (keine Funktion bereitgestellt, 
 
 Offen: Freigabe für Stufe 2, Aufbewahrung (30 Versionen), eigener Signaturschlüssel je Kanal für Beauty, Dubai
 und Commerce (für DE/COM vorhanden).
+
+## 9. Erster Shadow-Sync-Lauf (22.12.2026, Stufe 2 freigegeben)
+Ablauf in `_shared/product-cloud/run.ts` (`runShadow`), Serverfunktion `product-cloud-shadow` (noch nicht bereitgestellt:
+Obergrenze der Secrets im Supabase-Projekt). Der erste Lauf lief deshalb mit demselben Ablauf aus der Entwicklungsumgebung,
+auf Basis eines vollständigen, gezählten Leseabzugs (376 Geräte, 569 Kanalzeilen, 3.092 Medien, 84 Dokumente, 182 Sprachfassungen).
+
+| Kanal | online | abgeschaltet/nicht freigegeben | Galeriebilder im Stand | fehlende Galeriebilder | Geräte ohne kopiertes Hauptbild |
+|---|---|---|---|---|---|
+| de | 15 | 361 | 78 | 35 | 10 |
+| com | 16 | 360 | 55 | 35 | 10 |
+| dubai | 33 | 343 | 124 | 37 | 9 |
+| beautyco | 35 | 341 | 160 | 61 | 13 |
+| commerce (nur Hauptbild) | 375 | 1 | – | – | 15 |
+
+- 25 Stände (5 Kanäle × 5 Sprachen) mit Laufnummer 1 unter `shadow/`; Rücklesen und Hash-Vergleich je Stand bestanden.
+- 487 von 562 Bildern kopiert (rund 121 MB). Offen: 74 private Bilder (nur mit Serverzugriff lesbar) und 1 defektes Galeriebild
+  (Alix Carbon Peeling). Die fehlenden Hauptbilder sind diese privaten Dateien sowie Geräte ohne Hauptbild.
+- Im Echtbereich (`current/`, `snapshots/`, `media/`) liegt nichts; keine Datenbankschreibzugriffe.
+
+Ergänzungen am Vertrag aus dem Lauf:
+- Frei befüllte Angaben (`smart_ki`, `tech_specs`) werden von internen Schlüsseln bereinigt (`dropForbidden`). Befund: 7 Geräte
+  tragen Redaktionsnotizen in `smart_ki.notes`, 1 Gerät Importherkunft in `tech_specs`; die heutige Live-Schnittstelle gibt sie aus.
+- Signierte Links auf den privaten Speicher erscheinen nie im Stand (`hero_image_url` wird dann leer, Kopie in `hero_image`).
+- Eintrag je Gerät zusätzlich: `hero_image`, `localized_slug`; Dokumente mit `url`.
+- `blocked` bleibt leer: `hold` an der Kanalzeile ist heute das Abschaltkennzeichen, keine rechtliche Sperre. Ein eigenes
+  Sperrkennzeichen ist vor Stufe 4 zu klären.
+- Signatur: DE/COM mit vorhandenem Kanalschlüssel; Dubai, Beauty, Commerce vorläufig (abgeleiteter Schlüssel), vor Stufe 4 zu ersetzen.
+- Noch nicht im Stand: Content-Hub-Inhalte, Compliance-Angaben (`medical_claims`), Commerce-Varianten; Bestätigung einer
+  Massenabschaltung durch Super Admin (bis dahin wird sie immer abgelehnt).

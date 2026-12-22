@@ -93,6 +93,11 @@ Deno.test('Eintrag: keine internen Angaben, keine Quelladresse privater Bilder, 
   assertEquals(a.entry.documents, [{ title: 'Datenblatt', doc_type: 'datasheet', language: 'de', version: '1', url: 'https://alix-lasers.de/x' }]);
   const b = await buildEntry({ channel: 'de', locale: 'de', product: base, translation: null, media, documents, copies, projectUrl: P });
   assertEquals(a.entry.content_sha256, b.entry.content_sha256);
+  const priv = await buildEntry({ channel: 'de', locale: 'de', translation: null, media: [], documents: [], copies, projectUrl: P,
+    product: { ...base, hero_image_url: `${P}/storage/v1/object/sign/product-hub-docs/images/u1/h.png?token=geheim` } });
+  assertEquals((priv.entry.product as any).hero_image_url, null);
+  assertEquals(JSON.stringify(priv.entry).includes('geheim'), false);
+  assertEquals(priv.heroMissing, true);
   const c = await buildEntry({ channel: 'commerce', locale: 'de', product: base, translation: null, media, documents, copies: new Map(), projectUrl: P });
   assertEquals(c.entry.price, null);
   assertEquals(c.heroMissing, true);

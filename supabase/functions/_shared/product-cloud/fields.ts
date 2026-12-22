@@ -38,7 +38,7 @@ export const FORBIDDEN_KEYS = new Set([
   'price_uvp', 'purchase_price', 'dealer_price', 'ek', 'margin', 'input_mode',
   // interne Verwaltung
   'id', 'product_id', 'internal_name', 'notes', 'source_name', 'source_product_id', 'source_ref', 'aliases',
-  'protected', 'manual_override', 'quality_score', 'lifecycle_status', 'plm_device_id', 'catalog_item_id',
+  'source_project', 'protected', 'manual_override', 'quality_score', 'lifecycle_status', 'plm_device_id', 'catalog_item_id',
   'created_by', 'updated_by', 'translated_by', 'reviewed_by', 'approved_by', 'source_hash', 'storage_path',
   'remote_snapshot', 'remote_id', 'config_required', 'manufacturer_sku', 'production_site',
   // Schalter anderer Kanäle
@@ -84,9 +84,20 @@ export function publicPrice(priceCountries: unknown, channel: CloudChannel): Pub
 /** Öffentliche Fassung eines Geräts für genau einen Kanal. */
 export function publicProduct(row: Row, channel: CloudChannel) {
   const price = publicPrice(row.price_countries, channel);
-  return { ...pick(row, PRODUCT_FIELDS), price_public: price !== null, price };
+  return { ...(dropForbidden(pick(row, PRODUCT_FIELDS)) as Row), price_public: price !== null, price };
 }
-export const publicTranslation = (row: Row) => pick(row, TRANSLATION_FIELDS);
+
+/**
+ * Frei befüllte Angaben (tech_specs, smart_ki, features …) können interne Schlüssel enthalten, z. B. Redaktionsnotizen
+ * oder Importherkunft. Sie werden auf jeder Ebene entfernt, statt den ganzen Snapshot scheitern zu lassen.
+ */
+export function dropForbidden(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(dropForbidden);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as Row)
+    .filter(([k]) => !FORBIDDEN_KEYS.has(k)).map(([k, v]) => [k, dropForbidden(v)]));
+}
+export const publicTranslation = (row: Row) => dropForbidden(pick(row, TRANSLATION_FIELDS)) as Row;
 export const publicMedia = (row: Row) => pick(row, MEDIA_FIELDS);
 export const publicDocument = (row: Row) => pick(row, DOCUMENT_FIELDS);
 

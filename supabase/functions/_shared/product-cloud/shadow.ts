@@ -106,6 +106,8 @@ export async function buildEntry(input: {
     return s ? copies.get(s.identity) ?? null : null;
   };
   const hero = row.hero_image_url ? copyOf(row.hero_image_url, null) : null;
+  // Signierte Links auf den privaten Speicher sind Zugangsdaten und gehören in keinen öffentlich lesbaren Snapshot.
+  if (mediaSource(row.hero_image_url, null, projectUrl)?.kind === 'storage') loc.product = { ...loc.product, hero_image_url: null };
   const gallery = galleryFor(channel, input.media);
   const media = gallery.flatMap((m) => {
     const c = copyOf(m.url, m.storage_path);

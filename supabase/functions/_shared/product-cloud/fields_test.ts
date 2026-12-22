@@ -1,7 +1,7 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
 import {
   DOCUMENT_FIELDS, FORBIDDEN_KEYS, MEDIA_FIELDS, PRICE_FIELDS, PRODUCT_FIELDS, TRANSLATION_FIELDS,
-  forbiddenPaths, publicMedia, publicPrice, publicProduct,
+  dropForbidden, forbiddenPaths, publicMedia, publicPrice, publicProduct,
 } from './fields.ts';
 
 const master = {
@@ -61,4 +61,13 @@ Deno.test('Prüfung findet verbotene Schlüssel auf jeder Ebene', () => {
   assertEquals(forbiddenPaths({ products: [{ name: 'A', price: { uvp: 1, vk_min: 2 } }, { notes: 'x' }] }),
     ['$.products[0].price.vk_min', '$.products[1].notes']);
   assertEquals(forbiddenPaths({ products: [{ name: 'A', price: null }] }), []);
+});
+
+Deno.test('verschachtelte Angaben: Redaktionsnotizen und Importherkunft werden entfernt, öffentliche Inhalte bleiben', () => {
+  const out = publicProduct({ ...master, smart_ki: { features: ['Fernwartung'], notes: 'nicht bewerben' },
+    tech_specs: { Leistung: '2000 W', source_hash: 'abc', source_project: 'x', Details: [{ Wert: 1, created_by: 'u' }] } }, 'de') as Record<string, any>;
+  assertEquals(out.smart_ki, { features: ['Fernwartung'] });
+  assertEquals(out.tech_specs, { Leistung: '2000 W', Details: [{ Wert: 1 }] });
+  assertEquals(forbiddenPaths(out), []);
+  assertEquals(dropForbidden(['a', { notes: 'x', b: 1 }]), ['a', { b: 1 }]);
 });
