@@ -527,3 +527,12 @@ verify_jwt = false
 
 [functions.product-cloud-shadow]
 verify_jwt = false
+
+[functions.voice-customer-lookup]
+verify_jwt = false
+
+[functions.voice-callback-request]
+verify_jwt = false
+
+[functions.voice-call-summary]
+verify_jwt = false

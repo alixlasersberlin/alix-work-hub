@@ -56131,6 +56131,180 @@ export type Database = {
           },
         ]
       }
+      voice_call_events: {
+        Row: {
+          agent_id: string | null
+          call_successful: string | null
+          conversation_id: string
+          created_at: string
+          duration_seconds: number | null
+          id: string
+          is_test: boolean
+          lookup_at: string | null
+          lookup_status: string | null
+          matched_customer_id: string | null
+          purge_after: string | null
+          summary: string | null
+          summary_received_at: string | null
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          call_successful?: string | null
+          conversation_id: string
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          is_test?: boolean
+          lookup_at?: string | null
+          lookup_status?: string | null
+          matched_customer_id?: string | null
+          purge_after?: string | null
+          summary?: string | null
+          summary_received_at?: string | null
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string | null
+          call_successful?: string | null
+          conversation_id?: string
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          is_test?: boolean
+          lookup_at?: string | null
+          lookup_status?: string | null
+          matched_customer_id?: string | null
+          purge_after?: string | null
+          summary?: string | null
+          summary_received_at?: string | null
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "voice_call_events_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      voice_callback_requests: {
+        Row: {
+          caller_name: string | null
+          concern: string | null
+          conversation_id: string
+          created_at: string
+          department: string
+          handled_at: string | null
+          handled_by: string | null
+          id: string
+          idempotency_key: string
+          internal_note: string | null
+          is_test: boolean
+          phone_e164: string
+          status: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          caller_name?: string | null
+          concern?: string | null
+          conversation_id: string
+          created_at?: string
+          department?: string
+          handled_at?: string | null
+          handled_by?: string | null
+          id?: string
+          idempotency_key: string
+          internal_note?: string | null
+          is_test?: boolean
+          phone_e164: string
+          status?: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          caller_name?: string | null
+          concern?: string | null
+          conversation_id?: string
+          created_at?: string
+          department?: string
+          handled_at?: string | null
+          handled_by?: string | null
+          id?: string
+          idempotency_key?: string
+          internal_note?: string | null
+          is_test?: boolean
+          phone_e164?: string
+          status?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "voice_callback_requests_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      voice_connect_settings: {
+        Row: {
+          callback_enabled: boolean
+          created_at: string
+          expected_agent_id: string | null
+          lookup_enabled: boolean
+          mode: string
+          summary_enabled: boolean
+          summary_retention_days: number
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          callback_enabled?: boolean
+          created_at?: string
+          expected_agent_id?: string | null
+          lookup_enabled?: boolean
+          mode?: string
+          summary_enabled?: boolean
+          summary_retention_days?: number
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          callback_enabled?: boolean
+          created_at?: string
+          expected_agent_id?: string | null
+          lookup_enabled?: boolean
+          mode?: string
+          summary_enabled?: boolean
+          summary_retention_days?: number
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "voice_connect_settings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       warranty_claims: {
         Row: {
           approval_status: string
