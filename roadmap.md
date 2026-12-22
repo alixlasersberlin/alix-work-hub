@@ -372,7 +372,8 @@
 - [x] product-hub-api bereitgestellt (Verkaufsgrenzen/Aktionsname entfernt), Ausgabe für DE/COM/Dubai/Beauty geprüft.
 - [ ] 10 tote Datenblatt-Verweise und 1 defektes Galeriebild (Alix Carbon Peeling) bereinigen — wartet auf Auftrag.
 - [x] Stufe 2 freigegeben (22.12.2026); erster Shadow-Sync-Lauf: 25 Stände, 487 von 562 Bildern, nur unter shadow/ (docs/product-cloud/snapshot-vertrag-v1.md, Abschnitt 9).
-- [ ] product-cloud-shadow bereitstellen und Lauf wiederholen (74 private Bilder) — wartet auf freie Plätze bei den Supabase-Secrets (Nutzer löscht dort Einträge).
-- [ ] Regelmäßiger Lauf (5 Minuten / nachts), Vergleich Schatten gegen Live über mindestens 7 Tage — nach der Bereitstellung.
+- [x] product-cloud-shadow bereitgestellt; Serverlauf abgeschlossen (HTTP 200): 561 von 562 Bildern verfügbar, alle 74 privaten Bilder nachgeholt; 25 Stände mit Laufnummer 2 unabhängig über die Medienadresse auf Hash, Vollständigkeit und verbotene Felder geprüft.
+- [x] Ein vollständiger Schattenabgleich alle fünf Minuten eingerichtet (288/Tag, inklusive Nacht; Job 185). Vorhandener Vault-Zugang, keine neuen Schlüssel; automatische Entfernung nach dem 30.12.2026, 01:30 UTC. Keine produktiven Geräte-/Kundenänderungen.
+- [ ] Beobachtung und Vergleich Schatten gegen Live über mindestens 7 Tage abschließen — Beobachtungszeit noch nicht verstrichen; Stufen 3–5 weiterhin nicht freigegeben.
 - [ ] Entscheidung: Redaktionsnotizen (smart_ki.notes, 7 Geräte) auch aus der heutigen Live-Schnittstelle entfernen? — wartet auf Nutzer.
 - [ ] Cloudflare- und UptimeRobot-Verbindung sind vom Projekt gelöst (im Arbeitsbereich weiter vorhanden; Überwachung läuft unverändert bei UptimeRobot).

@@ -114,3 +114,21 @@ Ergänzungen am Vertrag aus dem Lauf:
 - Signatur: DE/COM mit vorhandenem Kanalschlüssel; Dubai, Beauty, Commerce vorläufig (abgeleiteter Schlüssel), vor Stufe 4 zu ersetzen.
 - Noch nicht im Stand: Content-Hub-Inhalte, Compliance-Angaben (`medical_claims`), Commerce-Varianten; Bestätigung einer
   Massenabschaltung durch Super Admin (bis dahin wird sie immer abgelehnt).
+
+## 10. Serverlauf und regelmäßiger Schattenabgleich (22.12.2026)
+- `product-cloud-shadow` erfolgreich bereitgestellt. Aufruf ohne Berechtigung: HTTP 401.
+- Der lokale `CRON_SECRET` wurde vom Server nicht angenommen; kein Schlüssel wurde rotiert. Der vorhandene
+  Vault-Zugang wurde ausschließlich innerhalb der Datenbank für den Serveraufruf genutzt, ohne seinen Wert auszugeben.
+- Ein erster Serveraufruf wurde mit `CPU Time exceeded` beendet. Der anschließende Aufruf (Request 4189)
+  lieferte HTTP 200 und `status=done`: 376 Geräte gelesen, 561 von 562 Bildern verfügbar, keine ausstehenden Kopien.
+  Alle 74 zuvor fehlenden privaten Bilder sind damit verfügbar. Ein defektes Galeriebild (Alix Carbon Peeling) bleibt offen.
+- Alle 25 Zeiger und Stände wurden unabhängig über `media.alix-lasers.com` zurückgelesen: Laufnummer 2,
+  passende SHA-256-Prüfsummen, korrektes Ziel, vollständiger Stand, keine verbotenen Schlüssel oder signierten privaten Links.
+  Die drei geprüften Echtpfade antworten weiterhin mit 404; Webseiten wurden nicht umgeschaltet.
+- Ein Zeitplan `alix-product-cloud-shadow-5m` (Job 185) prüft alle fünf Minuten den vollständigen Bestand,
+  einschließlich nachts. 288 Aufrufe täglich; kein zweiter, überlappender Nachtjob. Jeder Aufruf ist auf 80 neue Kopierversuche
+  begrenzt und setzt bei Bedarf im nächsten Intervall fort. Vorhandene Kopiernachweise werden wiederverwendet.
+- Nach dem 30.12.2026 um 01:30 UTC entfernt der nächste geplante Aufruf den Zeitplan automatisch.
+  Die mindestens siebentägige Beobachtung ist noch nicht abgeschlossen; Stufen 3–5 bleiben gesperrt.
+- 30 bestehende Product-Cloud-Tests bestanden. Die 295 vom Migrationswerkzeug genannten Sicherheitswarnungen
+  bestanden bereits zuvor; diese Fortsetzung führte keine neue Warnung ein und änderte keine Zugriffsregeln.
