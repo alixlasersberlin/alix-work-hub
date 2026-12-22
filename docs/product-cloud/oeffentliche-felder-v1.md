@@ -36,7 +36,7 @@ Inhalts-Hash, Größe, Typ und die Adresse der eigenen Kopie. Die Quelladresse w
 **Dokument (`ph_documents`, nur Sichtbarkeit „website“):** title, doc_type, language, version – dazu Adresse.
 
 **Preis (je Land, nur bei Freigabe und vorhandenem Betrag):** currency, vat_rate, uvp, special_price,
-display_price, price_label, promo_name. Ein Sonderpreis ersetzt die UVP.
+display_price, price_label. Ein Sonderpreis ersetzt die UVP.
 
 ## Nie im Snapshot
 - Interne Preise: vk_min/vk_max (Verkaufsgrenzen), price_uvp und price_countries im Rohformat, Miet- und
@@ -55,11 +55,12 @@ display_price, price_label, promo_name. Ein Sonderpreis ersetzt die UVP.
 | 4 | Bildadressen zeigen auf fremde Speicher bzw. werden live durchgereicht. | Adresse der eigenen, geprüften Kopie |
 | 5 | Ein Schlüssel für alle Ziele, CORS offen. | Lesen ohne Schlüssel, aber Signatur und Hash je Kanal |
 
-Punkt 1 betrifft die laufende Schnittstelle und wäre eine eigene, getrennt freizugebende Korrektur.
+Punkt 1 ist seit 22.12.2026 in der laufenden Schnittstelle korrigiert (Freigabe des Nutzers): Verkaufsgrenzen
+und Aktionsname werden nicht mehr ausgegeben.
 
 ## Offene Punkte
-1. Bestätigung, dass Verkaufsgrenzen nie öffentlich sein sollen (dann Korrektur von Punkt 1).
-2. `promo_name` (Aktionsname) weiterhin öffentlich?
+1. Entschieden 22.12.2026: Verkaufsgrenzen sind nie öffentlich.
+2. Entschieden 22.12.2026: der Aktionsname (`promo_name`) ist nicht öffentlich.
 3. ALIX Commerce: Preis bleibt in v1 aus; ein „fester öffentlicher Preis“ bräuchte eine eigene Regel.
 4. Inhalte aus dem Content Hub (`ch_channel_state.payload`) sind noch nicht feldweise geprüft und deshalb
    in v1 nicht enthalten.

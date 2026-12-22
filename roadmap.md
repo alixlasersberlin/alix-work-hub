@@ -365,6 +365,7 @@
 
 ## ALIX Product Cloud (22.12.2026)
 - [x] Plan freigegeben; Stufe 1 erledigt: Positivliste öffentlicher Felder mit 7 Prüfungen, Snapshot-Vertrag v1, Medieninventur (docs/product-cloud). Keine Datenbankänderung, keine Bereitstellung.
-- [ ] Offene Entscheidungen des Nutzers: Speicherort/Medienadresse, Verkaufsgrenzen nie öffentlich (Korrektur der laufenden Schnittstelle), Schwelle Massenabschaltung, Aktionsname öffentlich.
+- [x] Entscheidungen 22.12.2026: eigene Medienadresse ja, Verkaufsgrenzen und Aktionsname nie öffentlich (laufende Schnittstelle korrigiert), Schwelle 20 % / 5 Geräte.
+- [ ] Speicheranbieter und DNS für die Medienadresse wählen — wartet auf Nutzer (Kosten).
 - [ ] 10 tote Datenblatt-Verweise und 1 defektes Galeriebild (Alix Carbon Peeling) bereinigen — wartet auf Auftrag.
 - [ ] Stufe 2 Shadow-Sync — nur nach eigener Freigabe und geklärtem Speicherort.

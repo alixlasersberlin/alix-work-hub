@@ -2,7 +2,7 @@
 
 Status: Entwurf zur Bestätigung. Kennung `alix-product-cloud/1`. Nichts ist in Betrieb.
 
-## 1. Ablage (unabhängiger Speicher, Ort noch offen)
+## 1. Ablage (unabhängiger Speicher mit eigener Medienadresse, z. B. `media.alix-lasers.com`; Anbieter noch zu wählen)
 ```text
 media/<sha256>.<ext>                         unveränderlich, nie überschrieben
 snapshots/<kanal>/<sprache>/<seq>-<hash>.json unveränderlich
@@ -73,5 +73,6 @@ Zeiger auf einen der letzten 30 Snapshots setzen, mit **neuer** `seq` und Verwei
 behandeln ihn wie jede neue Version. Nur Super Admin, protokolliert in `ph_sync_log`.
 
 ## 8. Noch zu bestätigen
-Speicherort und Medienadresse, Schwelle (20 % / 5 Geräte), Aufbewahrung (30 Versionen), eigener
+Bestätigt 22.12.2026: eigene Medienadresse, Schwelle 20 % bzw. 5 Geräte. Offen: Speicheranbieter und
+DNS-Eintrag, Aufbewahrung (30 Versionen), eigener
 Signaturschlüssel je Kanal für Beauty, Dubai und Commerce (für DE/COM vorhanden).

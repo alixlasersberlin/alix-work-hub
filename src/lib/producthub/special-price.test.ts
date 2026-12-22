@@ -74,4 +74,13 @@ describe('Preisfreigabe je Webseite', () => {
     expect(out.price_public).toBe(false);
     expect(out.prices).toEqual({});
   });
+  it('gibt interne Verkaufsgrenzen und den Aktionsnamen nie aus, auch bei freigegebenem Preis', () => {
+    const input = {
+      price_public: true, price_uvp: 10000, vk_min_mode: 'percent', vk_min_value: -30, vk_max_mode: 'fixed', vk_max_value: 9000, promo_name: 'Aktion',
+      price_countries: { de: { public: true, currency: 'EUR', vat_rate: 19, input_mode: 'net', uvp: 10000, vk_min_mode: 'percent', vk_min_value: -30, vk_max_mode: 'fixed', vk_max_value: 9000, promo_active: true, promo_name: 'Aktion' } },
+    };
+    const out: any = stripPrices(input, 'de');
+    expect(out.prices.de.display_price.net).toBe(10000);
+    expect(JSON.stringify(out)).not.toMatch(/vk_m|promo_name|7000|9000/);
+  });
 });

@@ -26,7 +26,7 @@ export const MEDIA_FIELDS = ['kind', 'media_type', 'title', 'alt_text', 'sort_or
 export const DOCUMENT_FIELDS = ['title', 'doc_type', 'language', 'version'] as const;
 
 /** Öffentliche Preisangaben je Land; interne Verkaufsgrenzen gehören nie dazu. */
-export const PRICE_FIELDS = ['currency', 'vat_rate', 'uvp', 'special_price', 'display_price', 'price_label', 'promo_name'] as const;
+export const PRICE_FIELDS = ['currency', 'vat_rate', 'uvp', 'special_price', 'display_price', 'price_label'] as const;
 
 /**
  * Schlüssel, die in keinem Snapshot vorkommen dürfen – auf keiner Ebene.
@@ -34,7 +34,7 @@ export const PRICE_FIELDS = ['currency', 'vat_rate', 'uvp', 'special_price', 'di
  */
 export const FORBIDDEN_KEYS = new Set([
   // interne Preise und Verkaufsgrenzen
-  'vk_min', 'vk_max', 'vk_min_mode', 'vk_min_value', 'vk_max_mode', 'vk_max_value', 'price_countries',
+  'promo_name', 'promo_active', 'vk_min', 'vk_max', 'vk_min_mode', 'vk_min_value', 'vk_max_mode', 'vk_max_value', 'price_countries',
   'price_uvp', 'purchase_price', 'dealer_price', 'ek', 'margin', 'input_mode',
   // interne Verwaltung
   'id', 'product_id', 'internal_name', 'notes', 'source_name', 'source_product_id', 'source_ref', 'aliases',
@@ -58,7 +58,6 @@ export type PublicPrice = {
   currency: string | null; vat_rate: number;
   uvp: { net: number; gross: number } | null; special_price: { net: number; gross: number } | null;
   display_price: { net: number; gross: number } | null; price_label: 'UVP' | 'Sonderpreis';
-  promo_name: string | null;
 };
 
 /** Preis nur, wenn das Land des Kanals ausdrücklich freigegeben ist und ein Betrag vorliegt; sonst null. */
@@ -79,7 +78,6 @@ export function publicPrice(priceCountries: unknown, channel: CloudChannel): Pub
   return {
     currency: typeof p.currency === 'string' ? p.currency : null, vat_rate: vat, uvp, special_price: special,
     display_price: special ?? uvp, price_label: special ? 'Sonderpreis' : 'UVP',
-    promo_name: p.promo_active === true && typeof p.promo_name === 'string' && p.promo_name ? p.promo_name : null,
   };
 }
 

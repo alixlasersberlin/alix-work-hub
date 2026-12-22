@@ -1,3 +1,6 @@
+/** Nie öffentlich, unabhängig von jeder Preisfreigabe. */
+const INTERNAL_FIELDS = ["vk_min_mode", "vk_min_value", "vk_max_mode", "vk_max_value", "promo_name"];
+
 const PRICE_FIELDS = ["price_uvp", "vk_min_mode", "vk_min_value", "vk_max_mode", "vk_max_value", "promo_active", "promo_name"];
 
 /** Kanal -> Länderschlüssel in price_countries */
@@ -43,9 +46,6 @@ export function stripPrices<T extends Record<string, unknown>>(row: T, channel?:
         ? { gross: n, net: +(n / f).toFixed(2) }
         : { net: n, gross: +(n * f).toFixed(2) };
     };
-    const uvp = Number(p.uvp || 0);
-    const eff = (mode: string, val: unknown) =>
-      mode === "percent" ? uvp * (1 + Number(val || 0) / 100) : Number(val || 0);
     const special = typeof p.special_price === "number" && Number.isFinite(p.special_price) && p.special_price > 0 ? conv(p.special_price) : null;
     pub[code] = {
       currency: p.currency, vat_rate: vat,
@@ -53,10 +53,7 @@ export function stripPrices<T extends Record<string, unknown>>(row: T, channel?:
       special_price: special,
       display_price: special || conv(p.uvp),
       price_label: special ? "Sonderpreis" : "UVP",
-      vk_min: conv(eff(p.vk_min_mode, p.vk_min_value)),
-      vk_max: conv(eff(p.vk_max_mode, p.vk_max_value)),
       promo_active: p.promo_active === true,
-      promo_name: p.promo_active === true ? (p.promo_name || null) : null,
     };
   }
   out.prices = pub;
@@ -64,6 +61,8 @@ export function stripPrices<T extends Record<string, unknown>>(row: T, channel?:
 
   const hasSpecial = Object.values(pub).some((p: any) => p.special_price !== null);
   if (hasSpecial) delete out.price_uvp;
+  // Interne Verkaufsgrenzen und der Aktionsname sind nie öffentlich (Entscheidung 22.12.2026).
+  for (const f of INTERNAL_FIELDS) delete out[f];
   if (row.price_public !== true) {
     for (const f of PRICE_FIELDS) delete out[f];
   }
