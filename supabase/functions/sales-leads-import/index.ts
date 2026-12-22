@@ -1,6 +1,7 @@
 // Generischer Sales-Lead Import (Website / API / WhatsApp / Telefon)
 // Auth via Header `x-api-key` (Secret SALES_LEADS_API_KEY)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { boundedMetadata } from "./metadata.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
       notes: s(details.note ?? body.note),
       service_rating,
       lead_status: s(body.lead_status) ?? "Neu",
-      metadata: body,
+      metadata: boundedMetadata(body),
     };
 
     const { data: inserted, error: insErr } = await supabase
@@ -109,7 +110,7 @@ Deno.serve(async (req) => {
       external_id: payload.external_id,
       status: "ok",
       message: `Lead ${inserted?.id} (${inserted?.lead_number})`,
-      payload: body,
+      payload: boundedMetadata(body),
     });
 
     // In-App-Notification an Vertrieb

@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { z } from 'https://esm.sh/zod@3.23.8';
+import { loginBucket } from './bucket.ts';
 
 // CORS-Härtung: Whitelist statt '*'. Erweitern, falls weitere Domains genutzt werden.
 const ALLOWED_ORIGINS = new Set<string>([
@@ -65,7 +66,7 @@ Deno.serve(async (req) => {
     // Rate-Limit
     if (admin) {
       try {
-        const bucket = `login:${email || ip || 'anon'}`;
+        const bucket = loginBucket(email, ip);
         const { data: limited } = await admin.rpc('check_rate_limit', {
           _bucket: bucket, _max: LOGIN_MAX, _window_seconds: LOGIN_WINDOW_SEC,
         });

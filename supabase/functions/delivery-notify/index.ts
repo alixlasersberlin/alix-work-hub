@@ -4,6 +4,7 @@
 import "../_shared/global-bcc.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMail } from "../_shared/portal-auth.ts";
+import { PHASE_LABELS, requestedPhase } from "./phase.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -19,18 +20,6 @@ const admin = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession:
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-
-const PHASE_LABELS: Record<string, string> = {
-  order_received: "Auftrag eingegangen",
-  order_check: "Auftragsprüfung",
-  production_planned: "Produktion geplant",
-  in_production: "In Produktion",
-  qc: "Qualitätsprüfung",
-  provisioning: "Bereitstellung",
-  tour_planning: "Tourenplanung",
-  out_for_delivery: "Auslieferung",
-  delivered: "Geliefert",
-};
 
 const DEFAULT_TEMPLATES: Record<string, { subject: string; body: string; enabled: boolean }> = {
   _default: {
@@ -93,6 +82,8 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const orderId = body?.order_id as string | undefined;
     if (!orderId) return json({ error: "order_id fehlt" }, 400);
+    const wanted = requestedPhase(body?.phase);
+    if (!wanted.ok) return json({ error: "Unbekannte Lieferphase" }, 400);
     // Staff may only notify for orders they can already see; the recipient is always the
     // customer on file unless a trusted background job supplies it.
     if (callerClient) {
@@ -127,7 +118,7 @@ Deno.serve(async (req) => {
       templates = raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : {};
     } catch { templates = {}; }
 
-    const phase = String(body?.phase || status?.phase || "order_received");
+    const phase = String(wanted.phase || status?.phase || "order_received");
     const tpl = templates[phase] ?? templates["_default"] ?? DEFAULT_TEMPLATES._default;
     if (tpl.enabled === false && !body?.force) return json({ skipped: true, reason: "template_disabled" });
 
