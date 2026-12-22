@@ -404,5 +404,6 @@
 
 ## ALIX Voice Connect
 - [x] VOICE_LOOKUP_SECRET und VOICE_CALLBACK_SECRET gespeichert (22.12.)
-- [ ] Secrets: 4 unbenutzte am 22.12. gelöscht (95 in Lovable), Bereitstellung meldet weiter „too many secrets" und Voice-Endpunkte 503. Vermutung (unbestätigt): Altbestand direkt in Supabase → Edge Functions → Secrets. Wartet auf Nutzer: dort Anzahl prüfen/Altbestand entfernen, danach neu bereitstellen und falschen Schlüssel live prüfen. Bis dahin sind ALLE Funktionsbereitstellungen blockiert.
+- [x] Secrets-Obergrenze gelöst (22.12.): 4 unbenutzte hier + 2 Altbestände in Supabase gelöscht; Voice-Funktionen bereitgestellt; Lookup/Callback weisen fehlenden und falschen Schlüssel mit 401 ab, Summary 503 (kein HMAC-Schlüssel), Admin 401.
+- [ ] Voice Connect: gültiger Schlüssel + synthetischer Testlauf nur über Testkonsole (angemeldeter Super Admin) prüfbar; VOICE_SUMMARY_HMAC_SECRET erst bei Freigabe der Gesprächszusammenfassung. Nur noch ~3 freie Secret-Plätze.
 - [ ] Agent-Kennung eintragen, Betriebsart Test, Testkonsole – durch Super Admin
