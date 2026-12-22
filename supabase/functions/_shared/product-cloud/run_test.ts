@@ -1,5 +1,5 @@
-import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { shadowStore } from './r2.ts';
+import { assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts';
+import { cloudStore, shadowStore } from './r2.ts';
 import { type MasterData, runShadow, type ShadowIo } from './run.ts';
 
 const P = 'https://xmrmkgfgpoundfwhnxfs.supabase.co';
@@ -19,7 +19,7 @@ function memory() {
     const f = files.get(key);
     return f ? new Response(init.method === 'HEAD' ? null : f as BodyInit, { status: 200 }) : new Response(null, { status: 404 });
   }) as typeof fetch;
-  return { files, store: shadowStore({ accessKeyId: 'a', secretAccessKey: 'b' }, fetcher) };
+  return { files, store: Object.assign(shadowStore({ accessKeyId: 'a', secretAccessKey: 'b' }, fetcher), { fetcherForTest: fetcher }) };
 }
 const product = (n: number, extra = {}) => ({ id: `u${n}`, alix_product_id: `ALX-${n}`, name: `Gerät ${n}`, slug: `geraet-${n}`, status: 'published',
   updated_at: '2026-12-20T10:00:00Z', active_de: true, active_com: true, active_dubai: false, notes: 'intern',
@@ -81,4 +81,22 @@ Deno.test('Hauptbild nicht kopierbar: Eintrag der Vorversion bleibt, verschwunde
   gone.products.splice(1, 1);
   const rejected = (await runShadow(gone, io(m), opts) as any).targets.find((t: any) => t.channel === 'de' && t.locale === 'de');
   assertEquals([rejected.status, rejected.reasons], ['rejected', ['missing_without_note:1']]);
+});
+
+Deno.test('Echtbereich: Lauf schreibt nur an die Ablageorte des Vertrags, nie unter shadow/', async () => {
+  const m = memory();
+  const live = cloudStore({ accessKeyId: 'a', secretAccessKey: 'b' }, 'live', (m.store as any).fetcherForTest);
+  const out = await runShadow(data(), { ...io(m), store: live }, opts) as any;
+  assertEquals([out.status, out.area], ['done', 'live']);
+  const keys = [...m.files.keys()];
+  assertEquals(keys.some((k) => k.startsWith('shadow/')), false);
+  assertEquals(keys.every((k) => /^(media|media-src|snapshots|current|runs)\//.test(k)), true);
+  const pointer = JSON.parse(new TextDecoder().decode(m.files.get('current/de/de.json')!));
+  const snap = JSON.parse(new TextDecoder().decode(m.files.get(pointer.path)!));
+  assertEquals(pointer.path.startsWith('snapshots/de/de/1-'), true);
+  assertEquals(snap.products[0].hero_image.path.startsWith('media/'), true);
+  await assertRejects(() => live.writeOnce('shadow/media/a.png', new Uint8Array([1]), 'image/png'), Error, 'r2_key_outside_live');
+  await assertRejects(() => live.writeOnce('backup/a.png', new Uint8Array([1]), 'image/png'), Error, 'r2_key_outside_live');
+  await assertRejects(() => live.writePointer('snapshots/de/de/1.json', '{}'), Error, 'r2_not_a_live_pointer');
+  await assertRejects(() => m.store.writePointer('current/de/de.json', '{}'), Error, 'r2_not_a_shadow_pointer');
 });

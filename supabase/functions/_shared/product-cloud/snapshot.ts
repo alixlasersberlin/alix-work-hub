@@ -101,9 +101,18 @@ export async function buildPointer(s: Snapshot, sha256: string, path: string, is
   };
 }
 
-/** Ablageorte im Schattenbereich; Webseiten lesen diesen Bereich nie. */
-export const shadowPaths = {
-  snapshot: (channel: string, locale: string, seq: number, sha256: string) => `shadow/snapshots/${channel}/${locale}/${seq}-${sha256.slice(0, 16)}.json`,
-  pointer: (channel: string, locale: string) => `shadow/current/${channel}/${locale}.json`,
-  media: (sha256: string, ext: string) => `shadow/media/${sha256}.${ext.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+/** shadow = Vergleichsbereich, den Webseiten nie lesen; live = Echtbereich (Stufe 4, freigegeben 22.12.2026). */
+export type CloudArea = 'shadow' | 'live';
+export const cloudPaths = (area: CloudArea) => {
+  const root = area === 'live' ? '' : 'shadow/';
+  return {
+    root,
+    snapshot: (channel: string, locale: string, seq: number, sha256: string) => `${root}snapshots/${channel}/${locale}/${seq}-${sha256.slice(0, 16)}.json`,
+    pointer: (channel: string, locale: string) => `${root}current/${channel}/${locale}.json`,
+    media: (sha256: string, ext: string) => `${root}media/${sha256}.${ext.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+    marker: (identityHash: string) => `${root}media-src/${identityHash}.json`,
+    run: (stamp: string) => `${root}runs/${stamp}.json`,
+    health: `${root}health.json`,
+  };
 };
+export const shadowPaths = cloudPaths('shadow');

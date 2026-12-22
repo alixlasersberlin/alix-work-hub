@@ -1,6 +1,7 @@
 // ALIX Product Cloud – Zugriff auf den Cloudflare-R2-Speicher (S3-Schnittstelle, SigV4).
-// Schreibt ausschließlich unter shadow/: der produktive Bereich (media/, snapshots/, current/) ist hier gesperrt.
-// Stufe 2 vorbereitet: von keiner bereitgestellten Funktion importiert.
+// Jeder Speicher ist an genau einen Bereich gebunden: shadowStore schreibt nur unter shadow/, der Echtbereich
+// (media/, media-src/, snapshots/, current/, runs/, health.json) ist nur über cloudStore(cred, 'live') erreichbar.
+import { type CloudArea, cloudPaths } from './snapshot.ts';
 export const R2_ACCOUNT_ID = '4b2fae4703684816cad89b386a0187d9';
 export const R2_BUCKET = 'alix-product-cloud';
 export const R2_SECRET_NAMES = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'] as const;
@@ -17,6 +18,13 @@ async function hmac(key: ArrayBuffer | Uint8Array, msg: string): Promise<ArrayBu
 export function assertShadowKey(key: string): string {
   if (!/^shadow\/[a-z0-9][a-z0-9/_.-]*$/.test(key) || key.includes('..') || key.includes('//'))
     throw new Error(`r2_key_outside_shadow:${key}`);
+  return key;
+}
+
+/** Echtbereich: nur die festen Ablageorte des Vertrags, nie shadow/ und nie etwas anderes im Bucket. */
+export function assertLiveKey(key: string): string {
+  if (!/^(?:(?:media|media-src|snapshots|current|runs)\/[a-z0-9][a-z0-9/_.-]*|health\.json)$/.test(key) || key.includes('..') || key.includes('//'))
+    throw new Error(`r2_key_outside_live:${key}`);
   return key;
 }
 
@@ -45,12 +53,16 @@ export async function signR2(method: string, key: string, body: Uint8Array, cred
   };
 }
 
-export function shadowStore(cred: R2Credentials, fetcher: typeof fetch = fetch) {
+export const shadowStore = (cred: R2Credentials, fetcher: typeof fetch = fetch) => cloudStore(cred, 'shadow', fetcher);
+
+export function cloudStore(cred: R2Credentials, area: CloudArea, fetcher: typeof fetch = fetch) {
+  const paths = cloudPaths(area), assertKey = area === 'live' ? assertLiveKey : assertShadowKey;
   const call = async (method: string, key: string, body: Uint8Array = new Uint8Array(), extra: Record<string, string> = {}) => {
-    const { url, headers } = await signR2(method, assertShadowKey(key), body, cred, new Date(), extra);
+    const { url, headers } = await signR2(method, assertKey(key), body, cred, new Date(), extra);
     return fetcher(url, { method, headers, body: method === 'PUT' ? body as BodyInit : undefined });
   };
   return {
+    area, paths,
     /** true = vorhanden, false = nicht vorhanden; jeder andere Status ist ein Fehler. */
     async exists(key: string): Promise<boolean> {
       const r = await call('HEAD', key);
@@ -74,13 +86,14 @@ export function shadowStore(cred: R2Credentials, fetcher: typeof fetch = fetch) 
     },
     /** Minimaler Betriebsnachweis, getrennt von Produktdaten und Zeigern. */
     async writeHealth(json: string): Promise<void> {
-      const r = await call('PUT', 'shadow/health.json', enc.encode(json), { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      const r = await call('PUT', paths.health, enc.encode(json), { 'content-type': 'application/json', 'cache-control': 'no-store' });
       await r.body?.cancel();
       if (!r.ok) throw new Error(`r2_health_failed:${r.status}`);
     },
-    /** Veränderlicher Zeiger im Schattenbereich. */
+    /** Veränderlicher Zeiger des eigenen Bereichs. */
     async writePointer(key: string, json: string): Promise<void> {
-      if (!/^shadow\/current\/[a-z0-9_-]+\/[a-z0-9_-]+\.json$/.test(key)) throw new Error(`r2_not_a_shadow_pointer:${key}`);
+      if (!key.startsWith(`${paths.root}current/`) || !/^current\/[a-z0-9_-]+\/[a-z0-9_-]+\.json$/.test(key.slice(paths.root.length)))
+        throw new Error(`r2_not_a_${area}_pointer:${key}`);
       const r = await call('PUT', key, enc.encode(json), { 'content-type': 'application/json', 'cache-control': 'no-store' });
       await r.body?.cancel();
       if (!r.ok) throw new Error(`r2_pointer_failed:${r.status}`);

@@ -87,7 +87,8 @@ export function imageExt(contentType: string | null | undefined, nameHint = ''):
 }
 
 /** Ablage des Kopiernachweises je Quelle: nie überschrieben, enthält die Quelladresse nicht. */
-export const markerKey = async (identity: string) => `shadow/media-src/${await sha256Hex(identity)}.json`;
+export const markerKey = async (identity: string, marker: (hash: string) => string = (h) => `shadow/media-src/${h}.json`) =>
+  marker(await sha256Hex(identity));
 export type Copy = { sha256: string; path: string; bytes: number; content_type: string };
 
 /** Für Commerce zählt wie im heutigen Feed nur das Hauptbild; alle anderen Kanäle erhalten die Galerie ihres Kanals. */

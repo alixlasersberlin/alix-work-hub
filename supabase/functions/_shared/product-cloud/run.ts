@@ -1,11 +1,11 @@
 // ALIX Product Cloud – Ablauf eines Shadow-Sync-Laufs (Bilder → Snapshot → Rücklesen → Zeiger).
 // Ein- und Ausgabe kommen von außen (io), damit derselbe Ablauf in der Serverfunktion und in Prüfungen läuft.
-// Schreibt ausschließlich über shadowStore, also nur unter shadow/.
+// Schreibt ausschließlich über den übergebenen Speicher und damit nur in dessen Bereich (shadow/ oder Echtbereich).
 import { CLOUD_CHANNELS, CLOUD_LOCALES, type CloudChannel } from './fields.ts';
 import type { shadowStore } from './r2.ts';
 import { SNAPSHOT_CONTRACT } from './fields.ts';
 import {
-  buildPointer, buildSnapshot, canonical, contentHash, type Entry, rejectReasons, sha256Hex, shadowPaths, type Snapshot,
+  buildPointer, buildSnapshot, canonical, contentHash, type Entry, rejectReasons, sha256Hex, type Snapshot,
 } from './snapshot.ts';
 import {
   buildEntry, type Copy, galleryFor, imageExt, markerKey, mediaSource, type MediaSource, offlineNote, onlineIn,
@@ -31,7 +31,7 @@ async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void
 }
 
 export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'check' | 'run'; limit: number; budgetMs: number }) {
-  const { mode, limit } = opts, { store, projectUrl } = io;
+  const { mode, limit } = opts, { store, projectUrl } = io, paths = store.paths;
   const { products, links, channels, translations, media, documents } = data;
   const started = Date.now(), timeLeft = () => opts.budgetMs - (Date.now() - started);
   if (!products.length) throw new Error('read_failed:ph_products_empty');
@@ -60,7 +60,7 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
   let copied = 0, pending = 0, bytesCopied = 0, attempts = 0;
   const list = [...sources.values()].sort((a, b) => (a.kind === b.kind ? a.identity.localeCompare(b.identity) : a.kind === 'storage' ? -1 : 1));
   if (mode === 'run') await pool(list, 6, async (s) => {
-    const key = await markerKey(s.identity);
+    const key = await markerKey(s.identity, paths.marker);
     const known = await store.read(key);
     if (known) { copies.set(s.identity, JSON.parse(dec.decode(known)) as Copy); return; }
     if (attempts >= limit || timeLeft() < 12_000) { pending++; return; }
@@ -82,7 +82,7 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
       if (bytes.length > MAX_BYTES) throw new Error('too_large');
       const kind = imageExt(type, s.kind === 'storage' ? s.path : new URL(s.url).pathname);
       if (!kind) throw new Error('not_an_image');
-      const sha256 = await sha256Hex(bytes), path = shadowPaths.media(sha256, kind.ext);
+      const sha256 = await sha256Hex(bytes), path = paths.media(sha256, kind.ext);
       await store.writeOnce(path, bytes, kind.contentType);
       const copy: Copy = { sha256, path, bytes: bytes.length, content_type: kind.contentType };
       await store.writeOnce(key, enc.encode(JSON.stringify(copy)), 'application/json');
@@ -102,7 +102,7 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
     try {
       let previous: Snapshot | null = null;
       if (mode === 'run') {
-        const raw = await store.read(shadowPaths.pointer(channel, locale));
+        const raw = await store.read(paths.pointer(channel, locale));
         if (raw) {
           const pointer = JSON.parse(dec.decode(raw));
           // Festgehaltener Stand (Rückkehr auf eine Vorversion): der Lauf setzt den Zeiger nicht wieder vor.
@@ -143,38 +143,38 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
       const secret = env ? io.env(env) : await sha256Hex(`alix-product-cloud/1/pointer/${channel}/${io.masterKey}`);
       if (!secret) throw new Error('signing_key_missing');
       const text = canonical(next), bytes = enc.encode(text), sha256 = await sha256Hex(bytes);
-      const path = shadowPaths.snapshot(channel, locale, next.seq, sha256);
+      const path = paths.snapshot(channel, locale, next.seq, sha256);
       await store.writeOnce(path, bytes, 'application/json');
       const back = await store.read(path);
       if (!back || await sha256Hex(back) !== sha256) throw new Error('readback_mismatch');
       const pointer = await buildPointer(next, sha256, path, now, previous?.seq ?? null, secret);
-      await store.writePointer(shadowPaths.pointer(channel, locale), JSON.stringify(pointer));
+      await store.writePointer(paths.pointer(channel, locale), JSON.stringify(pointer));
       Object.assign(result, { status: 'written', seq: next.seq, sha256, path, bytes: bytes.length, provisional_signature: !env });
     } catch (e) { result.status = 'failed'; result.reasons = [(e as Error).message.slice(0, 120)]; }
   });
   results.sort((a, b) => `${a.channel}/${a.locale}`.localeCompare(`${b.channel}/${b.locale}`));
-  const report = { status: mode === 'run' ? 'done' : 'checked', mode, generated_at: now, products_read: products.length, media: mediaReport, targets: results };
-  if (mode === 'run') await store.writeOnce(`shadow/runs/${now.replace(/[-:.]/g, '').toLowerCase()}.json`, enc.encode(JSON.stringify(report)), 'application/json');
+  const report = { status: mode === 'run' ? 'done' : 'checked', mode, area: store.area, generated_at: now, products_read: products.length, media: mediaReport, targets: results };
+  if (mode === 'run') await store.writeOnce(paths.run(now.replace(/[-:.]/g, '').toLowerCase()), enc.encode(JSON.stringify(report)), 'application/json');
   return { ...report, elapsed_ms: Date.now() - started };
 }
 
 /**
- * Rückkehr auf eine frühere Version: setzt den Schattenzeiger auf einen vorhandenen, geprüften Snapshot und hält ihn
+ * Rückkehr auf eine frühere Version: setzt den Zeiger des Speicherbereichs auf einen vorhandenen, geprüften Snapshot und hält ihn
  * fest (pinned), damit der nächste Lauf ihn nicht wieder vorsetzt. Mit pinned=false wird der Zeiger wieder freigegeben.
  */
 export async function rollbackShadow(store: ReturnType<typeof shadowStore>, input: {
   channel: CloudChannel; locale: string; path: string; secret: string; now: string; pinned?: boolean;
 }) {
-  const { channel, locale, path } = input;
-  if (!path.startsWith(`shadow/snapshots/${channel}/${locale}/`)) throw new Error('rollback_wrong_target');
+  const { channel, locale, path } = input, paths = store.paths;
+  if (!path.startsWith(`${paths.root}snapshots/${channel}/${locale}/`)) throw new Error('rollback_wrong_target');
   const file = await store.read(path);
   if (!file) throw new Error('rollback_snapshot_missing');
   const sha256 = await sha256Hex(file);
   let s: Snapshot;
   try { s = JSON.parse(dec.decode(file)) as Snapshot; } catch { throw new Error('rollback_snapshot_unreadable'); }
-  if (path !== shadowPaths.snapshot(channel, locale, s.seq, sha256)) throw new Error('rollback_hash_mismatch');
+  if (path !== paths.snapshot(channel, locale, s.seq, sha256)) throw new Error('rollback_hash_mismatch');
   if (s.contract !== SNAPSHOT_CONTRACT || s.channel !== channel || s.locale !== locale || s.complete !== true) throw new Error('rollback_wrong_target');
   const pointer = { ...await buildPointer(s, sha256, path, input.now, null, input.secret), pinned: input.pinned !== false };
-  await store.writePointer(shadowPaths.pointer(channel, locale), JSON.stringify(pointer));
+  await store.writePointer(paths.pointer(channel, locale), JSON.stringify(pointer));
   return pointer;
 }

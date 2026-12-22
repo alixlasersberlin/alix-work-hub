@@ -1,20 +1,20 @@
-// ALIX Product Cloud – Shadow-Sync-Lauf (Stufe 2).
-// Liest den Product Hub NUR lesend und schreibt ausschließlich unter shadow/ in den R2-Speicher.
+// ALIX Product Cloud – Abgleichlauf. area 'shadow' (Vorgabe) schreibt nur unter shadow/, area 'live' in den Echtbereich,
+// den die Webseiten lesen (Stufe 4, freigegeben 22.12.2026). Liest den Product Hub NUR lesend.
 // Keine Schreibzugriffe auf die Datenbank, keine Änderung an dem, was Webseiten heute lesen.
-// Aufruf: POST {mode:'check'|'run', limit?} mit CRON_SECRET oder als aktiver Super Admin.
+// Aufruf: POST {mode:'check'|'run', area?:'shadow'|'live', limit?} mit CRON_SECRET oder als aktiver Super Admin.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { requireJobAccess } from '../_shared/job-auth.ts';
 import { PRODUCT_FIELDS, TRANSLATION_FIELDS } from '../_shared/product-cloud/fields.ts';
-import { R2_SECRET_NAMES, shadowStore } from '../_shared/product-cloud/r2.ts';
+import { cloudStore, R2_SECRET_NAMES } from '../_shared/product-cloud/r2.ts';
 import { runShadow } from '../_shared/product-cloud/run.ts';
 import { PRIVATE_BUCKET } from '../_shared/product-cloud/shadow.ts';
-import { HEALTH_KEY, healthStatus, runHealth } from '../_shared/product-cloud/health.ts';
+import { HEALTH_KEY, healthStatus, LIVE_HEALTH_KEY, runHealth } from '../_shared/product-cloud/health.ts';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-const Body = z.object({ mode: z.enum(['check', 'run']).default('check'), limit: z.number().int().min(1).max(80).default(25) }).strict();
+const Body = z.object({ mode: z.enum(['check', 'run']).default('check'), area: z.enum(['shadow', 'live']).default('shadow'), limit: z.number().int().min(1).max(80).default(25) }).strict();
 
 type Row = Record<string, any>;
 
@@ -27,7 +27,10 @@ Deno.serve(async (req) => {
     try {
       const [accessKeyId, secretAccessKey] = R2_SECRET_NAMES.map((n) => Deno.env.get(n) ?? '');
       if (!accessKeyId || !secretAccessKey) throw new Error('not_configured');
-      const status = healthStatus(await shadowStore({ accessKeyId, secretAccessKey }).read(HEALTH_KEY));
+      // Gesund ist, wer im Echtbereich oder (bis zur Umstellung des Zeitplans) im Schattenbereich frisch bestätigt ist.
+      const cred = { accessKeyId, secretAccessKey };
+      let status = healthStatus(await cloudStore(cred, 'live').read(LIVE_HEALTH_KEY));
+      if (status !== 200) status = healthStatus(await cloudStore(cred, 'shadow').read(HEALTH_KEY));
       return new Response(JSON.stringify({ status: status === 200 ? 'ok' : 'unavailable' }), {
         status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
       });
@@ -40,14 +43,14 @@ Deno.serve(async (req) => {
   if (denied) return denied;
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return json(400, { error: 'invalid_request', fields: parsed.error.flatten().fieldErrors });
-  const { mode, limit } = parsed.data;
+  const { mode, limit, area } = parsed.data;
 
   const projectUrl = Deno.env.get('SUPABASE_URL') ?? '';
   const [accessKeyId, secretAccessKey] = R2_SECRET_NAMES.map((n) => Deno.env.get(n) ?? '');
   const master = Deno.env.get('CRON_SECRET') ?? '';
   if (!projectUrl || !accessKeyId || !secretAccessKey || !master) return json(503, { error: 'not_configured' });
   const db = createClient(projectUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } });
-  const store = shadowStore({ accessKeyId, secretAccessKey });
+  const store = cloudStore({ accessKeyId, secretAccessKey }, area);
 
   try {
     // 1. Master vollständig lesen; jeder Lesefehler bricht ab, bevor irgendetwas geschrieben wird.

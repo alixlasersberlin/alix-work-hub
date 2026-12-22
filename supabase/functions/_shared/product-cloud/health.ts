@@ -1,6 +1,7 @@
 import { CLOUD_CHANNELS, CLOUD_LOCALES } from './fields.ts';
 
 export const HEALTH_KEY = 'shadow/health.json';
+export const LIVE_HEALTH_KEY = 'health.json';
 // Zwei ausgelassene Fünf-Minuten-Läufe plus zwei Minuten Lauf-/Prüfreserve.
 export const MAX_HEALTH_AGE_MS = 12 * 60_000;
 type Report = { status?: unknown; targets?: unknown };
