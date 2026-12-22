@@ -366,6 +366,7 @@
 ## ALIX Product Cloud (22.12.2026)
 - [x] Plan freigegeben; Stufe 1 erledigt: Positivliste öffentlicher Felder mit 7 Prüfungen, Snapshot-Vertrag v1, Medieninventur (docs/product-cloud). Keine Datenbankänderung, keine Bereitstellung.
 - [x] Entscheidungen 22.12.2026: eigene Medienadresse ja, Verkaufsgrenzen und Aktionsname nie öffentlich (laufende Schnittstelle korrigiert), Schwelle 20 % / 5 Geräte.
-- [ ] Speicheranbieter und DNS für die Medienadresse wählen — wartet auf Nutzer (Kosten).
+- [ ] Medienspeicher: Cloudflare R2 gewählt (22.12.2026), Adresse media.alix-lasers.com — wartet auf Nutzer: R2 aktivieren, Bucket anlegen, Adresse verbinden, Zugangsschlüssel als Secret.
+- [ ] product-hub-api bereitstellen (Verkaufsgrenzen/Aktionsname entfernt) — wartet auf Nutzer: zu viele Secrets im Supabase-Projekt.
 - [ ] 10 tote Datenblatt-Verweise und 1 defektes Galeriebild (Alix Carbon Peeling) bereinigen — wartet auf Auftrag.
 - [ ] Stufe 2 Shadow-Sync — nur nach eigener Freigabe und geklärtem Speicherort.
