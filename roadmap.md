@@ -404,5 +404,5 @@
 
 ## ALIX Voice Connect
 - [x] VOICE_LOOKUP_SECRET und VOICE_CALLBACK_SECRET gespeichert (22.12.)
-- [ ] Obergrenze der Secrets überschritten (99): Bereitstellung aller Funktionen blockiert, Voice-Endpunkte melden weiter 503. Wartet auf Auswahl des Nutzers, welche unbenutzten Secrets gelöscht werden (Kandidaten: PH_SIGNAL_TEST_SECRET, COM_PRODUCT_HUB_EXPORT_KEY, NC_ALIX_APP_PASSWORD, GOOGLE_MAPS_API_KEY alt; MFA_ENCRYPTION_KEY nicht anfassen). Danach neu bereitstellen und 401 bei falschem Secret live prüfen.
+- [ ] Secrets: 4 unbenutzte am 22.12. gelöscht (95 in Lovable), Bereitstellung meldet weiter „too many secrets" und Voice-Endpunkte 503. Vermutung (unbestätigt): Altbestand direkt in Supabase → Edge Functions → Secrets. Wartet auf Nutzer: dort Anzahl prüfen/Altbestand entfernen, danach neu bereitstellen und falschen Schlüssel live prüfen. Bis dahin sind ALLE Funktionsbereitstellungen blockiert.
 - [ ] Agent-Kennung eintragen, Betriebsart Test, Testkonsole – durch Super Admin
