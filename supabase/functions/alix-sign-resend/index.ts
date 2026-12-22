@@ -5,6 +5,7 @@ import * as React from 'npm:react@18.3.1'
 import { renderAsync } from 'npm:@react-email/components@0.0.22'
 import { TEMPLATES } from '../_shared/transactional-email-templates/registry.ts'
 import { requireCallerAccess } from '../_shared/caller-access.ts'
+import { tenantForSource } from '../_shared/parent-tenant.ts'
 
 const SITE_NAME = 'Alix Lasers I Datacenter'
 const SENDER_DOMAIN = 'alixwork.de'
@@ -36,7 +37,7 @@ Deno.serve(async (req) => {
   const { data: authorizedSignature, error: authorizedError } = await access.caller.from('alix_sign_signatures').select('id,sign_request_id,customer_id').eq('id', signatureId).maybeSingle()
   if (authorizedError || !authorizedSignature?.customer_id) return new Response(JSON.stringify({ error: 'signature_scope_unconfirmed' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   const { data: customer, error: customerError } = await access.caller.from('customers').select('id,source_system').eq('id', authorizedSignature.customer_id).maybeSingle()
-  if (customerError || !customer || !access.tenants.some((t: any) => t.zoho_source_system === customer.source_system)) return new Response(JSON.stringify({ error: 'customer_scope_denied' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+  if (customerError || !customer || !tenantForSource(access.tenants, customer.source_system)) return new Response(JSON.stringify({ error: 'customer_scope_denied' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   const { data: sig, error: sigErr } = await access.caller
     .from('alix_sign_signatures')
     .select('id, sign_request_id, signer_name, signer_email, pdf_data, pdf_hash, created_at')

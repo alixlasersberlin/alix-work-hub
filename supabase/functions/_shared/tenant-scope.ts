@@ -55,8 +55,10 @@ export async function getTenantScope(req: Request): Promise<TenantScope> {
 /** Prüft, ob ein source_system im Scope liegt. */
 export function sourceInScope(scope: TenantScope, source?: string | null): boolean {
   if (scope.serviceRole || !scope.restricted) return true;
-  if (!scope.userId || !scope.tenantIds.length || !source) return false;
-  return scope.sourceSystems.includes(source);
+  if (!scope.userId || !scope.tenantIds.length || !source?.trim()) return false;
+  if (scope.sourceSystems.includes(source)) return true;
+  if (source.startsWith('zoho_')) return false;
+  return scope.codes.includes('DE');
 }
 
 /** Prüft, ob eine tenant_id im Scope liegt. */

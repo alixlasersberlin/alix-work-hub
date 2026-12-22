@@ -11,12 +11,12 @@ async function load() {
   try { await import('../send-invoice-mail/index.ts'); } finally { Deno.serve = original; }
   if (!handler) throw new Error('Missing handler'); return handler;
 }
-function identity(url: URL, role = 'Finance'): Response | null {
+function identity(url: URL, role = 'Finance', tenant: { id: string; code: string; zoho_source_system: string } = { id, code: 'DE', zoho_source_system: 'zoho_eu_1' }): Response | null {
   if (url.pathname.endsWith('/auth/v1/user')) return Response.json({ id });
   if (url.pathname.endsWith('/user_profiles')) return Response.json({ is_active: true, account_status: 'active', invitation_status: 'accepted', password_reset_required: false });
   if (url.pathname.endsWith('/user_roles')) return Response.json([{ roles: { name: role } }]);
-  if (url.pathname.endsWith('/user_tenant_access')) return Response.json([{ tenant_id: id }]);
-  if (url.pathname.endsWith('/tenants')) return Response.json([{ id, zoho_source_system: 'zoho_eu_1' }]);
+  if (url.pathname.endsWith('/user_tenant_access')) return Response.json([{ tenant_id: tenant.id }]);
+  if (url.pathname.endsWith('/tenants')) return Response.json([tenant]);
   return null;
 }
 const body = { to_email: 'customer@example.test', subject: 'Synthetic invoice', body_text: 'Synthetic test only', attachments: [{ filename: 'synthetic.pdf', content: btoa('%PDF-1.7\nsynthetic'), contentType: 'application/pdf' }] };
@@ -37,10 +37,43 @@ Deno.test('v4.2 invoice mail denies an inaccessible recipient through caller-sco
   const invoke = await load(); const original = fetch;
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input)); const response = identity(url); if (response) return response;
-    assertEquals(url.hostname, 'isolated-invoice.example.test'); assertEquals(url.pathname, '/rest/v1/customers'); assertEquals(new Headers(init?.headers).get('authorization'), 'Bearer staff'); assertEquals(url.searchParams.get('email'), 'eq.customer@example.test'); assertEquals(url.searchParams.get('source_system'), 'in.(zoho_eu_1)');
+    assertEquals(url.hostname, 'isolated-invoice.example.test'); assertEquals(url.pathname, '/rest/v1/customers'); assertEquals(new Headers(init?.headers).get('authorization'), 'Bearer staff'); assertEquals(url.searchParams.get('email'), 'eq.customer@example.test');
     return Response.json([]);
   };
   try { const response = await invoke(request()); assertEquals(response.status, 403); await response.body?.cancel(); }
+  finally { globalThis.fetch = original; }
+});
+Deno.test('invoice mail allows a manually created DE customer for DE staff', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input instanceof Request ? input.url : input)); const response = identity(url); if (response) return response;
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'manual' }]);
+    if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
+    if (url.hostname === 'connector-gateway.lovable.dev') { sends++; return Response.json({ id: 'synthetic-manual' }); }
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  };
+  try { const response = await invoke(request()); assertEquals(response.status, 200); await response.body?.cancel(); assertEquals(sends, 1); }
+  finally { globalThis.fetch = original; }
+});
+Deno.test('invoice mail denies a manual DE customer for AT-only staff', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0;
+  const atTenant = { id: '00000000-0000-0000-0000-000000000002', code: 'AT', zoho_source_system: 'zoho_eu_2' };
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input instanceof Request ? input.url : input)); const response = identity(url, 'Österreich', atTenant); if (response) return response;
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'manual' }]);
+    sends++; throw new Error(`Unexpected request: ${url.pathname}`);
+  };
+  try { const response = await invoke(request()); assertEquals(response.status, 403); await response.body?.cancel(); assertEquals(sends, 0); }
+  finally { globalThis.fetch = original; }
+});
+Deno.test('invoice mail denies an AT Zoho customer for DE-only staff', async () => {
+  const invoke = await load(); const original = fetch; let sends = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input instanceof Request ? input.url : input)); const response = identity(url); if (response) return response;
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'zoho_eu_2' }]);
+    sends++; throw new Error(`Unexpected request: ${url.pathname}`);
+  };
+  try { const response = await invoke(request()); assertEquals(response.status, 403); await response.body?.cancel(); assertEquals(sends, 0); }
   finally { globalThis.fetch = original; }
 });
 Deno.test('v4.2 invoice mail denies arbitrary external copies even for finance staff', () => {
@@ -57,7 +90,7 @@ Deno.test('v4.2 authorized invoice mail dispatch preserves stored customer and a
     const url = new URL(String(input instanceof Request ? input.url : input)); const response = identity(url); if (response) return response;
     if (url.hostname === 'connector-gateway.lovable.dev') { const mail = JSON.parse(String(init?.body)); assertEquals(mail.to, ['customer@example.test']); assertEquals(mail.attachments[0].content, body.attachments[0].content); sends++; return Response.json({ id: 'synthetic-only' }); }
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
-    assertEquals(url.hostname, 'isolated-invoice.example.test'); assertEquals(url.pathname, '/rest/v1/customers'); return Response.json([{ id }]);
+    assertEquals(url.hostname, 'isolated-invoice.example.test'); assertEquals(url.pathname, '/rest/v1/customers'); return Response.json([{ id, source_system: 'zoho_eu_1' }]);
   };
   try { const response = await invoke(request()); assertEquals(response.status, 200); await response.body?.cancel(); assertEquals(sends, 1); }
   finally { globalThis.fetch = original; }
@@ -79,7 +112,7 @@ Deno.test('accepted invoice dispatch records its primary invoice identity exactl
     const url = new URL(String(input instanceof Request ? input.url : input));
     const response = identity(url); if (response) return response;
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
-    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'zoho_eu_1' }]);
     if (url.hostname === 'connector-gateway.lovable.dev') { sends++; return Response.json({ id: 'synthetic-only' }); }
     if (url.pathname.endsWith('/email_send_log')) {
       const record = JSON.parse(String(init?.body));
@@ -102,7 +135,7 @@ Deno.test('failed invoice dispatch records no successful evidence and does not r
     const url = new URL(String(input instanceof Request ? input.url : input));
     const response = identity(url); if (response) return response;
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
-    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'zoho_eu_1' }]);
     if (url.hostname === 'connector-gateway.lovable.dev') { sends++; return Response.json({ error: 'synthetic refusal' }, { status: 422 }); }
     if (url.pathname.endsWith('/email_send_log')) { records++; return new Response(null, { status: 201 }); }
     throw new Error(`Unexpected isolated request: ${url.pathname}`);
@@ -117,7 +150,7 @@ Deno.test('failed invoice dispatch records no successful evidence and does not r
   globalThis.fetch = async input => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const auth = identity(url); if (auth) return auth;
-    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'zoho_eu_1' }]);
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
     sends++; throw new Error('No provider submission allowed');
   };
@@ -129,7 +162,7 @@ Deno.test('invoice dispatch with invalid PDF bytes stops before provider submiss
   globalThis.fetch = async input => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const auth = identity(url); if (auth) return auth;
-    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'zoho_eu_1' }]);
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
     sends++; throw new Error('No provider submission allowed');
   };
@@ -141,7 +174,7 @@ Deno.test('invoice archive failure prevents provider submission', async () => {
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const auth = identity(url); if (auth) return auth;
-    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'zoho_eu_1' }]);
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
     if (url.pathname.endsWith('/zoho_invoices')) return Response.json({ id, raw_data: { invoice_pdf_archive_version: 1 } });
     if (url.pathname.includes('/storage/v1/object/')) return Response.json({ statusCode: '404', message: 'Object not found', error: 'not found' }, { status: 404 });
@@ -156,7 +189,7 @@ Deno.test('inaccessible invoice never grants elevated PDF access', async () => {
   globalThis.fetch = async input => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const auth = identity(url); if (auth) return auth;
-    if (url.pathname.endsWith('/customers')) return Response.json([{ id }]);
+    if (url.pathname.endsWith('/customers')) return Response.json([{ id, source_system: 'zoho_eu_1' }]);
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
     if (url.pathname.endsWith('/zoho_invoices')) return Response.json(null);
     storage++; throw new Error('No elevated access allowed');

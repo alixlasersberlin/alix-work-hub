@@ -7,6 +7,7 @@ export type SmsContext = { customerId: string; recordId: string; recordNumber: s
 export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[], kind: string, id: string): Promise<SmsContext | null> {
   let customerId: string | null = null;
   let source: string | null = null;
+  let targetTenant: Tenant | null = null;
   let number = id;
   let extraPhone: unknown;
   if (kind === 'invoice') {
@@ -19,7 +20,7 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
     if (!invoice) return null;
     const tenant = tenantForSource(tenants, String(invoice.source_system ?? ''));
     if (!tenant || (invoice.tenant_id && invoice.tenant_id !== tenant.id)) return null;
-    customerId = String(invoice.customer_id ?? ''); source = tenant.zoho_source_system; number = String(invoice.invoice_number ?? id);
+    customerId = String(invoice.customer_id ?? ''); targetTenant = tenant; source = tenant.zoho_source_system; number = String(invoice.invoice_number ?? id);
   } else if (kind === 'deposit') {
     const { data: deposit, error } = await client.from('finance_deposits').select('id,customer_id,order_id,tenant_id,invoice_number,deposit_number').eq('id',id).maybeSingle();
     if (error || !deposit) return null;
@@ -29,7 +30,8 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
       const { data: order, error: orderError } = await client.from('orders').select('customer_id').eq('id',deposit.order_id).maybeSingle();
       if (orderError) return null;
       customerId = order?.customer_id ?? null;
-    } source = tenants.find(t => t.id === deposit.tenant_id)?.zoho_source_system ?? null;
+    } targetTenant = tenants.find(t => t.id === deposit.tenant_id) ?? null;
+    source = targetTenant?.zoho_source_system ?? null;
     number = deposit.invoice_number ?? deposit.deposit_number ?? id;
   } else if (kind === 'device_lock') {
     const { data: lock, error } = await client.from('device_locks').select('id,invoice_id,customer_id,customer_number,invoice_number').eq('id',id).maybeSingle();
@@ -64,7 +66,7 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
     if (!isUuid(lock.customer_id ?? '')) return null;
     const { data: customer, error: customerError } = await client.from('customers')
       .select('id,phone,source_system,external_customer_id').eq('id',lock.customer_id).maybeSingle();
-    if (customerError || !customer || !customer.source_system || !tenants.some(t => t.zoho_source_system === customer.source_system)) return null;
+    if (customerError || !customer || !tenantForSource(tenants, customer.source_system)) return null;
     if (lock.customer_number && customer.external_customer_id && String(lock.customer_number) !== String(customer.external_customer_id)) return null;
     return {customerId:customer.id,recordId:id,recordNumber:lock.invoice_number ?? id,storedPhones:[customer.phone]};
   } else if (kind === 'prenotification') {
@@ -79,11 +81,15 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
     extraPhone = plan.phone;
     return {...invoice,recordId:id,storedPhones:[...invoice.storedPhones,extraPhone]};
   } else return null;
-  if (!customerId || !source || !tenants.some(t => t.zoho_source_system === source)) return null;
-  let query = client.from('customers').select('id,phone,source_system').eq('source_system',source);
+  if (!customerId || !targetTenant) return null;
+  if (isUuid(customerId)) {
+    const { data: customer, error } = await client.from('customers').select('id,phone,source_system').eq('id', customerId).maybeSingle();
+    if (error || !customer || tenantForSource(tenants, customer.source_system)?.id !== targetTenant.id) return null;
+    return {customerId:customer.id,recordId:id,recordNumber:number,storedPhones:[customer.phone]};
+  }
+  if (!source) return null;
   // Zoho invoice identities map only through the source-scoped external customer ID.
-  query = isUuid(customerId) ? query.eq('id',customerId) : query.eq('external_customer_id',customerId);
-  const { data: customer, error } = await query.maybeSingle();
+  const { data: customer, error } = await client.from('customers').select('id,phone,source_system').eq('source_system',source).eq('external_customer_id',customerId).maybeSingle();
   if (error || !customer || customer.source_system !== source) return null;
   return {customerId:customer.id,recordId:id,recordNumber:number,storedPhones:[customer.phone]};
 }

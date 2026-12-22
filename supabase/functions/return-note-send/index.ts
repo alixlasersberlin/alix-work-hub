@@ -2,6 +2,7 @@ import "../_shared/global-bcc.ts";
 // Retouren – Abholavis / Retourenschein per E-Mail an den Kunden senden.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 import { z } from 'npm:zod@3.25.76';
 
 const corsHeaders = {
@@ -61,10 +62,10 @@ Deno.serve(async (req) => {
     if (!r) return json({ error: "Retoure nicht gefunden" }, 404);
     if (!r.order_id) return json({ error: 'Return order assignment unavailable' }, 403);
     const { data: order, error: orderError } = await sb.from('orders').select('id,customer_id,source_system').eq('id', r.order_id).maybeSingle();
-    const tenant = access.tenants.find((t: any) => t.zoho_source_system && t.zoho_source_system === order?.source_system);
+    const tenant = tenantForSource(access.tenants, order?.source_system);
     if (orderError || !order || !tenant || !order.customer_id) return json({ error: 'Return order scope denied' }, 403);
     const { data: customer, error: customerError } = await sb.from('customers').select('email,source_system').eq('id', order.customer_id).maybeSingle();
-    if (customerError || !customer || customer.source_system !== order.source_system || customer.email?.trim().toLowerCase() !== to.toLowerCase()) return json({ error: 'Only the stored customer recipient is permitted' }, 403);
+    if (customerError || !customer || tenantForSource(access.tenants, customer.source_system)?.id !== tenant.id || customer.email?.trim().toLowerCase() !== to.toLowerCase()) return json({ error: 'Only the stored customer recipient is permitted' }, 403);
 
     const rows: [string, unknown][] = [
       ["Retouren-Nr.", r.return_number],

@@ -10,6 +10,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pdfBytes } from '../_shared/invoice-document-rules.ts';
 import { readInvoicePdf, preserveInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
 import { assertFinancialRecipientAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 
 const SITE_NAME = 'Alix Lasers I Finance'
 const SENDER_DOMAIN = 'alixwork.de'
@@ -52,11 +53,11 @@ Deno.serve(async (req) => {
   } = body ?? {}
   if (!access.machine) {
     if (!approvedInvoiceCopies(bcc)) return new Response(JSON.stringify({ error: 'Nicht freigegebene Kopieadresse' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-    const { data: tenants, error: tenantError } = await access.client.from('tenants').select('zoho_source_system').in('id', access.tenantIds)
-    const sources = (tenants ?? []).map((tenant: { zoho_source_system: string | null }) => tenant.zoho_source_system).filter((source: string | null): source is string => !!source)
-    if (tenantError || !sources.length) return new Response('Forbidden', { status: 403, headers: corsHeaders })
-    const { data: recipientsAllowed, error: recipientError } = await access.client.from('customers').select('id').eq('email', to_email).in('source_system', sources).limit(1)
-    if (recipientError || !recipientsAllowed?.length) return new Response(JSON.stringify({ error: 'Empfänger ist kein zugänglicher Kunde der zugewiesenen Firma' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    const { data: tenants, error: tenantError } = await access.client.from('tenants').select('id,code,zoho_source_system').in('id', access.tenantIds)
+    if (tenantError || !tenants?.length) return new Response('Forbidden', { status: 403, headers: corsHeaders })
+    const { data: recipients, error: recipientError } = await access.client.from('customers').select('id,source_system').eq('email', to_email).limit(20)
+    const allowed = (recipients ?? []).some((row: { source_system: string | null }) => tenantForSource(tenants, row.source_system) !== null)
+    if (recipientError || !allowed) return new Response(JSON.stringify({ error: 'Empfänger ist kein zugänglicher Kunde der zugewiesenen Firma' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 
   if (!to_email || !subject || (!body_text && !body_html)) {

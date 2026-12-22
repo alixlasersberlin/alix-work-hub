@@ -11,6 +11,7 @@ import { z } from 'npm:zod@3';
 import { corsHeaders as cors } from 'npm:@supabase/supabase-js@2/cors';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { DELIVERY_ROUTE_ROLES } from '../_shared/security-v42-scope.ts';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 
 const Body = z.object({
   route_plan_id: z.string().uuid(),
@@ -50,7 +51,8 @@ Deno.serve(async (req) => {
     if (!rp) return json({ error: 'route_plan not found' }, 404);
     if (rp.technician_user_id !== user.id && !access.roles.some(role => DELIVERY_ROUTE_ROLES.includes(role))) return json({ error: 'Forbidden' }, 403);
     const { data: customer } = await supa.from('customers').select('id, source_system').eq('id', rp.customer_id).maybeSingle();
-    if (!customer?.source_system || !access.tenants.some((tenant: { zoho_source_system: string | null }) => tenant.zoho_source_system === customer.source_system)) return json({ error: 'Forbidden' }, 403);
+    const customerTenant = tenantForSource(access.tenants, customer?.source_system);
+    if (!customer || !customerTenant) return json({ error: 'Forbidden' }, 403);
     if (!rp.contact_phone) {
       return json({ error: 'Keine Telefonnummer beim Einsatz hinterlegt' }, 422);
     }
@@ -63,7 +65,7 @@ Deno.serve(async (req) => {
     if (rp.order_id) {
       const { data: ord } = await supa.from('orders')
         .select('source_system, customer_id').eq('id', rp.order_id).maybeSingle();
-      if (!ord || ord.customer_id !== customer.id || ord.source_system !== customer.source_system) return json({ error: 'Forbidden' }, 403);
+      if (!ord || ord.customer_id !== customer.id || tenantForSource(access.tenants, ord.source_system)?.id !== customerTenant.id) return json({ error: 'Forbidden' }, 403);
       if (ord?.source_system === 'zoho_eu_2') variant = 'at';
     }
 

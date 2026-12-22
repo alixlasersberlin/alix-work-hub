@@ -2,6 +2,7 @@
 // Persists into ac_predictions and updates ac_customer_health.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -27,8 +28,7 @@ Deno.serve(async (req) => {
     if (msgError || callError) throw msgError ?? callError;
     if (contact.customer_id) {
       const { data: customer, error } = await reader.from('customers').select('source_system').eq('id', contact.customer_id).maybeSingle();
-      const tenant = access.tenants.find((t: any) => t.id === contact.tenant_id);
-      if (error || !customer || customer.source_system !== tenant?.zoho_source_system) return new Response('Customer ownership unconfirmed', { status: 403, headers: corsHeaders });
+      if (error || !customer || tenantForSource(access.tenants, customer.source_system)?.id !== contact.tenant_id) return new Response('Customer ownership unconfirmed', { status: 403, headers: corsHeaders });
     }
 
     const key = Deno.env.get('LOVABLE_API_KEY')!;

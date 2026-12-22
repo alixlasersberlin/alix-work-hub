@@ -5,6 +5,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { loadTwilioConfig } from '../_shared/twilio-config.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
+import { tenantForSource } from '../_shared/parent-tenant.ts';
 import { z } from 'npm:zod@3';
 
 const corsHeaders = {
@@ -85,10 +86,11 @@ Deno.serve(async (req) => {
     const {data:order,error:oerr} = await access.caller.from('orders')
       .select('id,order_number,source_system,deposit_amount,deposit_ok_at,customer_id,salesperson_name').eq('id',order_id).maybeSingle();
     if (oerr || !order) return json({error:'Auftrag nicht gefunden'},404);
-    if (!order.customer_id || !access.tenants.some(t => t.zoho_source_system === order.source_system)) return json({error:'Auftrag nicht für diese Firma zugänglich'},403);
+    const orderTenant = tenantForSource(access.tenants, order.source_system);
+    if (!order.customer_id || !orderTenant) return json({error:'Auftrag nicht für diese Firma zugänglich'},403);
     const {data:cust,error:customerError} = await access.caller.from('customers')
       .select('id,company_name,contact_name,email,phone,source_system').eq('id',order.customer_id).maybeSingle();
-    if (customerError || !cust || cust.source_system !== order.source_system) return json({error:'Kunde nicht zugänglich'},403);
+    if (customerError || !cust || tenantForSource(access.tenants, cust.source_system)?.id !== orderTenant.id) return json({error:'Kunde nicht zugänglich'},403);
     const {data:custBank,error:bankError} = await access.caller.from('customer_bank_details')
       .select('iban,bic,bank_name').eq('customer_id',order.customer_id).maybeSingle();
     if (bankError) return json({error:'Kundenbankverbindung nicht zugänglich'},403);
