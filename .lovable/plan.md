@@ -8,15 +8,12 @@ Ziel: Die Webseiten zeigen Geräte auch bei einem Ausfall von AlixWork vollstän
 - 376 Geräte (46 veröffentlicht, 330 Entwurf); aktiv: DE 15, COM 16, Dubai 33, USA 2, AT 0.
 - 569 Kanalzeilen (davon 375 ALIX Commerce), 192 Sprachfassungen (de/en/es/ru/ar; je 29 „veraltet“), 3.092 Medien, 101 Dokumente, 8.734 Protokollzeilen.
 - Kein Zeitplan für den Product Hub vorhanden.
-- Signal-Warteschlange (Product Hub 2.0) existiert, läuft aber nur im Schattenmodus: Notstopp aktiv, DE/COM „gesperrt“.
+- Signal-Warteschlange (Product Hub 2.0) läuft nur im Schattenmodus: Notstopp aktiv, DE/COM gesperrt.
 
 **Wo die Bilder liegen (größtes Ausfallrisiko)**
-| Ort | Anzahl | Risiko |
-|---|---|---|
-| cdn.shopify.com | 2.763 | fremd, nicht kontrolliert |
-| Speicher der COM/DE-Webseite (öffentlich) | 248 | hängt an einem Zielprojekt |
-| AlixWork privat, signierte Links | 74 | werden live über AlixWork durchgereicht |
-| framerusercontent.com | 7 | fremd |
+- 2.763 bei cdn.shopify.com und 7 bei Framer (fremd, nicht kontrolliert)
+- 248 im öffentlichen Speicher der COM/DE-Webseite
+- 74 privat in AlixWork, live über AlixWork durchgereicht
 
 **Zielprojekte und ihr heutiges Verhalten bei Ausfall**
 | Ziel | Projekt | Bezug heute | Bei AlixWork-Ausfall |
@@ -100,9 +97,9 @@ Erwartung in jedem Fall: Webseite zeigt den letzten gültigen Stand, Warnung geh
 **Stufe 5 – Aufräumen:** eigener Leseschlüssel je Ziel, alter gemeinsamer Schlüssel und Direktversand stilllegen.
 
 ## 5. Monitoring und Rollback
-- Kennzahlen je Kanal: Alter des aktuellen Snapshots, Version Master vs. Ziel, abgelehnte Snapshots, offene Wiederholungen, fehlende Medien.
+- Kennzahlen je Kanal: Alter des Snapshots, Version Master/Ziel, Ablehnungen, offene Wiederholungen, fehlende Medien.
 - Warnung per E-Mail/SMS über UptimeRobot: Snapshot älter als 30 Min, zwei Ablehnungen in Folge, Nachtlauf mit Abweichung.
-- Rollback: Zeiger auf eine der letzten 30 Versionen zurücksetzen (Super Admin, protokolliert); Zielprojekte übernehmen sie wie jede andere Version. Der bestehende Notstopp hält zusätzlich jede neue Verteilung an.
+- Rollback: Zeiger auf eine der letzten 30 Versionen zurücksetzen (Super Admin, protokolliert). Der bestehende Notstopp hält jede neue Verteilung an.
 
 ## 6. Technische Details
 
@@ -121,10 +118,10 @@ Erwartung in jedem Fall: Webseite zeigt den letzten gültigen Stand, Warnung geh
 - Beauty: `alixwork_cache` auf versionierte Übernahme umstellen.
 - Commerce: Übergabe `alix_commerce_hub_feed_v1` als eigener Snapshot-Kanal.
 
-**Zugangsdaten:** nur serverseitig als Geheimnisse; Schreibzugang zum Speicher nur in AlixWork, Zielprojekte lesen öffentlich und prüfen Hash und Signatur (eigener Signaturschlüssel je Kanal, vorhandenes Muster `PH_NOTIFY_SECRET_*`).
+**Zugangsdaten:** nur serverseitig; Schreibzugang zum Speicher nur in AlixWork, Zielprojekte prüfen Hash und Signatur (eigener Schlüssel je Kanal, Muster `PH_NOTIFY_SECRET_*`).
 
 ## 7. Offene Voraussetzungen (Ihre Entscheidung)
-1. **Speicherort:** vorhandener Hetzner-Speicher mit eigenem, öffentlich lesbarem Bereich (kein neuer Vertrag, zusätzlicher Speicherverbrauch) – oder ein anderer Anbieter. Ob Hetzner dort öffentliche Auslieferung/CDN erlaubt, ist noch nicht geprüft.
+1. **Speicherort:** vorhandener Hetzner-Speicher mit eigenem öffentlich lesbarem Bereich (kein neuer Vertrag, mehr Speicherverbrauch) oder anderer Anbieter. Öffentliche Auslieferung dort ist noch nicht geprüft.
 2. **Medienadresse:** eigene Adresse wie `media.alix-lasers.com` (DNS-Eintrag nötig) oder Anbieteradresse.
 3. **Bildrechte:** Dürfen die 2.763 Shopify-Bilder dauerhaft kopiert werden?
 4. **Verkaufsgrenzen:** Bestätigung, dass `vk_min`/`vk_max` nie öffentlich sein sollen; betrifft auch die heutige Schnittstelle (separate Korrektur).
