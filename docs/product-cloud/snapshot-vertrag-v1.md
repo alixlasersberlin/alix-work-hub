@@ -1,0 +1,77 @@
+# ALIX Product Cloud – Snapshot-Vertrag v1 (Stufe 1, 22.12.2026)
+
+Status: Entwurf zur Bestätigung. Kennung `alix-product-cloud/1`. Nichts ist in Betrieb.
+
+## 1. Ablage (unabhängiger Speicher, Ort noch offen)
+```text
+media/<sha256>.<ext>                         unveränderlich, nie überschrieben
+snapshots/<kanal>/<sprache>/<seq>-<hash>.json unveränderlich
+current/<kanal>/<sprache>.json                Zeiger, einzige veränderliche Datei
+shadow/…                                      gleicher Aufbau für Stufe 2, von Webseiten nie gelesen
+```
+Reihenfolge beim Schreiben: Medien → Snapshot → Rücklesen und Hash-Vergleich → Zeiger. Bricht ein Schritt
+ab, bleibt der Zeiger auf dem letzten gültigen Stand (Last-known-good).
+
+## 2. Zeiger
+```json
+{ "contract": "alix-product-cloud/1", "channel": "de", "locale": "de",
+  "seq": 412, "sha256": "…", "path": "snapshots/de/de/412-ab12….json",
+  "issued_at": "2026-12-22T03:00:04Z", "previous_seq": 411,
+  "signature": "sha256=…" }
+```
+`signature` = HMAC-SHA256 über `seq.sha256.channel.locale.issued_at` mit dem Schlüssel des Kanals
+(vorhandenes Verfahren aus `_shared/ph-signal.ts`). `seq` steigt je Kanal/Sprache streng an.
+
+## 3. Snapshot
+```json
+{ "contract": "alix-product-cloud/1", "channel": "de", "locale": "de", "seq": 412,
+  "generated_at": "…", "kind": "full", "complete": true,
+  "counts": { "online": 15, "offline": 3, "blocked": 0, "media": 96 },
+  "products": [ { "alix_product_id": "…", "online": true, "product_version": "…", "content_sha256": "…",
+                  "locale_status": "master", "fallback_fields": [],
+                  "product": { …Positivliste… }, "price_public": false, "price": null,
+                  "media": [ { "sha256": "…", "path": "media/….png", "bytes": 123, "content_type": "image/png",
+                               "alt_text": "…", "is_primary": true, "sort_order": 0 } ],
+                  "documents": [ … ] } ],
+  "offline": [ { "alix_product_id": "…", "slug": "…", "product_version": "…", "reason": "switched_off" } ],
+  "blocked": [ { "alix_product_id": "…", "slug": "…", "product_version": "…", "reason": "regulatory_hold",
+                 "priority": true } ] }
+```
+- `complete: true` heißt: Der Master wurde vollständig gelesen. Ohne dieses Kennzeichen wird nichts übernommen.
+- `offline` = legitime Abschaltung (Schalter aus, nicht veröffentlicht). `blocked` = sicherheitskritische
+  Sperre (rechtliche Sperre am Kanal, zurückgezogene Freigabe). Beide sind ausdrückliche Vermerke je Gerät.
+- Ein Gerät, das weder in `products` noch in `offline`/`blocked` steht, gilt als **unbekannt** und bleibt beim
+  Empfänger unverändert. Fehlen bedeutet nie Löschen.
+
+## 4. Regeln des Erzeugers (AlixWork)
+1. Abbruch ohne Schreiben, wenn eine der Lesungen scheitert oder unvollständig ist.
+2. Abbruch, wenn die Zahl der Online-Geräte gegenüber dem letzten Snapshot um mehr als 20 % oder mehr als
+   5 Geräte fällt und nicht für jedes fehlende Gerät ein Vermerk vorliegt (Schwelle zu bestätigen).
+3. Abbruch bei verbotenem Schlüssel (`forbiddenPaths`) oder fehlendem Pflichtfeld (Kennung, Name, Slug).
+4. Ein Gerät, dessen Hauptbild nicht kopiert werden kann, behält im Snapshot den Eintrag der Vorversion.
+5. Gleicher Inhalt ⇒ gleicher Hash ⇒ kein neuer Snapshot, kein neuer Zeiger (idempotent).
+6. Sperrvermerke erzeugen sofort einen eigenen Snapshot und werden vor allen anderen Änderungen zugestellt.
+
+## 5. Regeln des Empfängers (Zielprojekt)
+1. Zeiger lesen; Signatur prüfen; `seq` muss größer sein als die übernommene.
+2. Snapshot laden; Hash, Kennung, Kanal, Sprache und `complete` prüfen.
+3. Mengenschwelle wie in 4.2 erneut prüfen; bei Überschreitung anhalten und melden. `blocked`-Einträge
+   werden trotzdem sofort angewendet.
+4. Übernahme in einer Transaktion in die eigene Datenbank; Seiten lesen nur diese.
+5. Abgeschaltete und gesperrte Geräte werden ausgeblendet, nicht gelöscht; ihre Adresse bleibt reserviert.
+6. Geänderter Slug: alte Adresse leitet dauerhaft auf die neue weiter.
+7. Rückmeldung an AlixWork: Kanal, Sprache, `seq`, Hash, Ergebnis, Abweichungen (signiert).
+8. Bei jedem Fehler: nichts ändern, Vorversion bleibt.
+
+## 6. Zeitplan und Wiederholung
+- Sofort nach einer Änderung (vorhandene Änderungserfassung), Wiederholung nach 2 s, 10 s, 30 s, 2 min, 10 min.
+- Alle 5 Minuten: Abgleich Zeiger gegen übernommenen Stand je Ziel.
+- Nachts: Vollabgleich (`kind: full`) mit Hash-Vergleich aller Geräte und Stichprobe aller Mediendateien.
+
+## 7. Rollback
+Zeiger auf einen der letzten 30 Snapshots setzen, mit **neuer** `seq` und Verweis `rollback_of`. Empfänger
+behandeln ihn wie jede neue Version. Nur Super Admin, protokolliert in `ph_sync_log`.
+
+## 8. Noch zu bestätigen
+Speicherort und Medienadresse, Schwelle (20 % / 5 Geräte), Aufbewahrung (30 Versionen), eigener
+Signaturschlüssel je Kanal für Beauty, Dubai und Commerce (für DE/COM vorhanden).
