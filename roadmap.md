@@ -383,7 +383,7 @@
 - [x] Stufe 3: zehn Ausfalltests mit dem echten Ablauf gegen einen Speicher im Arbeitsspeicher mit eingespielten Störungen bestanden (`_shared/product-cloud/outage_test.ts`); echter Speicher, Webseiten und Gerätedaten unberührt.
 - [x] Befund aus Test 10 behoben: Rückkehr auf eine Vorversion wurde vom nächsten Lauf wieder überschrieben; festgehaltene Zeiger (`pinned`) setzt der Lauf nicht mehr vor (`rollbackShadow`). Noch ohne Bedienung in der App.
 - [x] Zeitplan: Lauf um 01:37 UTC fehlte, weil der Planer die ganze Minute für alle Aufgaben ausließ; 01:32 und 01:42 erfolgreich.
-- [ ] Product-Cloud-Warnung vom Nutzer freigegeben (22.12.2026, 02:01 UTC): reine Statusprüfung bereitgestellt, SMS-Kontakt aktiviert; wartet auf nächsten bestätigten Lauf, danach externen Monitor anlegen und gespeicherte Kontaktzuordnung prüfen. Keine Buchung, keine Produktivumschaltung.
+- [x] Product-Cloud-Warnung eingerichtet (22.12.2026): UptimeRobot-Monitor „AlixWork · Product Cloud Schattenabgleich“ prüft alle 60 Sekunden; E-Mail homebln@icloud.com und aktiver Pro-SMS-Kontakt +491711651000 gespeichert, keine Wiederholungsalarme. Regulärer Lauf am 22.12. um 02:07 UTC: Statusdienst 200, externer Monitor UP; Alarmempfänger erst danach zugeordnet. 44 Schattenabgleichtests bestanden; keine Buchung/Produktivumschaltung. Tatsächliche Zustellung ohne ausgelösten Alarm noch nicht nachgewiesen.
 - [ ] Offen: rechtliche Sperrvermerke haben noch keine Datenquelle (Liste `blocked` bleibt leer); Regel selbst geprüft.
 - [ ] Offen: DB-Ausfall nur am Ablauf geprüft (leerer/fehlgeschlagener Abruf bricht vor dem Schreiben ab), nicht durch echtes Abschalten der Datenbank.
 - [ ] Wartet auf Nutzer: Beobachtung bis 29.12.2026, danach Freigabe für Stufe 4 (Umschaltung je Webseite).
