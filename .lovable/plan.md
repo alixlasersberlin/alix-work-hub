@@ -25,9 +25,9 @@ Ziel: Die Webseiten zeigen Geräte auch bei einem Ausfall von AlixWork vollstän
 
 **Schwächen der bestehenden Export-Schnittstelle (`product-hub-api`)**
 1. Ein gemeinsamer Schlüssel für alle Webseiten; kein Entzug je Ziel möglich.
-2. Bei freigegebenem Länderpreis werden `vk_min`/`vk_max` (interne Verkaufsgrenzen) mit ausgegeben. Das widerspricht „keine internen Preise“ und gehört nicht in die Product Cloud.
+2. Bei freigegebenem Länderpreis werden `vk_min`/`vk_max` (interne Verkaufsgrenzen) mit ausgegeben – das widerspricht „keine internen Preise“.
 3. Antworten sind nicht versioniert und nicht prüfbar (kein Inhalts-Hash).
-4. Leere Antwort und „alle Geräte abgeschaltet“ sind für den Empfänger nicht unterscheidbar (UAE übernimmt leer).
+4. Leere Antwort und „alles abgeschaltet“ sind nicht unterscheidbar (UAE übernimmt leer).
 
 **Wiederverwendbar:** `_shared/ph-publication.ts` (Veröffentlichungsentscheidung), `_shared/ph-signal.ts` (Signatur, Version, Wiederholstufen), Warteschlange `ph2_*`, `ph-status-receipt`, Bundle-Vertrag 1.2/1.3 mit Offline-Liste, Sprach-Rückfall, `backup-external-media` (Medienkopie), Hetzner-Zugänge, UptimeRobot.
 
@@ -79,18 +79,18 @@ URLs und SEO: Slugs, Seitentitel und Beschreibungen bleiben unverändert; ein ge
 ## 4. Vorgehen in Stufen (jede Stufe eigene Freigabe)
 
 **Stufe 1 – Vertrag und Bestandsaufnahme (ohne Wirkung)**
-- Positivliste der öffentlichen Felder je Kanal festlegen; Abweichungen zur heutigen Schnittstelle dokumentieren (u. a. `vk_min`/`vk_max`).
+- Positivliste der öffentlichen Felder je Kanal festlegen; Abweichungen zur heutigen Schnittstelle dokumentieren.
 - Snapshot-Vertrag v1 schreiben: Aufbau, Version, Hash, Abschalt- und Sperrvermerke, Medienverzeichnis.
-- Medieninventur: alle 3.092 Medien auf Erreichbarkeit, Größe, Typ prüfen (nur lesend).
+- Medieninventur: alle 3.092 Medien auf Erreichbarkeit prüfen (nur lesend).
 
 **Stufe 2 – Shadow-Sync (kein Besucher sieht etwas)**
 - Erzeuger baut Snapshots in einen getrennten Schattenbereich des Speichers; Zeiger der Webseiten bleiben unberührt.
 - Jedes Zielprojekt vergleicht den Schatten-Snapshot mit seiner heutigen Anzeige, ohne zu übernehmen; Ergebnis ist ein Abweichungsbericht je Kanal, Sprache, Gerät und Feld.
-- Laufzeit mindestens 7 Tage mit 5-Minuten-Lauf und Nachtlauf; Ziel: keine ungeklärte Abweichung.
+- Mindestens 7 Tage; Ziel: keine ungeklärte Abweichung.
 
 **Stufe 3 – Ausfalltests (im Schattenbereich bzw. Testumgebung)**
 Datenbank nicht erreichbar (wie am 21.12.), leere Antwort, Abbruch mitten im Schreiben, falscher Hash, Speicher nicht erreichbar, Bildquelle fällt aus, doppelte/veraltete Version, Massenabschaltung über der Schwelle, Sperrvermerk während einer Störung, Rückkehr auf die Vorversion.
-Erwartung in jedem Fall: Webseite zeigt den letzten gültigen Stand, Warnung geht raus, nichts wird überschrieben.
+Erwartung: letzter gültiger Stand bleibt sichtbar, Warnung geht raus, nichts wird überschrieben.
 
 **Stufe 4 – Umschaltung je Ziel** in der Reihenfolge UAE (höchstes Risiko) → DE → COM → Beauty → Commerce; jeweils erst ein Gerät, dann alle; alter Abruf bleibt als Rückfall 30 Tage bestehen.
 
