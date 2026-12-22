@@ -32,6 +32,7 @@ import { deviceColorPhoto } from '@/lib/producthub/colorImages';
 import { moveLine } from '@/lib/sales/reorder-lines';
 import { offerFinancePreview } from '@/lib/sales/offer-finance-preview';
 import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel, orderItemDiscountFields } from '@/lib/sales/line-discount';
+import { orderPurchasePrice } from '@/lib/sales/order-purchase-price';
 import LineDiscountInput from '@/components/sales/LineDiscountInput';
 import { TenantConfirm } from '@/components/TenantConfirm';
 import { tenantCreationBlock, tenantLabel } from '@/lib/tenant-lock';
@@ -1977,7 +1978,7 @@ export default function AngebotErstellen() {
           source_system: 'internal',
           order_status: 'offen',
           currency: 'EUR',
-          total_amount: totals.gross,
+          total_amount: orderPurchasePrice(totals.gross, activeDiscount),
           order_date: orderDateIso,
           expected_shipment_date: expectedShipmentIso,
           case_number: caseNumberRef.current || caseNumber || null,

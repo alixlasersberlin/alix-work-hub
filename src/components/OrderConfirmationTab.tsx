@@ -17,6 +17,7 @@ import logoAsset from '@/assets/alix-logo-gold.png.asset.json';
 import { downloadStampedPdf, openStampedPdf, stampedPdfBlob } from '@/lib/facsimile/jsPdfHelpers';
 import { useOrderVatState } from '@/components/OrderVatPanel';
 import { orderItemDiscount, orderItemDiscountLabel } from '@/lib/sales/line-discount';
+import { orderDiscountBreakdown, orderPurchasePrice } from '@/lib/sales/order-purchase-price';
 
 interface Props {
   order: any;
@@ -167,7 +168,8 @@ export default function OrderConfirmationTab({ order, customer, items }: Props) 
       const p = (pick?.payload as any)?.payment;
       if (!p) return;
       if (p.type) setPayType(p.type as PayType);
-      if (typeof p.price === 'number') setPayPrice(String(p.price));
+      // Gesamtbetrag = Gerätepreis minus vereinbarter Rabatt (Kaufpreisregel)
+      if (typeof p.price === 'number') setPayPrice(String(orderPurchasePrice(p.price, p.discount)));
       else if (target) setPayPrice(String(target));
       if (typeof p.down === 'number') setPayDown(String(p.down));
       if (typeof p.term === 'number') setPayTerm(p.term);
@@ -422,6 +424,16 @@ export default function OrderConfirmationTab({ order, customer, items }: Props) 
       doc.setFontSize(10);
       doc.setTextColor(60, 60, 60);
       const displayTotal = totals.gross || totals.net || 0;
+      // Gesamtrabatt aus dem Angebot ausweisen, wenn Positionssumme − Rabatt den Auftragsbetrag ergibt
+      const linesSum = items.reduce((sum: number, i: any) => sum + orderItemDiscount(i as any).lineTotal, 0);
+      const breakdown = orderDiscountBreakdown(linesSum, (order as any)?.raw_data?.payment?.discount, displayTotal);
+      if (breakdown) {
+        doc.text('Zwischensumme:', totalsX, finalY);
+        doc.text(fmtMoney(breakdown.subtotal, currency), RIGHT, finalY, { align: 'right' });
+        doc.text('Rabatt:', totalsX, finalY + 5);
+        doc.text(`-${fmtMoney(breakdown.discount, currency)}`, RIGHT, finalY + 5, { align: 'right' });
+        finalY += 11;
+      }
       if (isNetto) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(12);
