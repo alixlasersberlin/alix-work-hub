@@ -85,7 +85,7 @@ URLs und SEO: Slugs, Seitentitel und Beschreibungen bleiben unverändert; ein ge
 
 **Stufe 2 – Shadow-Sync (kein Besucher sieht etwas)**
 - Erzeuger baut Snapshots in einen getrennten Schattenbereich des Speichers; Zeiger der Webseiten bleiben unberührt.
-- Jedes Zielprojekt vergleicht den Schatten-Snapshot mit seiner heutigen Anzeige, ohne zu übernehmen; Ergebnis ist ein Abweichungsbericht je Kanal, Sprache, Gerät und Feld.
+- Jedes Zielprojekt vergleicht ihn mit seiner heutigen Anzeige, ohne zu übernehmen; Ergebnis: Abweichungsbericht je Gerät und Feld.
 - Mindestens 7 Tage; Ziel: keine ungeklärte Abweichung.
 
 **Stufe 3 – Ausfalltests (im Schattenbereich bzw. Testumgebung)**
@@ -94,7 +94,7 @@ Erwartung: letzter gültiger Stand bleibt sichtbar, Warnung geht raus, nichts wi
 
 **Stufe 4 – Umschaltung je Ziel** in der Reihenfolge UAE (höchstes Risiko) → DE → COM → Beauty → Commerce; jeweils erst ein Gerät, dann alle; alter Abruf bleibt als Rückfall 30 Tage bestehen.
 
-**Stufe 5 – Aufräumen:** eigener Leseschlüssel je Ziel, alter gemeinsamer Schlüssel und Direktversand stilllegen.
+**Stufe 5 – Aufräumen:** Leseschlüssel je Ziel; gemeinsamen Schlüssel und Direktversand stilllegen.
 
 ## 5. Monitoring und Rollback
 - Kennzahlen je Kanal: Alter des Snapshots, Version Master/Ziel, Ablehnungen, offene Wiederholungen, fehlende Medien.
