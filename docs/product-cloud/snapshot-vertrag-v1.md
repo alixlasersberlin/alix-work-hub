@@ -189,3 +189,10 @@ Nutzerfreigabe 02:16 UTC („Umschalten aller Webseiten beginnen“); die sieben
   Bericht `resigned: true`). Geprüft: alle fünf Beauty-Zeiger tragen eine gültige Signatur, Hash der Stände stimmt.
 - Dubai und Commerce weiterhin vorläufig signiert.
 - Bekannte Grenze: `pinned` ist nicht Teil der Signatur; Empfänger nehmen eine kleinere Laufnummer nur mit neuerem Ausstellzeitpunkt an.
+
+## 16. Commerce-Prüfschlüssel (22.12.2026, 06:00 UTC)
+- „ALIX Commerce“ und AlixWork teilen bisher keinen serverseitigen Schlüssel (der bisherige Katalog ist öffentlich, die Kopplung
+  speichert nur eine Prüfsumme). Deshalb eigener Schlüssel `PRODUCT_CLOUD_SIGNING_KEY_COMMERCE`, auf beiden Seiten gleich hinterlegt.
+- Solange er in AlixWork fehlt, signiert der Lauf Commerce weiter vorläufig (abgeleitet) und hält nie an. Sobald er gesetzt ist,
+  wird beim nächsten Lauf nur der Zeiger neu signiert (`resigned: true`); Laufnummer und Stand bleiben gleich.
+- Signierter Inhalt wie bei allen Kanälen: HMAC-SHA256 über `seq.sha256.channel.locale.issued_at`, Ausgabe `sha256=<hex>`.

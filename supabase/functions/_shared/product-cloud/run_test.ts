@@ -116,3 +116,17 @@ Deno.test('Schlüsselwechsel: unveränderter Stand behält Laufnummer und Datei,
   assertEquals(third.targets.some((t: any) => t.resigned), false);
   assertEquals(read().signature, fresh.signature);
 });
+
+Deno.test('Commerce: ohne eigenen Schlüssel läuft der Abgleich weiter; mit Schlüssel wird nur der Zeiger neu signiert', async () => {
+  const m = memory();
+  const env = (key: string) => (n: string) => n === 'PRODUCT_CLOUD_SIGNING_KEY_COMMERCE' ? key : 'channel-key';
+  const read = () => JSON.parse(new TextDecoder().decode(m.files.get('shadow/current/commerce/de.json')!));
+  const first = await runShadow(data(), { ...io(m), env: env('') }, opts) as any;
+  assertEquals(first.targets.some((t: any) => t.error), false);
+  const old = read();
+  const second = await runShadow(data(), { ...io(m), env: env('commerce-key') }, opts) as any;
+  const c = second.targets.find((t: any) => t.channel === 'commerce' && t.locale === 'de');
+  assertEquals([c.status, c.resigned], ['unchanged', true]);
+  assertEquals([read().seq, read().sha256, read().signature === old.signature], [old.seq, old.sha256, false]);
+  assertEquals(second.targets.filter((t: any) => t.resigned).every((t: any) => t.channel === 'commerce'), true);
+});

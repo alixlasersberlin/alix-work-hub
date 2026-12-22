@@ -9,7 +9,7 @@ import {
 } from './snapshot.ts';
 import {
   buildEntry, type Copy, galleryFor, imageExt, markerKey, mediaSource, type MediaSource, offlineNote, onlineIn,
-  SIGNING_ENV, usableTranslation,
+  OPTIONAL_SIGNING_ENV, SIGNING_ENV, usableTranslation,
 } from './shadow.ts';
 
 type Row = Record<string, any>;
@@ -103,7 +103,9 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
       let previous: Snapshot | null = null, current: Record<string, any> | null = null;
       const env = SIGNING_ENV[channel];
       const signingKey = async () => {
-        const secret = env ? io.env(env) : await sha256Hex(`alix-product-cloud/1/pointer/${channel}/${io.masterKey}`);
+        const optional = OPTIONAL_SIGNING_ENV[channel];
+        const secret = env ? io.env(env)
+          : (optional && io.env(optional)) || await sha256Hex(`alix-product-cloud/1/pointer/${channel}/${io.masterKey}`);
         if (!secret) throw new Error('signing_key_missing');
         return secret;
       };

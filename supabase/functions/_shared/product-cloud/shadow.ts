@@ -137,3 +137,11 @@ export async function buildEntry(input: {
 export const SIGNING_ENV: Partial<Record<CloudChannel, string>> = {
   de: 'PH_NOTIFY_SECRET_DE', com: 'PH_NOTIFY_SECRET_COM', beautyco: 'BEAUTY_PRODUCT_HUB_WRITE_KEY',
 };
+
+/**
+ * Kanäle, deren eigener Schlüssel erst noch hinterlegt wird: ist er gesetzt, gilt er; sonst der vorläufige, abgeleitete.
+ * Ein leerer Wert darf den Lauf nie anhalten.
+ */
+export const OPTIONAL_SIGNING_ENV: Partial<Record<CloudChannel, string>> = {
+  commerce: 'PRODUCT_CLOUD_SIGNING_KEY_COMMERCE',
+};
