@@ -1,12 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { requireProcessAccess, tenantObjectAllowed } from '../_shared/process-access.ts'
-import { isUuid } from '../_shared/security-core.ts'
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-}
+import { requireProcessAccess } from '../_shared/process-access.ts'
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
+import { z } from 'npm:zod@3'
+import { loadReviewOrder } from './order.ts'
 
 const PUBLIC_BASE = 'https://alix-finance.de'
 const TOKEN_TTL_DAYS = 90
@@ -28,10 +24,10 @@ Deno.serve(async (req) => {
     const userClient = access.client
     const userId = access.userId
 
-    const body = await req.json().catch(() => ({}))
-    const orderId = String(body?.order_id || '')
-    const manual = Boolean(body?.manual)
-    if (!isUuid(orderId)) return json({ error: 'valid order_id required' }, 400)
+    const parsed = z.object({ order_id: z.string().uuid(), manual: z.boolean().default(false) })
+      .safeParse(await req.json().catch(() => null))
+    if (!parsed.success) return json({ error: 'Ungültige Anfrage', fields: parsed.error.flatten() }, 400)
+    const { order_id: orderId, manual } = parsed.data
 
     const admin = createClient(SUPABASE_URL, SERVICE_KEY)
 
@@ -46,13 +42,9 @@ Deno.serve(async (req) => {
     }
 
     // Auftrag laden
-    const { data: order, error: oErr } = await userClient
-      .from('orders')
-      .select('id, order_number, customer_id, order_status, source_system, tenant_id')
-      .eq('id', orderId)
-      .maybeSingle()
-    if (oErr || !order) return json({ error: 'Auftrag nicht gefunden' }, 404)
-    if (!access.machine && !tenantObjectAllowed(access.tenantIds, order.tenant_id)) return json({ error: 'Auftrag nicht zugänglich' }, 403)
+    const loaded = await loadReviewOrder(userClient, orderId, access.machine, access.tenantIds)
+    if ('error' in loaded) return json({ ok: false, error: loaded.error })
+    const order = loaded.order
 
     // Kunde
     const { data: customer } = await userClient
