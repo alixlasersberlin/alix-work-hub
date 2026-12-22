@@ -1,0 +1,133 @@
+# ALIX Product Cloud – Phase 1: Plan zur Freigabe
+
+Ziel: Die Webseiten zeigen Geräte auch bei einem Ausfall von AlixWork vollständig. AlixWork bleibt Master. In dieser Phase: keine Änderung an der produktiven Datenbank, keine Bereitstellung, keine Kosten.
+
+## 1. Befund (heute geprüft, nur lesend)
+
+**Bestand in AlixWork**
+- 376 Geräte (46 veröffentlicht, 330 Entwurf); aktiv: DE 15, COM 16, Dubai 33, USA 2, AT 0.
+- 569 Kanalzeilen (davon 375 ALIX Commerce), 192 Sprachfassungen (de/en/es/ru/ar; je 29 „veraltet“), 3.092 Medien, 101 Dokumente, 8.734 Protokollzeilen.
+- Kein Zeitplan für den Product Hub vorhanden.
+- Signal-Warteschlange (Product Hub 2.0) läuft nur im Schattenmodus: Notstopp aktiv, DE/COM gesperrt.
+
+**Wo die Bilder liegen (größtes Ausfallrisiko)**
+- 2.763 bei cdn.shopify.com und 7 bei Framer (fremd, nicht kontrolliert)
+- 248 im öffentlichen Speicher der COM/DE-Webseite
+- 74 privat in AlixWork, live über AlixWork durchgereicht
+
+**Zielprojekte und ihr heutiges Verhalten bei Ausfall**
+| Ziel | Projekt | Bezug heute | Bei AlixWork-Ausfall |
+|---|---|---|---|
+| alix-lasers.de + .com | „Alix Lasers Global“ (eigene Datenbank) | Abruf, 5-Min-Zwischenspeicher; dauerhafter Stand vorhanden, aber nur mit freigegebener Ausgangsbasis aktiv | ohne Basis: Live-Abhängigkeit (Aktivierungsstand dort nicht einsehbar) |
+| alix-lasers.ae | „ALIX Lasers UAE“ | reiner Live-Abruf, kein Zwischenspeicher | **leere Geräteliste** |
+| alix-beauty.com | „Alix Beauty New“ | lokale Kopie (eine Zeile) + Direktversand | Kopie bleibt, Bilder teils fremd |
+| ALIX Commerce | „ALIX Commerce“ | liest Übergabe direkt aus AlixWork | Live-Abhängigkeit |
+
+**Schwächen der bestehenden Export-Schnittstelle (`product-hub-api`)**
+1. Ein gemeinsamer Schlüssel für alle Webseiten; kein Entzug je Ziel möglich.
+2. Bei freigegebenem Länderpreis werden `vk_min`/`vk_max` (interne Verkaufsgrenzen) mit ausgegeben – das widerspricht „keine internen Preise“.
+3. Antworten sind nicht versioniert und nicht prüfbar (kein Inhalts-Hash).
+4. Leere Antwort und „alles abgeschaltet“ sind nicht unterscheidbar (UAE übernimmt leer).
+
+**Wiederverwendbar:** `_shared/ph-publication.ts` (Veröffentlichungsentscheidung), `_shared/ph-signal.ts` (Signatur, Version, Wiederholstufen), Warteschlange `ph2_*`, `ph-status-receipt`, Bundle-Vertrag 1.2/1.3 mit Offline-Liste, Sprach-Rückfall, `backup-external-media` (Medienkopie), Hetzner-Zugänge, UptimeRobot.
+
+## 2. Zielarchitektur
+
+```text
+AlixWork (Master)
+  ph_products / translations / channels / media
+        │  Änderung (Trigger, vorhanden) + 5-Min-Lauf + Nachtlauf
+        ▼
+  Snapshot-Erzeuger (neu, serverseitig)
+   1. öffentliche Felder je Kanal+Sprache filtern (feste Positivliste)
+   2. Prüfungen (Schema, Anzahl, Pflichtfelder, Bilder erreichbar)
+   3. Medien inhaltsadressiert kopieren  media/<sha256>.<ext>
+   4. Snapshot schreiben                 snapshots/<kanal>/<sprache>/<version>.json
+   5. erst danach Zeiger umsetzen        current/<kanal>/<sprache>.json  (atomar)
+        ▼
+  Unabhängiger Speicher + CDN  (außerhalb von AlixWork und Supabase)
+        ▼
+  Zielprojekt (eigene Datenbank, eigene Medienadressen)
+   Zeiger lesen → Version neuer? → Hash prüfen → Schutzregeln → in einer Transaktion übernehmen
+   Seiten rendern ausschließlich aus der eigenen Datenbank
+        ▼
+  signierte Rückmeldung an AlixWork (Version, Stand, Abweichungen)
+```
+
+Grundsätze:
+- **Keine Live-Abhängigkeit:** Kein Seitenaufruf einer Webseite ruft AlixWork oder dessen Datenbank auf.
+- **Last-known-good:** Der Zeiger wechselt nur auf einen vollständig geschriebenen, geprüften Snapshot. Schlägt irgendetwas fehl, bleibt alles beim alten Stand.
+- **Idempotent:** Version = Inhalts-Hash + fortlaufende Nummer; dieselbe Version doppelt anzuwenden ändert nichts, ältere Versionen werden abgelehnt.
+- **Retry/Backoff:** vorhandene Stufen 2 s bis 10 min; danach 5-Minuten-Abgleich, nachts Vollabgleich mit Hash-Vergleich aller Geräte und Medien.
+- **Nur öffentliche Felder:** feste Positivliste je Kanal; nie interne Namen, Notizen, Verkaufsgrenzen, interne Preise, Bearbeiter, Kundendaten. Öffentlicher Preis nur bei freigegebenem Land; Beauty ohne Preis.
+- **Kanal-/Sprachfilter:** je Kanal nur dessen Geräte; je Sprache nur freigegebene Fassungen, sonst deutscher Rückfall (heutige Regel).
+
+## 3. Schutzregeln beim Übernehmen
+
+| Fall | Verhalten |
+|---|---|
+| Speicher/Export nicht erreichbar, Zeitüberschreitung | nichts ändern, Warnung |
+| Snapshot leer, Hash falsch, Schema ungültig | ablehnen, alter Stand bleibt |
+| Gerät fehlt im Snapshot ohne Abschaltvermerk | Gerät bleibt unverändert (Fehlen ≠ Löschen) |
+| Mehr als 20 % der Geräte oder mehr als 5 Geräte würden verschwinden | Übernahme anhalten, Super-Admin-Bestätigung nötig |
+| Legitime Abschaltung | nur über expliziten, versionierten Abschaltvermerk je Gerät; Seite wird ausgeblendet, Daten nicht gelöscht |
+| Sicherheitskritische Sperre (rechtliche Sperre, zurückgezogene Aussage) | eigener signierter Sperrvermerk mit Vorrang: wirkt sofort, auch wenn die Mengenschwelle greift, und wird zuerst zugestellt |
+| Bild fehlt oder Kopie beschädigt | Gerät bleibt beim bisherigen Bild; Snapshot gilt für dieses Gerät als nicht übernommen |
+
+URLs und SEO: Slugs, Seitentitel und Beschreibungen bleiben unverändert; ein geänderter Slug wird nur mit Weiterleitung vom alten Pfad übernommen. Ausgeblendete Geräte verlassen die Sitemap, ihre Adresse bleibt reserviert.
+
+## 4. Vorgehen in Stufen (jede Stufe eigene Freigabe)
+
+**Stufe 1 – Vertrag und Bestandsaufnahme (ohne Wirkung)**
+- Positivliste der öffentlichen Felder je Kanal festlegen; Abweichungen zur heutigen Schnittstelle dokumentieren.
+- Snapshot-Vertrag v1 schreiben: Aufbau, Version, Hash, Abschalt- und Sperrvermerke, Medienverzeichnis.
+- Medieninventur: alle 3.092 Medien auf Erreichbarkeit prüfen (nur lesend).
+
+**Stufe 2 – Shadow-Sync (kein Besucher sieht etwas)**
+- Erzeuger baut Snapshots in einen getrennten Schattenbereich des Speichers; Zeiger der Webseiten bleiben unberührt.
+- Jedes Zielprojekt vergleicht ihn mit seiner heutigen Anzeige, ohne zu übernehmen; Ergebnis: Abweichungsbericht je Gerät und Feld.
+- Mindestens 7 Tage; Ziel: keine ungeklärte Abweichung.
+
+**Stufe 3 – Ausfalltests (im Schattenbereich bzw. Testumgebung)**
+Datenbank nicht erreichbar (wie am 21.12.), leere Antwort, Abbruch mitten im Schreiben, falscher Hash, Speicher nicht erreichbar, Bildquelle fällt aus, doppelte/veraltete Version, Massenabschaltung über der Schwelle, Sperrvermerk während einer Störung, Rückkehr auf die Vorversion.
+Erwartung: letzter gültiger Stand bleibt sichtbar, Warnung geht raus, nichts wird überschrieben.
+
+**Stufe 4 – Umschaltung je Ziel** in der Reihenfolge UAE (höchstes Risiko) → DE → COM → Beauty → Commerce; jeweils erst ein Gerät, dann alle; alter Abruf bleibt als Rückfall 30 Tage bestehen.
+
+**Stufe 5 – Aufräumen:** Leseschlüssel je Ziel; gemeinsamen Schlüssel und Direktversand stilllegen.
+
+## 5. Monitoring und Rollback
+- Kennzahlen je Kanal: Alter des Snapshots, Version Master/Ziel, Ablehnungen, offene Wiederholungen, fehlende Medien.
+- Warnung per E-Mail/SMS über UptimeRobot: Snapshot älter als 30 Min, zwei Ablehnungen in Folge, Nachtlauf mit Abweichung.
+- Rollback: Zeiger auf eine der letzten 30 Versionen zurücksetzen (Super Admin, protokolliert). Der bestehende Notstopp hält jede neue Verteilung an.
+
+## 6. Technische Details
+
+**AlixWork – neue Dateien (ab Stufe 2)**
+- `supabase/functions/_shared/product-cloud/` mit `fields.ts` (Positivliste), `snapshot.ts` (Aufbau, Hash, Prüfungen), `guards.ts` (Schwellen, Vermerke) und Tests.
+- Funktionen `product-cloud-build` (Erzeuger, nur mit `CRON_SECRET`), `product-cloud-media` (Medienkopie), `product-cloud-status` (Rückmeldungen).
+- Anzeige: Karte im vorhandenen „Release Control“ (`ReleaseDashboard`).
+
+**AlixWork – unverändert weitergenutzt**
+- `product-hub-api` bleibt bis Stufe 5 unverändert in Betrieb (Rückfall).
+- **Keine neuen Tabellen:** Protokoll in `ph_sync_log`, Zeiger in `ph_settings`, Snapshots als Dateien. Datenbankänderungen erst ab Stufe 2: zwei Zeitpläne (5 Min, nachts).
+
+**Zielprojekte (Aufträge an die jeweiligen Projekte, nicht aus AlixWork änderbar)**
+- Global: vorhandene Tabellen `product_hub_snapshot_baselines`/`product_hub_published_snapshots` und `src/lib/product-hub-catalog.server.ts` auf Snapshot-Zeiger umstellen; eigener 5-Minuten-Lauf.
+- UAE: `src/lib/product-hub.ts` hat keinen Speicher – eigene Tabelle und Lauf nötig.
+- Beauty: `alixwork_cache` auf versionierte Übernahme umstellen.
+- Commerce: Übergabe `alix_commerce_hub_feed_v1` als eigener Snapshot-Kanal.
+
+**Zugangsdaten:** nur serverseitig; Schreibzugang zum Speicher nur in AlixWork, Zielprojekte prüfen Hash und Signatur (eigener Schlüssel je Kanal, Muster `PH_NOTIFY_SECRET_*`).
+
+## 7. Offene Voraussetzungen (Ihre Entscheidung)
+1. **Speicherort:** vorhandener Hetzner-Speicher mit eigenem öffentlich lesbarem Bereich (kein neuer Vertrag, mehr Speicherverbrauch) oder anderer Anbieter. Öffentliche Auslieferung dort ist noch nicht geprüft.
+2. **Medienadresse:** eigene Adresse wie `media.alix-lasers.com` (DNS-Eintrag nötig) oder Anbieteradresse.
+3. **Bildrechte:** Dürfen die 2.763 Shopify-Bilder dauerhaft kopiert werden?
+4. **Verkaufsgrenzen:** Bestätigung, dass `vk_min`/`vk_max` nie öffentlich sein sollen; betrifft auch die heutige Schnittstelle (separate Korrektur).
+5. **Schwelle** für Massenabschaltungen (Vorschlag 20 % bzw. 5 Geräte).
+6. **Zugriff auf Zielprojekte:** Ich kann sie nur lesen; Änderungen dort erfolgen als Auftragstexte, die Sie im jeweiligen Projekt ausführen.
+7. **Stand bei Global:** ob dort bereits eine freigegebene Ausgangsbasis aktiv ist, muss im Projekt selbst geprüft werden.
+8. Austria (Kanal inaktiv, Mandant gesperrt) und USA (ausgeschlossen) bleiben außerhalb des Umfangs.
+
+Mit Ihrer Freigabe beginne ich ausschließlich mit **Stufe 1** (Dokumente und Tests, ohne Datenbankänderung und ohne Bereitstellung). Jede weitere Stufe lege ich einzeln vor.
