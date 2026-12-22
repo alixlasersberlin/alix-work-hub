@@ -383,7 +383,7 @@
 - [x] Stufe 3: zehn Ausfalltests mit dem echten Ablauf gegen einen Speicher im Arbeitsspeicher mit eingespielten Störungen bestanden (`_shared/product-cloud/outage_test.ts`); echter Speicher, Webseiten und Gerätedaten unberührt.
 - [x] Befund aus Test 10 behoben: Rückkehr auf eine Vorversion wurde vom nächsten Lauf wieder überschrieben; festgehaltene Zeiger (`pinned`) setzt der Lauf nicht mehr vor (`rollbackShadow`). Noch ohne Bedienung in der App.
 - [x] Zeitplan: Lauf um 01:37 UTC fehlte, weil der Planer die ganze Minute für alle Aufgaben ausließ; 01:32 und 01:42 erfolgreich.
-- [ ] Offen: Warnung per E-Mail/SMS bei ausbleibendem oder abgelehntem Abgleich ist noch nicht eingerichtet (UptimeRobot-Verbindung derzeit vom Projekt getrennt).
+- [ ] Product-Cloud-Warnung vom Nutzer freigegeben (22.12.2026, 02:01 UTC): reine Statusprüfung bereitgestellt, SMS-Kontakt aktiviert; wartet auf nächsten bestätigten Lauf, danach externen Monitor anlegen und gespeicherte Kontaktzuordnung prüfen. Keine Buchung, keine Produktivumschaltung.
 - [ ] Offen: rechtliche Sperrvermerke haben noch keine Datenquelle (Liste `blocked` bleibt leer); Regel selbst geprüft.
 - [ ] Offen: DB-Ausfall nur am Ablauf geprüft (leerer/fehlgeschlagener Abruf bricht vor dem Schreiben ab), nicht durch echtes Abschalten der Datenbank.
 - [ ] Wartet auf Nutzer: Beobachtung bis 29.12.2026, danach Freigabe für Stufe 4 (Umschaltung je Webseite).

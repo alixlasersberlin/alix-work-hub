@@ -10,6 +10,7 @@ import { PRODUCT_FIELDS, TRANSLATION_FIELDS } from '../_shared/product-cloud/fie
 import { R2_SECRET_NAMES, shadowStore } from '../_shared/product-cloud/r2.ts';
 import { runShadow } from '../_shared/product-cloud/run.ts';
 import { PRIVATE_BUCKET } from '../_shared/product-cloud/shadow.ts';
+import { HEALTH_KEY, healthStatus, runHealth } from '../_shared/product-cloud/health.ts';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -20,6 +21,21 @@ type Row = Record<string, any>;
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  // Absichtlich öffentlich: ausschließlich Status, keine Produkte, Kunden, Schlüssel oder Laufdetails.
+  // Liest R2 direkt; benötigt weder Datenbank noch eine Mitarbeiter-Sitzung.
+  if (req.method === 'GET' && new URL(req.url).pathname.endsWith('/health')) {
+    try {
+      const [accessKeyId, secretAccessKey] = R2_SECRET_NAMES.map((n) => Deno.env.get(n) ?? '');
+      if (!accessKeyId || !secretAccessKey) throw new Error('not_configured');
+      const status = healthStatus(await shadowStore({ accessKeyId, secretAccessKey }).read(HEALTH_KEY));
+      return new Response(JSON.stringify({ status: status === 200 ? 'ok' : 'unavailable' }), {
+        status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    } catch {
+      return new Response('{"status":"unavailable"}', { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+  }
+  if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
   const denied = await requireJobAccess(req, corsHeaders, ['Super Admin']);
   if (denied) return denied;
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
@@ -64,8 +80,13 @@ Deno.serve(async (req) => {
         return error || !data ? null : { bytes: new Uint8Array(await data.arrayBuffer()), type: data.type || null };
       },
     }, { mode, limit, budgetMs: 45_000 });
+    if (mode === 'run') await store.writeHealth(JSON.stringify(runHealth(report, new Date().toISOString())));
     return json(200, report);
   } catch (e) {
+    if (mode === 'run') {
+      try { await store.writeHealth(JSON.stringify(runHealth({}, new Date().toISOString()))); }
+      catch { /* R2-Ausfall: der letzte Nachweis läuft ab; externer Monitor prüft unabhängig. */ }
+    }
     console.error('product-cloud-shadow failed:', (e as Error).message);
     return json(500, { error: 'shadow_run_failed', reason: (e as Error).message.slice(0, 200) });
   }

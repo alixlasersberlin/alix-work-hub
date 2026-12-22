@@ -72,7 +72,13 @@ export function shadowStore(cred: R2Credentials, fetcher: typeof fetch = fetch) 
       if (r.status === 412) return 'kept';
       throw new Error(`r2_put_failed:${r.status}`);
     },
-    /** Einzige veränderliche Datei: der Zeiger im Schattenbereich. */
+    /** Minimaler Betriebsnachweis, getrennt von Produktdaten und Zeigern. */
+    async writeHealth(json: string): Promise<void> {
+      const r = await call('PUT', 'shadow/health.json', enc.encode(json), { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      await r.body?.cancel();
+      if (!r.ok) throw new Error(`r2_health_failed:${r.status}`);
+    },
+    /** Veränderlicher Zeiger im Schattenbereich. */
     async writePointer(key: string, json: string): Promise<void> {
       if (!/^shadow\/current\/[a-z0-9_-]+\/[a-z0-9_-]+\.json$/.test(key)) throw new Error(`r2_not_a_shadow_pointer:${key}`);
       const r = await call('PUT', key, enc.encode(json), { 'content-type': 'application/json', 'cache-control': 'no-store' });

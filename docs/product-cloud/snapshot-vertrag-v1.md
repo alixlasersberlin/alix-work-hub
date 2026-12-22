@@ -153,3 +153,15 @@ Zehn Tests mit dem echten Ablauf (`runShadow`) gegen einen Speicher im Arbeitssp
 Befund und Korrektur: Eine Rückkehr auf die Vorversion wurde vom nächsten Lauf wieder überschrieben. Der Zeiger trägt dafür jetzt `pinned: true`; ein Lauf setzt einen festgehaltenen Zeiger nicht vor (`rollbackShadow`, Freigabe mit `pinned: false`). Webseiten müssen einen festgehaltenen Zeiger mit kleinerer Laufnummer annehmen.
 
 Nicht abgedeckt: echter Datenbankausfall (nur Ablauf geprüft), Warnungen per E-Mail/SMS (nicht eingerichtet), Datenquelle für rechtliche Sperrvermerke, Bedienung der Rückkehr in der App.
+
+## 12. Unabhängige Abgleichwarnungen (22.12.2026)
+
+Nutzerfreigabe 02:01 UTC: UptimeRobot prüft zusätzlich zum bestehenden Datenbankmonitor den Schattenabgleich. Der neue Monitor wird erst nach einem regulären bestätigten Lauf scharfgeschaltet.
+
+- `product-cloud-shadow/health` ist ausschließlich per GET öffentlich und liefert nur `{status:ok|unavailable}` (HTTP 200/503), keine Produkte, Kundendaten, Laufdetails oder Credentials. Alle anderen Laufaufrufe bleiben geschützt.
+- Die Prüfung liest `shadow/health.json` direkt mit serverseitigen R2-Credentials, ohne Datenbankabfrage oder Mitarbeitersitzung. Der Nachweis enthält nur Version, Prüfzeit und einen booleschen Gesundheitsstatus; Produktstände/Zeiger bleiben unverändert.
+- Nur `done` mit exakt allen 25 Kanal-/Sprachzielen, jedes `written`, `unchanged` oder absichtlich `pinned`, gilt als gesund. Abgelehnte/fehlgeschlagene Ziele, fehlende Ziele, ausstehende Bildkopien und abgefangene Laufabstürze setzen den Nachweis auf rot. Bei hartem Abbruch oder ausgefallenem Planer läuft der letzte Nachweis ab.
+- Mehr als zwölf Minuten ohne bestätigten Lauf, fehlender/beschädigter Nachweis oder nicht erreichbarer Statusdienst ergeben 503. Das lässt zwei ausgelassene Fünf-Minuten-Läufe zuzüglich Laufreserve zu. Bekannter fehlender Galerieinhalt alleine ist kein Zielabbruch; fehlende Hauptbilder behalten weiterhin die Vorversion.
+- UptimeRobot soll alle 60 Sekunden per GET prüfen, ausschließlich 200 akzeptieren, keine Weiterleitungen und keine wiederkehrenden Alarme; E-Mail und Pro-SMS an die bestätigten persönlichen Kontakte bei Ausfall und Wiederherstellung.
+- Das bestehende Konto hat einen aktiven Solo-Tarif und 98 SMS-Credits (gelesen 22.12.2026). Keine Buchung. Tatsächliche E-Mail-/SMS-Zustellung ist ohne realen Alarm noch nicht nachgewiesen.
+- Der befristete Schattenzeitplan endet weiterhin nach dem 30.12.2026, 01:30 UTC. Ohne Verlängerung oder bewusstes Pausieren des Monitors wird dann eine Ausbleibewarnung erwartet. Keine automatische Verlängerung oder Webseitenumschaltung.
