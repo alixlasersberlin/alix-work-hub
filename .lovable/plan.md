@@ -60,7 +60,7 @@ Grundsätze:
 - **Idempotent:** Version = Inhalts-Hash + fortlaufende Nummer; dieselbe Version doppelt anzuwenden ändert nichts, ältere Versionen werden abgelehnt.
 - **Retry/Backoff:** vorhandene Stufen 2 s bis 10 min; danach 5-Minuten-Abgleich, nachts Vollabgleich mit Hash-Vergleich aller Geräte und Medien.
 - **Nur öffentliche Felder:** feste Positivliste je Kanal; nie interne Namen, Notizen, Verkaufsgrenzen, interne Preise, Bearbeiter, Kundendaten. Öffentlicher Preis nur bei freigegebenem Land; Beauty ohne Preis.
-- **Kanal-/Sprachfilter:** je Kanal nur dessen Geräte; je Sprache nur freigegebene Fassungen, sonst deutscher Rückfall mit Kennzeichnung (heutige Regel).
+- **Kanal-/Sprachfilter:** je Kanal nur dessen Geräte; je Sprache nur freigegebene Fassungen, sonst deutscher Rückfall (heutige Regel).
 
 ## 3. Schutzregeln beim Übernehmen
 
