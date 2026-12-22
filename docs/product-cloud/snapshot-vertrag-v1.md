@@ -72,7 +72,16 @@ ab, bleibt der Zeiger auf dem letzten gültigen Stand (Last-known-good).
 Zeiger auf einen der letzten 30 Snapshots setzen, mit **neuer** `seq` und Verweis `rollback_of`. Empfänger
 behandeln ihn wie jede neue Version. Nur Super Admin, protokolliert in `ph_sync_log`.
 
-## 8. Noch zu bestätigen
-Bestätigt 22.12.2026: eigene Medienadresse, Schwelle 20 % bzw. 5 Geräte. Offen: Speicheranbieter und
-DNS-Eintrag, Aufbewahrung (30 Versionen), eigener
-Signaturschlüssel je Kanal für Beauty, Dubai und Commerce (für DE/COM vorhanden).
+## 8. Stand der Vorbereitung (22.12.2026)
+Bestätigt: eigene Medienadresse `media.alix-lasers.com` (bereits mit dem R2-Speicher `alix-product-cloud`
+verbunden), Schwelle 20 % bzw. 5 Geräte, Speicheranbieter Cloudflare R2.
+
+Vorbereitet für Stufe 2, aber nicht in Betrieb (keine Funktion bereitgestellt, nichts geschrieben):
+- `_shared/product-cloud/snapshot.ts` – Snapshot-Aufbau, Inhalts-Hash, signierter Zeiger und die Ablehnungsgründe
+  aus Abschnitt 4 (`rejectReasons`).
+- `_shared/product-cloud/r2.ts` – Speicherzugriff, der ausschließlich Schlüssel unter `shadow/` annimmt; Bilder und
+  Snapshots werden nie überschrieben, nur der Zeiger `shadow/current/<kanal>/<sprache>.json` ist veränderlich.
+- Zugangsschlüssel als Secrets `R2_ACCESS_KEY_ID` und `R2_SECRET_ACCESS_KEY` (nur serverseitig).
+
+Offen: Freigabe für Stufe 2, Aufbewahrung (30 Versionen), eigener Signaturschlüssel je Kanal für Beauty, Dubai
+und Commerce (für DE/COM vorhanden).
