@@ -128,5 +128,10 @@ export async function buildEntry(input: {
   };
 }
 
-/** Kanäle mit eigenem Signaturschlüssel; die übrigen erhalten im Schattenbetrieb einen vorläufigen, abgeleiteten Schlüssel. */
-export const SIGNING_ENV: Partial<Record<CloudChannel, string>> = { de: 'PH_NOTIFY_SECRET_DE', com: 'PH_NOTIFY_SECRET_COM' };
+/**
+ * Kanäle mit eigenem Signaturschlüssel: jeweils der Schlüssel, den AlixWork und die Webseite bereits für Freigaben teilen.
+ * Die übrigen erhalten einen vorläufigen, abgeleiteten Schlüssel.
+ */
+export const SIGNING_ENV: Partial<Record<CloudChannel, string>> = {
+  de: 'PH_NOTIFY_SECRET_DE', com: 'PH_NOTIFY_SECRET_COM', beautyco: 'BEAUTY_PRODUCT_HUB_WRITE_KEY',
+};

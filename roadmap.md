@@ -397,3 +397,4 @@
 - [ ] Webseitenumschaltung wartet auf Ausführung im Zielprojekt: erneuter UAE-Codeabruf am 22.12.2026 bestätigt weiterhin Live-Abruf aus AlixWork ohne Cache; aus diesem Chat nur lesbar. UAE-Abnahme vor DE erforderlich.
 - [x] COM-Vergleich aus AlixWork (22.12.2026, 03:35 UTC, nur lesend): bisheriger Abruf gegen Echtbereich in en/de/es/ru/ar – je 16 Geräte, Adressen und alle Textfelder gleich, Signatur und Prüfsumme gültig, 88 von 89 Bildern bytegleich (offen: defektes Galeriebild Alix Carbon Peeling, schon heute nicht abrufbar). Bericht: Files „Product-Cloud_COM-Vergleich.md“.
 - [ ] COM vollständig aktivieren – wartet auf die Bestätigung des Nutzers; Ausführung nur im Projekt „Alix Lasers Global“ (von hier nicht änderbar).
+- [ ] Product Cloud Beauty: Prüfschlüssel angebunden (22.12., gültig geprüft); Aktivierung wartet auf Nutzerentscheidung zu 11 zusätzlichen Geräten und auf Bildzuordnung/Textklärung im Projekt „Alix Beauty New“.

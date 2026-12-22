@@ -100,7 +100,13 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
     const result: Row = { channel, locale };
     results.push(result);
     try {
-      let previous: Snapshot | null = null;
+      let previous: Snapshot | null = null, current: Record<string, any> | null = null;
+      const env = SIGNING_ENV[channel];
+      const signingKey = async () => {
+        const secret = env ? io.env(env) : await sha256Hex(`alix-product-cloud/1/pointer/${channel}/${io.masterKey}`);
+        if (!secret) throw new Error('signing_key_missing');
+        return secret;
+      };
       if (mode === 'run') {
         const raw = await store.read(paths.pointer(channel, locale));
         if (raw) {
@@ -110,6 +116,7 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
           const file = await store.read(pointer.path);
           if (!file || await sha256Hex(file) !== pointer.sha256) throw new Error('previous_snapshot_unreadable');
           previous = JSON.parse(dec.decode(file)) as Snapshot;
+          current = pointer;
         }
       }
       const before = new Map((previous?.products ?? []).map((e) => [e.alix_product_id, e]));
@@ -136,12 +143,22 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
         media_missing: mediaMissing, hero_missing: heroMissing, hero_kept: heroKept });
       const reasons = rejectReasons(next, previous);
       if (reasons.length) { result.status = 'rejected'; result.reasons = reasons.slice(0, 20); return; }
-      if (previous && await contentHash(previous) === await contentHash(next)) { result.status = 'unchanged'; result.seq = previous.seq; return; }
+      if (previous && await contentHash(previous) === await contentHash(next)) {
+        result.status = 'unchanged'; result.seq = previous.seq;
+        // Schlüsselwechsel eines Kanals: derselbe Stand mit derselben Laufnummer, nur der Zeiger wird neu signiert.
+        if (current && typeof current.issued_at === 'string') {
+          const same = await buildPointer(previous, current.sha256, current.path, current.issued_at, current.previous_seq ?? null, await signingKey());
+          if (same.signature !== current.signature) {
+            const fresh = await buildPointer(previous, current.sha256, current.path, now, current.previous_seq ?? null, await signingKey());
+            await store.writePointer(paths.pointer(channel, locale), JSON.stringify(fresh));
+            result.resigned = true;
+          }
+        }
+        return;
+      }
       if (mode === 'check') { result.status = 'would_write'; return; }
 
-      const env = SIGNING_ENV[channel];
-      const secret = env ? io.env(env) : await sha256Hex(`alix-product-cloud/1/pointer/${channel}/${io.masterKey}`);
-      if (!secret) throw new Error('signing_key_missing');
+      const secret = await signingKey();
       const text = canonical(next), bytes = enc.encode(text), sha256 = await sha256Hex(bytes);
       const path = paths.snapshot(channel, locale, next.seq, sha256);
       await store.writeOnce(path, bytes, 'application/json');

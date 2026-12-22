@@ -100,3 +100,19 @@ Deno.test('Echtbereich: Lauf schreibt nur an die Ablageorte des Vertrags, nie un
   await assertRejects(() => live.writePointer('snapshots/de/de/1.json', '{}'), Error, 'r2_not_a_live_pointer');
   await assertRejects(() => m.store.writePointer('current/de/de.json', '{}'), Error, 'r2_not_a_shadow_pointer');
 });
+
+Deno.test('Schlüsselwechsel: unveränderter Stand behält Laufnummer und Datei, nur der Zeiger wird neu signiert', async () => {
+  const m = memory();
+  await runShadow(data(), io(m), opts);
+  const read = () => JSON.parse(new TextDecoder().decode(m.files.get('shadow/current/de/de.json')!));
+  const old = read();
+  const second = await runShadow(data(), { ...io(m), env: () => 'new-channel-key' }, opts) as any;
+  const de = second.targets.find((t: any) => t.channel === 'de' && t.locale === 'de');
+  assertEquals([de.status, de.resigned, de.seq], ['unchanged', true, 1]);
+  const fresh = read();
+  assertEquals([fresh.seq, fresh.sha256, fresh.path], [old.seq, old.sha256, old.path]);
+  assertEquals(fresh.signature === old.signature, false);
+  const third = await runShadow(data(), { ...io(m), env: () => 'new-channel-key' }, opts) as any;
+  assertEquals(third.targets.some((t: any) => t.resigned), false);
+  assertEquals(read().signature, fresh.signature);
+});

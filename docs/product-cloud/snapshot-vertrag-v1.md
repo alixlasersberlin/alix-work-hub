@@ -180,3 +180,12 @@ Nutzerfreigabe 02:16 UTC („Umschalten aller Webseiten beginnen“); die sieben
 - Statusprüfung: gesund, wenn `health.json` (Echtbereich) frisch bestätigt ist; der alte Schattennachweis gilt nur noch bis zu seinem Ablauf.
 - Signatur: DE/COM mit vorhandenem Kanalschlüssel. Dubai, Beauty und Commerce tragen weiterhin eine vorläufige Signatur; diese Webseiten prüfen Herkunft (eigene Medienadresse, TLS) und Hash, bis je Kanal ein eigener Schlüssel hinterlegt ist.
 - Die Webseiten selbst sind getrennte Projekte und aus AlixWork nicht änderbar. Die Umstellung dort erfolgt über Auftragstexte; `product-hub-api` bleibt als Rückfall unverändert in Betrieb.
+
+## 14. Beauty-Prüfschlüssel (22.12.2026, 04:32 UTC)
+
+- Kanal `beautyco` wird mit `BEAUTY_PRODUCT_HUB_WRITE_KEY` signiert – demselben Schlüssel, den AlixWork und „Alix Beauty New“
+  bereits für Freigaben teilen. Kein neuer Schlüssel, kein Wert ausgegeben.
+- Bei einem Schlüsselwechsel signiert der nächste Lauf den Zeiger neu (gleiche Laufnummer, gleiche Datei, neuer Ausstellzeitpunkt,
+  Bericht `resigned: true`). Geprüft: alle fünf Beauty-Zeiger tragen eine gültige Signatur, Hash der Stände stimmt.
+- Dubai und Commerce weiterhin vorläufig signiert.
+- Bekannte Grenze: `pinned` ist nicht Teil der Signatur; Empfänger nehmen eine kleinere Laufnummer nur mit neuerem Ausstellzeitpunkt an.
