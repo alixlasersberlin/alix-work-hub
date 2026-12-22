@@ -393,4 +393,5 @@
 - [x] Auftragstexte erstellt (/mnt/documents/Product-Cloud_Auftraege_Webseiten.md).
 - [ ] Wartet auf Nutzer: Aufträge in den Webseitenprojekten ausführen (UAE zuerst); Umschaltung dort nicht aus AlixWork möglich.
 - [ ] Eigene Signaturschlüssel für Dubai, Beauty, Commerce (heute vorläufig).
-- [ ] Nutzernachricht 02:29 UTC „phase 2“ – Bedeutung klären (nächste Stufe der Umschaltung?).
+- [x] Bedeutung „Phase 2“ am 22.12.2026, 02:40 UTC geklärt: nach UAE die nächste Webseite (DE), danach COM, Beauty und Commerce umstellen.
+- [ ] Webseitenumschaltung wartet auf Ausführung im Zielprojekt: erneuter UAE-Codeabruf am 22.12.2026 bestätigt weiterhin Live-Abruf aus AlixWork ohne Cache; aus diesem Chat nur lesbar. UAE-Abnahme vor DE erforderlich.
