@@ -6,6 +6,7 @@ import { renderAsync } from 'npm:@react-email/components@0.0.22'
 import { TEMPLATES } from '../_shared/transactional-email-templates/registry.ts'
 import { requireCallerAccess } from '../_shared/caller-access.ts'
 import { tenantForSource } from '../_shared/parent-tenant.ts'
+import { offerPurchasePrice } from '../_shared/purchase-price.ts'
 
 const SITE_NAME = 'Alix Lasers I Datacenter'
 const SENDER_DOMAIN = 'alixwork.de'
@@ -107,7 +108,7 @@ Deno.serve(async (req) => {
     offer_number: r.offer_number,
     signer_name: sig.signer_name,
     signed_at: new Date(sig.created_at).toLocaleString('de-DE'),
-    total_amount: r.offer_payload?.totals?.gross ? fmt(Number(r.offer_payload.totals.gross)) : undefined,
+    total_amount: r.offer_payload?.totals?.gross ? fmt(offerPurchasePrice(r.offer_payload)) : undefined,
     download_url: downloadUrl,
     pdf_hash: sig.pdf_hash,
   }

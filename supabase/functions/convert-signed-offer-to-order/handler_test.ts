@@ -3,7 +3,7 @@ import { handleConversion } from './handler.ts';
 
 async function scenario(options: {
   source?: string | null; code?: string; active?: boolean; role?: string;
-  mappingError?: boolean; existing?: boolean; hiddenCustomer?: boolean; auth?: string;
+  mappingError?: boolean; existing?: boolean; hiddenCustomer?: boolean; auth?: string; payment?: Record<string, unknown>;
 } = {}) {
   Deno.env.set('SUPABASE_URL', 'https://conversion.example.test');
   Deno.env.set('SUPABASE_ANON_KEY', 'fixture-public');
@@ -30,7 +30,7 @@ async function scenario(options: {
       return options.mappingError ? json({ message: 'mapping failed' }, 500) : json(source === 'zoho_eu_2' ? 'AT' : 'DE');
     }
     if (table === 'alix_sign_requests') return json({ customer_id: 'customer-id', signed_at: '2026-11-30T12:00:00Z',
-      offer_payload: { lines: [{ name: 'Gerät', rate: 1000, quantity: 2, discount_mode: 'pct', discount_value: 10 }], totals: { gross: 1800 } } });
+      offer_payload: { lines: [{ name: 'Gerät', rate: 1000, quantity: 2, discount_mode: 'pct', discount_value: 10 }], totals: { gross: 1800 }, ...(options.payment ? { payment: options.payment } : {}) } });
     if (table === 'customers') return json(options.hiddenCustomer ? null : { source_system: source });
     if (table === 'orders' && method === 'GET') {
       assertEquals(url.searchParams.get('source_system'), `eq.${source}`);
@@ -62,6 +62,13 @@ Deno.test('manual customer converts for assigned DE staff, preserving source and
   assertEquals(result.writes[0].body.source_system, 'manual');
   assertEquals(result.writes[1].body[0].amount, 1800);
   assertEquals(result.writes[1].body[0].discount, 200);
+  assertEquals(result.writes[0].body.total_amount, 1800);
+});
+Deno.test('agreed overall discount reduces the order total, the deposit does not', async () => {
+  const result = await scenario({ payment: { type: 'Direktkauf', price: 1800, discount: 300, down: 500 } });
+  assertEquals(result.status, 200);
+  assertEquals(result.writes[0].body.total_amount, 1500);
+  assertEquals(result.writes[0].body.deposit_amount, 500);
 });
 Deno.test('repeat conversion returns existing manual order without child or scheduling writes', async () => {
   const result = await scenario({ existing: true });

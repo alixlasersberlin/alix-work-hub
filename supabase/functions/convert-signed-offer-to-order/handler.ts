@@ -7,6 +7,7 @@ import { machineAuthorized } from '../_shared/job-auth.ts';
 import { ORDER_CONFIRMATION_ROLES } from '../_shared/security-v42-mail.ts';
 import { orderItemDiscountFields } from '../_shared/line-discount.ts';
 import { callerSourceAllowed } from '../_shared/caller-source-access.ts';
+import { offerDiscount, offerPurchasePrice, purchasePrice as priceAfterDiscount } from '../_shared/purchase-price.ts';
 
 export async function handleConversion(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -104,7 +105,8 @@ export async function handleConversion(req: Request): Promise<Response> {
     const payment = payload.payment || {};
     const downPayment = Number(payment.down) || null;
     const termMonths = payment.term != null ? Number(payment.term) : null;
-    const purchasePrice = Number(payment.price) || Number(totals.gross) || null;
+    // Kaufpreis = Gerätepreis minus vereinbarter Rabatt; die Anzahlung mindert ihn nicht.
+    const purchasePrice = priceAfterDiscount(Number(payment.price) || Number(totals.gross) || 0, offerDiscount(payload)) || null;
 
     // Bestelldatum = Unterzeichnungsdatum des Auftrags (Fallback: jetzt)
     let orderDateIso: string = new Date().toISOString();
@@ -134,7 +136,7 @@ export async function handleConversion(req: Request): Promise<Response> {
         source_system,
         order_status: 'offen',
         currency: 'EUR',
-        total_amount: totals.gross ?? null,
+        total_amount: totals.gross != null ? offerPurchasePrice(payload) : null,
         order_date: orderDateIso,
         expected_shipment_date: expectedShipmentIso,
         deposit_amount: downPayment,

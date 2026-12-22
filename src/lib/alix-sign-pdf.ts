@@ -1,6 +1,7 @@
 // Builds the final signed Alix Sign PDF (offer + signature page) client-side.
 import jsPDF from 'jspdf';
 import { calcLineDiscount, hasAnyLineDiscount, lineDiscountLabel } from './sales/line-discount';
+import { orderPurchasePrice } from './sales/order-purchase-price';
 import { createPDF } from '@/lib/pdf-utils';
 import autoTable from 'jspdf-autotable';
 import alixLogo from '@/assets/alix-logo-gold.png';
@@ -193,7 +194,7 @@ export function buildSignedPdfBase64(snap: Snapshot, sig: Sig | null, opts?: { s
   row('IP-Adresse:', sig.ipAddress || '—');
   row('Gerät / User-Agent:', (sig.userAgent || '—').slice(0, 80));
   row('Angebotsnummer:', snap.offerNumber);
-  row('Gesamtbetrag:', fmtMoney(snap.totals.gross));
+  row('Gesamtbetrag:', fmtMoney(orderPurchasePrice(snap.totals.gross, (snap.payment as any)?.discount)));
   row('Zahlungsart:', snap.payment.type);
   row('Signatur-Request:', sig.requestId);
   sy += 4;

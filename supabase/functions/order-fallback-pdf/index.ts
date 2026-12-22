@@ -5,6 +5,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1'
 import { calcLineDiscount, orderItemDiscount, lineDiscountLabel } from '../_shared/line-discount.ts'
+import { offerDiscount, purchasePrice } from '../_shared/purchase-price.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -147,6 +148,9 @@ Deno.serve(async (req) => {
       gross: Number(offer?.total_gross ?? 0) || Number(order.total_amount || 0),
     }
     const payment = payload.payment || { type: 'Direktkauf', price: totals.gross, down: 0, term: 0 }
+    // Gesamtrabatt nur abziehen, wenn die Summen aus dem Angebots-Snapshot stammen (dort ohne Rabatt);
+    // die gespeicherten Angebotssummen der Rückfallquelle enthalten ihn bereits.
+    const offerRabatt = payload.totals ? offerDiscount(payload) : 0
     const cust = payload.customer || customer || {}
     const offerNumber = order.internal_number || order.order_number || order.id
     const offerDate = order.order_date || payload.offerDate || new Date().toISOString()
@@ -301,12 +305,23 @@ Deno.serve(async (req) => {
     if (y < 120) { page = newPage(); y = PAGE_H - 80 }
     y -= 10
     const lblX = RIGHT - 160
-    const displayTotal = (totals.net || totals.gross || 0)
+    const rawGross = Number(totals.gross) || 0
+    const rabattFactor = offerRabatt > 0 && rawGross > 0 ? purchasePrice(rawGross, offerRabatt) / rawGross : 1
+    const displayTotal = (totals.net || totals.gross || 0) * rabattFactor
     if (isNetto) {
       page.drawText('Gesamt (netto):', { x: lblX - 20, y, size: 12, font: helvB, color: headerBlue })
       page.drawText(fmt(displayTotal, currency), { x: RIGHT - 60, y, size: 12, font: helvB, color: headerBlue })
     } else {
-      const grossTotal = Number(totals.gross) || displayTotal
+      const listGross = Number(totals.gross) || displayTotal
+      const grossTotal = offerRabatt > 0 && rawGross > 0 ? purchasePrice(rawGross, offerRabatt) : listGross
+      if (offerRabatt > 0 && rawGross > 0) {
+        page.drawText('Zwischensumme:', { x: lblX - 20, y, size: 10, font: helv, color: black })
+        page.drawText(fmt(rawGross, currency), { x: RIGHT - 60, y, size: 10, font: helv, color: black })
+        y -= 13
+        page.drawText('Rabatt:', { x: lblX - 20, y, size: 10, font: helv, color: black })
+        page.drawText(`-${fmt(offerRabatt, currency)}`, { x: RIGHT - 60, y, size: 10, font: helv, color: black })
+        y -= 16
+      }
       const taxInfo = grossTotal - grossTotal / 1.19
       page.drawText('darin enth. MwSt (19%):', { x: lblX - 20, y, size: 10, font: helv, color: black })
       page.drawText(fmt(taxInfo, currency), { x: RIGHT - 60, y, size: 10, font: helv, color: black })
@@ -322,13 +337,13 @@ Deno.serve(async (req) => {
     if (y < 100) { page = newPage(); y = PAGE_H - 80 }
     page.drawText(`Zahlung: ${payment.type || 'Direktkauf'}`, { x: LEFT, y, size: 10, font: helvB, color: headerBlue })
     y -= 14
-    const price = Number(payment.price) || Number(totals.gross) || 0
+    const price = purchasePrice(Number(payment.price) || Number(totals.gross) || 0, offerRabatt)
     const down = Number(payment.down) || 0
     const term = Number(payment.term) || 0
     const base = Math.max(0, price - down)
     if (!payment.type || payment.type === 'Direktkauf') {
       if (down > 0) { page.drawText(`Anzahlung: ${fmt(down, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12 }
-      page.drawText(`Einmalzahlung: ${fmt(base > 0 ? base : totals.gross, currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12
+      page.drawText(`Einmalzahlung: ${fmt(base > 0 ? base : purchasePrice(totals.gross, offerRabatt), currency)}`, { x: LEFT, y, size: 10, font: helv, color: black }); y -= 12
     } else if (payment.type === 'Miete') {
       // Miete: erfasste monatliche Miete gilt unverändert, nie aus Preis/Laufzeit zurückrechnen.
       const rent = Math.max(0, Number(payment.rate) || 0)

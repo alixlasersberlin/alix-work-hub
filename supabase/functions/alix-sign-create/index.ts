@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { approvedAppOrigin } from '../_shared/security-v42-mail.ts'
 import { z } from 'npm:zod@3'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
+import { offerPurchasePrice } from '../_shared/purchase-price.ts'
 
 const RefreshSchema = z.object({
   offer_number: z.string().min(1).max(64),
@@ -195,7 +196,7 @@ Deno.serve(async (req) => {
   // Invite email — call existing send-transactional-email with user JWT
   try {
     const fmtEur = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n)
-    const total = Number(offerPayload?.totals?.gross || 0)
+    const total = offerPurchasePrice(offerPayload)
     const payment = offerPayload?.payment?.type || ''
     const expiresFmt = new Date(expiresAt).toLocaleDateString('de-DE')
 

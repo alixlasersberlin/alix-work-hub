@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { loadTwilioConfig } from '../_shared/twilio-config.ts'
 import { base64ToBytes, bytesToByteaHex, sha256Hex } from './pdf-bytes.ts'
+import { offerPurchasePrice } from '../_shared/purchase-price.ts'
 
 const SITE_NAME = 'Alix Lasers I Datacenter'
 const APP_BASE_URL = 'https://www.alixwork.de'
@@ -300,7 +301,7 @@ Deno.serve(async (req) => {
           offer_number: r.offer_number,
           signer_name: signerName,
           signed_at: new Date(now).toLocaleString('de-DE'),
-          total_amount: r.offer_payload?.totals?.gross ? fmt(Number(r.offer_payload.totals.gross)) : undefined,
+          total_amount: r.offer_payload?.totals?.gross ? fmt(offerPurchasePrice(r.offer_payload)) : undefined,
           download_url: downloadUrl,
           pdf_hash: pdfHash,
         },

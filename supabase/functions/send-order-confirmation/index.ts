@@ -12,6 +12,7 @@ import { OrderConfirmationBody, ORDER_CONFIRMATION_ROLES, sameMailRecipient } fr
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { maskEmail } from '../_shared/security-core.ts';
 import { callerSourceAllowed } from '../_shared/caller-source-access.ts';
+import { offerPurchasePrice } from '../_shared/purchase-price.ts'
 
 const SITE_NAME = 'Alix Lasers I Datacenter'
 const SENDER_DOMAIN = 'alixwork.de'
@@ -82,7 +83,7 @@ Deno.serve(async (req) => {
     offerNumber = r.offer_number || sig.offer_number || undefined
     signedAt = r.signed_at ? new Date(r.signed_at).toLocaleString('de-DE') : new Date(sig.created_at).toLocaleString('de-DE')
     const gross = (r as any).offer_payload?.totals?.gross
-    if (gross) totalAmountStr = fmt(Number(gross))
+    if (gross) totalAmountStr = fmt(offerPurchasePrice((r as any).offer_payload))
     createdBy = r.created_by || undefined
 
     if (orderId) {

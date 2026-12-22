@@ -2054,7 +2054,7 @@ export default function AngebotErstellen() {
     if (!(await saveOffer(true))) return;
     const pdfBase64 = doc.output('datauristring').split(',')[1];
     const contactName = selectedCustomer.contact_name || selectedCustomer.company_name || 'Damen und Herren';
-    const textBody = `Sehr geehrte/r ${contactName},\n\nanbei unser Angebot ${offerNumber} vom ${new Date(offerDate).toLocaleDateString('de-DE')}.\n\nGesamtbetrag: ${fmtMoney(totals.gross)}${validUntil ? `\nGültig bis: ${new Date(validUntil).toLocaleDateString('de-DE')}` : ''}\n\nBei Rückfragen stehen wir Ihnen gerne zur Verfügung.\n\nMit freundlichen Grüßen\nIhr Alix-Team`;
+    const textBody = `Sehr geehrte/r ${contactName},\n\nanbei unser Angebot ${offerNumber} vom ${new Date(offerDate).toLocaleDateString('de-DE')}.\n\nGesamtbetrag: ${fmtMoney(orderPurchasePrice(totals.gross, activeDiscount))}${validUntil ? `\nGültig bis: ${new Date(validUntil).toLocaleDateString('de-DE')}` : ''}\n\nBei Rückfragen stehen wir Ihnen gerne zur Verfügung.\n\nMit freundlichen Grüßen\nIhr Alix-Team`;
     const htmlBody = textBody.replace(/\n/g, '<br/>');
     const t = toast.loading('Angebot wird versendet...');
     try {
