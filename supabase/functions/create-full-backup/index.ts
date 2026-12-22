@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { deleteFailedBackups } from "./cleanup.ts";
 
 type BackupAdminClient = any;
 
@@ -926,6 +927,7 @@ Deno.serve(async (req) => {
 
   const isInternal = body.internal === true;
   let callerUserId: string | null = null;
+  let callerIsSuperAdmin = false;
   let notifyEmail: string | null = null;
   let source = body.source === "cron" ? "cron" : "manual";
   let notify = body.notify === true;
@@ -983,6 +985,7 @@ Deno.serve(async (req) => {
     if (!roleNames.includes("Admin") && !roleNames.includes("Super Admin")) {
       return json({ error: "Forbidden – Admin role required" }, 403);
     }
+    callerIsSuperAdmin = roleNames.includes("Super Admin");
 
     if (notify && !notifyEmail) {
       const { data: profile } = await adminClient
@@ -991,6 +994,16 @@ Deno.serve(async (req) => {
         .eq("id", callerUserId)
         .maybeSingle();
       notifyEmail = profile?.email ?? null;
+    }
+  }
+
+  // Fehlgeschlagene Sicherungen samt Teildateien entfernen – Löschen ist Super Admin vorbehalten.
+  if (body.delete_failed === true) {
+    if (!isCronCall && !callerIsSuperAdmin) return json({ error: "Nur Super Admin darf Sicherungen löschen" }, 403);
+    try {
+      return json(await deleteFailedBackups(adminClient));
+    } catch (err) {
+      return json({ success: false, error: err instanceof Error ? err.message : String(err) }, 500);
     }
   }
 

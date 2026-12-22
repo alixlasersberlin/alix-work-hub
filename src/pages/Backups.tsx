@@ -71,6 +71,7 @@ export default function Backups() {
   const [decPw, setDecPw] = useState('');
   const [decrypting, setDecrypting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deletingFailed, setDeletingFailed] = useState(false);
   const [verify, setVerify] = useState<{ row: BackupRow; result: VerifyResult } | null>(null);
 
 
@@ -248,6 +249,29 @@ export default function Backups() {
     }
   };
 
+  const failedCount = backups.filter((b) => b.backup_status === 'failed').length;
+  // Entfernt alle fehlgeschlagenen Sicherungen samt Teildateien; der Server arbeitet in Abschnitten.
+  const deleteFailed = async () => {
+    if (!confirm('Alle fehlgeschlagenen Sicherungen samt Teildateien unwiderruflich löschen?')) return;
+    setDeletingFailed(true);
+    try {
+      let total = 0;
+      for (let round = 0; round < 30; round++) {
+        const { data, error } = await supabase.functions.invoke('create-full-backup', { body: { delete_failed: true } });
+        if (error) throw error;
+        if (!data?.success) throw new Error(data?.error || 'Löschen nicht möglich');
+        total += data.deleted ?? 0;
+        if (!data.remaining || (!data.deleted && !data.files)) break;
+      }
+      toast.success(`${total} fehlgeschlagene Sicherung(en) gelöscht`);
+    } catch (e: any) {
+      toast.error('Löschen fehlgeschlagen: ' + (e?.message ?? String(e)));
+    } finally {
+      setDeletingFailed(false);
+      await load();
+    }
+  };
+
   const statusBadge = (s: string) => {
     if (s === 'success' || s === 'completed') return <Badge className="bg-emerald-500/10 text-emerald-500 border-emerald-500/30"><CheckCircle2 className="w-3 h-3 mr-1" />Erfolgreich</Badge>;
     if (s === 'failed') return <Badge className="bg-destructive/10 text-destructive border-destructive/30"><AlertTriangle className="w-3 h-3 mr-1" />Fehlgeschlagen</Badge>;
@@ -331,9 +355,17 @@ export default function Backups() {
             <CardTitle>Sicherungsverlauf</CardTitle>
             <CardDescription>Letzte 50 Sicherungen</CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </Button>
+          <div className="flex items-center gap-2">
+            {failedCount > 0 && (
+              <Button variant="outline" size="sm" onClick={deleteFailed} disabled={deletingFailed} className="text-destructive hover:text-destructive">
+                {deletingFailed ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                <span className="ml-1">Fehlgeschlagene löschen</span>
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {loading ? (
