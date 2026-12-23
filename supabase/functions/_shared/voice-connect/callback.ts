@@ -24,7 +24,10 @@ export function callbackKey(conversationId: string, e164: string): Promise<strin
   return sha256Hex(`voice-callback|${conversationId}|${e164}`);
 }
 
-export async function handleCallback(req: Request, deps: { secret?: string | null; store: VoiceStore; onCreated?: (id: string) => Promise<unknown> }): Promise<Response> {
+/** Zusätzliche Agenten, die ausschließlich Rückrufe anlegen dürfen: exakte Kennungen je Mandant, ohne Angabe keiner. */
+export type CallbackOnlyAgents = Readonly<Record<string, readonly string[]>>;
+
+export async function handleCallback(req: Request, deps: { secret?: string | null; store: VoiceStore; onCreated?: (id: string) => Promise<unknown>; callbackOnlyAgents?: CallbackOnlyAgents }): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   const auth = await checkSecret(req, deps.secret);
   if (auth === 'not_configured') return json({ error: 'not_configured' }, 503);
@@ -39,7 +42,8 @@ export async function handleCallback(req: Request, deps: { secret?: string | nul
     const settings = await deps.store.settings();
     if (!settings) return json({ accepted: false, status: 'unavailable' }, 503);
     if (settings.mode === 'off' || !settings.callback_enabled) return json({ accepted: false, status: 'disabled' });
-    if (!agentAllowed(settings, parsed.data.agent_id)) return json({ error: 'forbidden' }, 403);
+    const extra = deps.callbackOnlyAgents && Object.hasOwn(deps.callbackOnlyAgents, settings.tenant_id) ? deps.callbackOnlyAgents[settings.tenant_id] : [];
+    if (!agentAllowed(settings, parsed.data.agent_id) && !extra.includes(parsed.data.agent_id)) return json({ error: 'forbidden' }, 403);
     const synthetic = isSyntheticNumber(e164);
     // Testbetrieb und Produktion bleiben getrennt: Testmodus nimmt nur erfundene Nummern an und umgekehrt.
     if ((settings.mode === 'test') !== synthetic) return json({ accepted: false, status: settings.mode === 'test' ? 'test_mode_synthetic_only' : 'synthetic_number_rejected' });
