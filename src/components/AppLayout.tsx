@@ -837,6 +837,25 @@ export default function AppLayout() {
         >
           {wsMode && <WorkspaceNav collapsed={collapsed && !mobileOpen} />}
           <div className={cn("space-y-0.5", wsMode && "hidden")}>
+          {roles.some(role => ['Super Admin', 'Admin'].includes(role)) && (
+            <Link
+              to="/operation/rueckrufzentrale"
+              onClick={() => setMobileOpen(false)}
+              title="RÜCKRUF GEWÜNSCHT"
+              aria-label="RÜCKRUF GEWÜNSCHT"
+              aria-current={location.pathname === '/operation/rueckrufzentrale' ? 'page' : undefined}
+              className={cn(
+                "mb-2 w-full flex items-center gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20 transition-all duration-150",
+                location.pathname === '/operation/rueckrufzentrale' && "bg-destructive/20 border-destructive",
+                collapsed && !mobileOpen ? "md:px-0 md:py-2.5 md:justify-center px-3.5 py-2.5" : "px-3 py-2.5"
+              )}
+            >
+              <PhoneCall className="w-4 h-4 flex-shrink-0" />
+              {(!collapsed || mobileOpen) && (
+                <span className="text-[13px] font-semibold truncate flex-1 text-left">RÜCKRUF GEWÜNSCHT</span>
+              )}
+            </Link>
+          )}
           {/* ALIX Copilot – öffnet das Copilot-Panel */}
           {(() => {
             const isCollapsedView = collapsed && !mobileOpen;
