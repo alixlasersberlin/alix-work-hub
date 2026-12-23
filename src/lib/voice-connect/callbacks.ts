@@ -14,7 +14,7 @@ export type CallbackConfig = {
 };
 export type CallbackOverview = {
   callbacks: Callback[]; config: CallbackConfig; config_confirmed: boolean; staff: { id: string; name: string }[];
-  departments?: string[]; can_configure: boolean; me: string; loaded_at: string;
+  departments?: string[]; can_configure: boolean; can_delete?: boolean; me: string; loaded_at: string;
 };
 
 export const DEPARTMENTS: Record<string, string> = { sales: 'Sales', lieferungen: 'Lieferungen', technik: 'Technik', finance: 'Finance', allgemein: 'Allgemein' };

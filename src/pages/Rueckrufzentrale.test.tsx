@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Rueckrufzentrale from './Rueckrufzentrale';
@@ -11,19 +11,22 @@ const row = (over: Record<string, unknown>) => ({
 });
 const calls: any[] = [];
 let canConfigure = false;
+let deleted = false;
 beforeEach(() => {
   canConfigure = false;
+  deleted = false;
   calls.length = 0;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
 vi.mock('@/lib/voice-connect/api', () => ({
   voiceAdmin: vi.fn(async (body: any) => {
     calls.push(body);
+    if (body.action === 'callback_delete') deleted = true;
     if (body.action !== 'callbacks_list') return { success: true };
     return {
-      callbacks: [row({}), row({ id: 'test-1', is_test: true, caller_name: 'Testperson Konsole', conversation_id: 'test_konsole-1' })],
+      callbacks: [row({}), row({ id: 'test-1', is_test: true, caller_name: 'Testperson Konsole', conversation_id: 'test_konsole-1' })].filter((r) => !deleted || r.id !== 'real-1'),
       config: { notify_enabled: false, recipients: {}, deadline_hours: 2, business_start: '10:00', business_end: '17:00', business_days: [1, 2, 3, 4, 5], escalation_enabled: false, escalation_recipients: [], escalation_since: null },
-      config_confirmed: false, staff: [{ id: 'u1', name: 'Mitarbeiter Eins' }], departments: ['technik'], can_configure: canConfigure, me: 'u1', loaded_at: '2026-12-23T05:00:00Z',
+      config_confirmed: false, staff: [{ id: 'u1', name: 'Mitarbeiter Eins' }], departments: ['technik'], can_configure: canConfigure, can_delete: canConfigure, me: 'u1', loaded_at: '2026-12-23T05:00:00Z',
     };
   }),
 }));
@@ -35,6 +38,21 @@ const show = () => render(
 );
 
 describe('Seite Rückrufzentrale', () => {
+  it('löscht für Super Admin erst nach Bestätigung und entfernt den Eintrag aus der Liste', async () => {
+    canConfigure = true;
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Anruf Erika Beispiel löschen' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Anruf endgültig löschen?' });
+    expect(calls.some((c) => c.action === 'callback_delete')).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    expect(calls.some((c) => c.action === 'callback_delete')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Anruf Erika Beispiel löschen' }));
+    dialog = await screen.findByRole('dialog', { name: 'Anruf endgültig löschen?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Endgültig löschen' }));
+    await waitFor(() => expect(screen.queryByText('Erika Beispiel')).not.toBeInTheDocument());
+    expect(calls.filter((c) => c.action === 'callback_delete')).toEqual([{ action: 'callback_delete', id: 'real-1', expected_updated_at: '2026-12-23T04:38:00Z', confirmed: true }]);
+  });
+
   it('bietet Super Admin die getrennte Abteilungszuordnung an, ohne automatisch Benachrichtigungen einzuschalten', async () => {
     canConfigure = true;
     show();
@@ -43,7 +61,7 @@ describe('Seite Rückrufzentrale', () => {
     const group = within(dialog).getByRole('group', { name: 'Zugriff · Technik' });
     fireEvent.click(within(group).getByRole('checkbox', { name: 'Mitarbeiter Eins' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Speichern' }));
-    await vi.waitFor(() => expect(calls.some((c) => c.action === 'callback_config_save' && c.config.department_members?.technik?.includes('u1') && c.config.notify_enabled === false)).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.action === 'callback_config_save' && c.config.department_members?.technik?.includes('u1') && c.config.notify_enabled === false)).toBe(true));
     canConfigure = false;
   });
   it('blendet Testeinträge aus, weist auf fehlende Empfänger hin und öffnet die Details mit Telefon- und Gesprächslink', async () => {
@@ -53,6 +71,7 @@ describe('Seite Rückrufzentrale', () => {
     expect(screen.getByText('Automatische Benachrichtigung ist aus')).toBeInTheDocument();
     expect(screen.getByText('Frist noch nicht bestätigt')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Regeln & Empfänger' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Anruf Erika Beispiel löschen' })).not.toBeInTheDocument();
     expect(screen.getByText(/Ihr Zugriff: Technik/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('switch', { name: 'Testeinträge anzeigen' }));
@@ -60,11 +79,12 @@ describe('Seite Rückrufzentrale', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Rückruf Erika Beispiel öffnen' }));
     const detail = await screen.findByRole('dialog');
+    expect(within(detail).queryByRole('button', { name: 'Anruf löschen' })).not.toBeInTheDocument();
     expect(within(detail).getByRole('link', { name: /\+493023125007/ })).toHaveAttribute('href', 'tel:+493023125007');
     expect(within(detail).getByRole('link', { name: /Bei ElevenLabs öffnen/ })).toHaveAttribute('href', 'https://elevenlabs.io/app/agents/history/conv_synthetic1');
     expect(within(detail).getByText('23.12.2026, 05:38 Uhr')).toBeInTheDocument();
 
     fireEvent.click(within(detail).getByRole('button', { name: /Übernehmen/ }));
-    await vi.waitFor(() => expect(calls.some((c) => c.action === 'callback_update' && c.take_over === true && c.id === 'real-1' && c.expected_updated_at === '2026-12-23T04:38:00Z')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.action === 'callback_update' && c.take_over === true && c.id === 'real-1' && c.expected_updated_at === '2026-12-23T04:38:00Z')).toBe(true));
   });
 });

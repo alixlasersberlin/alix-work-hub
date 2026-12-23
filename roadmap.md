@@ -1,3 +1,8 @@
+## Anrufe löschen (23.12.2026)
+- [x] Einzelnen Rückruf ausschließlich Super Admin mit Bestätigung und Mandanten-/Versionsprüfung löschen; keine Telefonieänderung oder Bestandslöschung.
+- [x] 57 Servertests und 3 Seitentests bestanden; isolierte Browserprüfung für Super Admin/Mitarbeiter, Abbrechen und bestätigtes Löschen erfolgreich. voice-connect-admin bereitgestellt; ohne Anmeldung live 401; keine echten Anrufe gelöscht.
+- [ ] Echte Löschung mit Super-Admin-Anmeldung bleibt ungeprüft; wartet auf eine bewusste Löschentscheidung des Nutzers.
+
 ## Anrufe in Kundenakte (23.12.2026)
 - [x] Anrufe in Alle Vorgänge: bestätigte Voice-Connect-Zuordnungen serverseitig nach Kunden-/Abteilungsrechten; Telefonnotizen in bestehenden customer_notes mit aktuellem Autor. Keine Migration oder Änderung an Telefonie, Kunden oder Benachrichtigungen.
 - [x] 9 Server- und 3 Seitentests bestanden; isolierte Kundenansicht mit erfundenen Einträgen prüft Anrufbereich, Filter, Suche und Links; Live-Abweisung ungültiger Anmeldung 401.

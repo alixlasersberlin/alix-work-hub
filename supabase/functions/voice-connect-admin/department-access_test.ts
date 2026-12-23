@@ -32,14 +32,17 @@ function fixture(user = USER, roles = ['Read Only'], active = true, member = tru
   const admin = { from(table: string) {
     let filtered = [...(tables[table] ?? [])];
     let patch: any = null;
+    let deleting = false;
     const finish = () => {
       if (patch) { writes.push(table); filtered.forEach((r) => Object.assign(r, patch)); }
+      if (deleting) { writes.push(table); tables[table] = tables[table].filter((r) => !filtered.includes(r)); }
       return { data: filtered, error: null };
     };
     const q: any = {
       select: () => q, order: () => q, limit: () => q, range: () => q,
       eq: (key: string, value: any) => { filtered = filtered.filter((r) => r[key] === value); return q; },
       in: (key: string, values: any[]) => { filtered = filtered.filter((r) => values.includes(r[key])); return q; },
+      delete: () => { deleting = true; return q; },
       update: (value: any) => { patch = value; return q; },
       maybeSingle: async () => ({ ...finish(), data: filtered[0] ?? null }),
       then: (resolve: any, reject: any) => Promise.resolve(finish()).then(resolve, reject),
@@ -134,4 +137,25 @@ Deno.test('Mitarbeiter erhalten neue Hinweise und Eskalation nur zu ihrer Abteil
   assertEquals((await escalateDue('de', deps, '2026-12-23T15:00:00Z')).escalated, 1);
   assertEquals(sent.length, 2);
   assertEquals(sent.every((n) => n.action_url.endsWith('cb-0')), true);
+});
+Deno.test('Löschen ausschließlich Super Admin, mit Bestätigung und unverändertem Stand', async () => {
+  for (const f of [fixture(), fixture(ADMIN, ['Admin']), fixture(ADMIN, ['Super Admin'], false), fixture(ADMIN, ['Super Admin'], true, false), fixture(ADMIN, ['Super Admin'], true, true, true)]) {
+    assertEquals((await handleZentrale({ action: 'callback_delete', id: 'cb-0', expected_updated_at: stamp, confirmed: true }, f.ctx)).status, 403);
+    assertEquals(f.writes, []);
+  }
+  const f = fixture(ADMIN, ['Super Admin']);
+  assertEquals((await (await handleZentrale({ action: 'callbacks_list' }, f.ctx)).json()).can_delete, true);
+  assertEquals((await handleZentrale({ action: 'callback_delete', id: 'cb-0', expected_updated_at: stamp }, f.ctx)).status, 400);
+  assertEquals((await handleZentrale({ action: 'callback_delete', id: 'cb-0', expected_updated_at: 'old', confirmed: true }, f.ctx)).status, 409);
+  assertEquals(f.writes, []);
+  f.tables.voice_callback_requests.push({ ...f.tables.voice_callback_requests[0], id: 'foreign', tenant_id: 'other' });
+  assertEquals((await handleZentrale({ action: 'callback_delete', id: 'foreign', expected_updated_at: stamp, confirmed: true }, f.ctx)).status, 404);
+  const result = await handleZentrale({ action: 'callback_delete', id: 'cb-0', expected_updated_at: stamp, confirmed: true }, f.ctx);
+  assertEquals(result.status, 200);
+  assertEquals(await result.json(), { success: true });
+  assertEquals(f.tables.voice_callback_requests.map((r) => r.id), ['cb-1', 'foreign']);
+  assertEquals(f.writes, ['voice_callback_requests']);
+  assertEquals((await handleZentrale({ action: 'callback_delete', id: 'cb-0', expected_updated_at: stamp, confirmed: true }, f.ctx)).status, 404);
+  const staff = fixture();
+  assertEquals((await (await handleZentrale({ action: 'callbacks_list' }, staff.ctx)).json()).can_delete, false);
 });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, BellOff, Clock, ExternalLink, FlaskConical, Phone, PhoneIncoming, RefreshCw, Search, Settings2, UserCheck } from 'lucide-react';
+import { AlertTriangle, BellOff, Clock, ExternalLink, FlaskConical, Phone, PhoneIncoming, RefreshCw, Search, Settings2, Trash2, UserCheck } from 'lucide-react';
 import { PageHeader, PageLoading, PageError, PageEmpty, DataCard } from '@/components/PageShell';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -132,7 +132,7 @@ function RulesDialog({ open, onOpenChange, data }: { open: boolean; onOpenChange
   );
 }
 
-function Detail({ c, data, onClose }: { c: Callback; data: CallbackOverview; onClose: () => void }) {
+function Detail({ c, data, onClose, onDelete }: { c: Callback; data: CallbackOverview; onClose: () => void; onDelete: () => void }) {
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: QUERY_KEY });
   const [note, setNote] = useState(c.internal_note ?? '');
@@ -224,6 +224,8 @@ function Detail({ c, data, onClose }: { c: Callback; data: CallbackOverview; onC
           )}
         </section>
 
+        {data.can_delete && <Button variant="destructive" size="sm" onClick={onDelete}><Trash2 className="w-4 h-4 mr-2" /> Anruf löschen</Button>}
+
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Verlauf</h3>
           <ol className="space-y-1.5 text-sm">
@@ -245,6 +247,22 @@ export default function Rueckrufzentrale() {
   const showTests = params.get('tests') === '1';
   const selectedId = params.get('id');
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Callback | null>(null);
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: (c: Callback) => voiceAdmin({ action: 'callback_delete', id: c.id, expected_updated_at: c.updated_at, confirmed: true }),
+    retry: false,
+    onSuccess: (_, c) => {
+      qc.setQueryData<CallbackOverview>(QUERY_KEY, (old) => old ? { ...old, callbacks: old.callbacks.filter((r) => r.id !== c.id) } : old);
+      setDeleteTarget(null);
+      if (selectedId === c.id) set('id', null);
+      qc.invalidateQueries({ queryKey: QUERY_KEY });
+      qc.invalidateQueries({ queryKey: ['customer-voice-calls'] });
+      qc.invalidateQueries({ queryKey: ['voice-connect'] });
+      toast.success('Anruf gelöscht');
+    },
+    onError: (e: Error) => { toast.error(e.message); qc.invalidateQueries({ queryKey: QUERY_KEY }); },
+  });
 
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: () => voiceAdmin<CallbackOverview>({ action: 'callbacks_list' }), refetchInterval: 30_000, refetchOnWindowFocus: true });
 
@@ -339,7 +357,9 @@ export default function Rueckrufzentrale() {
                   <TableCell className="max-w-xs"><span className="line-clamp-2">{c.concern ?? '—'}</span></TableCell>
                   <TableCell>{c.handler_name ?? <span className="text-muted-foreground">offen</span>}</TableCell>
                   <TableCell><StatusBadge status={c.status} /></TableCell>
-                  <TableCell><Button size="sm" variant="outline" onClick={() => set('id', c.id)} aria-label={`Rückruf ${c.caller_name ?? c.phone_e164} öffnen`}>Öffnen</Button></TableCell>
+                  <TableCell><div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => set('id', c.id)} aria-label={`Rückruf ${c.caller_name ?? c.phone_e164} öffnen`}>Öffnen</Button>
+                    {data.can_delete && <Button size="icon" variant="ghost" className="text-destructive" onClick={() => setDeleteTarget(c)} aria-label={`Anruf ${c.caller_name ?? c.phone_e164} löschen`}><Trash2 className="w-4 h-4" /></Button>}
+                  </div></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -348,7 +368,19 @@ export default function Rueckrufzentrale() {
         <p className="text-xs text-muted-foreground mt-3">Alle Zeiten in Europe/Berlin. Rückrufwünsche lösen keine E-Mail, SMS oder WhatsApp aus; unbekannte Anrufer werden nicht als Kunden angelegt.</p>
       </DataCard>
 
-      {selected && <Detail c={selected} data={data} onClose={() => set('id', null)} />}
+      {selected && <Detail c={selected} data={data} onClose={() => set('id', null)} onDelete={() => setDeleteTarget(selected)} />}
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open && !remove.isPending) setDeleteTarget(null); }}>
+        <DialogContent onEscapeKeyDown={(e) => { if (remove.isPending) e.preventDefault(); }} onInteractOutside={(e) => { if (remove.isPending) e.preventDefault(); }}>
+          <DialogHeader><DialogTitle>Anruf endgültig löschen?</DialogTitle>
+            <DialogDescription>Dieser Rückrufwunsch wird aus AlixWork und der verknüpften Kundenansicht entfernt. Das kann nicht rückgängig gemacht werden. Das Gespräch bei ElevenLabs und bereits versendete interne Hinweise bleiben unverändert.</DialogDescription>
+          </DialogHeader>
+          {deleteTarget && <p className="text-sm">{deleteTarget.caller_name ?? 'Ohne Namen'} · {formatBerlin(deleteTarget.created_at)} · {DEPARTMENTS[deleteTarget.department]}</p>}
+          <DialogFooter>
+            <Button variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)}>Abbrechen</Button>
+            <Button variant="destructive" disabled={remove.isPending || !data.can_delete} onClick={() => { if (deleteTarget) remove.mutate(deleteTarget); }}>{remove.isPending ? 'Löscht…' : 'Endgültig löschen'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <RulesDialog open={rulesOpen} onOpenChange={setRulesOpen} data={data} />
     </div>
   );

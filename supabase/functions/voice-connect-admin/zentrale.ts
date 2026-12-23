@@ -15,11 +15,12 @@ export const ZentraleActions = [
   z.object({ action: z.literal('callbacks_list') }),
   z.object({ action: z.literal('customer_calls'), customer_id: z.string().uuid() }),
   z.object({ action: z.literal('callback_update'), id: z.string().uuid(), status: z.enum(CALLBACK_STATUSES).optional(), internal_note: z.string().max(1000).optional(), take_over: z.boolean().optional(), expected_updated_at: z.string().max(40).optional() }),
+  z.object({ action: z.literal('callback_delete'), id: z.string().uuid(), expected_updated_at: z.string().datetime({ offset: true }), confirmed: z.literal(true) }),
   z.object({ action: z.literal('callback_customer_suggest'), id: z.string().uuid() }),
   z.object({ action: z.literal('callback_link_customer'), id: z.string().uuid(), customer_id: z.string().uuid().nullable() }),
   z.object({ action: z.literal('callback_config_save'), config: z.unknown() }),
 ] as const;
-export const ZENTRALE_ACTION_NAMES = ['callback_access', 'callbacks_list', 'customer_calls', 'callback_update', 'callback_customer_suggest', 'callback_link_customer', 'callback_config_save'];
+export const ZENTRALE_ACTION_NAMES = ['callback_access', 'callbacks_list', 'customer_calls', 'callback_update', 'callback_delete', 'callback_customer_suggest', 'callback_link_customer', 'callback_config_save'];
 
 type Ctx = { admin: any; caller: any; user: { id: string }; roles: string[]; tenant: { id: string; code: string; zoho_source_system: string | null }; reply: (body: unknown, status?: number) => Response };
 const COLUMNS = 'id,conversation_id,caller_name,phone_e164,concern,department,status,is_test,handled_by,handled_at,internal_note,customer_id,notified_at,escalated_at,history,created_at,updated_at';
@@ -112,7 +113,7 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
         handler_name: r.handled_by ? names.get(r.handled_by) ?? 'Unbekannt' : null,
         customer_name: r.customer_id ? customers.get(r.customer_id) ?? null : null,
       })),
-      config: isSuperAdmin ? config : { ...config, department_members: Object.fromEntries(departments.map((d) => [d, config.department_members[d]])), recipients: Object.fromEntries(departments.map((d) => [d, config.recipients[d]])), escalation_recipients: [] }, config_confirmed: confirmed, staff, departments, can_configure: isSuperAdmin, me: ctx.user.id, loaded_at: new Date(now).toISOString(),
+      config: isSuperAdmin ? config : { ...config, department_members: Object.fromEntries(departments.map((d) => [d, config.department_members[d]])), recipients: Object.fromEntries(departments.map((d) => [d, config.recipients[d]])), escalation_recipients: [] }, config_confirmed: confirmed, staff, departments, can_configure: isSuperAdmin, can_delete: isSuperAdmin, me: ctx.user.id, loaded_at: new Date(now).toISOString(),
     });
   }
 
@@ -124,12 +125,24 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
     return reply({ success: true });
   }
 
+  if (input.action === 'callback_delete' && !isSuperAdmin) return reply({ error: 'Nur Super Admin darf Anrufe löschen.' }, 403);
+
   const row = must(await admin.from('voice_callback_requests').select(COLUMNS).eq('tenant_id', tenant.id).in('department', departments).eq('id', input.id).maybeSingle()) as any;
   if (!row) return reply({ error: 'Rückruf nicht gefunden' }, 404);
   const save = async (patch: Record<string, unknown>) => {
     const saved = must(await admin.from('voice_callback_requests').update(patch).eq('tenant_id', tenant.id).in('department', departments).eq('id', row.id).eq('updated_at', row.updated_at).select('id')) as any[];
     return saved.length === 1 ? reply({ success: true }) : reply({ error: 'Der Rückruf wurde inzwischen von jemand anderem geändert. Bitte neu laden.' }, 409);
   };
+
+  if (input.action === 'callback_delete') {
+    if (input.confirmed !== true) return reply({ error: 'Löschen muss ausdrücklich bestätigt werden.' }, 400);
+    if (input.expected_updated_at !== row.updated_at) return reply({ error: 'Der Rückruf wurde inzwischen geändert. Bitte neu laden und erneut prüfen.' }, 409);
+    // Only the selected tenant-owned callback is removed; no conversation, customer or notification writes.
+    const deleted = must(await admin.from('voice_callback_requests').delete()
+      .eq('tenant_id', tenant.id).in('department', departments).eq('id', row.id)
+      .eq('updated_at', input.expected_updated_at).select('id')) as any[];
+    return deleted.length === 1 ? reply({ success: true }) : reply({ error: 'Der Rückruf wurde inzwischen geändert oder gelöscht. Bitte neu laden.' }, 409);
+  }
 
   if (input.action === 'callback_update') {
     if (input.expected_updated_at && input.expected_updated_at !== row.updated_at) return reply({ error: 'Der Rückruf wurde inzwischen von jemand anderem geändert. Bitte neu laden.' }, 409);
