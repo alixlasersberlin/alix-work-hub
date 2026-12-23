@@ -2,7 +2,7 @@ import { assertEquals } from 'jsr:@std/assert@1';
 import { handleLookup } from './lookup.ts';
 import { handleCallback } from './callback.ts';
 import { handleSummary } from './summary.ts';
-import { NEUTRAL_GREETING, personalGreeting, validNamePart, type GreetingName } from './greeting.ts';
+import { NEUTRAL_GREETING, personalGreeting, timeGreeting, validNamePart, type GreetingName } from './greeting.ts';
 import type { VoiceSettings, VoiceStore } from './store.ts';
 import { GREETING_AGENT } from '../../voice-customer-lookup/agents.ts';
 import { CALLBACK_ONLY_AGENTS } from '../../voice-callback-request/agents.ts';
@@ -33,8 +33,70 @@ function memory(over: Partial<VoiceSettings> = {}, consents: Record<string, Gree
   return { store, state };
 }
 const post = (body: unknown, secret = SECRET) => new Request('https://example.invalid/fn', { method: 'POST', headers: { 'x-voice-secret': secret }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-const vars = async (store: VoiceStore, body: unknown, greetingAgent: string | null = GREETING_AGENT) =>
-  (await (await handleLookup(post(body), { secret: SECRET, store, greetingAgent })).json()).dynamic_variables;
+const vars = async (store: VoiceStore, body: unknown, greetingAgent: string | null = GREETING_AGENT, now = new Date('2026-12-23T11:00:00Z')) =>
+  (await (await handleLookup(post(body), { secret: SECRET, store, greetingAgent, now: () => now })).json()).dynamic_variables;
+
+// Explizite UTC-Zeitpunkte mit unabhängig erwarteter Berliner Anrede, keine echten Kunden oder Aufrufe.
+const TIMES = [
+  ['Winter 04:59:59', '2026-12-23T03:59:59Z', 'Guten Abend'],
+  ['Winter 05:00', '2026-12-23T04:00:00Z', 'Guten Morgen'],
+  ['Winter 09:59:59', '2026-12-23T08:59:59Z', 'Guten Morgen'],
+  ['Winter 10:00', '2026-12-23T09:00:00Z', 'Guten Tag'],
+  ['Winter 17:59:59', '2026-12-23T16:59:59Z', 'Guten Tag'],
+  ['Winter 18:00', '2026-12-23T17:00:00Z', 'Guten Abend'],
+  ['Winter 23:59:59', '2026-12-23T22:59:59Z', 'Guten Abend'],
+  ['Winter Mitternacht', '2026-12-23T23:00:00Z', 'Guten Abend'],
+  ['Sommer 04:59:59', '2026-07-01T02:59:59Z', 'Guten Abend'],
+  ['Sommer 05:00', '2026-07-01T03:00:00Z', 'Guten Morgen'],
+  ['Sommer 09:59:59', '2026-07-01T07:59:59Z', 'Guten Morgen'],
+  ['Sommer 10:00', '2026-07-01T08:00:00Z', 'Guten Tag'],
+  ['Sommer 17:59:59', '2026-07-01T15:59:59Z', 'Guten Tag'],
+  ['Sommer 18:00', '2026-07-01T16:00:00Z', 'Guten Abend'],
+  ['Sommer 23:59:59', '2026-07-01T21:59:59Z', 'Guten Abend'],
+  ['Sommer Mitternacht', '2026-07-01T22:00:00Z', 'Guten Abend'],
+  ['Umstellung Sommerzeit davor', '2026-03-29T00:59:59Z', 'Guten Abend'],
+  ['Umstellung Sommerzeit danach', '2026-03-29T01:00:00Z', 'Guten Abend'],
+  ['Umstellung Winterzeit davor', '2026-10-25T00:59:59Z', 'Guten Abend'],
+  ['Umstellung Winterzeit danach', '2026-10-25T01:00:00Z', 'Guten Abend'],
+] as const;
+
+for (const [label, instant, opening] of TIMES) {
+  Deno.test(`Tageszeitanrede: ${label}, persönlich und neutral mit unverändertem Antwortschema`, async () => {
+    const { store } = memory();
+    for (const [caller, status, text] of [['01715550100', 'known', PERSONAL], ['anonymous', 'unknown', NEUTRAL_GREETING]]) {
+      const expected = opening + text.slice('Guten Tag'.length);
+      assertEquals(timeGreeting(text, new Date(instant)), expected);
+      const response = await handleLookup(post({ caller_id: caller, agent_id: MAIN }), { secret: SECRET, store, greetingAgent: MAIN, now: () => new Date(instant) });
+      assertEquals(response.status, 200);
+      assertEquals(await response.json(), { type: 'conversation_initiation_client_data', dynamic_variables: {
+        lookup_status: status, identity_verified: false, alixwork_mode: 'active', caller_greeting: expected,
+      } });
+    }
+  });
+}
+
+Deno.test('Tageszeitanrede: sämtliche neutralen Rückfälle am Abend, keine Kundenlesung im Testmodus', async () => {
+  const now = new Date('2026-07-01T16:00:00Z');
+  const cases = [
+    [memory({}, {}), '01715550100', 'known', 'active'],
+    [memory(), '01715550199', 'ambiguous', 'active'],
+    [memory(), '+493023125001', 'unknown', 'active'],
+    [memory({}, { c1: { salutation: 'herr', first_name: '', last_name: 'Beispiel' } }), '01715550100', 'known', 'active'],
+    [memory({}, { c1: 'error' }), '01715550100', 'known', 'active'],
+    [memory({ mode: 'off' }), 'anonymous', 'disabled', 'off'],
+    [memory({ lookup_enabled: false }), 'anonymous', 'disabled', 'active'],
+    [memory({}, {}, true), 'anonymous', 'unavailable', 'unknown'],
+    [memory(), 'x'.repeat(60), 'invalid_request', 'unknown'],
+    [memory({ mode: 'test' }), '+493023125001', 'known', 'test'],
+  ] as const;
+  for (const [m, caller, status, mode] of cases) {
+    assertEquals(await vars(m.store, { caller_id: caller, agent_id: MAIN }, MAIN, now), {
+      lookup_status: status, identity_verified: false, alixwork_mode: mode,
+      caller_greeting: 'Guten Abend' + NEUTRAL_GREETING.slice('Guten Tag'.length),
+    });
+    if (mode === 'test') assertEquals([m.state.phoneReads, m.state.consentReads.length], [0, 0]);
+  }
+});
 
 Deno.test('Begrüßung: fest hinterlegt ist genau der Hauptagent, nicht der Rückrufagent', () => {
   assertEquals(GREETING_AGENT, MAIN);

@@ -4,6 +4,15 @@
  */
 export const NEUTRAL_GREETING = 'Guten Tag und herzlich willkommen bei ALIX LASERS. Ich bin Ihr persönlicher KI-Assistent. Wie kann ich Ihnen helfen?';
 
+const BERLIN_HOUR = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' });
+
+/** Nur die Tageszeitanrede der bestehenden Texte ändern; IANA berücksichtigt Sommer-/Winterzeit. */
+export function timeGreeting(greeting: string, now: Date): string {
+  const hour = Number(BERLIN_HOUR.formatToParts(now).find((part) => part.type === 'hour')!.value);
+  const opening = hour >= 5 && hour < 10 ? 'Guten Morgen' : hour >= 10 && hour < 18 ? 'Guten Tag' : 'Guten Abend';
+  return greeting.replace(/^Guten Tag/, opening);
+}
+
 export type Salutation = 'herr' | 'frau';
 export type GreetingName = { salutation: Salutation | null; first_name: string; last_name: string };
 

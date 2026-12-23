@@ -2,7 +2,7 @@ import { z } from 'npm:zod@3';
 import { checkSecret } from './auth.ts';
 import { isSyntheticNumber, matchPhone, normalizeE164, SYNTHETIC_DIRECTORY, type LookupStatus } from './phone.ts';
 import { agentAllowed, json, type VoiceMode, type VoiceStore } from './store.ts';
-import { NEUTRAL_GREETING, personalGreeting } from './greeting.ts';
+import { NEUTRAL_GREETING, personalGreeting, timeGreeting } from './greeting.ts';
 
 const Body = z.object({
   caller_id: z.string().max(40).optional().nullable(),
@@ -41,7 +41,7 @@ export async function resolveCaller(mode: VoiceMode, callerId: unknown, store: P
   return { ...matchPhone(e164, await store.customerPhones()), synthetic };
 }
 
-export async function handleLookup(req: Request, deps: { secret?: string | null; store: VoiceStore; greetingAgent?: string | null }): Promise<Response> {
+export async function handleLookup(req: Request, deps: { secret?: string | null; store: VoiceStore; greetingAgent?: string | null; now?: () => Date }): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   const auth = await checkSecret(req, deps.secret);
   if (auth === 'not_configured') return json({ error: 'not_configured' }, 503);
@@ -51,8 +51,9 @@ export async function handleLookup(req: Request, deps: { secret?: string | null;
   let mode: VoiceMode | 'unknown' = 'unknown';
   // caller_greeting erhält ausschließlich der exakt benannte Hauptagent; andere Aufrufer sehen die bisherige Antwort.
   let greets = false;
+  const now = deps.now?.() ?? new Date();
   const answer = (status: NeutralStatus, greeting: string | null = null) =>
-    json(greets ? withGreeting(neutralResponse(status, mode), greeting) : neutralResponse(status, mode));
+    json(greets ? withGreeting(neutralResponse(status, mode), timeGreeting(greeting || NEUTRAL_GREETING, now)) : neutralResponse(status, mode));
   try {
     const raw = await req.json().catch(() => null);
     greets = !!deps.greetingAgent && typeof raw?.agent_id === 'string' && raw.agent_id === deps.greetingAgent;

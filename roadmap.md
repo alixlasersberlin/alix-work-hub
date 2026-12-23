@@ -1,3 +1,8 @@
+## Tageszeitanrede Voice Connect (23.12.2026)
+- [x] Nur caller_greeting des Hauptagenten nach Europe/Berlin ergänzen; restliche Texte, Namensfreigabe und Antwortschema unverändert.
+- [x] 78 Servertests bestanden (21 neue Tageszeitprüfungen, 57 bestehende Voice-Tests), Deno-Prüfung und Build OK; ausschließlich voice-customer-lookup bereitgestellt. Live ohne/falsches Secret 401, GET 405; keine echten Daten oder Benachrichtigungen erzeugt.
+- [ ] Erster tatsächlicher ElevenLabs-Anruf mit gültigem Secret bleibt ungeprüft; wartet auf Nutzerprüfung ohne Änderung der Telefonie.
+
 ## Anrufe löschen (23.12.2026)
 - [x] Einzelnen Rückruf ausschließlich Super Admin mit Bestätigung und Mandanten-/Versionsprüfung löschen; keine Telefonieänderung oder Bestandslöschung.
 - [x] 57 Servertests und 3 Seitentests bestanden; isolierte Browserprüfung für Super Admin/Mitarbeiter, Abbrechen und bestätigtes Löschen erfolgreich. voice-connect-admin bereitgestellt; ohne Anmeldung live 401; keine echten Anrufe gelöscht.
