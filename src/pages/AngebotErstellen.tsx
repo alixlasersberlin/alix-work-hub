@@ -36,6 +36,8 @@ import { orderPurchasePrice } from '@/lib/sales/order-purchase-price';
 import LineDiscountInput from '@/components/sales/LineDiscountInput';
 import { TenantConfirm } from '@/components/TenantConfirm';
 import { tenantCreationBlock, tenantLabel } from '@/lib/tenant-lock';
+import { germanCustomerDraft } from '@/lib/sales/austria-offer-transfer';
+import { AustriaOfferTransfer } from '@/components/sales/AustriaOfferTransfer';
 import InstallmentPlanDialog from '@/components/InstallmentPlanDialog';
 import MietkaufDialog from '@/components/MietkaufDialog';
 
@@ -262,6 +264,8 @@ export default function AngebotErstellen() {
   // Neuer Kunde Dialog
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [newCustomerSaving, setNewCustomerSaving] = useState(false);
+  const [austriaTransfer, setAustriaTransfer] = useState<{ id: string; shipping_address: any } | null>(null);
+  const [transferConfirmed, setTransferConfirmed] = useState(false);
   const [newCustomer, setNewCustomer] = useState({
     company_name: '', contact_name: '', email: '', phone: '',
     ba_address: '', ba_street2: '', ba_zip: '', ba_city: '', ba_country: 'Deutschland',
@@ -281,11 +285,16 @@ export default function AngebotErstellen() {
   } as const);
 
   async function createNewCustomer() {
+    if (newCustomerSaving) return;
+    if (austriaTransfer && (!transferConfirmed || austriaTransfer.id !== customerId)) {
+      toast.error('Bitte die deutsche Neuanlage für den ausgewählten Austria-Kunden bestätigen.'); return;
+    }
     if (!newCustomer.company_name && !newCustomer.contact_name) {
       toast.error('Bitte Firma oder Name angeben.');
       return;
     }
     setNewCustomerSaving(true);
+    try {
     const ba = {
       address: newCustomer.ba_address || null,
       street2: newCustomer.ba_street2 || null,
@@ -295,9 +304,9 @@ export default function AngebotErstellen() {
     };
     // Vorgangs-Stammnummer zuerst ziehen – die Kundennummer teilt sich diese
     // Basis mit Angebot/Auftrag/Rechnung, es unterscheidet sich nur der Prefix.
-    const cn = await ensureCaseNumber(caseNumber);
-    if (cn && cn !== caseNumber) setCaseNumber(cn);
-    const effectiveCase = cn || caseNumber;
+    const cn = await ensureCaseNumber(austriaTransfer ? null : caseNumber);
+    if (!austriaTransfer && cn && cn !== caseNumber) setCaseNumber(cn);
+    const effectiveCase = cn || (austriaTransfer ? null : caseNumber);
     const customerNr = await nextNumber(
       'customer',
       () => `manual-${crypto.randomUUID()}`,
@@ -309,13 +318,30 @@ export default function AngebotErstellen() {
       email: newCustomer.email || null,
       phone: newCustomer.phone || null,
       billing_address: ba,
-      shipping_address: ba,
+      shipping_address: austriaTransfer?.shipping_address || ba,
       source_system: 'manual',
       external_customer_id: customerNr,
     };
     const { data, error } = await supabase.from('customers').insert(payload).select('*').single();
     setNewCustomerSaving(false);
     if (error) { toast.error('Anlegen fehlgeschlagen: ' + error.message); return; }
+    if (austriaTransfer) {
+      // A new identity prevents autosave/signature refresh from overwriting an old offer.
+      setOfferNumber(`ANG-${new Date().getFullYear()}-${crypto.randomUUID()}`);
+      caseNumberRef.current = effectiveCase;
+      setCaseNumber(effectiveCase);
+      setExistingApproval(null);
+      setExistingStatus('draft');
+      setLinkedLeadId(null);
+      setSignLink('');
+      setTenantConfirmed(false);
+      setAustriaTransfer(null);
+      setTransferConfirmed(false);
+      const nextParams = new URLSearchParams(searchParams);
+      for (const key of ['edit', 'lead', 'returnLead', 'customer', 'customerId', 'order', 'invoice']) nextParams.delete(key);
+      navigate(`${location.pathname}${nextParams.size ? `?${nextParams}` : ''}`, { replace: true });
+      toast.success('Neuer deutscher Vorgang vorbereitet. Bitte Alix Deutschland bestätigen und das neue Angebot speichern.');
+    }
     setCustomers(prev => [data, ...prev]);
     setCustomerId(data.id);
     setCustomerSearch('');
@@ -325,6 +351,11 @@ export default function AngebotErstellen() {
       ba_address: '', ba_street2: '', ba_zip: '', ba_city: '', ba_country: 'Deutschland',
     });
     toast.success(`Kunde angelegt (Kundennr. ${customerNr}).`);
+    } catch (error: any) {
+      toast.error('Kundenanlage nicht bestätigt: ' + (error?.message || 'Unbekannter Fehler'));
+    } finally {
+      setNewCustomerSaving(false);
+    }
   }
 
 
@@ -1836,7 +1867,7 @@ export default function AngebotErstellen() {
   const markOfferSaved = useOfferAutosave({
     ready: editorReady && !loading,
     canSave: !sofortMode && !isLockedForEdit && existingStatus === 'draft' && !confirming
-      && !saveInFlight.current && !!leadSource && !!selectedCustomer
+      && !saveInFlight.current && !austriaTransfer && !newCustomerSaving && !!leadSource && !!selectedCustomer
       && lines.some(line => !!line.name && line.quantity > 0),
     fingerprint: autosaveFingerprint,
     initiallyDirty: !searchParams.get('edit'),
@@ -1849,6 +1880,7 @@ export default function AngebotErstellen() {
 
   const saveOffer = async (silent = false): Promise<boolean> => {
     if (saveInFlight.current) return false;
+    if (austriaTransfer || newCustomerSaving) { toast.error('Bitte zuerst die Kundenanlage abschließen oder abbrechen.'); return false; }
     if (isLockedForEdit) { toast.error('Bereits erstelltes Angebot – Änderungen benötigen Freigabe durch Admin oder Super Admin.'); return false; }
     if (!leadSource) { toast.error('Bitte die Herkunft des Angebots auswählen.'); setStep(1); return false; }
     if (!selectedCustomer) { toast.error('Bitte zuerst einen Kunden auswählen.'); return false; }
@@ -2444,7 +2476,7 @@ export default function AngebotErstellen() {
       <div className="rounded-xl border border-border bg-card card-glow p-4 space-y-3">
         <h2 className="font-semibold text-foreground">Kunde</h2>
 
-        {selectedCustomer ? (
+        {selectedCustomer && !austriaTransfer ? (
           <div className="p-4 rounded-lg bg-secondary border border-border space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-0.5">
@@ -2588,18 +2620,22 @@ export default function AngebotErstellen() {
                   className="pl-10 bg-secondary border-border"
                 />
               </div>
-              <Button type="button" variant="outline" onClick={() => setNewCustomerOpen(open => !open)}>
+              <Button type="button" variant="outline" onClick={() => { setAustriaTransfer(null); setTransferConfirmed(false); setNewCustomerOpen(open => !open); }}>
                 <UserPlus className="w-4 h-4 mr-2" /> Neuer Kunde
               </Button>
             </div>
             {newCustomerOpen && (
               <div className="rounded-lg border border-border bg-secondary/40 p-4 space-y-4">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-semibold text-foreground">Neuen Kunden anlegen</h3>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setNewCustomerOpen(false)} disabled={newCustomerSaving}>
+                  <h3 className="font-semibold text-foreground">{austriaTransfer ? 'Deutschen Kunden für neuen Vorgang anlegen' : 'Neuen Kunden anlegen'}</h3>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { setNewCustomerOpen(false); setAustriaTransfer(null); setTransferConfirmed(false); }} disabled={newCustomerSaving}>
                     <X className="w-4 h-4 mr-1" /> Schließen
                   </Button>
                 </div>
+                {austriaTransfer && <label className="flex items-start gap-2 text-sm">
+                  <Checkbox checked={transferConfirmed} onCheckedChange={v => setTransferConfirmed(v === true)} />
+                  <span>Ich bestätige die separate Kundenanlage unter Alix Deutschland und einen neuen Vorgang. Der Austria-Bestand bleibt unverändert.</span>
+                </label>}
                 <div className="grid gap-3 sm:grid-cols-2" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other">
                   <div className="sm:col-span-2">
                     <Label>Firma</Label>
@@ -2639,10 +2675,10 @@ export default function AngebotErstellen() {
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 border-t border-border pt-3">
-                  <Button variant="outline" onClick={() => setNewCustomerOpen(false)} disabled={newCustomerSaving}>Abbrechen</Button>
-                  <Button onClick={createNewCustomer} disabled={newCustomerSaving}>
+                  <Button variant="outline" onClick={() => { setNewCustomerOpen(false); setAustriaTransfer(null); setTransferConfirmed(false); }} disabled={newCustomerSaving}>Abbrechen</Button>
+                  <Button onClick={createNewCustomer} disabled={newCustomerSaving || (!!austriaTransfer && !transferConfirmed)}>
                     {newCustomerSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <UserPlus className="w-4 h-4 mr-2" />}
-                    Anlegen & übernehmen
+                    {austriaTransfer ? 'Deutschen Kunden anlegen & neuen Vorgang starten' : 'Anlegen & übernehmen'}
                   </Button>
                 </div>
               </div>
@@ -3195,7 +3231,17 @@ export default function AngebotErstellen() {
 
 
       {selectedCustomer && (
-        <TenantConfirm sources={[(selectedCustomer as any).source_system]} checked={tenantConfirmed} onCheckedChange={setTenantConfirmed} what="dieser Vorgang (Angebot und daraus entstehender Auftrag)" id="offer-tenant-confirm" />
+        <>
+          <TenantConfirm sources={[(selectedCustomer as any).source_system]} checked={tenantConfirmed} onCheckedChange={setTenantConfirmed} what="dieser Vorgang (Angebot und daraus entstehender Auftrag)" id="offer-tenant-confirm" />
+          {selectedCustomer.source_system === 'zoho_eu_2' && !sofortMode && <AustriaOfferTransfer disabled={newCustomerSaving || confirming || creatingSignLink || saveInFlight.current} onPrepare={() => {
+            setNewCustomer(germanCustomerDraft(selectedCustomer));
+            setAustriaTransfer({ id: selectedCustomer.id, shipping_address: selectedCustomer.shipping_address });
+            setTransferConfirmed(false);
+            setNewCustomerOpen(true);
+            setStep(1);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }} />}
+        </>
       )}
 
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:justify-end gap-3 pt-2 [&>button]:w-full sm:[&>button]:w-auto [&>button]:min-h-[48px]">

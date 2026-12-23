@@ -1,3 +1,8 @@
+## Deutscher Neuvorgang für Austria-Kunden (23.12.2026)
+- [x] Bewusste Vorbereitung im Angebotseditor über separate deutsche Kundenanlage; Kontakt und Adresse prüfen, Bestätigung nötig. Neuer Angebots-/Vorgangsbezug, keine Austria-Bestandsänderung, keine RLS-/Serveränderung.
+- [x] 13 Regel-/Seitentests bestanden; tatsächlicher Editor mit synthetischen Abrufen prüft Austria-Sperre, Abbrechen ohne Schreiben, bestätigte deutsche Anlage, Lieferadresse, erneute Mandantenbestätigung und Speicherung eines neuen deutschen Angebots ohne Altänderung. Build OK.
+- [ ] Echte deutsche Kundenanlage und Angebotsspeicherung mit Mitarbeiteranmeldung: wartet auf bewusste Bedienung des Nutzers; keine echten Kunden für Tests angelegt.
+
 ## Tageszeitanrede Voice Connect (23.12.2026)
 - [x] Nur caller_greeting des Hauptagenten nach Europe/Berlin ergänzen; restliche Texte, Namensfreigabe und Antwortschema unverändert.
 - [x] 78 Servertests bestanden (21 neue Tageszeitprüfungen, 57 bestehende Voice-Tests), Deno-Prüfung und Build OK; ausschließlich voice-customer-lookup bereitgestellt. Live ohne/falsches Secret 401, GET 405; keine echten Daten oder Benachrichtigungen erzeugt.
