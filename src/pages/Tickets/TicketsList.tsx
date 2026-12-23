@@ -1,5 +1,5 @@
 import { TenantBadge } from '@/components/TenantBadge';
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Input } from '@/components/ui/input';
@@ -414,6 +414,8 @@ export default function TicketsList() {
   const [tab, setTab] = useState<TabKey>(
     saved?.tab && !searchParams.toString() ? saved.tab : initialTab,
   );
+  // Reiterwechsel sofort anzeigen; die (ggf. sehr lange) Liste folgt unterbrechbar.
+  const shownTab = useDeferredValue(tab);
 
   // Ansicht (Reiter, Filter, Suche) für die Rückkehr aus dem Ticket merken
   useEffect(() => {
@@ -692,7 +694,7 @@ export default function TicketsList() {
           return (
             <TabsContent key={key} value={key}>
               <div className="rounded-xl border border-border bg-card overflow-hidden">
-                {loading ? (
+                {loading || key !== shownTab ? (
                   <div className="p-4"><SkeletonTable rows={8} cols={9} /></div>
                 ) : list.length === 0 ? (
                   <div className="p-8">

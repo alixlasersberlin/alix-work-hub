@@ -1,3 +1,10 @@
+## Sicherheit, Ladezeit, ungenutzte Bereiche (24.12.2026)
+- [x] Softwarepakete aktualisiert: 43 Schwachstellenhinweise auf 0 (Excel-Import 0.20.3 vom Hersteller, von der Prüfung nicht bewertbar); 544 Tests und Build OK. PDF-, Word- und Excel-Funktionen nicht mit Anmeldung geprüft.
+- [x] Ticketliste: Reiterwechsel reagiert sofort, Liste folgt nachgelagert (gemessen p75 1,8 s je Klick). Nicht im angemeldeten Browser gemessen.
+- [ ] Wartet auf Nutzer: Korrekturpaket A (Gruppen A1–A5, Mandantentrennung/Dokumente/Finanzen/Sperrung/Rollenvergabe) je Gruppe freigeben; nichts geändert (Vorgabe 06.12.2026).
+- [ ] Wartet auf Nutzer: Entfernen der Demo-/Entwurfsseiten und zweier unbenutzter Zusatzpakete freigeben; Behalten-/Prüfen-Liste liegt in Dateien.
+- [ ] Offen: langsame Reaktion im Angebotseditor (p75 0,5 s, 175 Klicks), Terminkalender und Dashboard; Ursache noch nicht bestätigt, braucht Messung mit Mitarbeiteranmeldung.
+
 ## Deutscher Neuvorgang für Austria-Kunden (23.12.2026)
 - [x] Bewusste Vorbereitung im Angebotseditor über separate deutsche Kundenanlage; Kontakt und Adresse prüfen, Bestätigung nötig. Neuer Angebots-/Vorgangsbezug, keine Austria-Bestandsänderung, keine RLS-/Serveränderung.
 - [x] 13 Regel-/Seitentests bestanden; tatsächlicher Editor mit synthetischen Abrufen prüft Austria-Sperre, Abbrechen ohne Schreiben, bestätigte deutsche Anlage, Lieferadresse, erneute Mandantenbestätigung und Speicherung eines neuen deutschen Angebots ohne Altänderung. Build OK.
