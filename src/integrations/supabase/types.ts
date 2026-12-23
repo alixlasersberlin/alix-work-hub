@@ -56320,6 +56320,80 @@ export type Database = {
           },
         ]
       }
+      voice_greeting_consents: {
+        Row: {
+          consent_note: string
+          created_at: string
+          customer_id: string
+          first_name: string
+          granted_at: string
+          granted_by: string
+          history: NonNullable<Json>
+          id: string
+          last_name: string
+          revoked_at: string | null
+          revoked_by: string | null
+          salutation: string | null
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          consent_note: string
+          created_at?: string
+          customer_id: string
+          first_name: string
+          granted_at?: string
+          granted_by: string
+          history?: NonNullable<Json>
+          id?: string
+          last_name: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          salutation?: string | null
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          consent_note?: string
+          created_at?: string
+          customer_id?: string
+          first_name?: string
+          granted_at?: string
+          granted_by?: string
+          history?: NonNullable<Json>
+          id?: string
+          last_name?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          salutation?: string | null
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "voice_greeting_consents_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "voice_greeting_consents_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "v_alixsmart_customer_status"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "voice_greeting_consents_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       warranty_claims: {
         Row: {
           approval_status: string

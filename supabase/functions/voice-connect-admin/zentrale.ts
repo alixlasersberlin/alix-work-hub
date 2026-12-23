@@ -47,7 +47,7 @@ export function configToSave(raw: unknown, previous: unknown, eligibleIds: strin
   return { config: { ...c, escalation_since: since } };
 }
 
-async function readableCustomers(ctx: Ctx, ids: string[]): Promise<Map<string, string>> {
+export async function readableCustomers(ctx: Ctx, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!ids.length) return out;
   // Über die Anmeldung des Aufrufers: nur Kunden, die er im CRM ohnehin sehen darf, und nur aus dem deutschen Mandanten.

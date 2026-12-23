@@ -3,13 +3,14 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { strongSecret } from '../_shared/voice-connect/auth.ts';
 import { callbackKey, DEPARTMENTS } from '../_shared/voice-connect/callback.ts';
-import { neutralResponse, resolveCaller } from '../_shared/voice-connect/lookup.ts';
+import { neutralResponse, resolveCaller, withGreeting } from '../_shared/voice-connect/lookup.ts';
 import { isSyntheticNumber, normalizeE164 } from '../_shared/voice-connect/phone.ts';
 import { germanTenant, serviceClient, SETTINGS_COLUMNS, supabaseStore } from '../_shared/voice-connect/store.ts';
-import { escalateDue, supabaseNotifyDeps } from '../_shared/voice-connect/notify.ts';
+import { eligibleStaff, escalateDue, supabaseNotifyDeps } from '../_shared/voice-connect/notify.ts';
 import { safeEqual } from '../_shared/voice-connect/auth.ts';
 import { READ_ROLES, SettingsInput, settingsDenied } from './actions.ts';
-import { handleZentrale, ZENTRALE_ACTION_NAMES, ZentraleActions } from './zentrale.ts';
+import { handleZentrale, readableCustomers, ZENTRALE_ACTION_NAMES, ZentraleActions } from './zentrale.ts';
+import { GREETING_ACTION_NAMES, GreetingActions, handleGreeting } from './greeting.ts';
 
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('overview') }),
@@ -18,6 +19,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('test_callback'), phone: z.string().max(40), name: z.string().max(120).optional(), concern: z.string().max(500).optional(), department: z.enum(DEPARTMENTS).default('allgemein'), conversation_id: z.string().min(1).max(100) }),
   z.object({ action: z.literal('delete_test_data') }),
   ...ZentraleActions,
+  ...GreetingActions,
 ]);
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -46,7 +48,7 @@ Deno.serve(async (req) => {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return reply({ error: parsed.error.flatten().fieldErrors }, 400);
   const input = parsed.data;
-  if (!ZENTRALE_ACTION_NAMES.includes(input.action) && !access.roles.some((r) => READ_ROLES.includes(r))) return reply({ error: 'Forbidden' }, 403);
+  if (!ZENTRALE_ACTION_NAMES.includes(input.action) && !GREETING_ACTION_NAMES.includes(input.action) && !access.roles.some((r) => READ_ROLES.includes(r))) return reply({ error: 'Forbidden' }, 403);
   const admin = serviceClient();
 
   try {
@@ -93,7 +95,7 @@ Deno.serve(async (req) => {
       if (!isSyntheticNumber(e164)) return reply({ error: 'Die Testkonsole nimmt nur erfundene Nummern aus dem Bereich 030 23125 000–999 an.' }, 400);
       // Immer Testmodus: kein Zugriff auf echte Kunden, nichts wird gespeichert.
       const result = await resolveCaller('test', input.caller_id, { customerPhones: async () => [] });
-      return reply({ normalized: e164, internal_status: result.status, response_to_agent: neutralResponse(result.status, 'test') });
+      return reply({ normalized: e164, internal_status: result.status, response_to_agent: withGreeting(neutralResponse(result.status, 'test')) });
     }
 
     if (input.action === 'test_callback') {
@@ -109,6 +111,20 @@ Deno.serve(async (req) => {
         phone_e164: e164!, concern: input.concern?.trim() || null, department: input.department, is_test: true,
       });
       return reply(saved === 'duplicate' ? { accepted: true, duplicate: true, reference: null } : { accepted: true, duplicate: false, reference: saved.id.slice(0, 8) });
+    }
+
+    if (GREETING_ACTION_NAMES.includes(input.action)) {
+      const zctx = { admin, caller: access.caller, user: access.user, roles: access.roles, tenant, reply };
+      const must = <T>(r: { data: T; error: unknown }): T => { if (r.error) throw new Error('database_unavailable'); return r.data; };
+      return await handleGreeting(input, {
+        userId: access.user.id, roles: access.roles, nowIso: new Date().toISOString(), reply,
+        internal: (await eligibleStaff(admin, tenant.id)).some((s) => s.id === access.user.id),
+        readable: async (id) => (await readableCustomers(zctx as any, [id])).has(id),
+        load: async (id) => must(await admin.from('voice_greeting_consents')
+          .select('salutation,first_name,last_name,consent_note,granted_at,granted_by,revoked_at,revoked_by,history').eq('tenant_id', tenant.id).eq('customer_id', id).maybeSingle()),
+        save: async (id, row) => { must(await admin.from('voice_greeting_consents')
+          .upsert({ ...row, tenant_id: tenant.id, customer_id: id, updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,customer_id' })); },
+      });
     }
 
     if (ZENTRALE_ACTION_NAMES.includes(input.action)) {

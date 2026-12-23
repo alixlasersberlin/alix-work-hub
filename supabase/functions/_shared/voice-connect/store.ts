@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { tenantForSource } from '../parent-tenant.ts';
 import type { PhoneRow } from './phone.ts';
+import type { GreetingName } from './greeting.ts';
 
 export type VoiceMode = 'off' | 'test' | 'active';
 export type VoiceSettings = {
@@ -22,6 +23,8 @@ export type CallbackInsert = {
 export interface VoiceStore {
   settings(): Promise<VoiceSettings | null>;
   customerPhones(): Promise<PhoneRow[]>;
+  /** Freigegebene Anrede eines Kunden; null ohne aktive (nicht widerrufene) Freigabe. */
+  greetingConsent?(tenantId: string, customerId: string): Promise<GreetingName | null>;
   recordLookup(e: { tenant_id: string; conversation_id: string; agent_id: string; lookup_status: string; matched_customer_id: string | null; is_test: boolean }): Promise<void>;
   rateLimited(bucket: string, max: number, windowSeconds: number): Promise<boolean>;
   findCallback(tenantId: string, key: string): Promise<{ id: string } | null>;
@@ -62,6 +65,10 @@ export function supabaseStore(admin: any = serviceClient()): VoiceStore {
         for (const r of page) if (tenantForSource([tenant], r.source_system) && (!r.contact_tenant_id || r.contact_tenant_id === tenant.id)) rows.push({ id: r.id, phone: r.phone });
         if (page.length < 1000) return rows;
       }
+    },
+    async greetingConsent(tenantId, customerId) {
+      return must(await admin.from('voice_greeting_consents').select('salutation,first_name,last_name')
+        .eq('tenant_id', tenantId).eq('customer_id', customerId).is('revoked_at', null).maybeSingle()) ?? null;
     },
     async recordLookup(e) {
       must(await admin.from('voice_call_events').upsert({ ...e, lookup_at: new Date().toISOString() }, { onConflict: 'tenant_id,conversation_id' }));

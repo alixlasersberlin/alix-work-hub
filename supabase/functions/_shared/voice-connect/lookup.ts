@@ -2,6 +2,7 @@ import { z } from 'npm:zod@3';
 import { checkSecret } from './auth.ts';
 import { isSyntheticNumber, matchPhone, normalizeE164, SYNTHETIC_DIRECTORY, type LookupStatus } from './phone.ts';
 import { agentAllowed, json, type VoiceMode, type VoiceStore } from './store.ts';
+import { NEUTRAL_GREETING, personalGreeting } from './greeting.ts';
 
 const Body = z.object({
   caller_id: z.string().max(40).optional().nullable(),
@@ -14,13 +15,18 @@ export type NeutralStatus = LookupStatus | 'disabled' | 'unavailable' | 'invalid
 
 /**
  * Antwort an ElevenLabs: ausschließlich neutrale Variablen ohne Personenbezug.
- * Name, Auftrag, Adresse, Rechnung oder Bankdaten verlassen AlixWork hier nie.
+ * Auftrag, Adresse, Rechnung oder Bankdaten verlassen AlixWork hier nie; ein Name nur über withGreeting.
  */
 export function neutralResponse(status: NeutralStatus, mode: VoiceMode | 'unknown' = 'unknown') {
   return {
     type: 'conversation_initiation_client_data',
     dynamic_variables: { lookup_status: status, identity_verified: false, alixwork_mode: mode },
   };
+}
+
+/** Ergänzt die erste Begrüßung; ohne Text immer die neutrale. Alle übrigen Variablen bleiben unverändert. */
+export function withGreeting<T extends { dynamic_variables: Record<string, unknown> }>(response: T, greeting: string | null = null) {
+  return { ...response, dynamic_variables: { ...response.dynamic_variables, caller_greeting: greeting || NEUTRAL_GREETING } };
 }
 
 /** Zuordnung ohne Seiteneffekte; im Testmodus ohne jeden Zugriff auf echte Kunden. */
@@ -35,7 +41,7 @@ export async function resolveCaller(mode: VoiceMode, callerId: unknown, store: P
   return { ...matchPhone(e164, await store.customerPhones()), synthetic };
 }
 
-export async function handleLookup(req: Request, deps: { secret?: string | null; store: VoiceStore }): Promise<Response> {
+export async function handleLookup(req: Request, deps: { secret?: string | null; store: VoiceStore; greetingAgent?: string | null }): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   const auth = await checkSecret(req, deps.secret);
   if (auth === 'not_configured') return json({ error: 'not_configured' }, 503);
@@ -43,13 +49,19 @@ export async function handleLookup(req: Request, deps: { secret?: string | null;
 
   // Ab hier ist der Aufrufer bestätigt: jede Störung endet neutral, damit das Telefonat weiterläuft.
   let mode: VoiceMode | 'unknown' = 'unknown';
+  // caller_greeting erhält ausschließlich der exakt benannte Hauptagent; andere Aufrufer sehen die bisherige Antwort.
+  let greets = false;
+  const answer = (status: NeutralStatus, greeting: string | null = null) =>
+    json(greets ? withGreeting(neutralResponse(status, mode), greeting) : neutralResponse(status, mode));
   try {
-    const parsed = Body.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return json(neutralResponse('invalid_request'));
+    const raw = await req.json().catch(() => null);
+    greets = !!deps.greetingAgent && typeof raw?.agent_id === 'string' && raw.agent_id === deps.greetingAgent;
+    const parsed = Body.safeParse(raw);
+    if (!parsed.success) return answer('invalid_request');
     const settings = await deps.store.settings();
-    if (!settings) return json(neutralResponse('unavailable'));
+    if (!settings) return answer('unavailable');
     mode = settings.mode;
-    if (settings.mode === 'off' || !settings.lookup_enabled) return json(neutralResponse('disabled', mode));
+    if (settings.mode === 'off' || !settings.lookup_enabled) return answer('disabled');
     if (!agentAllowed(settings, parsed.data.agent_id)) return json({ error: 'forbidden' }, 403);
 
     const result = await resolveCaller(settings.mode, parsed.data.caller_id, deps.store);
@@ -61,9 +73,14 @@ export async function handleLookup(req: Request, deps: { secret?: string | null;
         is_test: settings.mode === 'test',
       }).catch(() => undefined);
     }
-    return json(neutralResponse(result.status, mode));
+    // Name nur im Livebetrieb, bei genau einem echten Treffer und aktiver, dokumentierter Freigabe dieses Kunden.
+    let greeting: string | null = null;
+    if (greets && settings.mode === 'active' && result.status === 'known' && result.customerId && !result.synthetic && deps.store.greetingConsent) {
+      greeting = personalGreeting(await deps.store.greetingConsent(settings.tenant_id, result.customerId).catch(() => null));
+    }
+    return answer(result.status, greeting);
   } catch {
     console.error('voice-customer-lookup: neutral fallback');
-    return json(neutralResponse('unavailable', mode));
+    return answer('unavailable');
   }
 }

@@ -3,6 +3,11 @@
 - [x] 9 Server- und 3 Seitentests bestanden; isolierte Kundenansicht mit erfundenen Einträgen prüft Anrufbereich, Filter, Suche und Links; Live-Abweisung ungültiger Anmeldung 401.
 - [ ] Echte angemeldete Kundenansicht und Notizspeicherung prüfen: externe Supabase stellt keine Mitarbeiter-Sitzung für das Prüfwerkzeug bereit.
 
+## Namensbegrüßung Voice Connect (23.12.2026)
+- [x] Freigabe je Kunde (Tabelle voice_greeting_consents, ohne Browserzugriff, kein Eintrag angelegt) und Variable caller_greeting nur für den Hauptagenten; 56 Server- und 2 Seitentests bestanden; Kundenerkennung und Verwaltung bereitgestellt.
+- [ ] Wartet auf Nutzer: in ElevenLabs die erste Nachricht des Hauptagenten auf {{caller_greeting}} mit neutralem Standardwert umstellen; erster echter Anruf mit Freigabe ungeprüft.
+- [ ] Wartet auf Nutzer: bestätigen, ob neben Admin/Super Admin weitere Rollen Freigaben eintragen dürfen.
+
 ## Rückrufzentrale (23.12.2026)
 - [x] Seite Operations → Rückrufzentrale mit Filtern, Suche, Frist, Details, Übernahme, Notiz, Verlauf, Kundenzuordnung, Regeln & Empfänger; zwei additive Spalten-Migrationen angewandt; 27 Server- und 7 Frontendprüfungen bestanden; unberechtigte Aufrufe live abgewiesen. Bestehender echter Rückruf unverändert.
 - [x] Geschäftszeiten und Rückruffrist vom Nutzer bestätigt: Mo–Fr 10–17 Uhr Europe/Berlin, 4 Geschäftsstunden; außerhalb dieser Zeiten läuft die Frist nicht. Als Vorgabe festgehalten, noch nicht in der App gespeichert.
