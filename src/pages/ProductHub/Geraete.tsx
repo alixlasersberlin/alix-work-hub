@@ -30,7 +30,7 @@ import { CommerceSwitch, CommerceSwitchBulkDialog } from '@/components/producthu
 import { ProductGroupsButton } from '@/components/producthub/ProductGroupsDialog';
 import { bulkSwitchTargets, isCommerceOn, COMMERCE_CHANNEL_CODE } from '@/lib/producthub/commerceSwitch';
 import { liveSwitchDeps } from '@/lib/producthub/commerceSwitchLive';
-import { devicePage, devicesFirst } from '@/lib/producthub/deviceList';
+import { devicePage, devicePageSize, devicesFirst } from '@/lib/producthub/deviceList';
 
 const db = supabase as any;
 
@@ -157,7 +157,8 @@ export default function ProductHubGeraete() {
   }), [rows, q, fCat, fStatus, fSite, fFlag, conf, media, docs, chans]);
 
   const ordered = useMemo(() => devicesFirst(filtered), [filtered]);
-  const pagination = devicePage(ordered, Number(searchParams.get('page') || 1));
+  const pageSize = devicePageSize(searchParams.get('pageSize'));
+  const pagination = devicePage(ordered, Number(searchParams.get('page') || 1), pageSize);
   const filterKey = JSON.stringify([q, fCat, fStatus, fSite, fFlag]);
   const previousFilters = useRef(filterKey);
   useEffect(() => {
@@ -168,7 +169,21 @@ export default function ProductHubGeraete() {
   }, [filterKey]);
 
   const pageControls = <nav aria-label="Seiten der Geräteliste" className="flex flex-wrap items-center gap-3">
-    <span className="text-sm text-muted-foreground">{pagination.start}–{pagination.end} von {filtered.length} · Seite {pagination.page} von {pagination.pages} · 50 pro Seite</span>
+    <span className="text-sm text-muted-foreground">{pagination.start}–{pagination.end} von {filtered.length} · Seite {pagination.page} von {pagination.pages}</span>
+    <Select value={String(pageSize)} onValueChange={value => setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set('pageSize', value);
+      next.delete('page');
+      return next;
+    }, { replace: true })}>
+      <SelectTrigger aria-label="Einträge pro Seite" className="w-[170px]"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="30">30 pro Seite</SelectItem>
+        <SelectItem value="50">50 pro Seite</SelectItem>
+        <SelectItem value="100">100 pro Seite</SelectItem>
+        <SelectItem value="all">Alle anzeigen</SelectItem>
+      </SelectContent>
+    </Select>
     <Button size="sm" variant="outline" disabled={loading || pagination.page === 1} onClick={() => setPage(pagination.page - 1)}>Vorherige Seite</Button>
     <Button size="sm" variant="outline" disabled={loading || pagination.page === pagination.pages} onClick={() => setPage(pagination.page + 1)}>Nächste Seite</Button>
   </nav>;
