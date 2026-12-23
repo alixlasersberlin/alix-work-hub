@@ -1,3 +1,8 @@
+## Anrufe in Kundenakte (23.12.2026)
+- [x] Anrufe in Alle Vorgänge: bestätigte Voice-Connect-Zuordnungen serverseitig nach Kunden-/Abteilungsrechten; Telefonnotizen in bestehenden customer_notes mit aktuellem Autor. Keine Migration oder Änderung an Telefonie, Kunden oder Benachrichtigungen.
+- [x] 9 Server- und 3 Seitentests bestanden; isolierte Kundenansicht mit erfundenen Einträgen prüft Anrufbereich, Filter, Suche und Links; Live-Abweisung ungültiger Anmeldung 401.
+- [ ] Echte angemeldete Kundenansicht und Notizspeicherung prüfen: externe Supabase stellt keine Mitarbeiter-Sitzung für das Prüfwerkzeug bereit.
+
 ## Rückrufzentrale (23.12.2026)
 - [x] Seite Operations → Rückrufzentrale mit Filtern, Suche, Frist, Details, Übernahme, Notiz, Verlauf, Kundenzuordnung, Regeln & Empfänger; zwei additive Spalten-Migrationen angewandt; 27 Server- und 7 Frontendprüfungen bestanden; unberechtigte Aufrufe live abgewiesen. Bestehender echter Rückruf unverändert.
 - [x] Geschäftszeiten und Rückruffrist vom Nutzer bestätigt: Mo–Fr 10–17 Uhr Europe/Berlin, 4 Geschäftsstunden; außerhalb dieser Zeiten läuft die Frist nicht. Als Vorgabe festgehalten, noch nicht in der App gespeichert.

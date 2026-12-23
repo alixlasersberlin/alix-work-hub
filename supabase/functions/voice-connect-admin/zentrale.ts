@@ -13,12 +13,13 @@ import { supabaseStore } from '../_shared/voice-connect/store.ts';
 export const ZentraleActions = [
   z.object({ action: z.literal('callback_access') }),
   z.object({ action: z.literal('callbacks_list') }),
+  z.object({ action: z.literal('customer_calls'), customer_id: z.string().uuid() }),
   z.object({ action: z.literal('callback_update'), id: z.string().uuid(), status: z.enum(CALLBACK_STATUSES).optional(), internal_note: z.string().max(1000).optional(), take_over: z.boolean().optional(), expected_updated_at: z.string().max(40).optional() }),
   z.object({ action: z.literal('callback_customer_suggest'), id: z.string().uuid() }),
   z.object({ action: z.literal('callback_link_customer'), id: z.string().uuid(), customer_id: z.string().uuid().nullable() }),
   z.object({ action: z.literal('callback_config_save'), config: z.unknown() }),
 ] as const;
-export const ZENTRALE_ACTION_NAMES = ['callback_access', 'callbacks_list', 'callback_update', 'callback_customer_suggest', 'callback_link_customer', 'callback_config_save'];
+export const ZENTRALE_ACTION_NAMES = ['callback_access', 'callbacks_list', 'customer_calls', 'callback_update', 'callback_customer_suggest', 'callback_link_customer', 'callback_config_save'];
 
 type Ctx = { admin: any; caller: any; user: { id: string }; roles: string[]; tenant: { id: string; code: string; zoho_source_system: string | null }; reply: (body: unknown, status?: number) => Response };
 const COLUMNS = 'id,conversation_id,caller_name,phone_e164,concern,department,status,is_test,handled_by,handled_at,internal_note,customer_id,notified_at,escalated_at,history,created_at,updated_at';
@@ -73,6 +74,27 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
   const departments = internal ? callbackDepartments(config, ctx.user.id, ctx.roles) : [];
   if (input.action === 'callback_access') return reply({ allowed: departments.length > 0, departments });
   if (!departments.length) return reply({ error: 'Keine zugewiesene Rückruf-Abteilung oder kein aktiver interner Mandantenzugang.' }, 403);
+
+  if (input.action === 'customer_calls') {
+    if (!(await readableCustomers(ctx, [input.customer_id])).has(input.customer_id)) return reply({ error: 'Kunde nicht zugänglich.' }, 404);
+    const callbacks: any[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const page = must(await admin.from('voice_callback_requests').select('id,conversation_id,phone_e164,concern,department,status,created_at')
+        .eq('tenant_id', tenant.id).eq('customer_id', input.customer_id).eq('is_test', false).in('department', departments)
+        .order('created_at', { ascending: false }).order('id').range(offset, offset + 199)) as any[];
+      callbacks.push(...page);
+      if (page.length < 200) break;
+    }
+    // A phone lookup alone is not a confirmed customer link. Only conversations
+    // attached to an authorized, manually linked callback are eligible here.
+    const ids = [...new Set(callbacks.map((r) => r.conversation_id))];
+    const events: any[] = [];
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      events.push(...must(await admin.from('voice_call_events').select('id,conversation_id,duration_seconds,created_at')
+        .eq('tenant_id', tenant.id).eq('is_test', false).in('conversation_id', ids.slice(offset, offset + 100))) as any[]);
+    }
+    return reply({ callbacks, events });
+  }
 
   if (input.action === 'callbacks_list') {
     const rows = await admin.from('voice_callback_requests').select(COLUMNS).eq('tenant_id', tenant.id).in('department', departments).order('created_at', { ascending: false }).limit(500);

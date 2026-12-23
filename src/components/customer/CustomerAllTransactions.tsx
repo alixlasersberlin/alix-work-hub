@@ -16,6 +16,7 @@ import {
 import { EmptyState } from '@/components/infinity/EmptyState';
 import { InvoicePdfDialog, type PdfInvoiceRef } from '@/components/finance/InvoicePdfDialog';
 import { DocumentPreviewDialog } from '@/components/customer/DocumentPreviewDialog';
+import CustomerCalls from './CustomerCalls';
 
 
 type Kind = 'beleg' | 'angebot' | 'auftrag' | 'rechnung' | 'gutschrift' | 'zahlung';
@@ -80,9 +81,10 @@ export default function CustomerAllTransactions({
     ['Admin', 'Super Admin', 'Auftragsverwaltung', 'Order'].includes(role),
   );
   const [rows, setRows] = useState<Row[]>([]);
+  const [callCount, setCallCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<Kind | 'all'>('all');
+  const [kind, setKind] = useState<Kind | 'all' | 'anruf'>('all');
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [pdfInvoice, setPdfInvoice] = useState<PdfInvoiceRef | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
@@ -303,7 +305,8 @@ export default function CustomerAllTransactions({
           <Select value={kind} onValueChange={(v) => setKind(v as any)}>
             <SelectTrigger className="w-full sm:w-[240px]"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Alle Vorgänge ({rows.length})</SelectItem>
+              <SelectItem value="all">Alle Vorgänge ({rows.length + callCount})</SelectItem>
+              <SelectItem value="anruf">Anrufe ({callCount})</SelectItem>
               {(Object.keys(KIND_META) as Kind[]).map((k) => (
                 <SelectItem key={k} value={k}>
                   {KIND_META[k].label} ({counts[k] || 0})
@@ -312,10 +315,12 @@ export default function CustomerAllTransactions({
             </SelectContent>
           </Select>
         </div>
-        <div className="mt-2 text-xs text-muted-foreground">{filtered.length} Einträge</div>
+        <div className="mt-2 text-xs text-muted-foreground">{kind === 'anruf' ? 'Anrufe: Trefferzahl im Bereich unten' : `${filtered.length} weitere Einträge`}</div>
       </div>
 
-      {rows.length === 0 ? (
+      <div hidden={kind !== 'all' && kind !== 'anruf'}><CustomerCalls key={customerId} customerId={customerId} search={search} onCount={setCallCount} /></div>
+
+      {kind === 'anruf' || (rows.length === 0 && callCount > 0) ? null : rows.length === 0 ? (
         <div className="rounded-xl border border-border bg-card p-8">
           <EmptyState icon={Layers} title="Keine Vorgänge" description="Für diesen Kunden liegen keine Vorgänge vor." />
         </div>

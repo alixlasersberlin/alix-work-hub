@@ -37,7 +37,7 @@ function fixture(user = USER, roles = ['Read Only'], active = true, member = tru
       return { data: filtered, error: null };
     };
     const q: any = {
-      select: () => q, order: () => q, limit: () => q,
+      select: () => q, order: () => q, limit: () => q, range: () => q,
       eq: (key: string, value: any) => { filtered = filtered.filter((r) => r[key] === value); return q; },
       in: (key: string, values: any[]) => { filtered = filtered.filter((r) => values.includes(r[key])); return q; },
       update: (value: any) => { patch = value; return q; },
@@ -59,6 +59,23 @@ Deno.test('Liste ist serverseitig nach Abteilung gefiltert; keine fremden Rückr
   assertEquals(body.departments, ['technik']);
   assertEquals(body.can_configure, false);
   assertEquals(Object.keys(body.config.department_members), ['technik']);
+});
+
+Deno.test('Kundenakte zeigt nur bestätigte Kundenzuordnungen eigener Abteilungen und keine Telefontreffer', async () => {
+  const f = fixture();
+  f.tables.customers.push({ id: 'customer-1', company_name: 'Synthetisch', source_system: 'manual' });
+  f.tables.voice_callback_requests[0].customer_id = 'customer-1';
+  f.tables.voice_callback_requests[0].conversation_id = 'conv_confirmed';
+  f.tables.voice_callback_requests[1].customer_id = 'customer-1';
+  f.tables.voice_callback_requests.push({ ...f.tables.voice_callback_requests[0], id: 'test', is_test: true });
+  f.tables.voice_call_events = [{ id: 'event-1', tenant_id: 'de', conversation_id: 'conv_confirmed', is_test: false }, { id: 'phone-only', tenant_id: 'de', conversation_id: 'conv_phone', matched_customer_id: 'customer-1', is_test: false }, { id: 'other-tenant', tenant_id: 'other', conversation_id: 'conv_confirmed', is_test: false }];
+  const response = await handleZentrale({ action: 'customer_calls', customer_id: 'customer-1' }, f.ctx);
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.callbacks.map((r: any) => r.id), ['cb-0']);
+  assertEquals(body.events.map((r: any) => r.id), ['event-1']);
+  assertEquals((await handleZentrale({ action: 'customer_calls', customer_id: 'invisible' }, f.ctx)).status, 404);
+  assertEquals(f.writes, []);
 });
 
 Deno.test('Fremde Abteilung sperrt jede Detailaktion auch mit bekannter Rückruf-ID', async () => {
