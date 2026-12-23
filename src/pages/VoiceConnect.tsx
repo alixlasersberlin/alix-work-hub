@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowRight, CheckCircle2, CircleDashed, Copy, FlaskConical, PhoneCall, ShieldCheck, Trash2 } from 'lucide-react';
@@ -13,12 +13,11 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { voiceAdmin, type VoiceCallback, type VoiceOverview } from '@/lib/voice-connect/api';
+import { voiceAdmin, type VoiceOverview } from '@/lib/voice-connect/api';
 import { connectionState, endpointState, endpointUrl, ENDPOINTS, type VoiceSettings, type VoiceState } from '@/lib/voice-connect/status';
 
 const TABS = ['uebersicht', 'konfiguration', 'setup', 'test', 'rueckrufe', 'historie', 'roadmap'] as const;
 const DEPARTMENTS: Record<string, string> = { sales: 'Sales', lieferungen: 'Lieferungen', technik: 'Technik', finance: 'Finance', allgemein: 'Allgemein' };
-const CALLBACK_STATUS: Record<VoiceCallback['status'], string> = { new: 'Neu', in_progress: 'In Bearbeitung', done: 'Erledigt', dismissed: 'Verworfen' };
 const LOOKUP_LABEL: Record<string, string> = { known: 'Nummer bekannt', unknown: 'Unbekannt', ambiguous: 'Mehrdeutig' };
 const MODE_LABEL = { off: 'Aus', test: 'Test', active: 'Aktiv' } as const;
 
@@ -66,11 +65,6 @@ export default function VoiceConnect() {
       expected_agent_id: s.expected_agent_id?.trim() || null, summary_retention_days: Number(s.summary_retention_days),
     } }),
     onSuccess: () => { toast.success('Einstellungen gespeichert'); refresh(); },
-    onError: (e: Error) => toast.error(e.message),
-  });
-  const updateCallback = useMutation({
-    mutationFn: (v: { id: string; status: VoiceCallback['status'] }) => voiceAdmin({ action: 'callback_update', ...v }),
-    onSuccess: () => { toast.success('Rückruf aktualisiert'); refresh(); },
     onError: (e: Error) => toast.error(e.message),
   });
   const deleteTests = useMutation({
@@ -276,29 +270,8 @@ export default function VoiceConnect() {
 
         <TabsContent value="rueckrufe">
           <DataCard title="Rückruf-Queue">
-            {callbacks.length === 0 ? <p className="text-sm text-muted-foreground">Noch keine Rückrufwünsche eingegangen.</p> : (
-              <Table>
-                <TableHeader><TableRow><TableHead>Eingang</TableHead><TableHead>Name</TableHead><TableHead>Telefon</TableHead><TableHead>Abteilung</TableHead><TableHead>Anliegen</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-                <TableBody>
-                  {callbacks.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="whitespace-nowrap">{fmt(c.created_at)}{c.is_test && <Badge variant="outline" className="ml-2">Test</Badge>}</TableCell>
-                      <TableCell>{c.caller_name ?? '—'}</TableCell>
-                      <TableCell className="font-mono whitespace-nowrap">{c.phone_e164}</TableCell>
-                      <TableCell>{DEPARTMENTS[c.department] ?? c.department}</TableCell>
-                      <TableCell className="max-w-xs">{c.concern ?? '—'}</TableCell>
-                      <TableCell>
-                        <Select value={c.status} onValueChange={(v) => updateCallback.mutate({ id: c.id, status: v as VoiceCallback['status'] })}>
-                          <SelectTrigger className="w-40" aria-label={`Status für Rückruf ${c.phone_e164}`}><SelectValue /></SelectTrigger>
-                          <SelectContent>{Object.entries(CALLBACK_STATUS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-                        </Select>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-            <p className="text-xs text-muted-foreground mt-3">Rückrufwünsche lösen keine E-Mail, WhatsApp oder andere Nachricht aus. Unbekannte Anrufer werden nicht als Kunden angelegt.</p>
+            <p className="text-sm mb-3">Offene echte Rückrufwünsche: <strong>{realCallbacks.filter((c) => c.status === 'new' || c.status === 'in_progress').length}</strong>. Bearbeitung, Fristen, Kundenzuordnung und Benachrichtigungen liegen in der Rückrufzentrale.</p>
+            <Button asChild><Link to="/operation/rueckrufzentrale">Rückrufzentrale öffnen</Link></Button>
           </DataCard>
         </TabsContent>
 

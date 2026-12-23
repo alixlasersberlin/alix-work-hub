@@ -5,7 +5,7 @@ import {
 import { Briefcase, Bell, BellRing, Package as PackageIcon, Eye, Home, UserCheck, Radio, ShieldAlert, Trophy, Plus, Image as ImageIcon, Target, Globe2, Zap, Quote } from 'lucide-react';
 import { PanelLeftClose, PanelLeftOpen, PackageSearch, Cpu, ListTree, Layers, GitBranch, MessagesSquare, ExternalLink } from 'lucide-react';
 import { Smartphone as SmartphoneIcon, Contact as ContactIcon } from 'lucide-react';
-import { FileSpreadsheet } from 'lucide-react';
+import { FileSpreadsheet, PhoneIncoming } from 'lucide-react';
 import { INQUIRY_READ_ROLES, LEAD_ACCESS_ROLES } from '@/lib/sales/lead-access';
 import { REVISION_ROLES } from '@/lib/finance/revision';
 
@@ -768,6 +768,7 @@ export const navItems: NavItem[] = [
         { path: '/einstellungen/schnittstellen/onlineshops', label: 'Onlineshops', icon: ShoppingCart, roles: ['Admin', 'Super Admin'] },
       ] },
       { path: '/operation/voice-connect', label: 'ALIX Voice Connect', icon: PhoneCall, roles: ['Admin', 'Super Admin'] },
+      { path: '/operation/rueckrufzentrale', label: 'Rückrufzentrale', icon: PhoneIncoming, roles: ['Admin', 'Super Admin'] },
       { path: '/mediapaket', label: 'Mediapaket', icon: PackageIcon, roles: ['Admin', 'Super Admin', 'Order', 'Mediapaket', 'Auftragsverwaltung', 'SACHBEARBEITUNG'] },
       // 1) Freigaben & Genehmigungen
       {

@@ -6,15 +6,18 @@ import { callbackKey, DEPARTMENTS } from '../_shared/voice-connect/callback.ts';
 import { neutralResponse, resolveCaller } from '../_shared/voice-connect/lookup.ts';
 import { isSyntheticNumber, normalizeE164 } from '../_shared/voice-connect/phone.ts';
 import { germanTenant, serviceClient, SETTINGS_COLUMNS, supabaseStore } from '../_shared/voice-connect/store.ts';
+import { escalateDue, supabaseNotifyDeps } from '../_shared/voice-connect/notify.ts';
+import { safeEqual } from '../_shared/voice-connect/auth.ts';
 import { READ_ROLES, SettingsInput, settingsDenied } from './actions.ts';
+import { handleZentrale, ZENTRALE_ACTION_NAMES, ZentraleActions } from './zentrale.ts';
 
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('overview') }),
   z.object({ action: z.literal('save_settings'), settings: SettingsInput }),
   z.object({ action: z.literal('test_lookup'), caller_id: z.string().max(40) }),
   z.object({ action: z.literal('test_callback'), phone: z.string().max(40), name: z.string().max(120).optional(), concern: z.string().max(500).optional(), department: z.enum(DEPARTMENTS).default('allgemein'), conversation_id: z.string().min(1).max(100) }),
-  z.object({ action: z.literal('callback_update'), id: z.string().uuid(), status: z.enum(['new', 'in_progress', 'done', 'dismissed']), internal_note: z.string().max(1000).optional() }),
   z.object({ action: z.literal('delete_test_data') }),
+  ...ZentraleActions,
 ]);
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -22,6 +25,19 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return reply({ error: 'Method not allowed' }, 405);
+  // Eskalationslauf: nur mit dem privaten Zeitplan-Schlüssel, ohne Zeitplan passiert nichts. Die Regel selbst ist standardmäßig aus.
+  const cron = req.headers.get('x-cron-secret');
+  if (cron !== null) {
+    const secret = Deno.env.get('CRON_SECRET') ?? '';
+    if (!secret || !(await safeEqual(cron, secret))) return reply({ error: 'Unauthorized' }, 401);
+    try {
+      const admin = serviceClient();
+      return reply(await escalateDue((await germanTenant(admin)).id, supabaseNotifyDeps(admin), new Date().toISOString()));
+    } catch {
+      console.error('voice-connect-admin: escalation failed');
+      return reply({ error: 'unavailable' }, 503);
+    }
+  }
   const access = await requireCallerAccess(req, corsHeaders, READ_ROLES);
   if ('response' in access) return access.response;
   // Das Modul gehört ausschließlich zu ALIX LASERS Deutschland.
@@ -94,14 +110,8 @@ Deno.serve(async (req) => {
       return reply(saved === 'duplicate' ? { accepted: true, duplicate: true, reference: null } : { accepted: true, duplicate: false, reference: saved.id.slice(0, 8) });
     }
 
-    if (input.action === 'callback_update') {
-      const closed = input.status === 'done' || input.status === 'dismissed';
-      const { data, error } = await admin.from('voice_callback_requests')
-        .update({ status: input.status, ...(input.internal_note !== undefined ? { internal_note: input.internal_note.trim() || null } : {}), handled_by: access.user.id, handled_at: closed ? new Date().toISOString() : null })
-        .eq('tenant_id', tenant.id).eq('id', input.id).select('id');
-      if (error) throw new Error('database_unavailable');
-      if (!data?.length) return reply({ error: 'Rückruf nicht gefunden' }, 404);
-      return reply({ success: true });
+    if (ZENTRALE_ACTION_NAMES.includes(input.action)) {
+      return await handleZentrale(input, { admin, caller: access.caller, user: access.user, roles: access.roles, tenant, reply });
     }
 
     // delete_test_data: Löschen ist Super Admin vorbehalten und betrifft nur Testdaten.

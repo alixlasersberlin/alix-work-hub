@@ -24,7 +24,7 @@ export function callbackKey(conversationId: string, e164: string): Promise<strin
   return sha256Hex(`voice-callback|${conversationId}|${e164}`);
 }
 
-export async function handleCallback(req: Request, deps: { secret?: string | null; store: VoiceStore }): Promise<Response> {
+export async function handleCallback(req: Request, deps: { secret?: string | null; store: VoiceStore; onCreated?: (id: string) => Promise<unknown> }): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   const auth = await checkSecret(req, deps.secret);
   if (auth === 'not_configured') return json({ error: 'not_configured' }, 503);
@@ -62,6 +62,10 @@ export async function handleCallback(req: Request, deps: { secret?: string | nul
     if (saved === 'duplicate') {
       const again = await deps.store.findCallback(settings.tenant_id, key);
       return json({ accepted: true, duplicate: true, reference: again?.id.slice(0, 8) ?? null });
+    }
+    // Interne Benachrichtigung nur für neue echte Rückrufe; ein Fehler dort ändert die Antwort an den Sprachagenten nie.
+    if (settings.mode !== 'test' && deps.onCreated) {
+      try { await deps.onCreated(saved.id); } catch { console.error('voice-callback-request: internal notification failed'); }
     }
     return json({ accepted: true, duplicate: false, reference: saved.id.slice(0, 8) });
   } catch {

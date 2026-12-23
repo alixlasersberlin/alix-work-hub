@@ -413,6 +413,7 @@ const AuftragsImport = lazy(() => import("./pages/operation/AuftragsImport"));
 const AuftragsAbgleich = lazy(() => import("./pages/operation/AuftragsAbgleich"));
 const Mandanten = lazy(() => import("./pages/Mandanten"));
 const VoiceConnect = lazy(() => import("./pages/VoiceConnect"));
+const Rueckrufzentrale = lazy(() => import("./pages/Rueckrufzentrale"));
 const TicketDepartments = lazy(() => import("./pages/Operation/TicketDepartments"));
 const AppointmentAction = lazy(() => import("./pages/PublicAppointment/AppointmentAction"));
 const KonzernDashboard = lazy(() => import("./pages/KonzernDashboard"));
@@ -1673,6 +1674,7 @@ function AppRoutes() {
           <Route path="/operation/auftrags-abgleich" element={<ProtectedRoute requiredRoles={['Super Admin','Admin']}><AuftragsAbgleich /></ProtectedRoute>} />
           <Route path="/mandanten" element={<ProtectedRoute requiredRoles={['Super Admin']}><Mandanten /></ProtectedRoute>} />
           <Route path="/operation/voice-connect" element={<ProtectedRoute requiredRoles={['Super Admin','Admin']}><VoiceConnect /></ProtectedRoute>} />
+          <Route path="/operation/rueckrufzentrale" element={<ProtectedRoute requiredRoles={['Super Admin','Admin']}><Rueckrufzentrale /></ProtectedRoute>} />
           <Route path="/cmr" element={<ProtectedRoute requiredRoles={['Super Admin','Admin','Geschäftsführung','CMR','CMR Viewer']}><CmrDashboard /></ProtectedRoute>} />
           <Route path="/cmr/artikel" element={<ProtectedRoute requiredRoles={['Super Admin','Admin','Geschäftsführung','CMR','CMR Viewer']}><CmrArtikel /></ProtectedRoute>} />
           <Route path="/cmr/dokumente" element={<ProtectedRoute requiredRoles={['Super Admin','Admin','Geschäftsführung','CMR','CMR Viewer']}><CmrDokumente /></ProtectedRoute>} />

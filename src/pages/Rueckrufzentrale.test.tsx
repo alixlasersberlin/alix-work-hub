@@ -1,0 +1,51 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import Rueckrufzentrale from './Rueckrufzentrale';
+
+const row = (over: Record<string, unknown>) => ({
+  id: 'real-1', conversation_id: 'conv_synthetic1', caller_name: 'Erika Beispiel', phone_e164: '+493023125007', concern: 'Frage zum Liefertermin', department: 'lieferungen',
+  status: 'new', is_test: false, handled_by: null, handled_at: null, internal_note: null, customer_id: null, customer_name: null, handler_name: null, notified_at: null,
+  escalated_at: null, history: [], created_at: '2026-12-23T04:38:00Z', updated_at: '2026-12-23T04:38:00Z', due_at: '2026-12-23T11:00:00Z', overdue: false, ...over,
+});
+const calls: any[] = [];
+vi.mock('@/lib/voice-connect/api', () => ({
+  voiceAdmin: vi.fn(async (body: any) => {
+    calls.push(body);
+    if (body.action !== 'callbacks_list') return { success: true };
+    return {
+      callbacks: [row({}), row({ id: 'test-1', is_test: true, caller_name: 'Testperson Konsole', conversation_id: 'test_konsole-1' })],
+      config: { notify_enabled: false, recipients: {}, deadline_hours: 2, business_start: '10:00', business_end: '17:00', business_days: [1, 2, 3, 4, 5], escalation_enabled: false, escalation_recipients: [], escalation_since: null },
+      config_confirmed: false, staff: [{ id: 'u1', name: 'Mitarbeiter Eins' }], can_configure: false, me: 'u1', loaded_at: '2026-12-23T05:00:00Z',
+    };
+  }),
+}));
+
+const show = () => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter initialEntries={['/operation/rueckrufzentrale']}><Rueckrufzentrale /></MemoryRouter>
+  </QueryClientProvider>,
+);
+
+describe('Seite Rückrufzentrale', () => {
+  it('blendet Testeinträge aus, weist auf fehlende Empfänger hin und öffnet die Details mit Telefon- und Gesprächslink', async () => {
+    show();
+    expect(await screen.findByText('Erika Beispiel')).toBeInTheDocument();
+    expect(screen.queryByText('Testperson Konsole')).not.toBeInTheDocument();
+    expect(screen.getByText('Automatische Benachrichtigung ist aus')).toBeInTheDocument();
+    expect(screen.getByText('Frist noch nicht bestätigt')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Testeinträge anzeigen' }));
+    expect(await screen.findByText('Testperson Konsole')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rückruf Erika Beispiel öffnen' }));
+    const detail = await screen.findByRole('dialog');
+    expect(within(detail).getByRole('link', { name: /\+493023125007/ })).toHaveAttribute('href', 'tel:+493023125007');
+    expect(within(detail).getByRole('link', { name: /Bei ElevenLabs öffnen/ })).toHaveAttribute('href', 'https://elevenlabs.io/app/agents/history/conv_synthetic1');
+    expect(within(detail).getByText('23.12.2026, 05:38 Uhr')).toBeInTheDocument();
+
+    fireEvent.click(within(detail).getByRole('button', { name: /Übernehmen/ }));
+    await vi.waitFor(() => expect(calls.some((c) => c.action === 'callback_update' && c.take_over === true && c.id === 'real-1' && c.expected_updated_at === '2026-12-23T04:38:00Z')).toBe(true));
+  });
+});

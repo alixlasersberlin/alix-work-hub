@@ -1,3 +1,10 @@
+## Rückrufzentrale (23.12.2026)
+- [x] Seite Operations → Rückrufzentrale mit Filtern, Suche, Frist, Details, Übernahme, Notiz, Verlauf, Kundenzuordnung, Regeln & Empfänger; zwei additive Spalten-Migrationen angewandt; 27 Server- und 7 Frontendprüfungen bestanden; unberechtigte Aufrufe live abgewiesen. Bestehender echter Rückruf unverändert.
+- [ ] Wartet auf Nutzer: Empfänger je Abteilung und Benachrichtigung einschalten (Regeln & Empfänger, nur Super Admin); Frist 2 Geschäftsstunden Mo–Fr 10–17 Uhr bestätigen.
+- [ ] Wartet auf Nutzer: Eskalationsregel und Empfänger bestätigen; erst danach den Prüflauf einplanen (bisher kein Zeitplan angelegt).
+- [ ] Wartet auf Nutzer: Sollen Mitarbeiter ohne Admin-Rolle (Sales, Lieferungen, Technik, Finance) Zugang zur Rückrufzentrale erhalten?
+- [ ] Angemeldete Ansicht mit echten Daten prüfen – keine Mitarbeiter-Sitzung für das Prüfwerkzeug.
+
 ## Supabase-Ausfallwarnungen (21.12.2026)
 - [x] Persönliche E-Mail-Adresse und SMS-Mobilnummer vom Nutzer bestätigt und in der Projekt-Memory festgehalten.
 - [x] Unabhängige Überwachung als Voraussetzung geprüft; ein Datenbank-Zeitplan fällt mit der überwachten Datenbank aus. UptimeRobot unterstützt externe Prüfungen sowie E-Mail- und SMS-Warnungen laut Anbieter.

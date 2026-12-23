@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS public.voice_callback_requests_tenant_created_idx;

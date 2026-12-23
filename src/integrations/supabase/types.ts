@@ -56200,13 +56200,17 @@ export type Database = {
           concern: string | null
           conversation_id: string
           created_at: string
+          customer_id: string | null
           department: string
+          escalated_at: string | null
           handled_at: string | null
           handled_by: string | null
+          history: NonNullable<Json>
           id: string
           idempotency_key: string
           internal_note: string | null
           is_test: boolean
+          notified_at: string | null
           phone_e164: string
           status: string
           tenant_id: string
@@ -56218,13 +56222,17 @@ export type Database = {
           concern?: string | null
           conversation_id: string
           created_at?: string
+          customer_id?: string | null
           department?: string
+          escalated_at?: string | null
           handled_at?: string | null
           handled_by?: string | null
+          history?: NonNullable<Json>
           id?: string
           idempotency_key: string
           internal_note?: string | null
           is_test?: boolean
+          notified_at?: string | null
           phone_e164: string
           status?: string
           tenant_id: string
@@ -56235,13 +56243,17 @@ export type Database = {
           concern?: string | null
           conversation_id?: string
           created_at?: string
+          customer_id?: string | null
           department?: string
+          escalated_at?: string | null
           handled_at?: string | null
           handled_by?: string | null
+          history?: NonNullable<Json>
           id?: string
           idempotency_key?: string
           internal_note?: string | null
           is_test?: boolean
+          notified_at?: string | null
           phone_e164?: string
           status?: string
           tenant_id?: string
@@ -56259,6 +56271,7 @@ export type Database = {
       }
       voice_connect_settings: {
         Row: {
+          callback_config: NonNullable<Json>
           callback_enabled: boolean
           created_at: string
           expected_agent_id: string | null
@@ -56272,6 +56285,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          callback_config?: NonNullable<Json>
           callback_enabled?: boolean
           created_at?: string
           expected_agent_id?: string | null
@@ -56284,6 +56298,7 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          callback_config?: NonNullable<Json>
           callback_enabled?: boolean
           created_at?: string
           expected_agent_id?: string | null
