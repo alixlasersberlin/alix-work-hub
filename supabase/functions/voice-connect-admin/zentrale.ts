@@ -1,22 +1,24 @@
 /**
  * Rückrufzentrale: Liste, Bearbeitung, Kundenzuordnung und Regeln. Alles serverseitig autorisiert
- * (Super Admin/Admin + Mandant Deutschland); Kundendaten liest immer der Aufrufer selbst über seine CRM-Rechte.
+ * (aktive interne DE-Mitarbeiter mit expliziter Abteilungszuordnung; Admin/Super Admin behalten alle Abteilungen).
+ * Kundendaten liest immer der Aufrufer selbst über seine CRM-Rechte.
  */
 import { z } from 'npm:zod@3';
 import { tenantForSource } from '../_shared/parent-tenant.ts';
 import { eligibleStaff } from '../_shared/voice-connect/notify.ts';
 import { matchPhone, normalizeE164 } from '../_shared/voice-connect/phone.ts';
-import { applyChange, CALLBACK_STATUSES, CallbackConfig, dueAt, isOverdue, parseConfig, withHistory } from '../_shared/voice-connect/rueckruf.ts';
+import { applyChange, callbackAllowed, callbackDepartments, CALLBACK_STATUSES, CallbackConfig, dueAt, isOverdue, parseConfig, withHistory } from '../_shared/voice-connect/rueckruf.ts';
 import { supabaseStore } from '../_shared/voice-connect/store.ts';
 
 export const ZentraleActions = [
+  z.object({ action: z.literal('callback_access') }),
   z.object({ action: z.literal('callbacks_list') }),
   z.object({ action: z.literal('callback_update'), id: z.string().uuid(), status: z.enum(CALLBACK_STATUSES).optional(), internal_note: z.string().max(1000).optional(), take_over: z.boolean().optional(), expected_updated_at: z.string().max(40).optional() }),
   z.object({ action: z.literal('callback_customer_suggest'), id: z.string().uuid() }),
   z.object({ action: z.literal('callback_link_customer'), id: z.string().uuid(), customer_id: z.string().uuid().nullable() }),
   z.object({ action: z.literal('callback_config_save'), config: z.unknown() }),
 ] as const;
-export const ZENTRALE_ACTION_NAMES = ['callbacks_list', 'callback_update', 'callback_customer_suggest', 'callback_link_customer', 'callback_config_save'];
+export const ZENTRALE_ACTION_NAMES = ['callback_access', 'callbacks_list', 'callback_update', 'callback_customer_suggest', 'callback_link_customer', 'callback_config_save'];
 
 type Ctx = { admin: any; caller: any; user: { id: string }; roles: string[]; tenant: { id: string; code: string; zoho_source_system: string | null }; reply: (body: unknown, status?: number) => Response };
 const COLUMNS = 'id,conversation_id,caller_name,phone_e164,concern,department,status,is_test,handled_by,handled_at,internal_note,customer_id,notified_at,escalated_at,history,created_at,updated_at';
@@ -24,13 +26,20 @@ const must = <T>(r: { data: T; error: unknown }): T => { if (r.error) throw new 
 const customerLabel = (c: any) => (c.company_name ?? '').trim() || (c.contact_name ?? '').trim() || 'Kunde ohne Namen';
 
 /** Regeln zum Speichern prüfen: nur berechtigte Empfänger, Eskalation nie ohne Empfänger und nie rückwirkend. */
-export function configToSave(raw: unknown, previous: unknown, eligibleIds: string[], nowIso: string): { config: CallbackConfig } | { error: string } {
+export function configToSave(raw: unknown, previous: unknown, eligibleIds: string[], nowIso: string, staff?: { id: string; roles: string[] }[]): { config: CallbackConfig } | { error: string } {
   const parsed = CallbackConfig.safeParse({ ...(raw && typeof raw === 'object' ? raw : {}), escalation_since: null });
   if (!parsed.success) return { error: 'Bitte die Eingaben prüfen (Frist 0,5–72 Stunden, Geschäftsbeginn vor Geschäftsende).' };
   const c = parsed.data;
   const allowed = new Set(eligibleIds);
-  const all = [...Object.values(c.recipients).flat(), ...c.escalation_recipients];
+  const all = [...Object.values(c.recipients).flat(), ...Object.values(c.department_members).flat(), ...c.escalation_recipients];
   if (all.some((id) => !allowed.has(id))) return { error: 'Mindestens ein Empfänger hat keinen Zugang zur Rückrufzentrale.' };
+  if (staff) {
+    const roles = new Map(staff.map((s) => [s.id, s.roles]));
+    for (const [department, recipients] of Object.entries(c.recipients)) {
+      if (recipients.some((id) => !callbackAllowed(c, id, roles.get(id) ?? [], department))) return { error: 'Benachrichtigungsempfänger müssen der jeweiligen Abteilung zugewiesen sein oder Admin/Super Admin sein.' };
+    }
+    if (c.escalation_recipients.some((id) => !callbackDepartments(c, id, roles.get(id) ?? []).length)) return { error: 'Eskalationsempfänger brauchen mindestens eine zugewiesene Abteilung.' };
+  }
   if (c.escalation_enabled && !c.escalation_recipients.length) return { error: 'Für die Eskalation muss mindestens ein Empfänger hinterlegt sein.' };
   const before = parseConfig(previous).config;
   const since = !c.escalation_enabled ? null : before.escalation_enabled && before.escalation_since ? before.escalation_since : nowIso;
@@ -57,14 +66,18 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
   const { admin, tenant, reply } = ctx;
   const isSuperAdmin = ctx.roles.includes('Super Admin');
   const settingsRow = async () => must(await admin.from('voice_connect_settings').select('callback_config').eq('tenant_id', tenant.id).maybeSingle()) as any;
+  const settings = await settingsRow();
+  const { config, confirmed } = parseConfig(settings?.callback_config);
+  const allStaff = await eligibleStaff(admin, tenant.id);
+  const internal = allStaff.some((s) => s.id === ctx.user.id);
+  const departments = internal ? callbackDepartments(config, ctx.user.id, ctx.roles) : [];
+  if (input.action === 'callback_access') return reply({ allowed: departments.length > 0, departments });
+  if (!departments.length) return reply({ error: 'Keine zugewiesene Rückruf-Abteilung oder kein aktiver interner Mandantenzugang.' }, 403);
 
   if (input.action === 'callbacks_list') {
-    const [rows, settings, staff] = await Promise.all([
-      admin.from('voice_callback_requests').select(COLUMNS).eq('tenant_id', tenant.id).order('created_at', { ascending: false }).limit(500),
-      settingsRow(), eligibleStaff(admin, tenant.id),
-    ]);
+    const rows = await admin.from('voice_callback_requests').select(COLUMNS).eq('tenant_id', tenant.id).in('department', departments).order('created_at', { ascending: false }).limit(500);
     const list = must(rows) as any[];
-    const { config, confirmed } = parseConfig(settings?.callback_config);
+    const staff = isSuperAdmin ? allStaff : allStaff.filter((s) => departments.some((d) => callbackAllowed(config, s.id, s.roles, d)));
     const now = Date.now();
     const handlerIds = [...new Set(list.map((r) => r.handled_by).filter(Boolean))];
     const names = new Map<string, string>(staff.map((s) => [s.id, s.name]));
@@ -77,23 +90,22 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
         handler_name: r.handled_by ? names.get(r.handled_by) ?? 'Unbekannt' : null,
         customer_name: r.customer_id ? customers.get(r.customer_id) ?? null : null,
       })),
-      config, config_confirmed: confirmed, staff, can_configure: isSuperAdmin, me: ctx.user.id, loaded_at: new Date(now).toISOString(),
+      config: isSuperAdmin ? config : { ...config, department_members: Object.fromEntries(departments.map((d) => [d, config.department_members[d]])), recipients: Object.fromEntries(departments.map((d) => [d, config.recipients[d]])), escalation_recipients: [] }, config_confirmed: confirmed, staff, departments, can_configure: isSuperAdmin, me: ctx.user.id, loaded_at: new Date(now).toISOString(),
     });
   }
 
   if (input.action === 'callback_config_save') {
     if (!isSuperAdmin) return reply({ error: 'Nur Super Admin darf Empfänger und Fristen ändern.' }, 403);
-    const [settings, staff] = await Promise.all([settingsRow(), eligibleStaff(admin, tenant.id)]);
-    const result = configToSave(input.config, settings?.callback_config, staff.map((s) => s.id), new Date().toISOString());
+    const result = configToSave(input.config, settings?.callback_config, allStaff.map((s) => s.id), new Date().toISOString(), allStaff);
     if ('error' in result) return reply({ error: result.error }, 400);
     must(await admin.from('voice_connect_settings').update({ callback_config: result.config, updated_by: ctx.user.id }).eq('tenant_id', tenant.id).select('tenant_id'));
     return reply({ success: true });
   }
 
-  const row = must(await admin.from('voice_callback_requests').select(COLUMNS).eq('tenant_id', tenant.id).eq('id', input.id).maybeSingle()) as any;
+  const row = must(await admin.from('voice_callback_requests').select(COLUMNS).eq('tenant_id', tenant.id).in('department', departments).eq('id', input.id).maybeSingle()) as any;
   if (!row) return reply({ error: 'Rückruf nicht gefunden' }, 404);
   const save = async (patch: Record<string, unknown>) => {
-    const saved = must(await admin.from('voice_callback_requests').update(patch).eq('tenant_id', tenant.id).eq('id', row.id).eq('updated_at', row.updated_at).select('id')) as any[];
+    const saved = must(await admin.from('voice_callback_requests').update(patch).eq('tenant_id', tenant.id).in('department', departments).eq('id', row.id).eq('updated_at', row.updated_at).select('id')) as any[];
     return saved.length === 1 ? reply({ success: true }) : reply({ error: 'Der Rückruf wurde inzwischen von jemand anderem geändert. Bitte neu laden.' }, 409);
   };
 
@@ -116,6 +128,7 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
   // callback_link_customer: bestätigte manuelle Zuordnung – nur zu einem Kunden, den der Aufrufer im CRM selbst sehen darf.
   if (row.is_test && input.customer_id) return reply({ error: 'Testeinträge werden keinem Kunden zugeordnet.' }, 400);
   if (input.customer_id === (row.customer_id ?? null)) return reply({ success: true, unchanged: true });
+  if (!input.customer_id && row.customer_id && !(await readableCustomers(ctx, [row.customer_id])).has(row.customer_id)) return reply({ error: 'Der zugeordnete Kunde ist für Sie nicht zugänglich.' }, 403);
   if (input.customer_id && !(await readableCustomers(ctx, [input.customer_id])).has(input.customer_id)) return reply({ error: 'Kunde nicht gefunden oder nicht zugänglich.' }, 403);
   const entry = { at: new Date().toISOString(), by: ctx.user.id, by_name: await actorName(ctx), action: 'kunde' as const, from: row.customer_id ?? null, to: input.customer_id };
   return save({ customer_id: input.customer_id, history: withHistory(row.history, [entry]) });

@@ -37,7 +37,7 @@ const StatusBadge = ({ status }: { status: CallbackStatus }) => (
 );
 const TestBadge = () => <Badge variant="outline" className="border-dashed gap-1"><FlaskConical className="w-3 h-3" /> Test</Badge>;
 
-function StaffPicker({ label, staff, value, onChange, disabled }: { label: string; staff: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void; disabled: boolean }) {
+function StaffPicker({ label, staff, value, onChange, disabled, assignment = false }: { label: string; staff: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void; disabled: boolean; assignment?: boolean }) {
   return (
     <fieldset className="space-y-1.5">
       <legend className="text-sm font-medium">{label}</legend>
@@ -51,7 +51,7 @@ function StaffPicker({ label, staff, value, onChange, disabled }: { label: strin
           </label>
         ))}
       </div>
-      {value.length === 0 && <p className="text-xs text-muted-foreground">Niemand hinterlegt – für diesen Bereich geht keine Benachrichtigung raus.</p>}
+      {value.length === 0 && <p className="text-xs text-muted-foreground">{assignment ? 'Keine Mitarbeiter zugewiesen – Zugriff bleibt Admin und Super Admin vorbehalten.' : 'Niemand hinterlegt – für diesen Bereich geht keine Benachrichtigung raus.'}</p>}
     </fieldset>
   );
 }
@@ -72,11 +72,19 @@ function RulesDialog({ open, onOpenChange, data }: { open: boolean; onOpenChange
         <DialogHeader>
           <DialogTitle>Regeln &amp; Empfänger</DialogTitle>
           <DialogDescription>
-            Benachrichtigt wird ausschließlich intern in AlixWork – keine E-Mail, keine SMS. Auswählbar sind nur aktive Mitarbeiter mit Zugang zur Rückrufzentrale.
+            Auswählbar sind alle aktiven internen Mitarbeiter von ALIX LASERS Deutschland. Die Abteilungszuordnung erteilt nur Zugriff auf Rückrufe dieser Abteilung, keine weiteren CRM-Rechte. Benachrichtigt wird ausschließlich intern – keine E-Mail, keine SMS.
             {locked && ' Nur Super Admin darf diese Regeln ändern.'}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold">Abteilungen mit Mitarbeitern belegen</h3>
+            <p className="text-xs text-muted-foreground">Zugewiesene Mitarbeiter dürfen Rückrufe ihrer Abteilungen ansehen, übernehmen und bearbeiten. Admin und Super Admin behalten Zugriff auf alle Abteilungen. Die Zuordnung allein versendet keine Nachrichten.</p>
+            {Object.entries(DEPARTMENTS).map(([key, label]) => (
+              <StaffPicker key={key} label={`Zugriff · ${label}`} assignment staff={data.staff} disabled={locked} value={form.department_members?.[key] ?? []}
+                onChange={(v) => setForm({ ...form, department_members: { ...form.department_members, [key]: v } })} />
+            ))}
+          </section>
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-4">
               <Label htmlFor="rz-notify">Bei neuem echtem Rückrufwunsch die Abteilung benachrichtigen</Label>
@@ -252,7 +260,7 @@ export default function Rueckrufzentrale() {
   const overdue = real.filter((c) => c.overdue).length;
   const tests = data.callbacks.length - real.length;
   const selected = selectedId ? data.callbacks.find((c) => c.id === selectedId) ?? null : null;
-  const uncovered = departmentsWithoutRecipients(data.config);
+  const uncovered = departmentsWithoutRecipients(data.config).filter((d) => !data.departments || data.departments.includes(d));
 
   return (
     <div className="space-y-6">
@@ -261,9 +269,10 @@ export default function Rueckrufzentrale() {
         actions={<>
           <span className="text-xs text-muted-foreground hidden sm:inline">Stand {formatBerlin(data.loaded_at)} · aktualisiert sich alle 30 Sekunden</span>
           <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={`w-4 h-4 mr-2 ${query.isFetching ? 'animate-spin' : ''}`} /> Aktualisieren</Button>
-          <Button variant="outline" size="sm" onClick={() => setRulesOpen(true)}><Settings2 className="w-4 h-4 mr-2" /> Regeln &amp; Empfänger</Button>
+          {data.can_configure && <Button variant="outline" size="sm" onClick={() => setRulesOpen(true)}><Settings2 className="w-4 h-4 mr-2" /> Regeln &amp; Empfänger</Button>}
         </>} />
 
+      {data.departments && <p className="text-sm text-muted-foreground">Ihr Zugriff: {data.departments.map((d) => DEPARTMENTS[d]).join(', ')}. Sie sehen ausschließlich Rückrufe dieser Abteilungen.</p>}
       <div className="grid gap-4 sm:grid-cols-3">
         <DataCard><p className="text-xs text-muted-foreground">Neu</p><p className="text-2xl font-display font-bold">{real.filter((c) => c.status === 'new').length}</p></DataCard>
         <DataCard><p className="text-xs text-muted-foreground">In Bearbeitung</p><p className="text-2xl font-display font-bold">{real.filter((c) => c.status === 'in_progress').length}</p></DataCard>
@@ -299,8 +308,8 @@ export default function Rueckrufzentrale() {
           <Select value={department} onValueChange={(v) => set('abteilung', v === 'alle' ? null : v)}>
             <SelectTrigger className="w-44" aria-label="Abteilung"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="alle">Alle Abteilungen</SelectItem>
-              {Object.entries(DEPARTMENTS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
+              <SelectItem value="alle">Alle zugänglichen Abteilungen</SelectItem>
+              {Object.entries(DEPARTMENTS).filter(([k]) => !data.departments || data.departments.includes(k)).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
             </SelectContent>
           </Select>
           <div className="relative flex-1 min-w-[12rem]">

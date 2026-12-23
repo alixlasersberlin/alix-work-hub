@@ -1674,7 +1674,7 @@ function AppRoutes() {
           <Route path="/operation/auftrags-abgleich" element={<ProtectedRoute requiredRoles={['Super Admin','Admin']}><AuftragsAbgleich /></ProtectedRoute>} />
           <Route path="/mandanten" element={<ProtectedRoute requiredRoles={['Super Admin']}><Mandanten /></ProtectedRoute>} />
           <Route path="/operation/voice-connect" element={<ProtectedRoute requiredRoles={['Super Admin','Admin']}><VoiceConnect /></ProtectedRoute>} />
-          <Route path="/operation/rueckrufzentrale" element={<ProtectedRoute requiredRoles={['Super Admin','Admin']}><Rueckrufzentrale /></ProtectedRoute>} />
+          <Route path="/operation/rueckrufzentrale" element={<ProtectedRoute><Rueckrufzentrale /></ProtectedRoute>} />
           <Route path="/cmr" element={<ProtectedRoute requiredRoles={['Super Admin','Admin','Geschäftsführung','CMR','CMR Viewer']}><CmrDashboard /></ProtectedRoute>} />
           <Route path="/cmr/artikel" element={<ProtectedRoute requiredRoles={['Super Admin','Admin','Geschäftsführung','CMR','CMR Viewer']}><CmrArtikel /></ProtectedRoute>} />
           <Route path="/cmr/dokumente" element={<ProtectedRoute requiredRoles={['Super Admin','Admin','Geschäftsführung','CMR','CMR Viewer']}><CmrDokumente /></ProtectedRoute>} />

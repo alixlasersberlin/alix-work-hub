@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { canAccessSalesLeads } from '@/lib/sales/lead-access';
+import { useQuery } from '@tanstack/react-query';
+import { voiceAdmin } from '@/lib/voice-connect/api';
 import { useAtOnly } from '@/hooks/useAtOnly';
 
 import { supabase } from '@/integrations/supabase/client';
@@ -191,6 +193,15 @@ const MAIN_SECTIONS = [
 
 export default function AppLayout() {
   const { profile, roles, signOut, impersonatedUserId, impersonatedName, stopImpersonation } = useAuth();
+  const callbackAdmin = roles.some(role => ['Super Admin', 'Admin'].includes(role));
+  const callbackAccess = useQuery({
+    queryKey: ['voice-callback-access', profile?.id],
+    queryFn: () => voiceAdmin<{ allowed: boolean }>({ action: 'callback_access' }),
+    enabled: !!profile?.id && !callbackAdmin,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
   const { variant } = useDesignVariant();
   const isAurora = variant === 'aurora';
   const location = useLocation();
@@ -837,7 +848,7 @@ export default function AppLayout() {
         >
           {wsMode && <WorkspaceNav collapsed={collapsed && !mobileOpen} />}
           <div className={cn("space-y-0.5", wsMode && "hidden")}>
-          {roles.some(role => ['Super Admin', 'Admin'].includes(role)) && (
+          {(callbackAdmin || callbackAccess.data?.allowed === true) && (
             <Link
               to="/operation/rueckrufzentrale"
               onClick={() => setMobileOpen(false)}

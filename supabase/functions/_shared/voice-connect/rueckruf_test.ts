@@ -71,7 +71,7 @@ function deps(over: { config?: unknown; rows?: Partial<NotifyRow>[]; staff?: str
     callback: async (id) => rows.find((r) => r.id === id) ?? null,
     openCallbacks: async () => rows,
     config: async () => over.config ?? {},
-    eligibleStaff: async () => (over.staff ?? [U1, U2]).map((id) => ({ id, name: 'x' })),
+    eligibleStaff: async () => (over.staff ?? [U1, U2]).map((id) => ({ id, name: 'x', roles: ['Admin'] })),
     claim: async (id, column) => { const r = rows.find((x) => x.id === id)!; if (r[column]) return false; r[column] = 'now'; return true; },
     insert: async (n) => { sent.push(...n); },
   };

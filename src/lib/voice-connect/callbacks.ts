@@ -9,12 +9,12 @@ export type Callback = {
   created_at: string; updated_at: string; due_at: string; overdue: boolean;
 };
 export type CallbackConfig = {
-  notify_enabled: boolean; recipients: Record<string, string[]>; deadline_hours: number; business_start: string; business_end: string;
+  notify_enabled: boolean; recipients: Record<string, string[]>; department_members?: Record<string, string[]>; deadline_hours: number; business_start: string; business_end: string;
   business_days: number[]; escalation_enabled: boolean; escalation_recipients: string[]; escalation_since: string | null;
 };
 export type CallbackOverview = {
   callbacks: Callback[]; config: CallbackConfig; config_confirmed: boolean; staff: { id: string; name: string }[];
-  can_configure: boolean; me: string; loaded_at: string;
+  departments?: string[]; can_configure: boolean; me: string; loaded_at: string;
 };
 
 export const DEPARTMENTS: Record<string, string> = { sales: 'Sales', lieferungen: 'Lieferungen', technik: 'Technik', finance: 'Finance', allgemein: 'Allgemein' };

@@ -1,0 +1,120 @@
+import { assertEquals } from 'jsr:@std/assert@1';
+import { callbackAllowed, callbackDepartments, CallbackConfig } from '../_shared/voice-connect/rueckruf.ts';
+import { notifyNew, escalateDue } from '../_shared/voice-connect/notify.ts';
+import { configToSave, handleZentrale } from './zentrale.ts';
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const ADMIN = '22222222-2222-4222-8222-222222222222';
+const FOREIGN = '33333333-3333-4333-8333-333333333333';
+const config = CallbackConfig.parse({ department_members: { technik: [USER] } });
+const stamp = '2026-12-23T04:38:00.000Z';
+
+Deno.test('Mitarbeiterzugriff ausschließlich auf explizit zugewiesene Abteilungen, nicht durch Empfänger', () => {
+  assertEquals(callbackDepartments(config, USER, ['Read Only']), ['technik']);
+  assertEquals(callbackAllowed(config, USER, ['Read Only'], 'sales'), false);
+  assertEquals(callbackAllowed(config, USER, ['Read Only'], 'technik'), true);
+  assertEquals(callbackDepartments(CallbackConfig.parse({ recipients: { technik: [USER] } }), USER, ['Read Only']), []);
+  assertEquals(callbackDepartments(config, ADMIN, ['Admin']).length, 5);
+  assertEquals(callbackDepartments(config, ADMIN, ['Super Admin']).length, 5);
+});
+
+function fixture(user = USER, roles = ['Read Only'], active = true, member = true, portal = false) {
+  const tables: Record<string, any[]> = {
+    voice_connect_settings: [{ tenant_id: 'de', callback_config: config }],
+    user_tenant_access: member ? [{ tenant_id: 'de', user_id: user }] : [{ tenant_id: 'other', user_id: user }],
+    user_profiles: [{ id: user, full_name: 'Test Mitarbeiter', is_active: active, account_status: 'active', invitation_status: 'accepted', password_reset_required: false }],
+    user_roles: roles.map((name) => ({ user_id: user, roles: { name } })),
+    customer_portal_users: portal ? [{ user_id: user }] : [],
+    voice_callback_requests: ['technik', 'sales'].map((department, i) => ({ id: `cb-${i}`, tenant_id: 'de', department, created_at: stamp, updated_at: stamp, status: 'new', handled_by: null, internal_note: null, history: [], is_test: false })),
+    customers: [],
+  };
+  const writes: string[] = [];
+  const admin = { from(table: string) {
+    let filtered = [...(tables[table] ?? [])];
+    let patch: any = null;
+    const finish = () => {
+      if (patch) { writes.push(table); filtered.forEach((r) => Object.assign(r, patch)); }
+      return { data: filtered, error: null };
+    };
+    const q: any = {
+      select: () => q, order: () => q, limit: () => q,
+      eq: (key: string, value: any) => { filtered = filtered.filter((r) => r[key] === value); return q; },
+      in: (key: string, values: any[]) => { filtered = filtered.filter((r) => values.includes(r[key])); return q; },
+      update: (value: any) => { patch = value; return q; },
+      maybeSingle: async () => ({ ...finish(), data: filtered[0] ?? null }),
+      then: (resolve: any, reject: any) => Promise.resolve(finish()).then(resolve, reject),
+    };
+    return q;
+  } };
+  const ctx: any = { admin, caller: admin, user: { id: user }, roles, tenant: { id: 'de', code: 'DE', zoho_source_system: 'zoho_eu_1' }, reply: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }) };
+  return { ctx, writes, tables };
+}
+
+Deno.test('Liste ist serverseitig nach Abteilung gefiltert; keine fremden Rückrufe oder Zuweisungen', async () => {
+  const f = fixture();
+  const response = await handleZentrale({ action: 'callbacks_list' }, f.ctx);
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.callbacks.map((r: any) => r.department), ['technik']);
+  assertEquals(body.departments, ['technik']);
+  assertEquals(body.can_configure, false);
+  assertEquals(Object.keys(body.config.department_members), ['technik']);
+});
+
+Deno.test('Fremde Abteilung sperrt jede Detailaktion auch mit bekannter Rückruf-ID', async () => {
+  for (const action of ['callback_update', 'callback_customer_suggest', 'callback_link_customer']) {
+    const f = fixture();
+    const response = await handleZentrale({ action, id: 'cb-1', status: 'done', internal_note: 'Test', customer_id: null }, f.ctx);
+    assertEquals(response.status, 404);
+    assertEquals(f.writes, []);
+  }
+});
+
+Deno.test('Zugewiesener Mitarbeiter kann übernehmen, Status ändern und Notiz speichern', async () => {
+  const f = fixture();
+  const response = await handleZentrale({ action: 'callback_update', id: 'cb-0', take_over: true, status: 'done', internal_note: 'Testnotiz', expected_updated_at: stamp }, f.ctx);
+  assertEquals(response.status, 200);
+  const row = f.tables.voice_callback_requests[0];
+  assertEquals([row.handled_by, row.status, row.internal_note], [USER, 'done', 'Testnotiz']);
+  assertEquals(row.history.map((h: any) => h.action), ['uebernommen', 'status', 'notiz']);
+  assertEquals(f.tables.voice_callback_requests[1].status, 'new');
+});
+
+Deno.test('Keine Abteilungsrechte ohne aktives Konto, internen Status und Mandantenzugang', async () => {
+  for (const f of [fixture(USER, ['Read Only'], false), fixture(USER, ['Read Only'], true, false), fixture(USER, ['Lieferant']), fixture(USER, ['Lieferant Jerry']), fixture(USER, ['Lieferant', 'Admin']), fixture(USER, ['Angebotsersteller']), fixture(USER, ['Admin'], true, true, true), fixture(FOREIGN)]) {
+    assertEquals((await handleZentrale({ action: 'callbacks_list' }, f.ctx)).status, 403);
+    assertEquals((await (await handleZentrale({ action: 'callback_access' }, f.ctx)).json()).allowed, false);
+    assertEquals(f.writes, []);
+  }
+});
+
+Deno.test('Nur Super Admin kann die Abteilungszuordnung ändern; Admin behält alle Rückrufe', async () => {
+  for (const f of [fixture(), fixture(ADMIN, ['Admin'])]) {
+    assertEquals((await handleZentrale({ action: 'callback_config_save', config }, f.ctx)).status, 403);
+    assertEquals(f.writes, []);
+  }
+  const admin = fixture(ADMIN, ['Admin']);
+  assertEquals((await (await handleZentrale({ action: 'callbacks_list' }, admin.ctx)).json()).callbacks.length, 2);
+  const superadmin = fixture(ADMIN, ['Super Admin']);
+  assertEquals((await handleZentrale({ action: 'callback_config_save', config: { department_members: { technik: [ADMIN] } } }, superadmin.ctx)).status, 200);
+  assertEquals(superadmin.writes, ['voice_connect_settings']);
+});
+
+Deno.test('Zuweisungen nur an aktive Mandantenmitglieder; Empfänger brauchen passenden Zugriff', () => {
+  const staff = [{ id: USER, roles: ['Read Only'] }];
+  assertEquals('error' in configToSave({ department_members: { technik: [FOREIGN] } }, {}, [USER], stamp, staff), true);
+  assertEquals('error' in configToSave({ recipients: { technik: [USER] } }, {}, [USER], stamp, staff), true);
+  assertEquals('config' in configToSave({ department_members: { technik: [USER] }, recipients: { technik: [USER] } }, {}, [USER], stamp, staff), true);
+});
+
+Deno.test('Mitarbeiter erhalten neue Hinweise und Eskalation nur zu ihrer Abteilung, keine echten Nachrichten', async () => {
+  const sent: any[] = [];
+  const c = CallbackConfig.parse({ ...config, notify_enabled: true, recipients: { technik: [USER], sales: [USER] }, escalation_enabled: true, escalation_since: '2026-12-22T00:00:00Z', escalation_recipients: [USER] });
+  const rows = ['technik', 'sales'].map((department, i) => ({ id: `cb-${i}`, tenant_id: 'de', department, status: 'new', is_test: false, notified_at: null, escalated_at: null, created_at: stamp }));
+  const deps: any = { config: async () => c, callback: async (id: string) => rows.find((r) => r.id === id), openCallbacks: async () => rows, eligibleStaff: async () => [{ id: USER, name: 'Test', roles: ['Read Only'] }], claim: async () => true, insert: async (n: any[]) => sent.push(...n) };
+  assertEquals(await notifyNew('cb-0', deps, stamp), 'sent');
+  assertEquals(await notifyNew('cb-1', deps, stamp), 'no_recipients');
+  assertEquals((await escalateDue('de', deps, '2026-12-23T15:00:00Z')).escalated, 1);
+  assertEquals(sent.length, 2);
+  assertEquals(sent.every((n) => n.action_url.endsWith('cb-0')), true);
+});

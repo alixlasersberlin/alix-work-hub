@@ -2,7 +2,7 @@
 - [x] Seite Operations → Rückrufzentrale mit Filtern, Suche, Frist, Details, Übernahme, Notiz, Verlauf, Kundenzuordnung, Regeln & Empfänger; zwei additive Spalten-Migrationen angewandt; 27 Server- und 7 Frontendprüfungen bestanden; unberechtigte Aufrufe live abgewiesen. Bestehender echter Rückruf unverändert.
 - [ ] Wartet auf Nutzer: Empfänger je Abteilung und Benachrichtigung einschalten (Regeln & Empfänger, nur Super Admin); Frist 2 Geschäftsstunden Mo–Fr 10–17 Uhr bestätigen.
 - [ ] Wartet auf Nutzer: Eskalationsregel und Empfänger bestätigen; erst danach den Prüflauf einplanen (bisher kein Zeitplan angelegt).
-- [ ] Wartet auf Nutzer: Sollen Mitarbeiter ohne Admin-Rolle (Sales, Lieferungen, Technik, Finance) Zugang zur Rückrufzentrale erhalten?
+- [x] Mitarbeiterzugriff nur auf explizit zugewiesene Abteilungen ergänzt; Super Admin ordnet aktive interne DE-Mitarbeiter unter Regeln & Empfänger zu. 35 Servertests und 11 Frontendtests bestanden; isolierter Browser prüft Zuordnung/Speichern ohne Benachrichtigung und Mitarbeiterfilter. Server bereitgestellt; kein Bestand geändert, keine Zuordnung vorgenommen.
 - [ ] Angemeldete Ansicht mit echten Daten prüfen – keine Mitarbeiter-Sitzung für das Prüfwerkzeug.
 
 ## Supabase-Ausfallwarnungen (21.12.2026)

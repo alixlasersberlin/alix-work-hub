@@ -18,6 +18,7 @@ const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.sl
 export const CallbackConfig = z.object({
   notify_enabled: z.boolean().default(false),
   recipients: z.object({ sales: ids, lieferungen: ids, technik: ids, finance: ids, allgemein: ids }).default({}),
+  department_members: z.object({ sales: ids, lieferungen: ids, technik: ids, finance: ids, allgemein: ids }).default({}),
   deadline_hours: z.number().min(0.5).max(72).default(2),
   business_start: clock.default('10:00'),
   business_end: clock.default('17:00'),
@@ -30,6 +31,16 @@ export const CallbackConfig = z.object({
 export type CallbackConfig = z.infer<typeof CallbackConfig>;
 
 export const DEFAULT_CONFIG: CallbackConfig = CallbackConfig.parse({});
+
+/** Only explicit department assignments grant staff access; notification recipients never grant rights. */
+export function callbackDepartments(config: CallbackConfig, userId: string, roles: string[]): CallbackDepartment[] {
+  if (roles.some((r) => r === 'Admin' || r === 'Super Admin')) return [...CALLBACK_DEPARTMENTS];
+  return CALLBACK_DEPARTMENTS.filter((d) => config.department_members[d].includes(userId));
+}
+
+export function callbackAllowed(config: CallbackConfig, userId: string, roles: string[], department: string): boolean {
+  return callbackDepartments(config, userId, roles).includes(department as CallbackDepartment);
+}
 
 /** Gespeicherte Regeln; leer oder unlesbar ⇒ Vorschlag, alles Automatische aus. */
 export function parseConfig(raw: unknown): { config: CallbackConfig; confirmed: boolean } {

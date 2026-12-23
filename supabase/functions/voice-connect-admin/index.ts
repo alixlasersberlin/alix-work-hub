@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
       return reply({ error: 'unavailable' }, 503);
     }
   }
-  const access = await requireCallerAccess(req, corsHeaders, READ_ROLES);
+  const access = await requireCallerAccess(req, corsHeaders);
   if ('response' in access) return access.response;
   // Das Modul gehört ausschließlich zu ALIX LASERS Deutschland.
   if (!access.tenants.some((t: any) => t.code === 'DE')) return reply({ error: 'Forbidden' }, 403);
@@ -46,6 +46,7 @@ Deno.serve(async (req) => {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return reply({ error: parsed.error.flatten().fieldErrors }, 400);
   const input = parsed.data;
+  if (!ZENTRALE_ACTION_NAMES.includes(input.action) && !access.roles.some((r) => READ_ROLES.includes(r))) return reply({ error: 'Forbidden' }, 403);
   const admin = serviceClient();
 
   try {
