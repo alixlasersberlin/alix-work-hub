@@ -440,3 +440,5 @@
 - [x] Secrets-Obergrenze gelöst (22.12.): 4 unbenutzte hier + 2 Altbestände in Supabase gelöscht; Voice-Funktionen bereitgestellt; Lookup/Callback weisen fehlenden und falschen Schlüssel mit 401 ab, Summary 503 (kein HMAC-Schlüssel), Admin 401.
 - [ ] Voice Connect: gültiger Schlüssel + synthetischer Testlauf nur über Testkonsole (angemeldeter Super Admin) prüfbar; VOICE_SUMMARY_HMAC_SECRET erst bei Freigabe der Gesprächszusammenfassung. Nur noch ~3 freie Secret-Plätze.
 - [ ] Agent-Kennung eintragen, Betriebsart Test, Testkonsole – durch Super Admin
+- [x] Voice Connect: Feiertagserkennung des Hauptagenten (Brandenburg + 24./31.12.) mit `holiday_status` live bereitgestellt (23.12.), 87 Servertests. Keine Verwaltung für Betriebsferien vorhanden – Oberfläche nur nach Rücksprache.
+- [ ] Voice Connect: `holiday_status` (Standard `unknown`) in ElevenLabs anlegen – durch Nutzer; echter Anruf mit gültigem Schlüssel ungeprüft.

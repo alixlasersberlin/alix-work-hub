@@ -3,6 +3,7 @@ import { checkSecret } from './auth.ts';
 import { isSyntheticNumber, matchPhone, normalizeE164, SYNTHETIC_DIRECTORY, type LookupStatus } from './phone.ts';
 import { agentAllowed, json, type VoiceMode, type VoiceStore } from './store.ts';
 import { NEUTRAL_GREETING, personalGreeting, timeGreeting } from './greeting.ts';
+import { closureFor, closureGreeting, type Closure } from './holidays.ts';
 
 const Body = z.object({
   caller_id: z.string().max(40).optional().nullable(),
@@ -41,7 +42,7 @@ export async function resolveCaller(mode: VoiceMode, callerId: unknown, store: P
   return { ...matchPhone(e164, await store.customerPhones()), synthetic };
 }
 
-export async function handleLookup(req: Request, deps: { secret?: string | null; store: VoiceStore; greetingAgent?: string | null; now?: () => Date }): Promise<Response> {
+export async function handleLookup(req: Request, deps: { secret?: string | null; store: VoiceStore; greetingAgent?: string | null; now?: () => Date; closure?: (now: Date) => Closure }): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   const auth = await checkSecret(req, deps.secret);
   if (auth === 'not_configured') return json({ error: 'not_configured' }, 503);
@@ -52,8 +53,14 @@ export async function handleLookup(req: Request, deps: { secret?: string | null;
   // caller_greeting erhält ausschließlich der exakt benannte Hauptagent; andere Aufrufer sehen die bisherige Antwort.
   let greets = false;
   const now = deps.now?.() ?? new Date();
-  const answer = (status: NeutralStatus, greeting: string | null = null) =>
-    json(greets ? withGreeting(neutralResponse(status, mode), timeGreeting(greeting || NEUTRAL_GREETING, now)) : neutralResponse(status, mode));
+  // holiday_status und Schließhinweis hängen nur vom Berliner Kalendertag ab, nie vom Anrufer oder von der Datenbank.
+  const answer = (status: NeutralStatus, greeting: string | null = null) => {
+    if (!greets) return json(neutralResponse(status, mode));
+    let closure: Closure = { status: 'unknown', label: null };
+    try { closure = (deps.closure ?? closureFor)(now); } catch { /* unklar: wie ein normaler Tag begrüßen */ }
+    const response = withGreeting(neutralResponse(status, mode), closureGreeting(timeGreeting(greeting || NEUTRAL_GREETING, now), closure));
+    return json({ ...response, dynamic_variables: { ...response.dynamic_variables, holiday_status: closure.status } });
+  };
   try {
     const raw = await req.json().catch(() => null);
     greets = !!deps.greetingAgent && typeof raw?.agent_id === 'string' && raw.agent_id === deps.greetingAgent;

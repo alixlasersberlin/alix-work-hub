@@ -45,7 +45,7 @@ const TIMES = [
   ['Winter 17:59:59', '2026-12-23T16:59:59Z', 'Guten Tag'],
   ['Winter 18:00', '2026-12-23T17:00:00Z', 'Guten Abend'],
   ['Winter 23:59:59', '2026-12-23T22:59:59Z', 'Guten Abend'],
-  ['Winter Mitternacht', '2026-12-23T23:00:00Z', 'Guten Abend'],
+  ['Winter Mitternacht', '2026-12-22T23:00:00Z', 'Guten Abend'],
   ['Sommer 04:59:59', '2026-07-01T02:59:59Z', 'Guten Abend'],
   ['Sommer 05:00', '2026-07-01T03:00:00Z', 'Guten Morgen'],
   ['Sommer 09:59:59', '2026-07-01T07:59:59Z', 'Guten Morgen'],
@@ -69,7 +69,7 @@ for (const [label, instant, opening] of TIMES) {
       const response = await handleLookup(post({ caller_id: caller, agent_id: MAIN }), { secret: SECRET, store, greetingAgent: MAIN, now: () => new Date(instant) });
       assertEquals(response.status, 200);
       assertEquals(await response.json(), { type: 'conversation_initiation_client_data', dynamic_variables: {
-        lookup_status: status, identity_verified: false, alixwork_mode: 'active', caller_greeting: expected,
+        lookup_status: status, identity_verified: false, alixwork_mode: 'active', holiday_status: 'normal', caller_greeting: expected,
       } });
     }
   });
@@ -92,7 +92,7 @@ Deno.test('Tageszeitanrede: sämtliche neutralen Rückfälle am Abend, keine Kun
   for (const [m, caller, status, mode] of cases) {
     assertEquals(await vars(m.store, { caller_id: caller, agent_id: MAIN }, MAIN, now), {
       lookup_status: status, identity_verified: false, alixwork_mode: mode,
-      caller_greeting: 'Guten Abend' + NEUTRAL_GREETING.slice('Guten Tag'.length),
+      holiday_status: 'normal', caller_greeting: 'Guten Abend' + NEUTRAL_GREETING.slice('Guten Tag'.length),
     });
     if (mode === 'test') assertEquals([m.state.phoneReads, m.state.consentReads.length], [0, 0]);
   }
@@ -106,7 +106,7 @@ Deno.test('Begrüßung: fest hinterlegt ist genau der Hauptagent, nicht der Rüc
 Deno.test('Begrüßung: eindeutiger Kunde mit aktiver Freigabe wird mit Namen begrüßt, sonst ändert sich nichts', async () => {
   const { store, state } = memory();
   assertEquals(await vars(store, { caller_id: '+49 171 5550100', agent_id: MAIN, conversation_id: 'conv-1' }),
-    { lookup_status: 'known', identity_verified: false, alixwork_mode: 'active', caller_greeting: PERSONAL });
+    { lookup_status: 'known', identity_verified: false, alixwork_mode: 'active', holiday_status: 'normal', caller_greeting: PERSONAL });
   assertEquals(state.consentReads, [`${TENANT}:c1`]);
   // Intern wird wie bisher nur die Zuordnung gemerkt – kein Name, keine Begrüßung.
   assertEquals(Object.keys(state.events[0]).sort(), ['agent_id', 'conversation_id', 'is_test', 'lookup_status', 'matched_customer_id', 'tenant_id']);
@@ -120,7 +120,7 @@ Deno.test('Begrüßung: ohne Anrede wird der freigegebene Vor- und Nachname neut
 Deno.test('Begrüßung: neutral bei fehlender Freigabe, mehrdeutiger, unbekannter, unterdrückter und synthetischer Nummer', async () => {
   const { store, state } = memory();
   const neutral = async (caller: unknown, status: string) => assertEquals(await vars(store, { caller_id: caller, agent_id: MAIN, conversation_id: 'c' }),
-    { lookup_status: status, identity_verified: false, alixwork_mode: 'active', caller_greeting: NEUTRAL_GREETING });
+    { lookup_status: status, identity_verified: false, alixwork_mode: 'active', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
   await neutral('0171 5550144', 'known'); // ohne Freigabe
   await neutral('0171 5550199', 'ambiguous'); // geteilte Nummer
   await neutral('0171 5550000', 'unknown');
@@ -137,24 +137,24 @@ Deno.test('Begrüßung: neutral bei ungültigem Namen und bei Lesefehler der Fre
     assertEquals((await vars(store, { caller_id: '01715550100', agent_id: MAIN })).caller_greeting, NEUTRAL_GREETING);
   }
   const broken = memory({}, { c1: 'error' });
-  assertEquals(await vars(broken.store, { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'known', identity_verified: false, alixwork_mode: 'active', caller_greeting: NEUTRAL_GREETING });
+  assertEquals(await vars(broken.store, { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'known', identity_verified: false, alixwork_mode: 'active', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
   assertEquals([validNamePart('Müller-Lüdenscheidt'), validNamePart("O'Brien"), validNamePart('van der Berg'), validNamePart('Studio Eitner'), validNamePart('A--B'), validNamePart(7)],
     ['Müller-Lüdenscheidt', "O'Brien", 'van der Berg', null, null, null]);
 });
 
 Deno.test('Begrüßung: Testmodus bleibt synthetisch und neutral, ohne Zugriff auf Kunden oder Freigaben', async () => {
   const { store, state } = memory({ mode: 'test' });
-  assertEquals(await vars(store, { caller_id: '030 23125 001', agent_id: MAIN, conversation_id: 'c' }), { lookup_status: 'known', identity_verified: false, alixwork_mode: 'test', caller_greeting: NEUTRAL_GREETING });
-  assertEquals(await vars(store, { caller_id: '0171 5550100', agent_id: MAIN }), { lookup_status: 'unknown', identity_verified: false, alixwork_mode: 'test', caller_greeting: NEUTRAL_GREETING });
+  assertEquals(await vars(store, { caller_id: '030 23125 001', agent_id: MAIN, conversation_id: 'c' }), { lookup_status: 'known', identity_verified: false, alixwork_mode: 'test', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
+  assertEquals(await vars(store, { caller_id: '0171 5550100', agent_id: MAIN }), { lookup_status: 'unknown', identity_verified: false, alixwork_mode: 'test', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
   assertEquals([state.phoneReads, state.consentReads.length], [0, 0]);
 });
 
 Deno.test('Begrüßung: ausgeschaltet, nicht erreichbar, Fehler und ungültige Anfrage liefern dem Hauptagenten stets die neutrale Begrüßung', async () => {
   const g = async (m: ReturnType<typeof memory>, body: unknown) => vars(m.store, body);
-  assertEquals(await g(memory({ mode: 'off' }), { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'disabled', identity_verified: false, alixwork_mode: 'off', caller_greeting: NEUTRAL_GREETING });
-  assertEquals(await g(memory({ lookup_enabled: false }), { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'disabled', identity_verified: false, alixwork_mode: 'active', caller_greeting: NEUTRAL_GREETING });
-  assertEquals(await g(memory({}, {}, true), { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'unavailable', identity_verified: false, alixwork_mode: 'unknown', caller_greeting: NEUTRAL_GREETING });
-  assertEquals(await g(memory(), { caller_id: 'x'.repeat(60), agent_id: MAIN }), { lookup_status: 'invalid_request', identity_verified: false, alixwork_mode: 'unknown', caller_greeting: NEUTRAL_GREETING });
+  assertEquals(await g(memory({ mode: 'off' }), { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'disabled', identity_verified: false, alixwork_mode: 'off', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
+  assertEquals(await g(memory({ lookup_enabled: false }), { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'disabled', identity_verified: false, alixwork_mode: 'active', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
+  assertEquals(await g(memory({}, {}, true), { caller_id: '01715550100', agent_id: MAIN }), { lookup_status: 'unavailable', identity_verified: false, alixwork_mode: 'unknown', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
+  assertEquals(await g(memory(), { caller_id: 'x'.repeat(60), agent_id: MAIN }), { lookup_status: 'invalid_request', identity_verified: false, alixwork_mode: 'unknown', holiday_status: 'normal', caller_greeting: NEUTRAL_GREETING });
 });
 
 Deno.test('Begrüßung: andere Agenten erhalten weder Variable noch Zugriff; Antwortform sonst unverändert', async () => {
