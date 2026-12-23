@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,7 @@ import { CommerceSwitch, CommerceSwitchBulkDialog } from '@/components/producthu
 import { ProductGroupsButton } from '@/components/producthub/ProductGroupsDialog';
 import { bulkSwitchTargets, isCommerceOn, COMMERCE_CHANNEL_CODE } from '@/lib/producthub/commerceSwitch';
 import { liveSwitchDeps } from '@/lib/producthub/commerceSwitchLive';
+import { devicePage, devicesFirst } from '@/lib/producthub/deviceList';
 
 const db = supabase as any;
 
@@ -49,6 +50,12 @@ function WebsiteStatusControl({ site, active, enabled, busy, onToggle }: {
 
 export default function ProductHubGeraete() {
   const nav = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const setPage = (page: number) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (page === 1) next.delete('page'); else next.set('page', String(page));
+    return next;
+  }, { replace: true });
   const { roles } = useAuth();
   const { channels: sites } = usePhChannels();
   const canWrite = (roles || []).some((r: string) => ['Super Admin', 'Admin'].includes(r));
@@ -148,6 +155,23 @@ export default function ProductHubGeraete() {
     if (fFlag === 'sync' && t.tone !== 'blue') return false;
     return true;
   }), [rows, q, fCat, fStatus, fSite, fFlag, conf, media, docs, chans]);
+
+  const ordered = useMemo(() => devicesFirst(filtered), [filtered]);
+  const pagination = devicePage(ordered, Number(searchParams.get('page') || 1));
+  const filterKey = JSON.stringify([q, fCat, fStatus, fSite, fFlag]);
+  const previousFilters = useRef(filterKey);
+  useEffect(() => {
+    if (previousFilters.current !== filterKey) {
+      previousFilters.current = filterKey;
+      setPage(1);
+    }
+  }, [filterKey]);
+
+  const pageControls = <nav aria-label="Seiten der Geräteliste" className="flex flex-wrap items-center gap-3">
+    <span className="text-sm text-muted-foreground">{pagination.start}–{pagination.end} von {filtered.length} · Seite {pagination.page} von {pagination.pages} · 50 pro Seite</span>
+    <Button size="sm" variant="outline" disabled={loading || pagination.page === 1} onClick={() => setPage(pagination.page - 1)}>Vorherige Seite</Button>
+    <Button size="sm" variant="outline" disabled={loading || pagination.page === pagination.pages} onClick={() => setPage(pagination.page + 1)}>Nächste Seite</Button>
+  </nav>;
 
   const createNew = async () => {
     const name = window.prompt('Name des neuen Geräts?');
@@ -282,6 +306,7 @@ export default function ProductHubGeraete() {
         </div>
       </section>
 
+      {!loading && pageControls}
       <section aria-label="Geräteliste" className="border-y border-border">
           <Table>
             <TableHeader>
@@ -297,7 +322,7 @@ export default function ProductHubGeraete() {
             <TableBody>
               {loading && <TableRow><TableCell colSpan={8} className="text-center py-8"><Loader2 className="w-4 h-4 animate-spin inline" /></TableCell></TableRow>}
               {!loading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">{rows.length ? 'Keine Geräte für diese Filter.' : 'Keine Geräte vorhanden.'}</TableCell></TableRow>}
-              {filtered.map(p => {
+              {pagination.items.map(p => {
                 const t = phTone(p, { conflicts: conf[p.id], media: media[p.id], documents: docs[p.id], pending: pendingFor(p.id) });
                 const disabledSites = sites.filter(site => !phIsActiveOn(p, site.code,
                   chans.find(c => c.product_id === p.id && c.channel_code === site.code)));
@@ -374,6 +399,7 @@ export default function ProductHubGeraete() {
             </TableBody>
           </Table>
       </section>
+      {!loading && pagination.pages > 1 && pageControls}
 
       {commerceBulk !== null && <CommerceSwitchBulkDialog enabled={commerceBulk} items={bulkSwitchTargets(filtered, commerceOn, commerceBulk)} deps={liveSwitchDeps} MfaDialog={ReauthDialog}
         onClose={() => setCommerceBulk(null)} onDone={() => void reloadCommerce()} />}
