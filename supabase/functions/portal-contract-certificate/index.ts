@@ -1,3 +1,4 @@
+import { portalSignedUrl } from '../_shared/portal-download-access.ts';
 // Generates a signature certificate PDF for a signed contract and returns a
 // signed download URL. Certificate is created on-demand and cached in Storage.
 import { PDFDocument, StandardFonts, rgb } from 'https://esm.sh/pdf-lib@1.17.1';
@@ -40,7 +41,7 @@ Deno.serve(async (req) => {
 
   // Return cached certificate if present
   if (sig.signature_storage_path) {
-    const { data: signed } = await admin.storage.from(BUCKET).createSignedUrl(path, 300);
+    const { data: signed } = await portalSignedUrl(admin, user.id, customerId, BUCKET, path);
     if (signed?.signedUrl) return json({ url: signed.signedUrl, cached: true });
   }
 
@@ -138,7 +139,7 @@ Deno.serve(async (req) => {
     .update({ signature_storage_path: path })
     .eq('id', sig.id);
 
-  const { data: signed } = await admin.storage.from(BUCKET).createSignedUrl(path, 300);
+  const { data: signed } = await portalSignedUrl(admin, user.id, customerId, BUCKET, path);
   if (!signed?.signedUrl) return json({ error: 'signed_url_failed' }, 500);
 
   await audit(admin, {

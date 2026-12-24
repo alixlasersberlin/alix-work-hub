@@ -1,3 +1,4 @@
+import { portalSignedUrl } from '../_shared/portal-download-access.ts';
 // Return a short-lived signed URL for a customer document.
 import { authPortalUser, audit, json, corsHeaders } from '../_shared/portal-auth.ts';
 
@@ -19,9 +20,7 @@ Deno.serve(async (req) => {
     .eq('id', docId).maybeSingle();
   if (!d || d.customer_id !== customerId || !d.customer_visible) return json({ error: 'not_found' }, 404);
 
-  const { data: signed, error } = await admin.storage
-    .from(d.storage_bucket ?? 'portal-uploads')
-    .createSignedUrl(d.storage_path, 60);
+  const { data: signed, error } = await portalSignedUrl(admin, user.id, customerId, d.storage_bucket ?? 'portal-uploads', d.storage_path);
   if (error) return json({ error: error.message }, 400);
 
   await admin.from('customer_portal_document_downloads').insert({

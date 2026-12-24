@@ -1,3 +1,4 @@
+import { activePortalBinding } from './portal-download-access.ts';
 import "./global-bcc.ts";
 // Shared helpers for customer portal edge functions.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
@@ -32,11 +33,7 @@ export async function authPortalUser(req: Request) {
   if (!u?.user) return { error: json({ error: 'unauthorized' }, 401) };
 
   const admin = createClient(url, service);
-  const { data: link } = await admin
-    .from('customer_portal_users')
-    .select('customer_id, status')
-    .eq('user_id', u.user.id)
-    .maybeSingle();
+  const link = await activePortalBinding(admin, u.user.id);
   if (!link || link.status !== 'active') return { error: json({ error: 'forbidden' }, 403) };
 
   return {

@@ -21,7 +21,7 @@
 - [ ] A2 echte Mitarbeiterabnahme: eigener und fremder Firmen-/Regionszugriff benötigt bewusste Nutzerprüfung mit Anmeldung. 299 vorbestehende Hinweise bleiben offen.
 - [x] A3: Echtzeit-Zusammenarbeit liefert Kunden-/Auftrags-/Ticketdetails nur für zugeordnete Firmen, exakter Super Admin übergreifend; fremde und unbekannte Datensätze antworten gleich. Raum teilt nur den Verweis. ac-realtime-collab gezielt bereitgestellt; 11 Server- und 3 Regeltests, Live-Abweisungen bestanden; unabhängige Prüfung: 1 hoher Befund (nicht vorhandene Felder) korrigiert, Feldliste gegen die Datenbank geprüft. Kein Gesamt-Publish; Seite nur Vorschau.
 - [ ] A3 echte Mitarbeiterabnahme (eigene/fremde Firma) wartet auf bewusste Nutzerprüfung mit Anmeldung. Freie Raumnotizen und Raumnamen sind nicht firmengebunden; Einschränkung braucht eigene Freigabe.
-- [ ] Wartet auf Nutzer: A4 (Zugriff nach Sperrung/Widerruf) getrennt freigeben; Rechte unverändert.
+- [ ] A4 freigegeben: Portalstatus bei Dokumentabrufen, private Teamkanäle nach Kontosperre/Widerruf und kurze Dokument-/Exportlinks sichern; synthetisch prüfen und gezielt bereitstellen.
 - [ ] Wartet auf Nutzer: Entfernen der Demo-/Entwurfsseiten und zweier unbenutzter Zusatzpakete freigeben; Behalten-/Prüfen-Liste liegt in Dateien.
 - [ ] Offen: langsame Reaktion im Angebotseditor (p75 0,5 s, 175 Klicks), Terminkalender und Dashboard; Ursache noch nicht bestätigt, braucht Messung mit Mitarbeiteranmeldung.
 

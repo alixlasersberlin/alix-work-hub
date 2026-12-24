@@ -1,3 +1,4 @@
+import { grantUrlSeconds } from '../_shared/portal-download-access.ts';
 import { validStoredVersion } from '../_shared/document-access.ts';
 // AlixDocs — Public access to a share link
 // GET  ?token=...              -> metadata (docs listing) — password required check
@@ -27,11 +28,11 @@ Deno.serve(async (req) => {
   const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const admin = createClient(url, service);
 
-  let token = ''; let password: string | null = null; let mode = 'meta';
+  let token = ''; let password: string | null = null; let mode = 'meta'; let requestedDocId: unknown;
   if (req.method === 'POST') {
     const b = await req.json().catch(() => ({}));
     token = String(b.token || '').trim(); password = b.password ? String(b.password) : null;
-    mode = String(b.mode || 'list');
+    mode = String(b.mode || 'list'); requestedDocId = b.document_id;
   } else {
     const u = new URL(req.url); token = u.searchParams.get('token') || '';
     password = u.searchParams.get('password'); mode = u.searchParams.get('mode') || 'meta';
@@ -42,7 +43,7 @@ Deno.serve(async (req) => {
   if (error) return json(500, { error: error.message });
   if (!link) return json(404, { error: 'not_found' });
   if (link.revoked_at) return json(410, { error: 'revoked' });
-  if (link.expires_at && new Date(link.expires_at).getTime() < Date.now()) return json(410, { error: 'expired' });
+  if (grantUrlSeconds(link.expires_at) < 1) return json(410, { error: 'expired' });
   if (link.max_downloads && link.download_count >= link.max_downloads) return json(410, { error: 'download_limit_reached' });
 
   const needsPw = !!link.password_hash;
@@ -94,18 +95,23 @@ Deno.serve(async (req) => {
       download_count: link.download_count + 1, last_accessed_at: new Date().toISOString(),
     }).eq('id', link.id);
     const out = await zip.generateAsync({ type: 'uint8array' });
+    const { data: current, error: currentError } = await admin.from('alixdocs_share_links').select('revoked_at,expires_at,document_ids').eq('id', link.id).maybeSingle();
+    if (currentError || !current || current.revoked_at || grantUrlSeconds(current.expires_at) < 1 || (docs || []).some(d => !current.document_ids?.includes(d.id))) return json(410, { error: 'revoked_or_expired' });
     return new Response(new Uint8Array(out).buffer, { headers: { ...corsHeaders, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="alixdocs_share_${token.slice(0,8)}.zip"` } });
   }
 
   if (mode === 'signed_url') {
-    const docId = req.method === 'POST' ? (await req.json().catch(() => ({}))).document_id : new URL(req.url).searchParams.get('document_id');
+    const docId = req.method === 'POST' ? requestedDocId : new URL(req.url).searchParams.get('document_id');
     if (!docId || !(link.document_ids as string[]).includes(String(docId))) return json(403, { error: 'not_in_share' });
     const doc = (docs || []).find(x => x.id === docId);
     if (!doc) return json(404, { error: 'doc_missing' });
     const { data: v } = await admin.from('alixdocs_versions').select('storage_bucket,storage_path')
       .eq('document_id', doc.id).eq('version_number', doc.current_version).maybeSingle();
     if (!validStoredVersion(doc.id,doc.current_version,v)) return json(403, { error: 'file_scope_denied' });
-    const { data: signed } = await admin.storage.from(BUCKET).createSignedUrl(v.storage_path, 300);
+    const { data: current, error: currentError } = await admin.from('alixdocs_share_links').select('revoked_at,expires_at,document_ids').eq('id', link.id).maybeSingle();
+    const seconds = grantUrlSeconds(current?.expires_at);
+    if (currentError || !current || current.revoked_at || seconds < 1 || !current.document_ids?.includes(String(docId))) return json(410, { error: 'revoked_or_expired' });
+    const { data: signed } = await admin.storage.from(BUCKET).createSignedUrl(v.storage_path, seconds);
     await admin.from('alixdocs_share_links').update({
       download_count: link.download_count + 1, last_accessed_at: new Date().toISOString(),
     }).eq('id', link.id);

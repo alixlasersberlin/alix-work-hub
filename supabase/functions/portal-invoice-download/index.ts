@@ -1,3 +1,4 @@
+import { portalSignedUrl } from '../_shared/portal-download-access.ts';
 // Portal Invoice Download – erzeugt kurzlebige signierte URL (60s) für Rechnungs-PDF
 // nach vollständiger Berechtigungsprüfung.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
@@ -67,9 +68,7 @@ Deno.serve(async (req) => {
       return json({ error: 'not_found' }, 404);
     }
 
-    const { data: signed, error: signErr } = await admin.storage
-      .from(att.storage_bucket)
-      .createSignedUrl(att.storage_path, 60, { download: att.file_name });
+    const { data: signed, error: signErr } = await portalSignedUrl(admin, authUserId, portal.customer_id, att.storage_bucket, att.storage_path, { download: att.file_name });
 
     if (signErr || !signed?.signedUrl) {
       return json({ error: 'sign_failed' }, 500);

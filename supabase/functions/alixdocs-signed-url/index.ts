@@ -1,3 +1,4 @@
+import { DOCUMENT_URL_SECONDS } from '../_shared/portal-download-access.ts';
 import { requireDocumentAccess, documentInScope, validStoredVersion } from '../_shared/document-access.ts';
 // AlixDocs — Signed URL für eine Version
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
@@ -42,7 +43,7 @@ Deno.serve(async (req) => {
 
   const admin = createClient(supabaseUrl, serviceKey);
   const { data: signed, error: sErr } = await admin.storage.from(ver.storage_bucket)
-    .createSignedUrl(ver.storage_path, 600 /* 10 min */);
+    .createSignedUrl(ver.storage_path, DOCUMENT_URL_SECONDS);
   if (sErr || !signed?.signedUrl) return json(500, { error: 'signed_url_failed', details: sErr?.message });
 
   await admin.from('alixdocs_audit_log').insert({
@@ -57,6 +58,6 @@ Deno.serve(async (req) => {
     url: signed.signedUrl,
     mime_type: ver.mime_type,
     original_filename: ver.original_filename,
-    expires_in: 600,
+    expires_in: DOCUMENT_URL_SECONDS,
   });
 });

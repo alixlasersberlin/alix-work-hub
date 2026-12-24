@@ -1,3 +1,4 @@
+import { activePortalBinding, portalSignedUrl } from '../_shared/portal-download-access.ts';
 import { validStoredVersion } from '../_shared/document-access.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -25,7 +26,7 @@ Deno.serve(async (req) => {
     if (!share_id) return json(400, { error: 'share_id required' });
 
     const svc = createClient(url, service);
-    const { data: pu } = await svc.from('customer_portal_users').select('customer_id').eq('user_id', user.id).maybeSingle();
+    const pu = await activePortalBinding(svc, user.id);
     if (!pu?.customer_id) return json(403, { error: 'kein Portal-Zugang' });
 
     const { data: share } = await svc.from('alixdocs_portal_shares').select('*').eq('id', share_id).eq('customer_id', pu.customer_id).is('revoked_at', null).maybeSingle();
@@ -33,10 +34,11 @@ Deno.serve(async (req) => {
     if (share.expires_at && new Date(share.expires_at) < new Date()) return json(410, { error: 'Freigabe abgelaufen' });
 
     const { data: doc } = await svc.from('alixdocs_documents').select('current_version, mime_type').eq('id', share.document_id).single();
+    if (!doc) return json(404, { error: 'not_found' });
     const { data: ver } = await svc.from('alixdocs_versions').select('storage_bucket,storage_path').eq('document_id', share.document_id).eq('version_number', doc!.current_version).single();
 
     if (!doc || !validStoredVersion(share.document_id,doc.current_version,ver)) return json(403,{ error: 'file_scope_denied' });
-    const { data: signed, error: sErr } = await svc.storage.from('alixdocs-private').createSignedUrl(ver!.storage_path, 600);
+    const { data: signed, error: sErr } = await portalSignedUrl(svc, user.id, pu.customer_id, 'alixdocs-private', ver!.storage_path, undefined, share_id);
     if (sErr) throw sErr;
 
     await svc.from('alixdocs_portal_shares').update({

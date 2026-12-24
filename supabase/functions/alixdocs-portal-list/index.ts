@@ -1,3 +1,4 @@
+import { activePortalBinding } from '../_shared/portal-download-access.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -23,7 +24,7 @@ Deno.serve(async (req) => {
     const svc = createClient(url, service);
 
     // Portal user -> customer_id
-    const { data: pu } = await svc.from('customer_portal_users').select('customer_id').eq('user_id', user.id).maybeSingle();
+    const pu = await activePortalBinding(svc, user.id);
     if (!pu?.customer_id) return json(403, { error: 'kein Portal-Zugang' });
 
     const nowIso = new Date().toISOString();

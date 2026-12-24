@@ -1,3 +1,4 @@
+import { DOCUMENT_URL_SECONDS } from '../_shared/portal-download-access.ts';
 import { requireDocumentAccess, scopeDocuments, validStoredVersion } from '../_shared/document-access.ts';
 // AlixDocs Phase 14 — Compliance-Export (GoBD/DSGVO-konform)
 // Erzeugt einen Manifest-JSON mit SHA-256 Prüfsummen aller Dokumente + Metadaten
@@ -39,7 +40,7 @@ Deno.serve(async (req) => {
         .eq('document_id', d.id).eq('version_number', d.current_version).maybeSingle();
       let signedUrl: string | null = null;
       if (include_urls && validStoredVersion(d.id,d.current_version,ver)) {
-        const { data: sig } = await admin.storage.from(ver.storage_bucket).createSignedUrl(ver.storage_path, 60 * 60 * 24 * 7);
+        const { data: sig } = await admin.storage.from(ver.storage_bucket).createSignedUrl(ver.storage_path, DOCUMENT_URL_SECONDS);
         signedUrl = sig?.signedUrl ?? null;
       }
       items.push({
@@ -60,7 +61,8 @@ Deno.serve(async (req) => {
           sha256: ver.file_hash,
           storage_path: `${ver.storage_bucket}/${ver.storage_path}`,
           signed_url: signedUrl,
-          signed_url_expires_in_days: signedUrl ? 7 : null,
+          signed_url_expires_in_days: signedUrl ? DOCUMENT_URL_SECONDS / 86400 : null,
+          signed_url_expires_in_seconds: signedUrl ? DOCUMENT_URL_SECONDS : null,
         } : null,
       });
     }

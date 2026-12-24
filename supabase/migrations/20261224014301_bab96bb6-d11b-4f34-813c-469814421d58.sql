@@ -1,0 +1,8 @@
+CREATE OR REPLACE FUNCTION alix_security.a4_active_account() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT EXISTS(SELECT 1 FROM public.user_profiles p WHERE p.id=(SELECT auth.uid()) AND p.is_active IS TRUE AND p.account_status='active' AND p.invitation_status='accepted' AND p.password_reset_required IS FALSE); $$;
+REVOKE ALL ON FUNCTION alix_security.a4_active_account() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION alix_security.a4_active_account() TO authenticated,service_role;
+CREATE POLICY a4_active_account ON public.ac_channels AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT alix_security.a4_active_account())) WITH CHECK ((SELECT alix_security.a4_active_account()));
+CREATE POLICY a4_active_account ON public.ac_channel_members AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT alix_security.a4_active_account())) WITH CHECK ((SELECT alix_security.a4_active_account()));
+CREATE POLICY a4_active_account ON public.ac_messages AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT alix_security.a4_active_account())) WITH CHECK ((SELECT alix_security.a4_active_account()));
+CREATE POLICY a4_private_channel_read ON public.ac_channels AS RESTRICTIVE FOR SELECT TO authenticated USING (NOT is_private OR public.ac_is_channel_member(id,(SELECT auth.uid())) OR (SELECT public.has_role('Admin')) OR (SELECT public.has_role('Super Admin')));
+CREATE POLICY a4_channel_message_read ON public.ac_messages AS RESTRICTIVE FOR SELECT TO authenticated USING (channel_id IS NULL OR public.ac_is_channel_member(channel_id,(SELECT auth.uid())) OR (SELECT public.has_role('Admin')) OR (SELECT public.has_role('Super Admin')));
