@@ -4,7 +4,7 @@
 import { quoteFilterValue } from '../_shared/postgrest-filter.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { requireJobAccess } from '../_shared/job-auth.ts';
+import { requireFinanceAccess, recordCompany } from '../_shared/finance-access.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -32,21 +32,18 @@ function extractQrRefs(text: string): string[] {
   return [...out].slice(0, 10);
 }
 
-Deno.serve(async (req) => {
+export async function handleA2(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  { const denied = await requireJobAccess(req, corsHeaders, ["Super Admin", "Admin", "Buchhaltung Admin", "Buchhaltung CH"]); if (denied) return denied; }
-  const auth = req.headers.get('Authorization') ?? '';
-  if (!auth.startsWith('Bearer ')) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-  }
+  const access = await requireFinanceAccess(req,corsHeaders,["Super Admin","Admin","Buchhaltung Admin","Buchhaltung CH"],true);
+  if ('response' in access) return access.response;
   try {
-    const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+    const admin = access.client;
     let qrMatched = 0, ddUpdated = 0, runsClosed = 0;
 
     // ---------- 1) QR-Referenz Matching ----------
     const { data: lines } = await admin
       .from('finance_bank_lines')
-      .select('id, amount, purpose, end_to_end_id')
+      .select('id, amount, purpose, end_to_end_id, tenant_id, currency')
       .eq('accounting_region', 'CH')
       .eq('status', 'offen')
       .limit(1000);
@@ -57,11 +54,13 @@ Deno.serve(async (req) => {
       if (!refs.length) continue;
       const { data: invs } = await admin
         .from('finance_qr_invoices')
-        .select('id, amount, customer_id, reference')
+        .select('id, amount, customer_id, order_id, reference, currency')
         .eq('accounting_region', 'CH')
         .in('reference', refs)
         .limit(10);
-      const hit = (invs ?? []).find((c: any) => Math.abs(Number(c.amount) - Number(l.amount)) < 0.05);
+      const candidates = [];
+      for (const c of invs ?? []) if (l.tenant_id && c.currency === l.currency && Math.abs(Number(c.amount)-Number(l.amount)) < 0.05 && await recordCompany(access,c) === l.tenant_id) candidates.push(c);
+      const hit = candidates.length === 1 ? candidates[0] : null;
       if (!hit) continue;
       await admin.from('finance_bank_lines').update({
         status: 'zugeordnet',
@@ -89,10 +88,18 @@ Deno.serve(async (req) => {
       if (!keys.length) continue;
       const { data: entries } = await admin
         .from('finance_camt054_entries')
-        .select('id, amount, end_to_end_id, reference')
+        .select('id, amount, end_to_end_id, reference, notification_id')
         .or(keys.map((k: string) => `end_to_end_id.eq.${quoteFilterValue(k)},reference.eq.${quoteFilterValue(k)}`).join(','))
         .limit(5);
-      const hit = (entries ?? [])[0] as any;
+      const {data:run,error:runError} = await admin.from('finance_ch_dd_runs').select('creditor_iban').eq('id',it.run_id).maybeSingle();
+      if (runError || !run) continue;
+      const iban = (v: string) => String(v ?? '').replace(/\s/g,'').toUpperCase();
+      const candidates = [];
+      for (const e of entries ?? []) {
+        const {data:n,error:ne} = await admin.from('finance_camt054_notifications').select('account_iban,accounting_region').eq('id',e.notification_id).maybeSingle();
+        if (!ne && n?.accounting_region === 'CH' && iban(n.account_iban) && iban(n.account_iban) === iban(run.creditor_iban)) candidates.push(e);
+      }
+      const hit = candidates.length === 1 ? candidates[0] : null;
       if (!hit) continue;
       const paid = Math.abs(Number(hit.amount)) >= Math.abs(Number(it.amount)) - 0.05;
       await admin.from('finance_ch_dd_run_items').update({
@@ -109,13 +116,15 @@ Deno.serve(async (req) => {
       .in('status', ['exportiert', 'eingereicht'])
       .limit(200);
     for (const r of (runs ?? []) as any[]) {
-      const { data: open } = await admin
+      // Count all children after the run's bank scope passed; filtered children must never close a mixed run.
+      const verifier = createClient(SUPABASE_URL,SERVICE_KEY);
+      const { data: open, error: openError } = await verifier
         .from('finance_ch_dd_run_items')
         .select('id')
         .eq('run_id', r.id)
         .neq('status', 'verbucht')
         .limit(1);
-      if ((open ?? []).length === 0) {
+      if (!openError && (open ?? []).length === 0) {
         await admin.from('finance_ch_dd_runs').update({ status: 'verbucht' }).eq('id', r.id);
         runsClosed++;
       }
@@ -129,4 +138,5 @@ Deno.serve(async (req) => {
       status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
-});
+}
+if (import.meta.main) Deno.serve(handleA2);

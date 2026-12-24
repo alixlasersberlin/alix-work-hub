@@ -1,7 +1,8 @@
 // Swiss QR-Rechnung: builds SIX QR-payload string and QR reference (Mod-10 recursive check digit)
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { requireJobAccess } from '../_shared/job-auth.ts';
+import { requireFinanceAccess, recordCompany, financeInScope } from '../_shared/finance-access.ts';
+import { z } from 'npm:zod@3';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -60,19 +61,17 @@ function buildQrPayload(inv: any): string {
   return lines.join('\n');
 }
 
-Deno.serve(async (req) => {
+export async function handleA2(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  { const denied = await requireJobAccess(req, corsHeaders, ["Super Admin", "Admin", "Buchhaltung Admin", "Buchhaltung EU", "Buchhaltung CH"]); if (denied) return denied; }
-  const auth = req.headers.get('Authorization') ?? '';
-  if (!auth.startsWith('Bearer ')) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-  }
+  const access = await requireFinanceAccess(req,corsHeaders,["Super Admin","Admin","Buchhaltung Admin","Buchhaltung EU","Buchhaltung CH"],true);
+  if ('response' in access) return access.response;
   try {
-    const body = await req.json();
-    const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+    const body = z.object({id:z.string().uuid().optional(),preview:z.boolean().optional(),accounting_region:z.enum(['EU','CH']).optional(),reference_seed:z.string().max(100).optional()}).passthrough().parse(await req.json());
+    const admin = access.client;
 
     // preview-only: build payload + reference without persistence
     if (body.preview) {
+      if (!access.unrestricted && !access.tenants.some(t => t.code === 'CH') && body.accounting_region !== 'EU') return new Response('Forbidden',{status:403,headers:corsHeaders});
       const ref = body.reference_type === 'QRR'
         ? buildQrReference(body.reference_seed || String(Date.now()))
         : (body.reference || '');
@@ -84,7 +83,9 @@ Deno.serve(async (req) => {
 
     if (!body.id) throw new Error('id oder preview erforderlich');
     const { data: inv, error } = await admin.from('finance_qr_invoices').select('*').eq('id', body.id).maybeSingle();
-    if (error || !inv) throw new Error(error?.message ?? 'QR-Rechnung nicht gefunden');
+    if (error || !inv) return new Response('Not found',{status:404,headers:corsHeaders});
+    const tenantId = await recordCompany(access,inv);
+    if (!financeInScope(access,tenantId,inv.accounting_region)) return new Response('Not found',{status:404,headers:corsHeaders});
 
     let ref = inv.reference;
     if (!ref && inv.reference_type === 'QRR') {
@@ -92,10 +93,11 @@ Deno.serve(async (req) => {
     }
     const payload = buildQrPayload({ ...inv, reference: ref });
 
-    await admin.from('finance_qr_invoices').update({
+    const {error:writeError} = await admin.from('finance_qr_invoices').update({
       reference: ref,
       status: inv.status === 'entwurf' ? 'erstellt' : inv.status,
-    }).eq('id', inv.id);
+    }).eq('id', inv.id).select('id').single();
+    if (writeError) throw writeError;
 
     return new Response(JSON.stringify({ reference: ref, payload }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -105,4 +107,5 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
-});
+}
+if (import.meta.main) Deno.serve(handleA2);

@@ -5,6 +5,7 @@
 // Aktionen: scan (Dry-Run), apply (mit Backup + Audit), rollback, correct (KI-Lernen)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { requireFinanceAccess } from '../_shared/finance-access.ts';
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -132,7 +133,7 @@ async function aiExtract(lovableKey: string, docs: { id: string; title: string; 
   return out;
 }
 
-Deno.serve(async (req) => {
+export async function handleA2(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
 
@@ -144,18 +145,10 @@ Deno.serve(async (req) => {
   const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const lovableKey = Deno.env.get('LOVABLE_API_KEY') ?? '';
 
-  const userClient = createClient(url, anon, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: userData } = await userClient.auth.getUser();
-  const uid = userData?.user?.id ?? null;
-  if (!uid) return json(401, { error: 'unauthorized' });
-  const { data: isAdmin } = await userClient.rpc('has_role', { check_role: 'Admin' });
-  const { data: isSuper } = await userClient.rpc('has_role', { check_role: 'Super Admin' });
-  if (!isAdmin && !isSuper) return json(403, { error: 'forbidden' });
-
-  const svc = createClient(url, service);
+  const access = await requireFinanceAccess(req,corsHeaders,['Admin','Super Admin']);
+  if ('response' in access) return access.response;
+  const uid = access.user.id;
+  const svc = access.client;
   const body = await req.json().catch(() => ({}));
   const action = String(body?.action ?? 'scan');
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
@@ -202,7 +195,7 @@ Deno.serve(async (req) => {
 
     let pq: any = svc
       .from('zoho_recurring_profiles')
-      .select('id, customer_id, customer_name, company_name, reference_number, recurrence_name, status, start_date, next_invoice_date, end_date, last_sent_date, total, currency, accounting_region');
+      .select('id, customer_id, customer_name, company_name, reference_number, recurrence_name, status, start_date, next_invoice_date, end_date, last_sent_date, total, currency, accounting_region, tenant_id');
 
     if (profileIds.length) {
       pq = pq.in('id', profileIds);
@@ -270,6 +263,7 @@ Deno.serve(async (req) => {
             .from('alixdocs_documents')
             .select('id, title, original_filename, document_date, ocr_text, status, created_at, order_id')
             .is('deleted_at', null)
+            .eq('tenant_id',p.tenant_id ?? '00000000-0000-0000-0000-000000000000')
             .or(`title.ilike.%${esc}%,original_filename.ilike.%${esc}%,ocr_text.ilike.%${esc}%`)
             .limit(10);
           for (const x of d ?? []) if (!docs.find((y) => y.id === x.id)) docs.push(x);
@@ -454,6 +448,10 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (!p) { failed++; errors.push(`${it.order_number}: Vertrag nicht gefunden`); continue; }
       // Erneute Validierung unmittelbar vor Speicherung
+      if (it.document_id) {
+        const {data:d,error:de} = await svc.from('alixdocs_documents').select('tenant_id').eq('id',it.document_id).maybeSingle();
+        if (de || !d || !p.tenant_id || d.tenant_id !== p.tenant_id) { failed++; errors.push('Dokument gehört nicht zur Vertragsfirma'); continue; }
+      }
       if (p.last_sent_date) { failed++; errors.push(`${it.order_number}: bereits fakturiert`); continue; }
       if (!it.first_rate_new || it.first_rate_new === p.start_date) { failed++; continue; }
 
@@ -534,6 +532,7 @@ Deno.serve(async (req) => {
 
     let restored = 0;
     for (const b of backups) {
+      if (b.table_name !== 'zoho_recurring_profiles') return json(400,{error:'invalid_backup_table'});
       const before = b.before_data as Record<string, unknown>;
       const region = (before.accounting_region as string) ?? 'EU';
       const { error: uErr } = await svc
@@ -567,6 +566,11 @@ Deno.serve(async (req) => {
     if (!item_id || !corrected_date) return json(400, { error: 'item_id_and_date_required' });
     const { data: it } = await svc.from('ratenplan_sync_items').select('*').eq('id', item_id).maybeSingle();
     if (!it) return json(404, { error: 'item_not_found' });
+    if (it.document_id) {
+      const {data:p} = await svc.from('zoho_recurring_profiles').select('tenant_id').eq('id',it.profile_id).maybeSingle();
+      const {data:d} = await svc.from('alixdocs_documents').select('tenant_id').eq('id',it.document_id).maybeSingle();
+      if (!p?.tenant_id || d?.tenant_id !== p.tenant_id) return json(403,{error:'document_company_mismatch'});
+    }
 
     await svc.from('ratenplan_ai_corrections').insert({
       document_id: it.document_id, profile_id: it.profile_id,
@@ -589,4 +593,5 @@ Deno.serve(async (req) => {
 
     return json(200, { ok: true, first_rate_new: firstNew });
   }
-});
+}
+if (import.meta.main) Deno.serve(handleA2);

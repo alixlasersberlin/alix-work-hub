@@ -1,0 +1,23 @@
+CREATE OR REPLACE FUNCTION alix_security.a2_regions() RETURNS public.accounting_region[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ WITH caller_roles AS (SELECT r.name FROM public.user_profiles p JOIN public.user_roles ur ON ur.user_id=p.id JOIN public.roles r ON r.id=ur.role_id WHERE p.id=(SELECT auth.uid()) AND p.is_active IS TRUE AND p.account_status='active' AND p.invitation_status='accepted' AND p.password_reset_required IS FALSE), scope AS (SELECT EXISTS(SELECT 1 FROM caller_roles WHERE name IN ('Super Admin','Admin','Buchhaltung Admin')) OR (EXISTS(SELECT 1 FROM caller_roles) AND NOT EXISTS(SELECT 1 FROM caller_roles WHERE name IN ('Finance','Buchhaltung EU','Buchhaltung CH'))) general) SELECT coalesce(array_agg(v.region),ARRAY[]::public.accounting_region[]) FROM (VALUES ('EU'::public.accounting_region),('CH'::public.accounting_region)) v(region), scope WHERE scope.general OR EXISTS(SELECT 1 FROM caller_roles WHERE name=CASE WHEN v.region='EU' THEN 'Buchhaltung EU' ELSE 'Buchhaltung CH' END OR (v.region='EU' AND name='Finance')); $$;
+CREATE OR REPLACE FUNCTION alix_security.a2_bank_ibans() RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT coalesce(array_agg(iban),ARRAY[]::text[]) FROM (SELECT upper(regexp_replace(b.iban,'\s','','g')) iban FROM public.bank_accounts b WHERE b.active IS TRUE AND b.iban IS NOT NULL GROUP BY upper(regexp_replace(b.iban,'\s','','g')) HAVING bool_and(coalesce(b.tenant_id=ANY(alix_security.a2_tenants()),false))) a; $$;
+CREATE OR REPLACE FUNCTION public.a2_commission_due_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ DECLARE o public.orders%ROWTYPE; r public.commission_rules%ROWTYPE; s jsonb; evidence jsonb; due boolean:=false; condition text; paid numeric; total numeric; delivered boolean; BEGIN
+ IF coalesce(auth.role(),'')<>'authenticated' THEN RETURN NEW; END IF;
+ IF NEW.status::text NOT IN ('approved','payout_scheduled','paid','partially_paid') AND coalesce(NEW.paid_amount,0)<=(CASE WHEN TG_OP='UPDATE' THEN coalesce(OLD.paid_amount,0) ELSE 0 END) THEN RETURN NEW; END IF;
+ SELECT * INTO o FROM public.orders WHERE id=NEW.order_id;
+ SELECT * INTO r FROM public.commission_rules WHERE id=NEW.rule_id;
+ IF o.id IS NULL OR r.id IS NULL OR r.is_active IS NOT TRUE OR lower(coalesce(o.order_status,'')) IN ('void','storniert','cancelled') THEN RAISE EXCEPTION 'commission_not_due'; END IF;
+ evidence:=public.comm_order_payment_evidence(o.id);
+ paid:=coalesce(o.finance_paid_amount,0); total:=coalesce(o.finance_total_amount,o.total_amount,0); delivered:=lower(coalesce(o.order_status,'')) IN ('geliefert','invoiced','delivered','closed','abgeschlossen');
+ IF r.installment_mode='custom_schedule' THEN
+ SELECT value INTO s FROM jsonb_array_elements(coalesce(r.installment_schedule,'[]'::jsonb)) WHERE value->>'key'=NEW.rule_snapshot->'commission_stage'->>'key' LIMIT 1;
+ IF s IS NULL THEN RAISE EXCEPTION 'commission_stage_missing'; END IF;
+ due:=CASE WHEN s->>'event'='deposit_received' THEN coalesce((evidence->>'deposit_received')::boolean,false) WHEN s->>'event'='delivered' AND s->>'first_monthly_installments'='3' THEN lower(coalesce(o.order_status,'')) IN ('geliefert','delivered') AND coalesce((evidence->>'first_three_paid')::boolean,false) ELSE false END;
+ ELSE
+ due:=CASE r.effective_event::text WHEN 'order_created' THEN true WHEN 'order_confirmed' THEN lower(coalesce(o.order_status,'')) NOT IN ('','draft','entwurf','void','storniert','cancelled') WHEN 'deposit_received' THEN coalesce(o.deposit_ok,false) OR paid>0 WHEN 'fully_paid' THEN total>0 AND paid>=total-0.01 WHEN 'delivered' THEN delivered WHEN 'handover_confirmed' THEN delivered WHEN 'commissioned' THEN delivered WHEN 'installment_received' THEN paid>0 ELSE delivered AND paid>0 END;
+ FOR condition IN SELECT jsonb_array_elements_text(coalesce(r.effective_conditions,'[]'::jsonb)) LOOP IF condition='delivered' THEN due:=due AND delivered; ELSIF condition='order_confirmed' THEN due:=due AND lower(coalesce(o.order_status,'')) NOT IN ('','draft','entwurf','void','storniert','cancelled'); ELSIF condition ~ '^paid_min_[0-9]+(\.[0-9]+)?$' THEN due:=due AND total>0 AND round(paid/total*100,2)>=substring(condition from 10)::numeric; END IF; END LOOP;
+ END IF;
+ IF due IS NOT TRUE THEN RAISE EXCEPTION 'commission_not_due'; END IF;
+ RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION public.a2_commission_due_guard() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.a2_commission_due_guard() TO service_role;
+CREATE TRIGGER a2_commission_due BEFORE INSERT OR UPDATE OF status,paid_amount,rule_id,rule_snapshot,order_id ON public.commission_entries FOR EACH ROW EXECUTE FUNCTION public.a2_commission_due_guard();

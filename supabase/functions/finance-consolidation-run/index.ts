@@ -7,6 +7,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
+import { requireFinanceAccess } from "../_shared/finance-access.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -28,7 +29,7 @@ function lastOfMonth(p: string) {
   return d.toISOString().slice(0, 10);
 }
 
-Deno.serve(async (req) => {
+export async function handleA2(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "method not allowed" }), {
@@ -36,33 +37,9 @@ Deno.serve(async (req) => {
     });
   }
 
-  // Auth + role check
-  const authHeader = req.headers.get("Authorization") ?? "";
-  if (!authHeader.startsWith("Bearer ")) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), {
-      status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
-  const userClient = createClient(SUPABASE_URL, ANON_KEY, {
-    global: { headers: { Authorization: authHeader } },
-  });
-  const { data: claims } = await userClient.auth.getClaims(authHeader.replace("Bearer ", ""));
-  const userId = claims?.claims?.sub as string | undefined;
-  if (!userId) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), {
-      status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
-  const { data: roleRows } = await admin
-    .from("user_roles").select("roles(name)").eq("user_id", userId);
-  const roles = (roleRows ?? []).map((r: any) => r?.roles?.name).filter(Boolean);
-  const allowed = roles.some((r: string) =>
-    ["Super Admin", "Admin", "Geschäftsführung", "Finance"].includes(r));
-  if (!allowed) {
-    return new Response(JSON.stringify({ error: "Forbidden" }), {
-      status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
+  const access = await requireFinanceAccess(req,corsHeaders,['Super Admin']);
+  if ('response' in access) return access.response;
+  const userId = access.user.id;
 
   const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {
@@ -213,4 +190,5 @@ Deno.serve(async (req) => {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}
+if (import.meta.main) Deno.serve(handleA2);

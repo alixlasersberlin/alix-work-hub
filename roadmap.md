@@ -1,3 +1,6 @@
+## Read-only commerce audit (24.12.2026)
+- [x] Read-only audit delivered: no distinct documented country market approval; source eligible DE 15 / Beauty 35 / Commerce 375, two usable public DE display prices / one fixed Commerce price; INT catalog approval lacks standard price and approval evidence. Stored live snapshot not read back; no source/price changes.
+
 ## Sicherheit, Ladezeit, ungenutzte Bereiche (24.12.2026)
 - [x] Softwarepakete aktualisiert: 43 Schwachstellenhinweise auf 0 (Excel-Import 0.20.3 vom Hersteller, von der Prüfung nicht bewertbar); 544 Tests und Build OK. PDF-, Word- und Excel-Funktionen nicht mit Anmeldung geprüft.
 - [x] Ticketliste: Reiterwechsel reagiert sofort, Liste folgt nachgelagert (gemessen p75 1,8 s je Klick). Nicht im angemeldeten Browser gemessen.
@@ -7,7 +10,8 @@
 - [ ] A1 angemeldete Mitarbeiterabnahme: wartet auf bewussten Dokumentabruf/Export des Nutzers; keine externe Mitarbeiter-Browsersitzung verfügbar.
 - [x] A1 bestätigte Altbestände: 333 AlixDocs-2-Dokumente und Cloud-Verbindung sowie 198 von 201 älteren Dokumenten DE zugeordnet; keine Austria-Kunden/-Aufträge oder Geräte umgeschrieben.
 - [ ] A1 drei ältere Dokumente: Firmenherkunft des verknüpften Geräts fehlt; coiffeur ramez2.pdf, Reperatur_Aesthera_260422D00008H06.pdf, Maiboroda_rekla_01.06.26.pdf bleiben geschützt und unverändert. Wartet auf Klärung der Gerätezuordnung, keine Sicherheitsregel umgehen.
-- [ ] Wartet auf Nutzer: A2–A4 (Finanzen/Zusammenarbeit/Sperrung) getrennt freigeben; Rechte unverändert.
+- [ ] A2 freigegeben: Finanz-Endpunkte und direkte Zugriffe auf Firmen/Regionen begrenzen, Konsolidierung nur Super Admin; Tests und gezieltes Deployment.
+- [ ] Wartet auf Nutzer: A3–A4 (Zusammenarbeit/Sperrung) getrennt freigeben; Rechte unverändert.
 - [ ] Wartet auf Nutzer: Entfernen der Demo-/Entwurfsseiten und zweier unbenutzter Zusatzpakete freigeben; Behalten-/Prüfen-Liste liegt in Dateien.
 - [ ] Offen: langsame Reaktion im Angebotseditor (p75 0,5 s, 175 Klicks), Terminkalender und Dashboard; Ursache noch nicht bestätigt, braucht Messung mit Mitarbeiteranmeldung.
 

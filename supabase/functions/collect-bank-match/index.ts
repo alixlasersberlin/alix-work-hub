@@ -2,6 +2,8 @@
 // und schließt bezahlte Fälle automatisch.
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requireFinanceAccess, sameFinanceCompany } from '../_shared/finance-access.ts';
+import { z } from 'npm:zod@3';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -15,39 +17,22 @@ const json = (b: unknown, status = 200) =>
 const norm = (s: unknown) =>
   String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-Deno.serve(async (req) => {
+export async function handleA2(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
-  const admin = createClient(SUPABASE_URL, SERVICE_KEY);
-
+  const access = await requireFinanceAccess(req,corsHeaders,ALLOWED,true);
+  if ('response' in access) return access.response;
+  const admin = access.client;
   try {
-    // Cron darf ohne User laufen (x-cron-secret), sonst Rollenprüfung
-    const cronSecret = req.headers.get('x-cron-secret');
-    const bearer = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
-    const isCron = (!!cronSecret
-        && (cronSecret === (Deno.env.get('COLLECT_CRON_SECRET') ?? '\u0000')
-          || cronSecret === (Deno.env.get('CRON_SECRET') ?? '\u0000')))
-      || (!!bearer && bearer === SERVICE_KEY);
-
-    if (!isCron) {
-      const authHeader = req.headers.get('Authorization') ?? '';
-      if (!authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
-      const userClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
-      const { data: { user } } = await userClient.auth.getUser();
-      if (!user) return json({ error: 'Unauthorized' }, 401);
-      const { data: rolesRows } = await admin.from('user_roles').select('roles(name)').eq('user_id', user.id);
-      const roleNames = (rolesRows ?? []).map((r: any) => r.roles?.name).filter(Boolean);
-      if (!roleNames.some((n: string) => ALLOWED.includes(n))) return json({ error: 'Keine Berechtigung' }, 403);
-    }
-
-    const body = await req.json().catch(() => ({}));
-    const days = Math.min(Math.max(Number(body?.days ?? 120), 1), 365);
+    const parsed = z.object({days:z.number().int().min(1).max(365).optional()}).safeParse(await req.json().catch(() => ({})));
+    if (!parsed.success) return json({error:parsed.error.flatten()},400);
+    const days = parsed.data.days ?? 120;
     const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
 
     // 1. Zahlungseingänge laden (Gutschriften)
     const { data: txs, error: txErr } = await admin
       .from('bank_transactions')
-      .select('id, booking_date, amount, currency, sender_receiver_name, purpose, invoice_number_hint, end_to_end_reference, customer_reference, is_return_debit')
+      .select('id, tenant_id, booking_date, amount, currency, sender_receiver_name, purpose, invoice_number_hint, end_to_end_reference, customer_reference, is_return_debit')
       .gte('booking_date', since)
       .gt('amount', 0)
       .or('is_return_debit.is.null,is_return_debit.eq.false')
@@ -73,19 +58,20 @@ Deno.serve(async (req) => {
       .limit(5000);
     const { data: cases } = await admin
       .from('collect_cases')
-      .select('id, customer_name, status')
+      .select('id, customer_name, status, tenant_id, currency')
       .neq('status', 'closed')
       .limit(3000);
 
     const byInvoice = new Map<string, any>();
     for (const it of items ?? []) {
       const key = norm(it.invoice_number);
-      if (key) byInvoice.set(key, it);
+      const parent = (cases ?? []).find((c: any) => c.id === it.case_id);
+      if (key && parent) byInvoice.set(`${parent.tenant_id}|${it.currency}|${key}`, {...it,tenant_id:parent.tenant_id});
     }
     const caseByName = new Map<string, any>();
     for (const c of cases ?? []) {
       const key = norm(c.customer_name);
-      if (key) caseByName.set(key, c);
+      if (key) caseByName.set(`${c.tenant_id}|${c.currency}|${key}`,c);
     }
     const itemsByCase = new Map<string, any[]>();
     for (const it of items ?? []) {
@@ -107,18 +93,21 @@ Deno.serve(async (req) => {
       let confidence = 0;
 
       // a) Rechnungsnummer im Verwendungszweck
-      for (const [key, it] of byInvoice) {
-        if (key.length >= 5 && haystack.includes(key)) { item = it; confidence = 95; break; }
+      for (const [compound, it] of byInvoice) {
+        const key = compound.split('|').pop()!;
+        if (sameFinanceCompany(tx,it) && key.length >= 5 && haystack.includes(key)) { item = it; confidence = 95; break; }
       }
 
       // b) Kundenname + exakter Betrag
       if (!item) {
         const payer = norm(tx.sender_receiver_name);
         if (payer.length >= 4) {
-          for (const [key, c] of caseByName) {
+          for (const [compound, c] of caseByName) {
+            if (!sameFinanceCompany(tx,c)) continue;
+            const key = compound.split('|').pop()!;
             if (!key.includes(payer) && !payer.includes(key)) continue;
             const candidates = itemsByCase.get(c.id) ?? [];
-            const exact = candidates.find((i) => Math.abs(Number(i.balance) - Number(tx.amount)) < 0.01);
+            const exact = candidates.find((i) => i.currency === tx.currency && Math.abs(Number(i.balance) - Number(tx.amount)) < 0.01);
             if (exact) { item = exact; confidence = 80; break; }
           }
         }
@@ -127,12 +116,13 @@ Deno.serve(async (req) => {
       if (!item) { unmatched++; continue; }
 
       const newBalance = Math.max(0, Number(item.balance) - Number(tx.amount));
-      await admin.from('collect_case_items')
+      const {error:paymentError} = await admin.from('collect_case_items')
         .update({ balance: newBalance, updated_at: new Date().toISOString() })
-        .eq('id', item.id);
+        .eq('id', item.id).select('id').single();
+      if (paymentError) throw paymentError;
       item.balance = newBalance;
 
-      await admin.from('collect_events').insert({
+      const {error:eventError} = await admin.from('collect_events').insert({
         case_id: item.case_id,
         event_type: 'payment_matched',
         channel: 'bank',
@@ -144,6 +134,7 @@ Deno.serve(async (req) => {
         meta: { bank_tx_id: tx.id, amount: tx.amount, confidence, invoice_number: item.invoice_number },
       });
 
+      if (eventError) throw eventError;
       matched++;
       touchedCases.add(item.case_id);
     }
@@ -182,7 +173,8 @@ Deno.serve(async (req) => {
         await admin.from('collect_tasks').update({ status: 'done' })
           .eq('case_id', caseId).neq('status', 'done');
       }
-      await admin.from('collect_cases').update(patch).eq('id', caseId);
+      const {error:caseError} = await admin.from('collect_cases').update(patch).eq('id', caseId).select('id').single();
+      if (caseError) throw caseError;
     }
 
     return json({ success: true, checked: (txs ?? []).length, matched, unmatched, cases_updated: touchedCases.size, closed });
@@ -190,4 +182,5 @@ Deno.serve(async (req) => {
     console.error('collect-bank-match error', e);
     return json({ error: e?.message ?? 'Unbekannter Fehler' }, 500);
   }
-});
+}
+if (import.meta.main) Deno.serve(handleA2);

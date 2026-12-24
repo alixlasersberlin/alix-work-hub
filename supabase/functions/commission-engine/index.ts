@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { requireFinanceAccess, financeInScope, recordCompany } from '../_shared/finance-access.ts';
 import { stagesFor, stageEffective, type Stage, type Evidence } from './stages.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -127,24 +128,14 @@ function payoutDueDate(timing: string, from: Date, retentionDays = 0, minWait = 
   return out.toISOString().slice(0, 10);
 }
 
-Deno.serve(async (req) => {
+export async function handleA2(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
-  const auth = req.headers.get('Authorization');
-  if (!auth) return json({ error: 'Nicht authentifiziert' }, 401);
-
-  const supabase = createClient(SUPABASE_URL, ANON_KEY, {
-    global: { headers: { Authorization: auth } },
-  });
-
-  const { data: userData } = await supabase.auth.getUser();
-  const user = userData?.user;
-  if (!user) return json({ error: 'Nicht authentifiziert' }, 401);
-
-  const { data: isAdmin } = await supabase.rpc('has_role', { check_role: 'Admin' });
-  const { data: isSuper } = await supabase.rpc('has_role', { check_role: 'Super Admin' });
-  if (!isAdmin && !isSuper) return json({ error: 'Keine Berechtigung' }, 403);
-
+  const access = await requireFinanceAccess(req,corsHeaders,['Admin','Super Admin']);
+  if ('response' in access) return access.response;
+  const supabase = access.client;
+  const user = access.user;
+  const isSuper = access.roles.includes('Super Admin');
   let body: Json = {};
   try { body = await req.json(); } catch { /* ignore */ }
   const action = String(body.action ?? '');
@@ -171,11 +162,14 @@ Deno.serve(async (req) => {
     return ev;
   };
   const verifyEntryStage = async (entry: Record<string, any>) => {
+    const {data:scopeOrder,error:scopeError} = await supabase.from('orders').select('accounting_region').eq('id',entry.order_id).maybeSingle();
+    const company = await recordCompany(access,{order_id:entry.order_id});
+    if (scopeError || !scopeOrder || !financeInScope(access,company,scopeOrder.accounting_region)) throw new Error('Auftrag außerhalb des Finanzumfangs');
     const stage = entry.rule_snapshot?.commission_stage as Stage | undefined;
-    if (!stage) return;
+
     const { data: order } = await supabase.from('orders').select('*').eq('id', entry.order_id).maybeSingle();
     const { data: rule } = await supabase.from('commission_rules').select('*').eq('id', entry.rule_id).maybeSingle();
-    if (!order || !rule || !(await evaluateStage(order, rule, stage)).effective) {
+    if (!order || !rule || !rule.is_active || !(await evaluateStage(order, rule, stage)).effective) {
       throw new Error('Provision noch nicht fällig: Anzahlung bzw. Auslieferung und erste drei bezahlte Monatsraten prüfen.');
     }
   };
@@ -192,7 +186,7 @@ Deno.serve(async (req) => {
 
       const { data: profiles } = await supabase.from('user_profiles').select('id, full_name, email');
       const byName = new Map<string, string>();
-      (profiles ?? []).forEach((p) => { if (p.full_name) byName.set(p.full_name.trim().toLowerCase(), p.id); });
+      (profiles ?? []).forEach((p: any) => { if (p.full_name) byName.set(p.full_name.trim().toLowerCase(), p.id); });
 
       // Verkäufer-Aliase (Zoho-Schreibweisen) aus den App-Einstellungen
       const { data: aliasSetting } = await supabase
@@ -206,7 +200,7 @@ Deno.serve(async (req) => {
 
       // Mitarbeiter-Stammdaten (Standardregel, Provisionsberechtigung)
       const { data: empRows } = await supabase.from('commission_employees').select('employee_id, commission_active, default_rule_id');
-      const empByUser = new Map((empRows ?? []).map((e: any) => [e.employee_id, e]));
+      const empByUser = new Map<string, any>((empRows ?? []).map((e: any) => [e.employee_id, e]));
 
 
       const limit = Number(body.limit ?? 300);
@@ -217,11 +211,11 @@ Deno.serve(async (req) => {
         .limit(limit);
 
       const { data: existing } = await supabase.from('commission_entries').select('order_id, employee_id, calc_hash');
-      const existingKeys = new Set((existing ?? []).map((e) => e.calc_hash ?? `${e.order_id}|${e.employee_id}`));
+      const existingKeys = new Set((existing ?? []).map((e: any) => e.calc_hash ?? `${e.order_id}|${e.employee_id}`));
 
       const { data: assignments } = await supabase.from('commission_assignments').select('*');
       const assignByOrder = new Map<string, any[]>();
-      (assignments ?? []).forEach((a) => {
+      (assignments ?? []).forEach((a: any) => {
         const arr = assignByOrder.get(a.order_id) ?? [];
         arr.push(a); assignByOrder.set(a.order_id, arr);
       });
@@ -231,8 +225,10 @@ Deno.serve(async (req) => {
 
       let created = 0, unassigned = 0;
       for (const o of orders ?? []) {
+        const company = await recordCompany(access,{order_id:o.id});
+        if (!financeInScope(access,company,o.accounting_region)) continue;
         const assigned = assignByOrder.get(o.id) ?? [];
-        let targets = assigned.map((a) => ({
+        let targets = assigned.map((a: any) => ({
           employee_id: a.employee_id,
           employee_role: a.employee_role,
           share: Number(a.share_percent ?? 100),
@@ -247,8 +243,8 @@ Deno.serve(async (req) => {
         if (!targets.length) { unassigned++; continue; }
 
         const defaultRuleId = empByUser.get(targets[0].employee_id)?.default_rule_id ?? null;
-        const rule = rules.find((r) => r.id === targets[0].rule_id)
-          ?? rules.find((r) => r.id === defaultRuleId)
+        const rule = rules.find((r: any) => r.id === targets[0].rule_id)
+          ?? rules.find((r: any) => r.id === defaultRuleId)
           ?? rules[0];
 
         const base = round2(basisAmount(rule.basis, o));
@@ -258,7 +254,7 @@ Deno.serve(async (req) => {
           const stages = stagesFor(rule);
           for (const stage of stages.length ? stages : [undefined]) {
           const key = `${o.id}:${t.employee_id}:${rule.id}${stage ? ':' + stage.key : ''}`;
-          if (existingKeys.has(key) || (existing ?? []).some((e) => e.order_id === o.id && e.employee_id === t.employee_id && (!stage || !e.calc_hash?.startsWith(`${o.id}:${t.employee_id}:${rule.id}:`)))) continue;
+          if (existingKeys.has(key) || (existing ?? []).some((e: any) => e.order_id === o.id && e.employee_id === t.employee_id && (!stage || !e.calc_hash?.startsWith(`${o.id}:${t.employee_id}:${rule.id}:`)))) continue;
           const ev = await evaluateStage(o, rule, stage);
           const stageRule = stage ? { ...rule, percent_value: stage.percent } : rule;
           const calc = computeAmount(stageRule, base, 1);
@@ -267,6 +263,7 @@ Deno.serve(async (req) => {
           const effectiveAt = ev.effective ? new Date().toISOString().slice(0, 10) : null;
 
           const { data: inserted, error } = await supabase.from('commission_entries').insert({
+            tenant_id: company,
             order_id: o.id,
             order_number: o.order_number,
             customer_id: o.customer_id,
@@ -436,13 +433,13 @@ Deno.serve(async (req) => {
       const entryIds: string[] = Array.isArray(body.entry_ids) ? body.entry_ids as string[] : [];
       if (!entryIds.length) return json({ error: 'Keine Provisionsposten ausgewählt' }, 400);
       const { data: entries } = await supabase.from('commission_entries').select('*').in('id', entryIds);
-      const valid = (entries ?? []).filter((e) => ['approved', 'payout_scheduled', 'partially_paid', 'reclaimed'].includes(e.status));
+      const valid = (entries ?? []).filter((e: any) => ['approved', 'payout_scheduled', 'partially_paid', 'reclaimed'].includes(e.status));
       if (!valid.length) return json({ error: 'Nur freigegebene Provisionen können ausgezahlt werden' }, 400);
       for (const entry of valid) await verifyEntryStage(entry);
       const employeeId = valid[0].employee_id;
-      if (valid.some((e) => e.employee_id !== employeeId)) return json({ error: 'Auszahlung nur je Mitarbeiter möglich' }, 400);
+      if (valid.some((e: any) => e.employee_id !== employeeId)) return json({ error: 'Auszahlung nur je Mitarbeiter möglich' }, 400);
 
-      const total = round2(valid.reduce((s, e) => s + Number(e.open_amount ?? e.commission_amount), 0));
+      const total = round2(valid.reduce((s: number, e: any) => s + Number(e.open_amount ?? e.commission_amount), 0));
       const { data: payment, error } = await supabase.from('commission_payments').insert({
         payment_number: `PAY-${new Date().toISOString().slice(0, 10)}-${Math.floor(Math.random() * 9000 + 1000)}`,
         employee_id: employeeId,
@@ -487,16 +484,16 @@ Deno.serve(async (req) => {
         .gte('created_at', `${start}T00:00:00Z`)
         .lte('created_at', `${end}T23:59:59Z`);
       const list = entries ?? [];
-      const total = round2(list.reduce((s, e) => s + Number(e.commission_amount), 0));
-      const reclaims = round2(list.filter((e) => Number(e.commission_amount) < 0).reduce((s, e) => s + Number(e.commission_amount), 0));
-      const alreadyPaid = round2(list.reduce((s, e) => s + Number(e.paid_amount ?? 0), 0));
+      const total = round2(list.reduce((s: number, e: any) => s + Number(e.commission_amount), 0));
+      const reclaims = round2(list.filter((e: any) => Number(e.commission_amount) < 0).reduce((s: number, e: any) => s + Number(e.commission_amount), 0));
+      const alreadyPaid = round2(list.reduce((s: number, e: any) => s + Number(e.paid_amount ?? 0), 0));
 
       const { data: st, error } = await supabase.from('commission_statements').insert({
         statement_number: `ABR-${start.slice(0, 7)}-${Math.floor(Math.random() * 9000 + 1000)}`,
         employee_id: employeeId, period_start: start, period_end: end,
         total_amount: total, reclaims_amount: reclaims, already_paid_amount: alreadyPaid,
         payout_amount: round2(total - alreadyPaid),
-        entry_ids: list.map((e) => e.id),
+        entry_ids: list.map((e: any) => e.id),
         status: 'draft', created_by: user.id,
       }).select('*').maybeSingle();
       if (error) return json({ error: error.message }, 400);
@@ -509,4 +506,5 @@ Deno.serve(async (req) => {
     console.error('commission-engine error', err);
     return json({ error: err instanceof Error ? err.message : 'Unbekannter Fehler' }, 500);
   }
-});
+}
+if (import.meta.main) Deno.serve(handleA2);
