@@ -1,7 +1,9 @@
 ## Sicherheit, Ladezeit, ungenutzte Bereiche (24.12.2026)
 - [x] Softwarepakete aktualisiert: 43 Schwachstellenhinweise auf 0 (Excel-Import 0.20.3 vom Hersteller, von der Prüfung nicht bewertbar); 544 Tests und Build OK. PDF-, Word- und Excel-Funktionen nicht mit Anmeldung geprüft.
 - [x] Ticketliste: Reiterwechsel reagiert sofort, Liste folgt nachgelagert (gemessen p75 1,8 s je Klick). Nicht im angemeldeten Browser gemessen.
-- [ ] Wartet auf Nutzer: Korrekturpaket A (Gruppen A1–A5, Mandantentrennung/Dokumente/Finanzen/Sperrung/Rollenvergabe) je Gruppe freigeben; nichts geändert (Vorgabe 06.12.2026).
+- [x] A5: exakte aktive Super-Admin-Prüfung für geschützte ALIXSMART-Rollenimporte und administrative Passwortänderung; 18 synthetische Serverprüfungen und Deno check bestanden. Beide Funktionen gezielt bereitgestellt; je ohne/ungültige Anmeldung live 401. Andere Rollenimporte unverändert.
+- [ ] A5 echte Mitarbeiterabnahme: wartet auf bewusste Nutzerprüfung mit Anmeldung; keine echten Rollen oder Passwörter für Tests verändert.
+- [ ] Wartet auf Nutzer: A1–A4 (Mandantentrennung/Dokumente/Finanzen/Sperrung) getrennt freigeben; Rechte unverändert.
 - [ ] Wartet auf Nutzer: Entfernen der Demo-/Entwurfsseiten und zweier unbenutzter Zusatzpakete freigeben; Behalten-/Prüfen-Liste liegt in Dateien.
 - [ ] Offen: langsame Reaktion im Angebotseditor (p75 0,5 s, 175 Klicks), Terminkalender und Dashboard; Ursache noch nicht bestätigt, braucht Messung mit Mitarbeiteranmeldung.
 

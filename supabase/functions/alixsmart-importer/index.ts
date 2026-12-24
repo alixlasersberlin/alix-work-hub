@@ -1,7 +1,8 @@
 // AlixSmart Import Engine
 // Pulls data from AlixSmart export endpoint and upserts it into AlixWork.
 // NEVER touches ticket-related tables. Only Super Admin / Admin may call.
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { requireA5SuperAdmin } from '../_shared/a5-access.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -89,9 +90,10 @@ const ROLE_MAP: Record<string, string> = {
 const CUSTOMER_ONLY_ROLES = new Set(["customer", "kunde", "client"]);
 
 interface Ctx {
-  admin: ReturnType<typeof createClient>;
+  admin: SupabaseClient;
   userId: string;
   batchId: string;
+  authorizeSuperAdmin: () => Promise<boolean>;
   /** target table -> cached column list */
   schemaCache: Map<string, string[]>;
 }
@@ -325,7 +327,7 @@ async function importProfiles(ctx: Ctx, rows: any[], dryRun: boolean) {
   return { s, f };
 }
 
-async function importUserRoles(ctx: Ctx, rows: any[], dryRun: boolean) {
+export async function importUserRoles(ctx: Ctx, rows: any[], dryRun: boolean) {
   let s = 0,
     f = 0;
   // Cache role name → id
@@ -342,6 +344,14 @@ async function importUserRoles(ctx: Ctx, rows: any[], dryRun: boolean) {
       continue;
     }
     const targetRoleName = ROLE_MAP[srcRole] || null;
+    // The mapped target, not caller-supplied role labels, determines protection.
+    if (targetRoleName === 'Super Admin' && !await ctx.authorizeSuperAdmin()) {
+      await recordMap(ctx, 'user_roles', sourceId, 'user_roles', null,
+        'user_id+role', 'blocked', 'super_admin_required',
+        'Nur Super Admin darf diese Rolle importieren.', { srcRole });
+      f++;
+      continue;
+    }
     if (!targetRoleName || !rolesByName.has(targetRoleName)) {
       await recordMap(ctx, "user_roles", sourceId, "user_roles", null,
         "user_id+role", "conflict", "role_not_found",
@@ -1311,7 +1321,7 @@ async function backupBeforeWave(
 }
 
 
-Deno.serve(async (req) => {
+export async function handleImporter(req: Request) {
 
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
@@ -1349,7 +1359,9 @@ Deno.serve(async (req) => {
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
     const action: string = body.action || "test-connection";
     const batchId: string = body.batch_id || `${action}-${Date.now()}`;
-    const ctx: Ctx = { admin, userId, batchId, schemaCache: new Map() };
+    const ctx: Ctx = { admin, userId, batchId, schemaCache: new Map(),
+      authorizeSuperAdmin: async () => !('response' in await requireA5SuperAdmin(req, corsHeaders)),
+    };
 
     if (action === "test-connection") {
       const r = await fetchTable("profiles", 1, 0);
@@ -1694,4 +1706,6 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: (e as Error).message }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handleImporter);
