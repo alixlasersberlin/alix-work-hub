@@ -34,3 +34,5 @@ export async function recordCompany(a: FinanceAccess, row: { order_id?: string |
 export function sameFinanceCompany(left: {tenant_id?: string | null; currency?: string | null}, right: {tenant_id?: string | null; currency?: string | null}): boolean {
   return !!left.tenant_id && left.tenant_id === right.tenant_id && !!left.currency && left.currency === right.currency;
 }
+
+export const isNegativeReclaim = (entry: {commission_amount?: unknown; parent_entry_id?: unknown}) => Number(entry.commission_amount) < 0 && typeof entry.parent_entry_id === "string" && !!entry.parent_entry_id;

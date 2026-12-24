@@ -1,3 +1,7 @@
+## Marktfreigabeverwaltung (24.12.2026, freigegeben)
+- [ ] Nach A2: explizite ISO-Länderfreigaben im bestehenden Product Hub, internem Nachweis, UTC-Gültigkeit, Widerruf und Audit; keine echten Freigaben/Preise/Produktstatus ändern.
+- [ ] Additives signiertes Marktmanifest ausschließlich Commerce/de: aktuelle explizite Freigaben plus Master/Compliance/Hold, sichere öffentliche Preise, leere Liste und Medien-Rückfall unabhängig; synthetische SQL/UI/Vertragstests, gezielte Bereitstellung, kein Gesamt-Publish.
+
 ## Read-only commerce audit (24.12.2026)
 - [x] Read-only audit delivered: no distinct documented country market approval; source eligible DE 15 / Beauty 35 / Commerce 375, two usable public DE display prices / one fixed Commerce price; INT catalog approval lacks standard price and approval evidence. Stored live snapshot not read back; no source/price changes.
 
@@ -10,7 +14,8 @@
 - [ ] A1 angemeldete Mitarbeiterabnahme: wartet auf bewussten Dokumentabruf/Export des Nutzers; keine externe Mitarbeiter-Browsersitzung verfügbar.
 - [x] A1 bestätigte Altbestände: 333 AlixDocs-2-Dokumente und Cloud-Verbindung sowie 198 von 201 älteren Dokumenten DE zugeordnet; keine Austria-Kunden/-Aufträge oder Geräte umgeschrieben.
 - [ ] A1 drei ältere Dokumente: Firmenherkunft des verknüpften Geräts fehlt; coiffeur ramez2.pdf, Reperatur_Aesthera_260422D00008H06.pdf, Maiboroda_rekla_01.06.26.pdf bleiben geschützt und unverändert. Wartet auf Klärung der Gerätezuordnung, keine Sicherheitsregel umgehen.
-- [ ] A2 freigegeben: Finanz-Endpunkte und direkte Zugriffe auf Firmen/Regionen begrenzen, Konsolidierung nur Super Admin; Tests und gezieltes Deployment.
+- [x] A2: sechs Finanzfunktionen gezielt bereitgestellt; 64 additive Tabellenregeln und Provisions-Fälligkeitsschutz. 31 synthetische Serverprüfungen, SQL-Leerumfangprüfung für authenticated sowie sechs Live-401 bestanden. Negative belegte Rückforderungen erhalten; keine Finanzdaten/Schlüssel geändert.
+- [ ] A2 echte Mitarbeiterabnahme: eigener und fremder Firmen-/Regionszugriff benötigt bewusste Nutzerprüfung mit Anmeldung. 299 vorbestehende Hinweise bleiben offen.
 - [ ] Wartet auf Nutzer: A3–A4 (Zusammenarbeit/Sperrung) getrennt freigeben; Rechte unverändert.
 - [ ] Wartet auf Nutzer: Entfernen der Demo-/Entwurfsseiten und zweier unbenutzter Zusatzpakete freigeben; Behalten-/Prüfen-Liste liegt in Dateien.
 - [ ] Offen: langsame Reaktion im Angebotseditor (p75 0,5 s, 175 Klicks), Terminkalender und Dashboard; Ursache noch nicht bestätigt, braucht Messung mit Mitarbeiteranmeldung.

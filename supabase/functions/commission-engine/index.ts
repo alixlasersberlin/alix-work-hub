@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { requireFinanceAccess, financeInScope, recordCompany } from '../_shared/finance-access.ts';
+import { requireFinanceAccess, financeInScope, recordCompany, isNegativeReclaim } from '../_shared/finance-access.ts';
 import { stagesFor, stageEffective, type Stage, type Evidence } from './stages.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -165,6 +165,7 @@ export async function handleA2(req: Request): Promise<Response> {
     const {data:scopeOrder,error:scopeError} = await supabase.from('orders').select('accounting_region').eq('id',entry.order_id).maybeSingle();
     const company = await recordCompany(access,{order_id:entry.order_id});
     if (scopeError || !scopeOrder || !financeInScope(access,company,scopeOrder.accounting_region)) throw new Error('Auftrag außerhalb des Finanzumfangs');
+    if (isNegativeReclaim(entry)) return;
     const stage = entry.rule_snapshot?.commission_stage as Stage | undefined;
 
     const { data: order } = await supabase.from('orders').select('*').eq('id', entry.order_id).maybeSingle();

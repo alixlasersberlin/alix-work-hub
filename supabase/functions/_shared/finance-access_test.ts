@@ -1,5 +1,5 @@
 import {assertEquals} from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import {financeRegions,financeInScope,sameFinanceCompany,requireFinanceAccess,recordCompany,type FinanceAccess} from './finance-access.ts';
+import {financeRegions,financeInScope,sameFinanceCompany,requireFinanceAccess,recordCompany,isNegativeReclaim,type FinanceAccess} from './finance-access.ts';
 const active={is_active:true,account_status:'active',invitation_status:'accepted',password_reset_required:false};
 const base:FinanceAccess={client:null,user:{id:'synthetic'},roles:['Buchhaltung EU'],tenants:[{id:'de',code:'DE',zoho_source_system:'zoho_eu_1'}],unrestricted:false};
 Deno.test('A2 regional finance roles never inherit the other region',()=>{assertEquals(financeRegions(['Finance']),['EU']);assertEquals(financeRegions(['Buchhaltung CH']),['CH']);assertEquals(financeRegions(['Buchhaltung EU']),['EU']);assertEquals(financeRegions(['Buchhaltung EU','Buchhaltung CH']),['EU','CH']);});
@@ -22,3 +22,5 @@ Deno.test('A2 endpoints reject missing authentication without business calls',as
  const names=['SUPABASE_URL','SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY'];const old=names.map(n=>Deno.env.get(n));names.forEach((n,i)=>Deno.env.set(n,['https://example.invalid','synthetic-anon','synthetic-service'][i]));
  try{for(const name of ['finance-ch-reconcile','finance-qr-generate','collect-bank-match','finance-consolidation-run','ratenplan-sync','commission-engine']){const module=await import(`../${name}/index.ts`);const r=await module.handleA2(new Request('https://example.invalid',{method:'POST',body:'{}'}));assertEquals(r.status,401,name);}}finally{names.forEach((n,i)=>old[i]===undefined?Deno.env.delete(n):Deno.env.set(n,old[i]!));}
 });
+
+Deno.test("A2 negative parent-linked reclaims remain settleable, positive earnings do not bypass due checks",()=>{assertEquals(isNegativeReclaim({commission_amount:-100,parent_entry_id:"original"}),true);assertEquals(isNegativeReclaim({commission_amount:100,parent_entry_id:"original"}),false);assertEquals(isNegativeReclaim({commission_amount:-100}),false);});
