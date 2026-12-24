@@ -40,9 +40,10 @@ Deno.test('status confirms a signed, hash-checked manifest and lists only grante
   const m = memory(); await seed(m);
   const s = await marketSyncStatus(m.store, io);
   assertEquals([s.status, s.seq, s.previous_seq, s.hash_ok, s.signature_ok, s.contract_ok, s.manifest_ok], ['valid', 7, 6, true, true, true, true]);
-  assertEquals(s.de, [{ id, price: true, valid_until: null }, { id: other, price: false, valid_until: null }]);
+  assertEquals(s.de, [{ id, price: true, uvp: false, beauty_excluded: false, valid_until: null }, { id: other, price: false, uvp: false, beauty_excluded: false, valid_until: null }]);
+  assertEquals([s.with_uvp, s.beauty_excluded], [0, 0]);
   assertEquals([s.releases_de, s.with_price, s.products, s.provisional_signature, s.health.fresh], [2, 1, 1, true, true]);
-  assertEquals(/evidence|net_minor|gross_minor|secret|"signature"|sha256=/.test(JSON.stringify(s)), false);
+  assertEquals(/evidence|net_minor|gross_minor|amount_minor|secret|"signature"|sha256=/.test(JSON.stringify(s)), false);
 });
 Deno.test('status reports nothing as current when no pointer exists', async () => {
   const s = await marketSyncStatus(memory().store, io);

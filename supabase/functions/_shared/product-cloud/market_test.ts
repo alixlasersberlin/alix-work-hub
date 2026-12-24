@@ -38,3 +38,46 @@ Deno.test('market accepts missing or unapproved compliance when remaining source
   assertEquals(manifest({...compliance,price_verified:false}).releases[0].price,null);
  }
 });
+
+// Beauty-DE display UVP (additive, optional): synthetic states only.
+const uvpRow={uvp_status:'confirmed',uvp_verified:true,uvp_valid_from:from,uvp_valid_until:end,uvp_country:{uvp:18900,currency:'EUR',input_mode:'net',vat_rate:19,special_price:null,promo_active:false}};
+const private_={...base.price_country,public:false,vk_min_mode:'percent',vk_min_value:10,vk_max_value:null,uvp:18900,ek:5000,promo_name:'private'};
+Deno.test('display_uvp exports exactly the attested UVP group and no selling, minimum or purchase price',()=>{
+ const m=manifest({...uvpRow,price_public:false,price_verified:false,price_country:private_});
+ assertEquals(m.releases[0],{commerce_hub_id:id,country_code:'DE',valid_from:from,valid_until:end,price:null,display_uvp:{amount_minor:1890000,currency:'EUR',basis:'net',vat_rate:19,price_kind:'uvp'}});
+ assertEquals(validMarketManifest(m),true);
+ assertEquals(/vk_|"ek"|promo|evidence|input_mode|price_country|uvp_country|uvp_status|1000|5000/.test(JSON.stringify(m)),false);
+});
+Deno.test('manifest without a Beauty attestation is unchanged contract 1 (no optional keys)',()=>{
+ assertEquals(Object.keys(manifest().releases[0]).sort().join(','),'commerce_hub_id,country_code,price,valid_from,valid_until');
+ assertEquals(JSON.stringify(manifest({uvp_status:'revoked',uvp_verified:false})),JSON.stringify(manifest()));
+});
+for(const [label,over] of [['unconfirmed',{uvp_status:undefined}],['revoked',{uvp_status:'revoked'}],['UVP edited after confirmation',{uvp_verified:false}],['no validity',{uvp_valid_from:null}],['future',{uvp_valid_from:'2026-12-24T13:00:00.000Z'}],['expired',{uvp_valid_until:now}],['starts before release',{uvp_valid_from:'2026-12-23T00:00:00.000Z'}],['outlives release',{uvp_valid_until:null}],
+ ['non-EUR',{uvp_country:{...uvpRow.uvp_country,currency:'CHF'}}],['no basis',{uvp_country:{...uvpRow.uvp_country,input_mode:undefined}}],['no VAT',{uvp_country:{...uvpRow.uvp_country,vat_rate:undefined}}],['string amount',{uvp_country:{...uvpRow.uvp_country,uvp:'18900'}}],['zero',{uvp_country:{...uvpRow.uvp_country,uvp:0}}],['sub-cent',{uvp_country:{...uvpRow.uvp_country,uvp:1.005}}],
+ ['special price active',{uvp_country:{...uvpRow.uvp_country,special_price:2999}}],['promotion active',{uvp_country:{...uvpRow.uvp_country,promo_active:true}}],['missing source',{uvp_country:null}]] as const)
+ Deno.test(`display_uvp omitted: ${label}`,()=>{const r=manifest({...uvpRow,...over}).releases[0];assertEquals('display_uvp'in r,false);assertEquals(r.price?.net_minor,10000);});
+Deno.test('display_uvp needs the release itself: draft, revoked, closed gate and other countries never carry it',()=>{
+ for(const over of [{status:'draft'},{status:'blocked'},{gate_open:false},{valid_until:now}])assertEquals(manifest({...uvpRow,...over}).releases,[]);
+ const at=manifest({...uvpRow,country_code:'AT'}).releases[0];assertEquals('display_uvp'in at||'beauty_excluded'in at,false);
+});
+Deno.test('display_uvp gross basis and unbounded release',()=>{
+ const m=manifest({...uvpRow,valid_until:null,uvp_valid_until:null,price_valid_until:null,uvp_country:{...uvpRow.uvp_country,input_mode:'gross',uvp:22491}});
+ assertEquals(m.releases[0].display_uvp,{amount_minor:2249100,currency:'EUR',basis:'gross',vat_rate:19,price_kind:'uvp'});assertEquals(validMarketManifest(m),true);
+});
+Deno.test('Beauty exclusion wins over a UVP and leaves the release and fixed price untouched',()=>{
+ const m=manifest({...uvpRow,uvp_status:'excluded'});
+ assertEquals(m.releases[0].beauty_excluded,true);assertEquals('display_uvp'in m.releases[0],false);assertEquals(m.releases[0].price?.net_minor,10000);assertEquals(validMarketManifest(m),true);
+});
+Deno.test('malformed optional groups never validate',()=>{
+ const ok=manifest(uvpRow),r=ok.releases[0],u=r.display_uvp!;
+ for(const bad of [{...r,display_uvp:null},{...r,display_uvp:{...u,price_kind:'price'}},{...r,display_uvp:{...u,currency:'CHF'}},{...r,display_uvp:{...u,amount_minor:1.5}},{...r,display_uvp:{...u,amount_minor:0}},{...r,display_uvp:{...u,basis:'vk'}},{...r,display_uvp:{...u,vat_rate:'19'}},{...r,display_uvp:{...u,vk_min:1}},
+  {...r,beauty_excluded:true},{...r,display_uvp:undefined,beauty_excluded:false},{...r,country_code:'AT'},{...r,uvp:1}])
+  assertEquals(validMarketManifest({...ok,releases:[bad]}),false);
+ const {display_uvp:_,...plain}=r;assertEquals(validMarketManifest({...ok,releases:[{...plain,beauty_excluded:true}]}),true);
+});
+Deno.test('display_uvp changes the signed content hash and passes the snapshot guards',async()=>{
+ const entry={alix_product_id:'SYNTHETIC',product:{name:'Test',slug:'test'},commerce_hub_id:id};
+ const input={channel:'commerce' as const,locale:'de',seq:1,generatedAt:now,complete:true,products:[entry],offline:[],blocked:[]};
+ const plain=buildSnapshot({...input,marketManifest:manifest()}),withUvp=buildSnapshot({...input,seq:2,marketManifest:manifest(uvpRow)});
+ assertEquals(rejectReasons(withUvp,plain),[]);assertEquals((await contentHash(plain))===(await contentHash(withUvp)),false);
+});

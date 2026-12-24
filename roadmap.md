@@ -1,3 +1,11 @@
+## UVP-Anzeige Beauty Shop Deutschland (24.12.2026)
+- [x] Getrennte, versionierte und protokollierte UVP-Bestätigung nur für Beauty/DE (drei neue Serverfunktionen plus Schalter, zwei additive Migrationen, live in der Datenbank); optionale Felder display_uvp / beauty_excluded im signierten Commerce/de-Manifest, product-cloud-shadow bereitgestellt.
+- [x] 226 Product-Hub-Tests, 102 Product-Cloud-Tests, zurückgerollte Serverprüfung market-beauty-uvp.sql, sieben Live-Abweisungen ohne Anmeldung (401); Build OK.
+- [ ] Wartet auf Nutzer (angemeldeter Super Admin): G15 PRO 14.900 EUR netto im Geräteeditor eintragen; BodyGlow-Dublette (ohne SKU) im Dialog für Beauty ausschließen; UVPs sammelbestätigen. Nichts davon wurde durch den Agenten ausgeführt.
+- [ ] Übertragungsschalter bleibt aus, bis Commerce und Beauty die Zusatzfelder annehmen; danach durch Super Admin einschalten.
+- [ ] Oberfläche nicht veröffentlicht. Abschließendes Nachlesen der echten Daten nicht möglich, weil die Supabase-Verbindung während der Arbeit abgelaufen ist (neu verbinden).
+- [ ] Sechs freigegebene Geräte haben Leistungsvarianten mit abweichenden Preisen; übertragen würde nur die eine gespeicherte UVP – Entscheidung des Nutzers, ob diese bestätigt werden.
+
 ## Sammelfreigabe Deutschland – Übersicht, Preisbestätigung, Abgleichstatus (24.12.2026)
 - [x] Tabelle mit Marktfreigabe, Master/Commerce/Hold, deutschem Preis mit Währung, öffentlicher Preisanzeige, Preisnachweis/Datum, Bildvorschau/-anzahl, Compliance als Information, erwartetem und signiertem Exportstand, Blockern, Filtern und Mehrfachauswahl.
 - [x] Getrennte Sammelaktion „Deutsche Preise bestätigen“ für erteilte Freigaben (zwei additive Migrationen, live in der Datenbank); Status/Nachweis/Gültigkeit der Freigabe unverändert, kein Preis und keine Preisanzeige geändert.

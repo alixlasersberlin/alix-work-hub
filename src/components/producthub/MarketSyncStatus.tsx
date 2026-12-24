@@ -21,7 +21,7 @@ export function MarketSyncStatus({ status, loading, error, sync, onRefresh, onSy
     {loading && <p>Abgleichstatus wird geprüft …</p>}
     {!loading && error && <p role="alert" className="text-destructive">Abgleichstatus nicht abrufbar. Der Exportstand in der Tabelle zeigt deshalb nur den erwarteten Stand.</p>}
     {!loading && !error && status?.status === 'valid' && <p role="status">
-      Letzter gültiger Abgleich: Nr. {status.seq} vom {formatUTC(status.issued_at)} · Signatur und Prüfsumme gültig · {status.releases_de} Marktfreigaben Deutschland, davon {status.with_price} mit Preis · {status.products} Geräte im Katalog{status.pinned ? ' · Katalogstand festgehalten' : ''}
+      Letzter gültiger Abgleich: Nr. {status.seq} vom {formatUTC(status.issued_at)} · Signatur und Prüfsumme gültig · {status.releases_de} Marktfreigaben Deutschland, davon {status.with_price} mit Preis{typeof status.with_uvp === 'number' ? `, ${status.with_uvp} mit UVP für den Beauty Shop` : ''}{status.beauty_excluded ? `, ${status.beauty_excluded} für Beauty ausgeschlossen` : ''} · {status.products} Geräte im Katalog{status.pinned ? ' · Katalogstand festgehalten' : ''}
     </p>}
     {!loading && !error && status?.status === 'invalid' && <p role="alert" className="text-destructive">Letzter Abgleich Nr. {status.seq ?? '—'} ist nicht gültig ({faults || 'unlesbar'}). Der Exportstand wird nicht daraus übernommen.</p>}
     {!loading && !error && status?.status === 'missing' && <p role="status">Es liegt noch kein signierter Abgleich vor.</p>}

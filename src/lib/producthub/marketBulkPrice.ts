@@ -70,7 +70,7 @@ export function priceArgs(selected: BulkRow[], form: PriceForm) {
 }
 
 /** Engster gemeinsamer Zeitraum aller ausgewählten Marktfreigaben als Eingabehilfe (Minutenraster, UTC). */
-export function suggestWindow(selected: BulkRow[]): { from: string; until: string } {
+export function suggestWindow(selected: { market_valid_from: string | null; market_valid_until: string | null }[]): { from: string; until: string } {
   const starts = selected.map(row => Date.parse(row.market_valid_from ?? '')).filter(Number.isFinite);
   const ends = selected.map(row => Date.parse(row.market_valid_until ?? '')).filter(Number.isFinite);
   const local = (ms: number) => new Date(ms).toISOString().slice(0, 16);
@@ -100,7 +100,7 @@ export function priceProofText(row: BulkRow): string {
 export type SyncStatus = {
   status: 'valid' | 'invalid' | 'missing'; seq: number | null; previous_seq: number | null; issued_at: string | null; age_seconds: number | null; pinned: boolean;
   hash_ok: boolean; signature_ok: boolean; contract_ok: boolean; manifest_ok: boolean; provisional_signature: boolean;
-  products: number; releases_de: number; with_price: number; de: { id: string; price: boolean; valid_until: string | null }[];
+  products: number; releases_de: number; with_price: number; with_uvp?: number; beauty_excluded?: number; de: { id: string; price: boolean; uvp?: boolean; beauty_excluded?: boolean; valid_until: string | null }[];
   health: { checked_at: string | null; healthy: boolean; fresh: boolean };
 };
 export type LiveExport = { known: boolean; seq: number | null; ids: Map<string, { price: boolean }> };

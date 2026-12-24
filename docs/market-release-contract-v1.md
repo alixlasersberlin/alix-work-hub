@@ -35,3 +35,32 @@ Additive only; the manifest contract, signatures, export gates and consumer requ
 `product-cloud-shadow` accepts `mode: 'status'` (Super Admin or machine credential, read-only): it reads the live Commerce/de pointer and snapshot, verifies hash, pointer signature, contract and manifest, and returns sequence, issue time, the granted DE device IDs with a price yes/no flag, catalogue size and the health record of the existing five-minute run. It returns no evidence, amounts or keys, starts no run and writes nothing. The dialog shows this state, derives the actual export column only from a valid signed state, and offers the existing targeted `market_only` run (one per action, at most three attempts) as a deliberate action.
 
 Verified with `supabase/tests/market-bulk-price.sql` and `market-bulk-release.sql` (both rollback-only), 78 Product Cloud tests and mocked frontend tests; no real release, price or compliance record was created or changed.
+
+## Beauty shop Germany: display UVP and shop exclusion (24 December 2026)
+
+Owner decision (Ronny Eitner, 24 December 2026): the stored German UVP may be shown in the Beauty shop as a public, non-binding recommended retail price. It is never a selling, fixed or minimum price; checkout stays closed. Additive only; contract name, signatures, release gates, the fixed-price attestation (`price`) and every website's public price flag are unchanged.
+
+### Manifest (optional, additive fields on a `DE` release entry)
+
+```json
+{ "commerce_hub_id": "<uuid>", "country_code": "DE", "valid_from": "…", "valid_until": null, "price": null,
+  "display_uvp": { "amount_minor": 1890000, "currency": "EUR", "basis": "net", "vat_rate": 19, "price_kind": "uvp" } }
+```
+
+- `display_uvp` (object, exactly these five keys): `amount_minor` positive integer in cents of the stored UVP as entered (no conversion between net and gross), `currency` always `"EUR"`, `basis` `"net"` or `"gross"`, `vat_rate` number 0–100, `price_kind` always `"uvp"`. Present only on `DE` entries; absent means "price on request". Beauty shop display only; Commerce must ignore it and must never treat it as a price, checkout authorization or market approval.
+- `beauty_excluded: true` (optional, `DE` entries only, never together with `display_uvp`): the device is explicitly excluded from the Beauty shop Germany while its release and Commerce state stay untouched. Beauty must hide the device; Commerce must ignore the field.
+- Both keys are omitted unless set and are not emitted at all while the roll-out switch is off, so the manifest is then byte-identical to the earlier contract. Consumers that validate entry keys strictly must accept these two optional keys before the switch is turned on; otherwise they would reject the whole manifest.
+- Never exported: minimum/maximum selling prices, purchase prices, special prices, promotion data, tiers, evidence, user IDs or the UVP validity interval. Expiry, revocation, a UVP edit, a special price or an active promotion remove `display_uvp` in the next signed manifest.
+
+### Source rules
+
+Records live under the already guarded reserved prefix (`ph_market_release:beauty-uvp:<product>:DE`, switch `ph_market_release:beauty-uvp-export`); no new table, direct edits are rejected by the existing trigger and restrictive policy. Release rows are read only from keys of the exact form `<uuid>:<country>`.
+
+- `ph_market_release_uvp_overview()` – read model (name, SKU, release, stored UVP as assessed by the export rule, attestation, exclusion, expected export).
+- `ph_market_release_bulk_uvp_de(p_items, p_evidence, p_valid_from, p_valid_until, p_confirmed, p_display_confirmed)` – confirms the stored UVP for devices with a granted, unexpired DE release. Both confirmations mandatory, at most 500 distinct devices, evidence at least 10 characters, validity inside the release, seen version and UVP fingerprint per item (`version_conflict`, `uvp_changed`). The fingerprint covers UVP, currency, basis, VAT, special price and promotion flag only. Skips with a reason: no/draft/revoked/expired release, excluded device, missing or non-EUR UVP, missing basis/VAT, special price, promotion. Identical retry reports `unchanged`; a different current confirmation is never overwritten (`uvp_already_confirmed_differs`). Writes only its own record plus audit rows (`kind: beauty_uvp_confirmation`, `bulk-uvp:DE`); no release, price or flag is touched.
+- `ph_market_release_uvp_set_de(p_product_id, p_action, p_reason, p_expected_version, p_confirmed)` – `exclude` or `clear` (withdraw confirmation or exclusion) for one device with reason, confirmation and version check; exclusion always wins over a confirmation and nothing is deleted or merged.
+- `ph_market_release_uvp_export_state()` / `ph_market_release_uvp_export_set(p_enabled, p_reason, p_expected_version, p_confirmed)` – roll-out switch, default off, audited.
+
+All are invoker facades over private implementations with the same active-Super-Admin/DE check as every market function. The producer adds `display_uvp` only for a confirmed, fingerprint-matching, currently valid attestation that lies inside an exported release.
+
+Verified with `supabase/tests/market-beauty-uvp.sql` (rollback-only), 102 Product Cloud tests and mocked frontend tests. No UVP was confirmed, no device excluded, the switch was not turned on and no price was entered.

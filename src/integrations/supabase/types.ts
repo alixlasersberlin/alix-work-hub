@@ -60972,6 +60972,17 @@ export type Database = {
         }
         Returns: Json
       }
+      ph_market_release_bulk_uvp_de: {
+        Args: {
+          p_confirmed: boolean
+          p_display_confirmed: boolean
+          p_evidence: string
+          p_items: Json
+          p_valid_from: string
+          p_valid_until: string
+        }
+        Returns: Json
+      }
       ph_market_release_read: { Args: { p_product_id: string }; Returns: Json }
       ph_market_release_save: {
         Args: {
@@ -60990,6 +61001,33 @@ export type Database = {
       }
       ph_market_release_snapshot: {
         Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      ph_market_release_uvp_export_set: {
+        Args: {
+          p_confirmed: boolean
+          p_enabled: boolean
+          p_expected_version: number
+          p_reason: string
+        }
+        Returns: Json
+      }
+      ph_market_release_uvp_export_state: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      ph_market_release_uvp_overview: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      ph_market_release_uvp_set_de: {
+        Args: {
+          p_action: string
+          p_confirmed: boolean
+          p_expected_version: number
+          p_product_id: string
+          p_reason: string
+        }
         Returns: Json
       }
       ph_market_sync_claim: {

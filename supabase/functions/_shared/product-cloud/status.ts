@@ -33,7 +33,7 @@ export async function marketSyncStatus(store: ReturnType<typeof cloudStore>, inp
     channel: CHANNEL, locale: LOCALE, area: store.area, checked_at: new Date(input.now).toISOString(), status: 'missing' as 'missing' | 'invalid' | 'valid',
     seq: null as number | null, previous_seq: null as number | null, issued_at: null as string | null, age_seconds: null as number | null, pinned: false,
     hash_ok: false, signature_ok: false, contract_ok: false, manifest_ok: false, provisional_signature: false,
-    products: 0, releases_de: 0, with_price: 0, de: [] as { id: string; price: boolean; valid_until: string | null }[], health,
+    products: 0, releases_de: 0, with_price: 0, with_uvp: 0, beauty_excluded: 0, de: [] as { id: string; price: boolean; uvp: boolean; beauty_excluded: boolean; valid_until: string | null }[], health,
   };
   const raw = await store.read(store.paths.pointer(CHANNEL, LOCALE));
   if (!raw) return base;
@@ -63,9 +63,11 @@ export async function marketSyncStatus(store: ReturnType<typeof cloudStore>, inp
   const manifest = snapshot.market_release_manifest;
   base.manifest_ok = validMarketManifest(manifest);
   if (base.manifest_ok) {
-    base.de = manifest!.releases.filter((r) => r.country_code === 'DE').map((r) => ({ id: r.commerce_hub_id, price: r.price !== null, valid_until: r.valid_until }));
+    base.de = manifest!.releases.filter((r) => r.country_code === 'DE').map((r) => ({ id: r.commerce_hub_id, price: r.price !== null, uvp: r.display_uvp !== undefined, beauty_excluded: r.beauty_excluded === true, valid_until: r.valid_until }));
     base.releases_de = base.de.length;
     base.with_price = base.de.filter((r) => r.price).length;
+    base.with_uvp = base.de.filter((r) => r.uvp).length;
+    base.beauty_excluded = base.de.filter((r) => r.beauty_excluded).length;
   }
   if (base.signature_ok && base.hash_ok && base.contract_ok && base.manifest_ok) base.status = 'valid';
   return base;
