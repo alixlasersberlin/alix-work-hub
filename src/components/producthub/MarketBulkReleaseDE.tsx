@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,17 +10,24 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
-  BULK_MAX, MARKET_LABELS, OUTCOME_LABELS, blockReasons, exportHintText, bulkApi, bulkArgs, bulkErrors, emptyBulkFilter, emptyBulkForm, filterRows, groupsOf,
-  reasonText, selectable, syncWithRetry, type BulkFilter, type BulkForm, type BulkResponse, type BulkRow, type SyncReport,
+  OUTCOME_LABELS, blockReasons, exportHintText, bulkApi, bulkArgs, bulkErrors, emptyBulkFilter, emptyBulkForm, filterRows, normalizeRow,
+  reasonText, syncWithRetry, type BulkFilter, type BulkForm, type BulkResponse, type SyncReport,
 } from '@/lib/producthub/marketBulk';
-import { productStatusLabel } from '@/components/producthub/ProductHubWorkspace';
+import { emptyPriceForm, liveExport, priceApi, priceArgs, priceBlockReasons, priceErrors, type PriceForm, type PriceResponse } from '@/lib/producthub/marketBulkPrice';
+import { MarketBulkTable } from '@/components/producthub/MarketBulkTable';
+import { MarketSyncStatus } from '@/components/producthub/MarketSyncStatus';
+import { PriceEvidenceStep, PriceResultStep } from '@/components/producthub/MarketBulkPriceSteps';
 
-type Api = typeof bulkApi;
-const selectClass = 'h-10 rounded-md border border-input bg-background px-3 text-sm';
-const yesNo = (ok: boolean, yes: string, no: string) => <Badge variant={ok ? 'outline' : 'destructive'}>{ok ? yes : no}</Badge>;
+type Api = typeof bulkApi & typeof priceApi;
+type Action = 'release' | 'price';
+const defaultApi: Api = { ...bulkApi, ...priceApi };
+const NOUNS = {
+  release: { selectAll: (count: number) => `Alle ${count} gefilterten freigabefähigen Geräte auswählen`, eligible: 'Freigabefähigkeit', next: (count: number) => `Weiter mit ${count} Geräten` },
+  price: { selectAll: (count: number) => `Alle ${count} gefilterten bestätigungsfähigen Preise auswählen`, eligible: 'Preis bestätigungsfähig', next: (count: number) => `Weiter mit ${count} Preisen` },
+};
 const loadError = (message: string) => (message === 'forbidden' ? 'Nur aktive Super Admins mit Deutschland-Zuordnung dürfen Marktfreigaben verwalten.' : `Übersicht nicht verfügbar: ${message}`);
 
-export function MarketBulkReleaseDE({ canManage, api = bulkApi, onDone, retryWait }: { canManage: boolean; api?: Api; onDone?: () => void; retryWait?: (ms: number) => Promise<unknown> }) {
+export function MarketBulkReleaseDE({ canManage, api = defaultApi, onDone, retryWait }: { canManage: boolean; api?: Api; onDone?: () => void; retryWait?: (ms: number) => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button size="sm" variant="outline" disabled={!canManage} title={canManage ? undefined : 'Nur aktive Super Admins mit Deutschland-Zuordnung'} onClick={() => setOpen(true)}>
@@ -33,79 +39,78 @@ export function MarketBulkReleaseDE({ canManage, api = bulkApi, onDone, retryWai
 
 function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: () => void; onDone?: () => void; retryWait?: (ms: number) => Promise<unknown> }) {
   const client = useQueryClient();
+  const [action, setAction] = useState<Action>('release');
   const [step, setStep] = useState<'select' | 'evidence' | 'result'>('select');
   const [filter, setFilter] = useState<BulkFilter>(emptyBulkFilter);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<BulkForm>(emptyBulkForm);
+  const [priceForm, setPriceForm] = useState<PriceForm>(emptyPriceForm);
   const [response, setResponse] = useState<BulkResponse | null>(null);
+  const [priceResponse, setPriceResponse] = useState<PriceResponse | null>(null);
   const [sync, setSync] = useState<SyncReport | 'running' | null>(null);
   const query = useQuery({ queryKey: ['ph-market-bulk-de'], queryFn: api.overview, retry: false });
-  const rows = useMemo(() => query.data ?? [], [query.data]);
+  const status = useQuery({ queryKey: ['ph-market-sync-status'], queryFn: () => api.status(), retry: false, enabled: typeof api.status === 'function' });
+  const rows = useMemo(() => (query.data ?? []).map(normalizeRow), [query.data]);
   const byId = useMemo(() => new Map(rows.map(row => [row.product_id, row])), [rows]);
-  const filtered = useMemo(() => filterRows(rows, filter), [rows, filter]);
-  const eligibleFiltered = useMemo(() => filtered.filter(selectable), [filtered]);
-  const selected = useMemo(() => rows.filter(row => picked.has(row.product_id) && selectable(row)), [rows, picked]);
+  const live = useMemo(() => liveExport(status.error ? null : status.data), [status.data, status.error]);
+  const reasonsOf = action === 'release' ? blockReasons : priceBlockReasons;
+  const filtered = useMemo(() => filterRows(rows, filter, row => reasonsOf(row).length === 0), [rows, filter, reasonsOf]);
+  const selected = useMemo(() => rows.filter(row => picked.has(row.product_id) && reasonsOf(row).length === 0), [rows, picked, reasonsOf]);
   const errors = bulkErrors(selected, form);
+  const priceProblems = priceErrors(selected, priceForm);
   const patch = (next: Partial<BulkForm>) => setForm(current => ({ ...current, ...next }));
 
-  const runSync = async () => { setSync('running'); setSync(await syncWithRetry(api.sync, 3, retryWait)); };
+  // Genau ein gezielter Abgleich je Vorgang (höchstens drei Versuche); danach wird der geprüfte Stand neu gelesen.
+  const runSync = async () => { setSync('running'); setSync(await syncWithRetry(api.sync, 3, retryWait)); if (typeof api.status === 'function') await status.refetch(); };
+  const refresh = () => Promise.all([client.invalidateQueries({ queryKey: ['ph-market-bulk-de'] }), client.invalidateQueries({ queryKey: ['ph-market-release'] })]);
+  const confirm = useMutation({
+    mutationFn: () => { if (priceProblems.length) throw Error(priceProblems[0]); return api.confirmPrices(priceArgs(selected, priceForm)); },
+    onSuccess: async result => {
+      setPriceResponse(result); setStep('result');
+      await refresh();
+      if (result.confirmed > 0) await runSync(); else setSync(null);
+      onDone?.();
+    },
+  });
+  const switchAction = (next: Action) => { if (next === action || release.isPending || confirm.isPending) return; setAction(next); setPicked(new Set()); setStep('select'); setResponse(null); setPriceResponse(null); setSync(null); release.reset(); confirm.reset(); setFilter(current => ({ ...current, eligible: 'all' })); };
   const release = useMutation({
     mutationFn: () => { if (errors.length) throw Error(errors[0]); return api.release(bulkArgs(selected, form)); },
     onSuccess: async result => {
       setResponse(result); setStep('result');
-      await Promise.all([client.invalidateQueries({ queryKey: ['ph-market-bulk-de'] }), client.invalidateQueries({ queryKey: ['ph-market-release'] })]);
+      await refresh();
       if (result.granted > 0) await runSync(); else setSync(null);
       onDone?.();
     },
   });
-  const toggle = (row: BulkRow, on: boolean) => setPicked(current => { const next = new Set(current); if (on) next.add(row.product_id); else next.delete(row.product_id); return next; });
+  const retryFailedPrices = () => { setPicked(new Set((priceResponse?.results ?? []).filter(r => r.outcome === 'failed').map(r => r.product_id))); setPriceForm(current => ({ ...current, confirmed: false, transfer: false })); setPriceResponse(null); setSync(null); confirm.reset(); setStep('select'); };
   const retryFailed = () => { setPicked(new Set((response?.results ?? []).filter(r => r.outcome === 'failed').map(r => r.product_id))); setForm(current => ({ ...current, confirmed: false, priceConfirmed: false })); setResponse(null); setSync(null); release.reset(); setStep('select'); };
 
-  return <Dialog open onOpenChange={next => { if (!next && !release.isPending) onClose(); }}>
-    <DialogContent className="max-h-[92vh] max-w-6xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+  return <Dialog open onOpenChange={next => { if (!next && !release.isPending && !confirm.isPending) onClose(); }}>
+    <DialogContent className="max-h-[92vh] max-w-[min(96vw,1500px)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Sammelfreigabe Deutschland</DialogTitle>
-        <DialogDescription>Erteilt die dokumentierte Marktfreigabe für Deutschland (DE) für mehrere Geräte. Website-Veröffentlichung, CE/MDR und Preise ersetzen keinen Nachweis. Sperren, Widerrufe und bereits erteilte Freigaben werden nicht überschrieben; Preise werden nie geändert.</DialogDescription>
+        <DialogDescription>Erteilt die dokumentierte Marktfreigabe für Deutschland (DE) für mehrere Geräte oder bestätigt bereits gespeicherte deutsche Preise für erteilte Freigaben. Website-Veröffentlichung, CE/MDR und Preise ersetzen keinen Nachweis. Sperren, Widerrufe und bereits erteilte Freigaben werden nicht überschrieben; Preise werden nie geändert.</DialogDescription>
       </DialogHeader>
+
+      <MarketSyncStatus status={status.data} loading={status.isLoading} error={status.error ? status.error.message : null} sync={step === 'result' ? null : sync} onRefresh={() => { void status.refetch(); }} onSync={() => { void runSync(); }} />
+      {step === 'select' && <div role="group" aria-label="Sammelaktion" className="flex flex-wrap gap-2">
+        <Button size="sm" variant={action === 'release' ? 'default' : 'outline'} aria-pressed={action === 'release'} onClick={() => switchAction('release')}>Marktfreigabe erteilen</Button>
+        <Button size="sm" variant={action === 'price' ? 'default' : 'outline'} aria-pressed={action === 'price'} onClick={() => switchAction('price')}>Deutsche Preise bestätigen</Button>
+        <p className="basis-full text-sm text-muted-foreground">{action === 'release' ? 'Auswählbar sind Geräte ohne erteilte oder gesperrte Marktfreigabe, deren Master veröffentlicht und deren ALIX Commerce eingeschaltet ist.' : 'Auswählbar sind nur Geräte mit bereits erteilter, gültiger Marktfreigabe und einem gespeicherten, öffentlich gekennzeichneten eindeutigen EUR-Preis ohne aktuelle Bestätigung. Die Marktfreigabe selbst bleibt unverändert.'}</p>
+      </div>}
 
       {query.isPending && <p>Geräte werden geladen …</p>}
       {query.error && <p role="alert">{loadError(query.error.message)}</p>}
 
       {step === 'select' && !query.isPending && !query.error && <div className="space-y-4">
-        <div className="grid gap-3 md:grid-cols-4">
-          <div><Label htmlFor="bulk-q">Suche</Label><Input id="bulk-q" value={filter.q} placeholder="Name, Kennung, Gruppe" onChange={e => setFilter({ ...filter, q: e.target.value })} /></div>
-          <div className="flex flex-col"><Label htmlFor="bulk-group">Produktgruppe</Label><select id="bulk-group" className={selectClass} value={filter.group} onChange={e => setFilter({ ...filter, group: e.target.value })}><option value="all">Alle Gruppen</option>{groupsOf(rows).map(group => <option key={group} value={group}>{group}</option>)}</select></div>
-          <div className="flex flex-col"><Label htmlFor="bulk-market">Marktstatus DE</Label><select id="bulk-market" className={selectClass} value={filter.market} onChange={e => setFilter({ ...filter, market: e.target.value as BulkFilter['market'] })}><option value="all">Alle</option><option value="none">Keine Freigabe</option><option value="draft">Entwurf</option><option value="granted">Erteilt</option><option value="blocked">Gesperrt</option></select></div>
-          <div className="flex flex-col"><Label htmlFor="bulk-eligible">Freigabefähigkeit</Label><select id="bulk-eligible" className={selectClass} value={filter.eligible} onChange={e => setFilter({ ...filter, eligible: e.target.value as BulkFilter['eligible'] })}><option value="all">Alle</option><option value="eligible">Nur freigabefähige</option><option value="blocked">Nur blockierte</option></select></div>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button size="sm" variant="secondary" disabled={!eligibleFiltered.length || eligibleFiltered.length > BULK_MAX} onClick={() => setPicked(new Set([...picked, ...eligibleFiltered.map(row => row.product_id)]))}>Alle {eligibleFiltered.length} gefilterten freigabefähigen Geräte auswählen</Button>
-          <Button size="sm" variant="ghost" disabled={!picked.size} onClick={() => setPicked(new Set())}>Auswahl aufheben</Button>
-          <p className="text-sm" role="status">{selected.length} ausgewählt · {filtered.length} von {rows.length} Geräten angezeigt · {filtered.length - eligibleFiltered.length} blockiert</p>
-        </div>
-        <div className="max-h-[46vh] overflow-auto rounded-md border border-border">
-          <Table>
-            <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Gerät</TableHead><TableHead>Produktgruppe</TableHead><TableHead>Status</TableHead><TableHead>Commerce</TableHead><TableHead>Bilder</TableHead><TableHead>DE-Preis</TableHead><TableHead>Marktstatus DE</TableHead><TableHead>Blockierung / Hinweis</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {!filtered.length && <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">Keine Geräte für diese Filter.</TableCell></TableRow>}
-              {filtered.map(row => { const reasons = blockReasons(row); return <TableRow key={row.product_id}>
-                <TableCell><Checkbox aria-label={`${row.name} auswählen`} disabled={reasons.length > 0} checked={picked.has(row.product_id) && !reasons.length} onCheckedChange={value => toggle(row, value === true)} /></TableCell>
-                <TableCell><Link to={`/product-hub/geraete/${row.product_id}?tab=marktfreigaben`} className="text-primary hover:underline">{row.name}</Link><div className="text-xs text-muted-foreground">{row.alix_product_id ?? '—'}</div></TableCell>
-                <TableCell className="text-xs">{row.product_group || '—'}</TableCell>
-                <TableCell><Badge variant="outline">{productStatusLabel(row.master_status)}</Badge></TableCell>
-                <TableCell>{yesNo(row.commerce_online, 'Ein', 'Aus')}</TableCell>
-                <TableCell>{row.images}</TableCell>
-                <TableCell className="text-xs">{row.price_public_eur ? (row.price_confirmed ? 'Öffentlich (EUR), bestätigt' : 'Öffentlich (EUR)') : row.price_present ? 'Nicht öffentlich/eindeutig → Anfrage' : 'Kein DE-Preis → Anfrage'}</TableCell>
-                <TableCell className="text-xs">{row.market_status ? `${MARKET_LABELS[row.market_status]} · V${row.market_version}` : 'Keine Freigabe'}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{reasons.length ? reasonText(reasons.join(',')) : 'Keine'}</TableCell>
-              </TableRow>; })}
-            </TableBody>
-          </Table>
-        </div>
-        <DialogFooter><Button variant="outline" onClick={onClose}>Abbrechen</Button><Button disabled={!selected.length} onClick={() => setStep('evidence')}>Weiter mit {selected.length} Geräten</Button></DialogFooter>
+        <MarketBulkTable rows={rows} filtered={filtered} selectedCount={selected.length} filter={filter} setFilter={setFilter} picked={picked} setPicked={setPicked} reasonsOf={reasonsOf} live={live} noun={NOUNS[action]} />
+        <DialogFooter><Button variant="outline" onClick={onClose}>Abbrechen</Button><Button disabled={!selected.length} onClick={() => setStep('evidence')}>{NOUNS[action].next(selected.length)}</Button></DialogFooter>
       </div>}
 
-      {step === 'evidence' && <div className="space-y-4">
+      {step === 'evidence' && action === 'price' && <PriceEvidenceStep selected={selected} form={priceForm} patch={next => setPriceForm(current => ({ ...current, ...next }))} errors={priceProblems} pending={confirm.isPending} error={confirm.error?.message} onBack={() => setStep('select')} onSubmit={() => confirm.mutate()} />}
+      {step === 'result' && action === 'price' && priceResponse && <PriceResultStep response={priceResponse} nameOf={id => byId.get(id)?.name ?? id} sync={sync} onRetrySync={() => { void runSync(); }} onRetryFailed={retryFailedPrices} onClose={onClose} />}
+
+      {step === 'evidence' && action === 'release' && <div className="space-y-4">
         <section aria-label="Vorschau" className="rounded-md border border-border p-3 text-sm">
           <p className="font-medium">{selected.length} Geräte erhalten die Marktfreigabe Deutschland (DE).</p>
           <p className="mt-1 max-h-24 overflow-auto text-muted-foreground">{selected.map(row => row.name).join(' · ')}</p>
@@ -132,7 +137,7 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
         <DialogFooter><Button variant="outline" disabled={release.isPending} onClick={() => setStep('select')}>Zurück</Button><Button disabled={errors.length > 0 || release.isPending} onClick={() => release.mutate()}>{release.isPending ? 'Freigabe läuft …' : `${selected.length} Geräte für Deutschland freigeben`}</Button></DialogFooter>
       </div>}
 
-      {step === 'result' && response && <div className="space-y-4">
+      {step === 'result' && action === 'release' && response && <div className="space-y-4">
         <p role="status" className="text-sm font-medium">{response.granted} freigegeben · {response.unchanged} unverändert · {response.skipped} übersprungen · {response.failed} fehlgeschlagen (von {response.requested})</p>
         {response.granted > 0 && response.failed + response.skipped > 0 && <p className="text-sm">Teilerfolg: Die freigegebenen Geräte sind gespeichert und protokolliert; die übrigen wurden nicht verändert.</p>}
         <p role="status" className="text-sm">{sync === 'running' ? 'Signierter Marktabgleich läuft …' : sync ? (sync.ok ? `${sync.message} (Versuch ${sync.attempts})` : `Gespeichert; Marktabgleich nach ${sync.attempts} Versuchen nicht bestätigt: ${sync.message}`) : 'Kein Marktabgleich nötig, da nichts geändert wurde.'}</p>

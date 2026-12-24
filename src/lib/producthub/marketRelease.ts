@@ -1,6 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 export {MARKET_COUNTRIES,EU_COUNTRIES} from '../../../supabase/functions/_shared/product-cloud/market';
-export type MarketState={product_id:string;country_code:string;status:'draft'|'granted'|'blocked';evidence:string;valid_from:string;valid_until:string|null;version:number;updated_by?:string;price_valid_from?:string|null;price_valid_until?:string|null;price_evidence?:string|null;history?:{version:number;status:string;at:string;by:string;evidence:string;valid_from:string;valid_until:string|null}[]};
+export type MarketState={product_id:string;country_code:string;status:'draft'|'granted'|'blocked';evidence:string;valid_from:string;valid_until:string|null;version:number;updated_by?:string;price_valid_from?:string|null;price_valid_until?:string|null;price_evidence?:string|null;history?:{version:number;status:string;kind?:string;at:string;by:string;evidence:string;valid_from:string;valid_until:string|null}[]};
 export const marketApi={
  read:async(productId:string):Promise<MarketState[]>=>{const {data,error}=await (supabase as any).rpc('ph_market_release_read',{p_product_id:productId});if(error)throw Error(error.message);return data??[];},
  save:async(args:Record<string,unknown>):Promise<MarketState>=>{const {data,error}=await(supabase as any).rpc('ph_market_release_save',args);if(error)throw Error(error.message);return data;},

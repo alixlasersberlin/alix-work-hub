@@ -60961,6 +60961,17 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      ph_market_release_bulk_price_de: {
+        Args: {
+          p_confirmed: boolean
+          p_items: Json
+          p_price_evidence: string
+          p_price_valid_from: string
+          p_price_valid_until: string
+          p_transfer_confirmed: boolean
+        }
+        Returns: Json
+      }
       ph_market_release_read: { Args: { p_product_id: string }; Returns: Json }
       ph_market_release_save: {
         Args: {

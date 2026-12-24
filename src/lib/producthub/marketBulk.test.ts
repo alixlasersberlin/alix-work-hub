@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
-import { blockReasons, exportHintText, bulkArgs, bulkErrors, emptyBulkForm, filterRows, groupsOf, reasonText, selectable, syncWithRetry, type BulkRow } from './marketBulk';
+import { blockReasons, exportHintText, bulkArgs, bulkErrors, emptyBulkForm, filterRows, groupsOf, normalizeRow, reasonText, selectable, syncWithRetry, type BulkRow } from './marketBulk';
 
-const row = (over: Partial<BulkRow> = {}): BulkRow => ({ product_id: 'p1', name: 'Gerät A', alix_product_id: 'ALX-1', product_group: 'Diodenlaser', master_status: 'published', commerce_online: true, compliance_present: true, compliance_approved: true, images: 3, price_present: true, price_public_eur: false, market_status: null, market_version: 0, market_valid_from: null, market_valid_until: null, price_confirmed: false, ...over });
+const row = (over: Partial<BulkRow> = {}): BulkRow => normalizeRow({ product_id: 'p1', name: 'Gerät A', alix_product_id: 'ALX-1', product_group: 'Diodenlaser', master_status: 'published', commerce_online: true, compliance_present: true, compliance_approved: true, images: 3, price_present: true, price_public_eur: false, market_status: null, market_version: 0, market_valid_from: null, market_valid_until: null, price_confirmed: false, ...over });
+const price = (over = {}) => ({ present: true, currency: 'EUR', amount: 100, basis: 'net' as const, vat_rate: 19, country_public: true, global_public: true, eligible: true, reason: null, ...over });
 const form = (over = {}) => ({ ...emptyBulkForm(), evidence: 'Synthetischer Nachweis 1', from: '2026-12-24T00:00', confirmed: true, ...over });
 
 describe('Sammelfreigabe Deutschland – Regeln', () => {
@@ -32,6 +33,29 @@ describe('Sammelfreigabe Deutschland – Regeln', () => {
     expect(filterRows(rows, { q: '', group: 'Diodenlaser', market: 'none', eligible: 'all' }).map(r => r.product_id)).toEqual(['p1']);
     expect(filterRows(rows, { q: '', group: 'all', market: 'all', eligible: 'eligible' }).map(r => r.product_id)).toEqual(['p1', 'p3']);
     expect(filterRows(rows, { q: '', group: 'all', market: 'blocked', eligible: 'blocked' }).map(r => r.product_id)).toEqual(['p2']);
+  });
+  it('filtert zusätzlich nach Preis, Bildern, Compliance-Information, Exportstand und der Auswahlregel der Aktion', () => {
+    const rows = [
+      row({ price: price(), price_confirmed: true, images: 2, image_url: 'https://example.invalid/a.png', hero_present: true, compliance_status: 'approved', export_expected: true }),
+      row({ product_id: 'p2', price: price(), images: 0, compliance_status: 'pending' }),
+      row({ product_id: 'p3', price: price({ eligible: false, reason: 'price_not_public_de' }), images: 4, image_url: 'https://example.invalid/c.png', compliance_status: 'not_approved' }),
+      row({ product_id: 'p4', price: price({ present: false, eligible: false, amount: null, reason: 'price_missing' }), images: 1, image_url: 'https://example.invalid/d.png', compliance_status: 'none' }),
+    ];
+    const ids = (over: object, canSelect?: (r: BulkRow) => boolean) => filterRows(rows, { q: '', group: 'all', market: 'all', eligible: 'all', ...over }, canSelect).map(r => r.product_id);
+    expect(ids({ price: 'public' })).toEqual(['p1', 'p2']);
+    expect(ids({ price: 'confirmed' })).toEqual(['p1']);
+    expect(ids({ price: 'open' })).toEqual(['p2']);
+    expect(ids({ price: 'not_public' })).toEqual(['p3']);
+    expect(ids({ price: 'missing' })).toEqual(['p4']);
+    expect(ids({ images: 'none' })).toEqual(['p2']);
+    expect(ids({ images: 'no_hero' })).toEqual(['p2', 'p3', 'p4']);
+    expect(ids({ compliance: 'none' })).toEqual(['p4']);
+    expect(ids({ compliance: 'not_approved' })).toEqual(['p3']);
+    expect(ids({ exported: 'yes' })).toEqual(['p1']);
+    expect(ids({ eligible: 'eligible' }, r => r.product_id === 'p3')).toEqual(['p3']);
+  });
+  it('unterstellt bei fehlenden Angaben nie Freigabe, Bestätigung, Bild oder öffentliche Preise', () => {
+    expect(normalizeRow({ product_id: 'x', name: 'Unbekannt' })).toMatchObject({ commerce_state: 'off', compliance_status: 'none', image_url: null, hero_present: false, price_confirmed: false, export_expected: false, export_price_expected: false, market_status: null, price: { present: false, eligible: false, reason: 'price_missing' } });
   });
   it('verlangt Nachweis, Gültigkeit und die ausdrückliche Bestätigung', () => {
     expect(bulkErrors([row()], form())).toEqual([]);

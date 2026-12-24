@@ -9,24 +9,47 @@ import { marketApi, releaseUTC } from './marketRelease';
 export const BULK_MAX = 500;
 export const MIN_EVIDENCE = 10;
 
+/** Gespeicherter deutscher Preis, wie ihn der Server nach der unveränderten Exportregel bewertet; nie eine Preiseingabe. */
+export type PriceInfo = { present: boolean; currency: string | null; amount: number | null; basis: 'net' | 'gross' | null; vat_rate: number | null; country_public: boolean; global_public: boolean; eligible: boolean; reason: string | null };
+export type ComplianceStatus = 'approved' | 'pending' | 'not_approved' | 'none';
 export type BulkRow = {
   product_id: string; name: string; alix_product_id: string | null; product_group: string | null; master_status: string;
   commerce_online: boolean; compliance_present: boolean; compliance_approved: boolean; images: number;
   price_present: boolean; price_public_eur: boolean;
   market_status: 'draft' | 'granted' | 'blocked' | null; market_version: number;
   market_valid_from: string | null; market_valid_until: string | null; price_confirmed: boolean;
+  commerce_state: 'on' | 'hold' | 'off'; compliance_status: ComplianceStatus; image_url: string | null; hero_present: boolean;
+  price: PriceInfo; price_hash: string; price_valid_from: string | null; price_valid_until: string | null; price_confirmed_at: string | null; price_stale: boolean;
+  export_expected: boolean; export_reason: string | null; export_price_expected: boolean;
 };
+type RawRow = Partial<BulkRow> & Pick<BulkRow, 'product_id' | 'name'>;
+/** Füllt fehlende Anzeige-Felder vorsichtig auf (nie „freigegeben“, „bestätigt“ oder „öffentlich“ als Vorgabe). */
+export function normalizeRow(raw: RawRow): BulkRow {
+  const eligible = raw.price?.eligible ?? raw.price_public_eur === true;
+  const price: PriceInfo = raw.price ?? { present: raw.price_present === true, currency: null, amount: null, basis: null, vat_rate: null, country_public: eligible, global_public: eligible, eligible, reason: eligible ? null : raw.price_present ? 'price_not_exportable' : 'price_missing' };
+  return {
+    alix_product_id: null, product_group: null, master_status: 'draft', commerce_online: false, compliance_present: false, compliance_approved: false, images: 0,
+    price_present: false, price_public_eur: false, market_status: null, market_version: 0, market_valid_from: null, market_valid_until: null, price_confirmed: false,
+    commerce_state: raw.commerce_online ? 'on' : 'off', compliance_status: raw.compliance_approved ? 'approved' : raw.compliance_present ? 'pending' : 'none',
+    image_url: null, hero_present: false, price_hash: '', price_valid_from: null, price_valid_until: null, price_confirmed_at: null, price_stale: false,
+    export_expected: false, export_reason: null, export_price_expected: false, ...raw, price,
+  };
+}
 export type BulkOutcome = 'granted' | 'unchanged' | 'skipped' | 'failed';
 export type BulkResult = { product_id: string; outcome: BulkOutcome; reason: string | null; export_blocked?: string | null; price_confirmed: boolean; version: number | null };
 export type BulkResponse = { requested: number; granted: number; unchanged: number; skipped: number; failed: number; results: BulkResult[] };
-export type BulkFilter = { q: string; group: string; market: 'all' | 'none' | 'draft' | 'granted' | 'blocked'; eligible: 'all' | 'eligible' | 'blocked' };
+export type BulkFilter = {
+  q: string; group: string; market: 'all' | 'none' | 'draft' | 'granted' | 'blocked'; eligible: 'all' | 'eligible' | 'blocked';
+  price?: 'all' | 'public' | 'not_public' | 'confirmed' | 'open' | 'missing'; images?: 'all' | 'with' | 'none' | 'no_hero';
+  compliance?: 'all' | ComplianceStatus; exported?: 'all' | 'yes' | 'no';
+};
 export type BulkForm = {
   evidence: string; useIndividual: boolean; individual: Record<string, string>;
   from: string; until: string; confirmed: boolean;
   price: boolean; priceFrom: string; priceUntil: string; priceEvidence: string; priceIndividual: Record<string, string>; priceConfirmed: boolean;
 };
 export const emptyBulkForm = (): BulkForm => ({ evidence: '', useIndividual: false, individual: {}, from: '', until: '', confirmed: false, price: false, priceFrom: '', priceUntil: '', priceEvidence: '', priceIndividual: {}, priceConfirmed: false });
-export const emptyBulkFilter = (): BulkFilter => ({ q: '', group: 'all', market: 'all', eligible: 'all' });
+export const emptyBulkFilter = (): BulkFilter => ({ q: '', group: 'all', market: 'all', eligible: 'all', price: 'all', images: 'all', compliance: 'all', exported: 'all' });
 
 const REASONS: Record<string, string> = {
   master_not_published: 'Master nicht veröffentlicht',
@@ -45,6 +68,28 @@ const REASONS: Record<string, string> = {
   invalid_release_evidence_or_interval: 'Nachweis oder Gültigkeit ungültig',
   invalid_price_attestation: 'Preisbestätigung ungültig',
   forbidden: 'Nicht berechtigt',
+  confirmation_required: 'Ausdrückliche Bestätigung fehlt',
+  no_release: 'Keine Marktfreigabe für Deutschland',
+  not_granted: 'Marktfreigabe nicht erteilt (Entwurf)',
+  market_draft: 'Marktfreigabe nur als Entwurf',
+  release_expired: 'Marktfreigabe abgelaufen',
+  release_not_yet_valid: 'Marktfreigabe noch nicht gültig',
+  price_missing: 'Kein deutscher Preis hinterlegt',
+  price_not_public_global: 'Öffentliche Preisanzeige des Geräts ist ausgeschaltet',
+  price_not_public_de: 'Deutscher Preis ist nicht als öffentlich gekennzeichnet',
+  price_currency_not_eur: 'Währung ist nicht EUR',
+  price_basis_missing: 'Netto-/Brutto-Angabe fehlt',
+  price_vat_missing: 'Steuersatz fehlt oder ist ungültig',
+  price_special_invalid: 'Sonderpreis ungültig',
+  price_promo_active: 'Aktion aktiv – kein eindeutiger Festpreis',
+  price_not_fixed: 'Kein eindeutiger Festpreis (VK von/bis nicht fest oder ungleich)',
+  price_variant_dependent: 'Preis hängt von Leistungsvarianten ab',
+  price_not_exportable: 'Preis nicht eindeutig öffentlich',
+  price_changed: 'Preis wurde zwischenzeitlich geändert – Übersicht neu laden',
+  price_before_release: 'Preisgültigkeit beginnt vor der Marktfreigabe',
+  price_exceeds_release: 'Preisgültigkeit muss spätestens mit der Marktfreigabe enden',
+  price_already_confirmed: 'Preis bereits bestätigt',
+  price_already_confirmed_differs: 'Preis bereits mit anderem Nachweis oder anderer Gültigkeit bestätigt – nur im Einzelvorgang änderbar',
 };
 export const reasonText = (code: string | null | undefined): string => (code ? code.split(',').map(part => REASONS[part.trim()] ?? part.trim()).join('; ') : '');
 export const OUTCOME_LABELS: Record<BulkOutcome, string> = { granted: 'Freigegeben', unchanged: 'Unverändert (bereits identisch erteilt)', skipped: 'Übersprungen', failed: 'Fehler' };
@@ -66,13 +111,25 @@ export const selectable = (row: BulkRow): boolean => blockReasons(row).length ==
 export function groupsOf(rows: BulkRow[]): string[] {
   return [...new Set(rows.map(row => (row.product_group ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
 }
-export function filterRows(rows: BulkRow[], filter: BulkFilter): BulkRow[] {
+/** `canSelect` ist die Auswahlregel der gerade gewählten Sammelaktion (Marktfreigabe oder Preisbestätigung). */
+export function filterRows(rows: BulkRow[], filter: BulkFilter, canSelect: (row: BulkRow) => boolean = selectable): BulkRow[] {
   const q = filter.q.trim().toLocaleLowerCase('de');
   return rows.filter(row => {
     if (q && !`${row.name ?? ''} ${row.alix_product_id ?? ''} ${row.product_group ?? ''}`.toLocaleLowerCase('de').includes(q)) return false;
     if (filter.group !== 'all' && (row.product_group ?? '').trim() !== filter.group) return false;
     if (filter.market !== 'all' && (row.market_status ?? 'none') !== filter.market) return false;
-    if (filter.eligible !== 'all' && selectable(row) !== (filter.eligible === 'eligible')) return false;
+    if (filter.eligible !== 'all' && canSelect(row) !== (filter.eligible === 'eligible')) return false;
+    const price = filter.price ?? 'all', images = filter.images ?? 'all', compliance = filter.compliance ?? 'all', exported = filter.exported ?? 'all';
+    if (price === 'public' && !row.price?.eligible) return false;
+    if (price === 'not_public' && !(row.price?.present && !row.price.eligible)) return false;
+    if (price === 'confirmed' && !row.price_confirmed) return false;
+    if (price === 'open' && !(row.price?.eligible && !row.price_confirmed)) return false;
+    if (price === 'missing' && row.price?.present) return false;
+    if (images === 'with' && !(row.images > 0)) return false;
+    if (images === 'none' && (row.images > 0 || row.image_url)) return false;
+    if (images === 'no_hero' && row.hero_present) return false;
+    if (compliance !== 'all' && row.compliance_status !== compliance) return false;
+    if (exported !== 'all' && row.export_expected !== (exported === 'yes')) return false;
     return true;
   });
 }
@@ -141,7 +198,7 @@ export async function syncWithRetry(sync: () => Promise<unknown>, attempts = 3, 
 }
 
 export const bulkApi = {
-  overview: async (): Promise<BulkRow[]> => { const { data, error } = await (supabase as any).rpc('ph_market_release_bulk_overview'); if (error) throw Error(error.message); return data ?? []; },
+  overview: async (): Promise<BulkRow[]> => { const { data, error } = await (supabase as any).rpc('ph_market_release_bulk_overview'); if (error) throw Error(error.message); return (data ?? []).map(normalizeRow); },
   release: async (args: ReturnType<typeof bulkArgs>): Promise<BulkResponse> => { const { data, error } = await (supabase as any).rpc('ph_market_release_bulk_de', args); if (error) throw Error(error.message); return data; },
   sync: () => marketApi.sync(),
 };

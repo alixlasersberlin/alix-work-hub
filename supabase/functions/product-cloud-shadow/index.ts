@@ -2,6 +2,7 @@
 // den die Webseiten lesen (Stufe 4, freigegeben 22.12.2026). Liest den Product Hub NUR lesend.
 // Keine Schreibzugriffe auf die Datenbank, keine Änderung an dem, was Webseiten heute lesen.
 // Aufruf: POST {mode:'check'|'run', area?:'shadow'|'live', limit?} mit CRON_SECRET oder als aktiver Super Admin.
+// mode:'status' prüft nur lesend den letzten signierten Commerce/de-Abgleich im Echtbereich (kein Lauf, kein Schreiben).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
@@ -11,10 +12,11 @@ import { cloudStore, R2_SECRET_NAMES } from '../_shared/product-cloud/r2.ts';
 import { runShadow } from '../_shared/product-cloud/run.ts';
 import { PRIVATE_BUCKET } from '../_shared/product-cloud/shadow.ts';
 import { HEALTH_KEY, healthStatus, LIVE_HEALTH_KEY, runHealth } from '../_shared/product-cloud/health.ts';
+import { marketSyncStatus } from '../_shared/product-cloud/status.ts';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-const Body = z.object({ mode: z.enum(['check', 'run']).default('check'), area: z.enum(['shadow', 'live']).default('shadow'), limit: z.number().int().min(1).max(80).default(25), market_only:z.boolean().default(false) }).strict();
+const Body = z.object({ mode: z.enum(['check', 'run', 'status']).default('check'), area: z.enum(['shadow', 'live']).default('shadow'), limit: z.number().int().min(1).max(80).default(25), market_only:z.boolean().default(false) }).strict();
 
 type Row = Record<string, any>;
 
@@ -49,6 +51,14 @@ Deno.serve(async (req) => {
   const [accessKeyId, secretAccessKey] = R2_SECRET_NAMES.map((n) => Deno.env.get(n) ?? '');
   const master = Deno.env.get('CRON_SECRET') ?? '';
   if (!projectUrl || !accessKeyId || !secretAccessKey || !master) return json(503, { error: 'not_configured' });
+  if (mode === 'status') {
+    try {
+      return json(200, await marketSyncStatus(cloudStore({ accessKeyId, secretAccessKey }, 'live'), { env: (name) => Deno.env.get(name) ?? '', masterKey: master, now: Date.now() }));
+    } catch (e) {
+      console.error('product-cloud-shadow status failed:', (e as Error).message);
+      return json(502, { error: 'status_unavailable' });
+    }
+  }
   const db = createClient(projectUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } });
   const store = cloudStore({ accessKeyId, secretAccessKey }, area);
 

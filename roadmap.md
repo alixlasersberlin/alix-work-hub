@@ -1,3 +1,12 @@
+## Sammelfreigabe Deutschland – Übersicht, Preisbestätigung, Abgleichstatus (24.12.2026)
+- [x] Tabelle mit Marktfreigabe, Master/Commerce/Hold, deutschem Preis mit Währung, öffentlicher Preisanzeige, Preisnachweis/Datum, Bildvorschau/-anzahl, Compliance als Information, erwartetem und signiertem Exportstand, Blockern, Filtern und Mehrfachauswahl.
+- [x] Getrennte Sammelaktion „Deutsche Preise bestätigen“ für erteilte Freigaben (zwei additive Migrationen, live in der Datenbank); Status/Nachweis/Gültigkeit der Freigabe unverändert, kein Preis und keine Preisanzeige geändert.
+- [x] Nur lesender Abgleichstatus in product-cloud-shadow (bereitgestellt) und gezielter manueller Abgleich im Dialog.
+- [x] 210 Product-Hub-Tests, 78 Product-Cloud-Tests, zwei zurückgerollte Serverprüfungen, Vorschau-Dialog mit künstlichen Daten; echte Daten nur gelesen.
+- [ ] Oberfläche nicht veröffentlicht: Nutzer prüft und veröffentlicht selbst. Angemeldete Abnahme (Super Admin, Rollenabweisung) nicht möglich gewesen.
+- [ ] Datenlücke: nur 2 der 45 freigegebenen Geräte haben einen öffentlich gekennzeichneten deutschen Preis; 43 bleiben „Auf Anfrage“, bis die öffentliche Preisanzeige je Gerät bewusst eingeschaltet wird (Entscheidung des Nutzers). 8 freigegebene Geräte ohne Hauptbild, 1 ohne deutschen Preis.
+- [ ] Commerce/Beauty: Empfang des Manifests inkl. Preis und Checkout-Sperre im jeweiligen Projekt prüfen; hier nicht änderbar.
+
 ## Compliance-Prüfsperre abschalten (24.12.2026)
 - [x] Nur Compliance als Exportvoraussetzung entfernen; Markt-, Preis-, Widerrufs- und Zugriffsgates erhalten, keine echten Freigaben verändern.
 - [x] 194 Product-Hub-Tests, 73 Product-Cloud-Tests, zurückgerollte serverseitige Berechtigungs-/Nachweis-/Teilerfolgs-/Widerrufs-/Preis-/Snapshotprüfungen und isolierter Vorschau-Dialog bestanden; Build OK.
