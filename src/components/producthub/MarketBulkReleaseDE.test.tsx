@@ -37,6 +37,17 @@ describe('Sammelfreigabe Deutschland', () => {
     fireEvent.change(screen.getByLabelText('Suche'), { target: { value: 'Gerät B' } });
     expect(screen.getByRole('button', { name: 'Alle 1 gefilterten freigabefähigen Geräte auswählen' })).toBeInTheDocument();
   });
+  it('speichert Geräte ohne Compliance und synchronisiert ohne Prüfblockierung', async () => {
+    const api = makeApi({ overview: vi.fn(async () => rows.map(r => ({ ...r, compliance_present: false, compliance_approved: false }))) });
+    await open(api);
+    expect(screen.getByLabelText('Gerät A auswählen')).toBeEnabled();
+    expect(screen.queryByRole('columnheader', { name: 'Prüfstatus' })).not.toBeInTheDocument();
+    toEvidence(); fill();
+    fireEvent.click(screen.getByRole('button', { name: '2 Geräte für Deutschland freigeben' }));
+    await screen.findByText(/Signierter Marktabgleich bestätigt/);
+    expect(api.release).toHaveBeenCalledTimes(1);
+    expect(api.sync).toHaveBeenCalledTimes(1);
+  });
   it('sendet nichts ohne Nachweis, Gültigkeit und Bestätigung', async () => {
     const api = makeApi(); await open(api); toEvidence();
     const submit = screen.getByRole('button', { name: '2 Geräte für Deutschland freigeben' });
@@ -70,7 +81,7 @@ describe('Sammelfreigabe Deutschland', () => {
     await waitFor(() => expect(screen.getByText(/^1 ausgewählt/)).toBeInTheDocument());
   });
   it('überspringt den Abgleich, wenn nichts geändert wurde', async () => {
-    const api = makeApi({ release: vi.fn(async () => ({ requested: 2, granted: 0, unchanged: 0, skipped: 2, failed: 0, results: [{ product_id: 'p1', outcome: 'skipped', reason: 'blocked_existing', price_confirmed: false, version: 3 }, { product_id: 'p2', outcome: 'skipped', reason: 'compliance_missing', price_confirmed: false, version: null }] })) });
+    const api = makeApi({ release: vi.fn(async () => ({ requested: 2, granted: 0, unchanged: 0, skipped: 2, failed: 0, results: [{ product_id: 'p1', outcome: 'skipped', reason: 'blocked_existing', price_confirmed: false, version: 3 }, { product_id: 'p2', outcome: 'skipped', reason: 'commerce_not_online', price_confirmed: false, version: null }] })) });
     await open(api); toEvidence(); fill();
     fireEvent.click(screen.getByRole('button', { name: '2 Geräte für Deutschland freigeben' }));
     expect(await screen.findByText(/Kein Marktabgleich nötig/)).toBeInTheDocument();

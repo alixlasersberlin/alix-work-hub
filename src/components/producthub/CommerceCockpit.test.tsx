@@ -118,7 +118,8 @@ describe('ALIX Commerce Cockpit', () => {
       show(async () => reviewData(), undefined, { switchDeps: d });
       const row = await rowOf('Entwurf Drei');
       expect(within(row).getByText('Produkt ist im Master nicht veröffentlicht')).toBeInTheDocument();
-      expect(within(row).getByText('Kein Compliance-Datensatz vorhanden')).toBeInTheDocument();
+      expect(within(row).queryByText('Kein Compliance-Datensatz vorhanden')).not.toBeInTheDocument();
+      expect(within(row).getByText('Compliance-Prüfsperre abgeschaltet')).toBeInTheDocument();
       expect(within(row).getByText('MwSt.-Satz fehlt', { selector: 'li' })).toBeInTheDocument();
       fireEvent.click(within(row).getByRole('switch'));
       await waitFor(() => expect(d.set).toHaveBeenCalledWith('r3', true));

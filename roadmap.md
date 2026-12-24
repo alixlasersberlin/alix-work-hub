@@ -1,3 +1,8 @@
+## Compliance-Prüfsperre abschalten (24.12.2026)
+- [x] Nur Compliance als Exportvoraussetzung entfernen; Markt-, Preis-, Widerrufs- und Zugriffsgates erhalten, keine echten Freigaben verändern.
+- [x] 194 Product-Hub-Tests, 73 Product-Cloud-Tests, zurückgerollte serverseitige Berechtigungs-/Nachweis-/Teilerfolgs-/Widerrufs-/Preis-/Snapshotprüfungen und isolierter Vorschau-Dialog bestanden; Build OK.
+- [ ] Neue Oberflächenhinweise/entfernte Prüfstatus-Spalte noch nicht veröffentlicht; wartet auf App-Veröffentlichung. Serverseitige Regel bereits live; Commerce/Beauty-Endabnahme mit echter Anmeldung hier nicht möglich.
+
 ## Marktfreigabeverwaltung (24.12.2026, freigegeben)
 - [x] Nach A2: explizite ISO-Länderfreigaben im bestehenden Cockpit/Geräteeditor mit internem Nachweis, UTC-Gültigkeit, Widerruf und Audit. Bestehende Einstellungen als geschütztes Register, keine neuen Tabellen/echten Freigaben/Preis- oder Produktstatusänderungen.
 - [x] Additives signiertes Marktmanifest ausschließlich Commerce/de: aktuelle explizite Freigaben plus Master/Compliance/Hold, bestätigte gültige öffentliche EUR-Preise, leere Liste unabhängig von Medienrückfällen. 72 Product-Cloud-Tests, 43 relevante UI/Regeltests und SQL-Abweisung unbekannter Identität bestanden; isolierter Desktop-/Mobilbrowser geprüft.

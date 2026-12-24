@@ -15,7 +15,7 @@ const data = (over: Partial<CommerceData> = {}): CommerceData => ({
 const only = (d: CommerceData) => buildCommerceRows(d)[0];
 
 describe('ALIX Commerce Freigabebereitschaft', () => {
-  it('ist nur bereit bei Master veröffentlicht, Kanal veröffentlicht, ohne Hold und Compliance approved', () => {
+  it('ist nur bereit bei Master veröffentlicht, Kanal veröffentlicht und ohne Hold', () => {
     const r = only(data());
     expect(r.ready).toBe(true);
     expect(r.salesMode).toBe('fixed_price');
@@ -37,11 +37,13 @@ describe('ALIX Commerce Freigabebereitschaft', () => {
     expect(none.ready).toBe(false);
     expect(none.hold).toBeNull();
   });
-  it('sperrt ohne Compliance-Datensatz und bei jedem Status außer approved', () => {
-    expect(only(data({ compliance: [] })).blockers).toContain('Kein Compliance-Datensatz vorhanden');
+  it('sperrt nicht wegen fehlender oder nicht genehmigter Compliance', () => {
+    expect(only(data({ compliance: [] })).ready).toBe(true);
+    expect(only(data({ compliance: [] })).blockers).toEqual([]);
     for (const s of ['not_checked', 'in_review', 'rejected', 'recheck_required', null]) {
       const r = only(data({ compliance: [{ product_id: 'p1', approval_status: s }] }));
-      expect(r.ready).toBe(false);
+      expect(r.ready).toBe(true);
+      expect(r.blockers).toEqual([]);
       expect(r.complianceApproved).toBe(false);
     }
   });

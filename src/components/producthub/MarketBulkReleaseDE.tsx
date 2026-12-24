@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
-  BULK_MAX, MARKET_LABELS, OUTCOME_LABELS, blockReasons, exportHint, exportHintText, bulkApi, bulkArgs, bulkErrors, emptyBulkFilter, emptyBulkForm, filterRows, groupsOf,
+  BULK_MAX, MARKET_LABELS, OUTCOME_LABELS, blockReasons, exportHintText, bulkApi, bulkArgs, bulkErrors, emptyBulkFilter, emptyBulkForm, filterRows, groupsOf,
   reasonText, selectable, syncWithRetry, type BulkFilter, type BulkForm, type BulkResponse, type BulkRow, type SyncReport,
 } from '@/lib/producthub/marketBulk';
 import { productStatusLabel } from '@/components/producthub/ProductHubWorkspace';
@@ -85,20 +85,19 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
         </div>
         <div className="max-h-[46vh] overflow-auto rounded-md border border-border">
           <Table>
-            <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Gerät</TableHead><TableHead>Produktgruppe</TableHead><TableHead>Status</TableHead><TableHead>Commerce</TableHead><TableHead>Prüfstatus</TableHead><TableHead>Bilder</TableHead><TableHead>DE-Preis</TableHead><TableHead>Marktstatus DE</TableHead><TableHead>Blockierung / Hinweis</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Gerät</TableHead><TableHead>Produktgruppe</TableHead><TableHead>Status</TableHead><TableHead>Commerce</TableHead><TableHead>Bilder</TableHead><TableHead>DE-Preis</TableHead><TableHead>Marktstatus DE</TableHead><TableHead>Blockierung / Hinweis</TableHead></TableRow></TableHeader>
             <TableBody>
-              {!filtered.length && <TableRow><TableCell colSpan={10} className="py-8 text-center text-muted-foreground">Keine Geräte für diese Filter.</TableCell></TableRow>}
+              {!filtered.length && <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">Keine Geräte für diese Filter.</TableCell></TableRow>}
               {filtered.map(row => { const reasons = blockReasons(row); return <TableRow key={row.product_id}>
                 <TableCell><Checkbox aria-label={`${row.name} auswählen`} disabled={reasons.length > 0} checked={picked.has(row.product_id) && !reasons.length} onCheckedChange={value => toggle(row, value === true)} /></TableCell>
                 <TableCell><Link to={`/product-hub/geraete/${row.product_id}?tab=marktfreigaben`} className="text-primary hover:underline">{row.name}</Link><div className="text-xs text-muted-foreground">{row.alix_product_id ?? '—'}</div></TableCell>
                 <TableCell className="text-xs">{row.product_group || '—'}</TableCell>
                 <TableCell><Badge variant="outline">{productStatusLabel(row.master_status)}</Badge></TableCell>
                 <TableCell>{yesNo(row.commerce_online, 'Ein', 'Aus')}</TableCell>
-                <TableCell>{yesNo(row.compliance_approved, 'Genehmigt', row.compliance_present ? 'Nicht genehmigt' : 'Fehlt')}</TableCell>
                 <TableCell>{row.images}</TableCell>
                 <TableCell className="text-xs">{row.price_public_eur ? (row.price_confirmed ? 'Öffentlich (EUR), bestätigt' : 'Öffentlich (EUR)') : row.price_present ? 'Nicht öffentlich/eindeutig → Anfrage' : 'Kein DE-Preis → Anfrage'}</TableCell>
                 <TableCell className="text-xs">{row.market_status ? `${MARKET_LABELS[row.market_status]} · V${row.market_version}` : 'Keine Freigabe'}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{reasons.length ? reasonText(reasons.join(',')) : exportHintText(exportHint(row)) || 'Keine'}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{reasons.length ? reasonText(reasons.join(',')) : 'Keine'}</TableCell>
               </TableRow>; })}
             </TableBody>
           </Table>
@@ -110,7 +109,7 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
         <section aria-label="Vorschau" className="rounded-md border border-border p-3 text-sm">
           <p className="font-medium">{selected.length} Geräte erhalten die Marktfreigabe Deutschland (DE).</p>
           <p className="mt-1 max-h-24 overflow-auto text-muted-foreground">{selected.map(row => row.name).join(' · ')}</p>
-          {selected.some(row => exportHint(row)) && <p role="note" className="mt-2 text-destructive">{selected.filter(row => exportHint(row)).length} davon ohne genehmigte Prüfung (Compliance): Die Freigabe wird gespeichert und protokolliert, aber erst nach genehmigter Prüfung an Commerce/Beauty übertragen.</p>}
+          <p role="note" className="mt-2 text-muted-foreground">Die Compliance-Prüfsperre ist abgeschaltet. Dokumentierte Marktfreigabe, Gültigkeit, Master-/Commerce-Sperren und Preisnachweise bleiben erforderlich.</p>
         </section>
         <div><Label htmlFor="bulk-evidence">Gemeinsamer interner Nachweis</Label><Textarea id="bulk-evidence" maxLength={4000} value={form.evidence} onChange={e => patch({ evidence: e.target.value })} /></div>
         <div className="flex items-center gap-2"><Checkbox id="bulk-individual" checked={form.useIndividual} onCheckedChange={value => patch({ useIndividual: value === true })} /><Label htmlFor="bulk-individual">Individuelle Nachweise je Gerät erfassen (leer = gemeinsamer Nachweis)</Label></div>

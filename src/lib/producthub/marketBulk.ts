@@ -51,7 +51,7 @@ export const OUTCOME_LABELS: Record<BulkOutcome, string> = { granted: 'Freigegeb
 export const MARKET_LABELS: Record<string, string> = { draft: 'Entwurf', granted: 'Erteilt', blocked: 'Gesperrt' };
 
 /** Gründe, warum ein Gerät nicht in die Sammelfreigabe darf; dieselben Regeln prüft der Server erneut.
- * Eine fehlende Prüfung (Compliance) blockiert das Speichern nicht (Entscheidung 24.12.2026) – sie hält nur die Übertragung gesperrt, siehe exportHint. */
+ * Eine fehlende Prüfung (Compliance) blockiert das Speichern nicht (Entscheidung 24.12.2026) und blockiert auch den Export nicht (ausdrücklich bestätigt 24.12.2026). */
 export function blockReasons(row: BulkRow): string[] {
   if (row.market_status === 'blocked') return ['blocked_existing'];
   if (row.market_status === 'granted') return ['already_granted'];
@@ -60,8 +60,6 @@ export function blockReasons(row: BulkRow): string[] {
   if (!row.commerce_online) out.push('commerce_not_online');
   return out;
 }
-/** Grund, warum die gespeicherte Freigabe noch nicht an Commerce/Beauty übertragen wird; null = Übertragung offen. */
-export const exportHint = (row: Pick<BulkRow, 'compliance_present' | 'compliance_approved'>): string | null => (row.compliance_approved ? null : row.compliance_present ? 'compliance_not_approved' : 'compliance_missing');
 export const exportHintText = (code: string | null | undefined): string => (code ? `Wird gespeichert, Übertragung an Commerce/Beauty bleibt gesperrt: ${reasonText(code)}` : '');
 export const selectable = (row: BulkRow): boolean => blockReasons(row).length === 0;
 

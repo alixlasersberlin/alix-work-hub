@@ -126,14 +126,12 @@ export function buildCommerceRows(data: CommerceData): CommerceRow[] {
     if (!hasChannel) blockers.push('Kein ALIX-Commerce-Eintrag vorhanden');
     else if (!channelPublished) blockers.push('ALIX-Commerce-Kanal ist nicht veröffentlicht');
     if (hold === true) blockers.push('Hold ist aktiv');
-    if (!complianceApproved) blockers.push(co.length ? 'Compliance ist nicht freigegeben' : 'Kein Compliance-Datensatz vorhanden');
     const hints: string[] = [];
     if (!masterPublished) hints.push('Produkt ist im Master nicht veröffentlicht');
-    if (!complianceApproved) hints.push(co.length ? 'Compliance ist nicht freigegeben' : 'Kein Compliance-Datensatz vorhanden');
     if (duplicateSkuValues.length) hints.push(`Doppelte Artikelnummer: ${duplicateSkuValues.join(', ')}`);
     if (!price.vatDocumented) hints.push('MwSt.-Satz fehlt');
     const enabled = channelPublished && hold === false;
-    const ready = masterPublished && channelPublished && hold === false && complianceApproved;
+    const ready = masterPublished && channelPublished && hold === false;
     const plannedSalesMode = price.fixedPriceEligible ? 'fixed_price' : 'on_request';
     return {
       product, shopify: isShopifyImport(product), masterPublished, hasChannel, channelPublished,

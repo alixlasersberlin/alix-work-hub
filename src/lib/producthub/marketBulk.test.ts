@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
-import { blockReasons, exportHint, exportHintText, bulkArgs, bulkErrors, emptyBulkForm, filterRows, groupsOf, reasonText, selectable, syncWithRetry, type BulkRow } from './marketBulk';
+import { blockReasons, exportHintText, bulkArgs, bulkErrors, emptyBulkForm, filterRows, groupsOf, reasonText, selectable, syncWithRetry, type BulkRow } from './marketBulk';
 
 const row = (over: Partial<BulkRow> = {}): BulkRow => ({ product_id: 'p1', name: 'Gerät A', alix_product_id: 'ALX-1', product_group: 'Diodenlaser', master_status: 'published', commerce_online: true, compliance_present: true, compliance_approved: true, images: 3, price_present: true, price_public_eur: false, market_status: null, market_version: 0, market_valid_from: null, market_valid_until: null, price_confirmed: false, ...over });
 const form = (over = {}) => ({ ...emptyBulkForm(), evidence: 'Synthetischer Nachweis 1', from: '2026-12-24T00:00', confirmed: true, ...over });
@@ -10,13 +10,12 @@ describe('Sammelfreigabe Deutschland – Regeln', () => {
     expect(selectable(row())).toBe(true);
     expect(blockReasons(row({ master_status: 'draft', commerce_online: false, compliance_present: false, compliance_approved: false }))).toEqual(['master_not_published', 'commerce_not_online']);
   });
-  it('lässt Geräte ohne genehmigte Prüfung auswählen, meldet aber die gesperrte Übertragung', () => {
+  it('lässt Geräte ohne genehmigte Prüfung auswählen und setzt keine Compliance-Exportsperre', () => {
     const missing = row({ compliance_present: false, compliance_approved: false }), open = row({ compliance_approved: false });
     expect(selectable(missing)).toBe(true);
     expect(selectable(open)).toBe(true);
-    expect(exportHint(missing)).toBe('compliance_missing');
-    expect(exportHint(open)).toBe('compliance_not_approved');
-    expect(exportHint(row())).toBeNull();
+    expect(blockReasons(missing)).toEqual([]);
+    expect(blockReasons(open)).toEqual([]);
     expect(exportHintText('compliance_missing')).toBe('Wird gespeichert, Übertragung an Commerce/Beauty bleibt gesperrt: Kein Prüfnachweis (Compliance) vorhanden');
     expect(exportHintText(null)).toBe('');
   });

@@ -68,7 +68,7 @@ function Row({ r, deps, MfaDialog, onChanged }: { r: CommerceRow; deps?: SwitchD
       <Check ok={r.masterPublished} label={`Master: ${productStatusLabel(p.status || '')}`} />
       <Check ok={r.channelPublished} unknown={!r.hasChannel} label={r.hasChannel ? `Commerce: ${channelLabel(r.channelStatus)} / ${channelLabel(r.channelPublishState)}` : 'Commerce: kein Eintrag'} />
       <Check ok={r.hold === false} unknown={r.hold === null} label={r.hold === null ? 'Hold: unbekannt' : r.hold ? 'Hold aktiv' : 'Kein Hold'} />
-      <Check ok={r.complianceApproved} label={`Compliance: ${r.complianceStatus === null ? 'kein Datensatz' : pmComplianceLabel(r.complianceStatus)}`} />
+      <span className="text-xs text-muted-foreground">Compliance-Prüfsperre abgeschaltet</span>
       <Check ok={r.price.hasInternalPrice} label={r.price.internalValue !== null
         ? `DE-Preis intern: ${money.format(r.price.internalValue)}${r.price.inputMode ? (r.price.inputMode === 'net' ? ' netto' : ' brutto') : ''}`
         : r.price.hasInternalPrice ? 'DE-Preis intern: nicht eindeutig fest' : 'DE-Preis fehlt'} />

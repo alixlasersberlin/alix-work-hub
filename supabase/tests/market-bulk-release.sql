@@ -50,9 +50,9 @@ BEGIN
   SELECT x INTO e FROM jsonb_array_elements(public.ph_market_release_read(p1)) x WHERE x->>'country_code'='DE';
   IF e->>'status'<>'blocked' OR (e->>'version')::int<>2 THEN RAISE EXCEPTION 'blocked record changed: %',e; END IF;
   IF p3 IS NOT NULL THEN
-   -- Missing compliance: saved like the single path, reported, export gate stays closed (checked below as owner).
+   -- Missing compliance: saved without a compliance export blocker (checked below as owner).
    r:=public.ph_market_release_bulk_de(jsonb_build_array(jsonb_build_object('product_id',p3,'expected_version',0)),'Synthetic evidence',ts,NULL,true);
-   IF r->'results'->0->>'outcome'<>'granted' OR r->'results'->0->>'export_blocked'<>'compliance_missing' THEN RAISE EXCEPTION 'unchecked device not saved with hint: %',r; END IF;
+   IF r->'results'->0->>'outcome'<>'granted' OR r->'results'->0->>'export_blocked' IS NOT NULL THEN RAISE EXCEPTION 'unchecked device not saved without blocker: %',r; END IF;
   END IF;
   SELECT x INTO e FROM jsonb_array_elements(public.ph_market_release_bulk_overview()) x WHERE x->>'product_id'=p2::text;
   IF e->>'market_status'<>'granted' OR (e->>'market_version')::int<>1 OR NOT (e->>'compliance_approved')::boolean THEN RAISE EXCEPTION 'overview state wrong: %',e; END IF;
@@ -61,7 +61,10 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.app_settings WHERE key='ph_market_release:'||closed::text||':DE') THEN RAISE EXCEPTION 'gate-closed device written'; END IF;
  IF p3 IS NOT NULL THEN
   SELECT x INTO e FROM jsonb_array_elements(public.ph_market_release_snapshot()->'releases') x WHERE x->>'product_id'=p3::text AND x->>'country_code'='DE';
-  IF e IS NULL OR e->>'status'<>'granted' OR (e->>'gate_open')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'export gate open without compliance: %',e; END IF;
+  IF e IS NULL OR e->>'status'<>'granted' OR (e->>'gate_open')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'export gate closed solely for missing compliance: %',e; END IF;
+  INSERT INTO public.ph_compliance(product_id,approval_status) VALUES(p3,'pending');
+  SELECT x INTO e FROM jsonb_array_elements(public.ph_market_release_snapshot()->'releases') x WHERE x->>'product_id'=p3::text AND x->>'country_code'='DE';
+  IF (e->>'gate_open')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'pending compliance blocks export'; END IF;
   SELECT x INTO e FROM jsonb_array_elements(public.ph_market_release_snapshot()->'releases') x WHERE x->>'product_id'=p2::text AND x->>'country_code'='DE';
   IF (e->>'gate_open')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'approved device gate closed: %',e; END IF;
  END IF;
