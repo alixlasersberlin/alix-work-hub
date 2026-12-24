@@ -17,7 +17,7 @@ export type BulkRow = {
   market_valid_from: string | null; market_valid_until: string | null; price_confirmed: boolean;
 };
 export type BulkOutcome = 'granted' | 'unchanged' | 'skipped' | 'failed';
-export type BulkResult = { product_id: string; outcome: BulkOutcome; reason: string | null; price_confirmed: boolean; version: number | null };
+export type BulkResult = { product_id: string; outcome: BulkOutcome; reason: string | null; export_blocked?: string | null; price_confirmed: boolean; version: number | null };
 export type BulkResponse = { requested: number; granted: number; unchanged: number; skipped: number; failed: number; results: BulkResult[] };
 export type BulkFilter = { q: string; group: string; market: 'all' | 'none' | 'draft' | 'granted' | 'blocked'; eligible: 'all' | 'eligible' | 'blocked' };
 export type BulkForm = {
@@ -50,16 +50,19 @@ export const reasonText = (code: string | null | undefined): string => (code ? c
 export const OUTCOME_LABELS: Record<BulkOutcome, string> = { granted: 'Freigegeben', unchanged: 'Unverändert (bereits identisch erteilt)', skipped: 'Übersprungen', failed: 'Fehler' };
 export const MARKET_LABELS: Record<string, string> = { draft: 'Entwurf', granted: 'Erteilt', blocked: 'Gesperrt' };
 
-/** Gründe, warum ein Gerät nicht in die Sammelfreigabe darf; dieselben Regeln prüft der Server erneut. */
+/** Gründe, warum ein Gerät nicht in die Sammelfreigabe darf; dieselben Regeln prüft der Server erneut.
+ * Eine fehlende Prüfung (Compliance) blockiert das Speichern nicht (Entscheidung 24.12.2026) – sie hält nur die Übertragung gesperrt, siehe exportHint. */
 export function blockReasons(row: BulkRow): string[] {
   if (row.market_status === 'blocked') return ['blocked_existing'];
   if (row.market_status === 'granted') return ['already_granted'];
   const out: string[] = [];
   if (row.master_status !== 'published') out.push('master_not_published');
   if (!row.commerce_online) out.push('commerce_not_online');
-  if (!row.compliance_approved) out.push(row.compliance_present ? 'compliance_not_approved' : 'compliance_missing');
   return out;
 }
+/** Grund, warum die gespeicherte Freigabe noch nicht an Commerce/Beauty übertragen wird; null = Übertragung offen. */
+export const exportHint = (row: Pick<BulkRow, 'compliance_present' | 'compliance_approved'>): string | null => (row.compliance_approved ? null : row.compliance_present ? 'compliance_not_approved' : 'compliance_missing');
+export const exportHintText = (code: string | null | undefined): string => (code ? `Wird gespeichert, Übertragung an Commerce/Beauty bleibt gesperrt: ${reasonText(code)}` : '');
 export const selectable = (row: BulkRow): boolean => blockReasons(row).length === 0;
 
 export function groupsOf(rows: BulkRow[]): string[] {

@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
-  BULK_MAX, MARKET_LABELS, OUTCOME_LABELS, blockReasons, bulkApi, bulkArgs, bulkErrors, emptyBulkFilter, emptyBulkForm, filterRows, groupsOf,
+  BULK_MAX, MARKET_LABELS, OUTCOME_LABELS, blockReasons, exportHint, exportHintText, bulkApi, bulkArgs, bulkErrors, emptyBulkFilter, emptyBulkForm, filterRows, groupsOf,
   reasonText, selectable, syncWithRetry, type BulkFilter, type BulkForm, type BulkResponse, type BulkRow, type SyncReport,
 } from '@/lib/producthub/marketBulk';
 import { productStatusLabel } from '@/components/producthub/ProductHubWorkspace';
@@ -62,7 +62,7 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
   const retryFailed = () => { setPicked(new Set((response?.results ?? []).filter(r => r.outcome === 'failed').map(r => r.product_id))); setForm(current => ({ ...current, confirmed: false, priceConfirmed: false })); setResponse(null); setSync(null); release.reset(); setStep('select'); };
 
   return <Dialog open onOpenChange={next => { if (!next && !release.isPending) onClose(); }}>
-    <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
+    <DialogContent className="max-h-[92vh] max-w-6xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Sammelfreigabe Deutschland</DialogTitle>
         <DialogDescription>Erteilt die dokumentierte Marktfreigabe für Deutschland (DE) für mehrere Geräte. Website-Veröffentlichung, CE/MDR und Preise ersetzen keinen Nachweis. Sperren, Widerrufe und bereits erteilte Freigaben werden nicht überschrieben; Preise werden nie geändert.</DialogDescription>
@@ -85,7 +85,7 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
         </div>
         <div className="max-h-[46vh] overflow-auto rounded-md border border-border">
           <Table>
-            <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Gerät</TableHead><TableHead>Produktgruppe</TableHead><TableHead>Status</TableHead><TableHead>Commerce</TableHead><TableHead>Prüfstatus</TableHead><TableHead>Bilder</TableHead><TableHead>DE-Preis</TableHead><TableHead>Marktstatus DE</TableHead><TableHead>Blockierungsgründe</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Gerät</TableHead><TableHead>Produktgruppe</TableHead><TableHead>Status</TableHead><TableHead>Commerce</TableHead><TableHead>Prüfstatus</TableHead><TableHead>Bilder</TableHead><TableHead>DE-Preis</TableHead><TableHead>Marktstatus DE</TableHead><TableHead>Blockierung / Hinweis</TableHead></TableRow></TableHeader>
             <TableBody>
               {!filtered.length && <TableRow><TableCell colSpan={10} className="py-8 text-center text-muted-foreground">Keine Geräte für diese Filter.</TableCell></TableRow>}
               {filtered.map(row => { const reasons = blockReasons(row); return <TableRow key={row.product_id}>
@@ -98,7 +98,7 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
                 <TableCell>{row.images}</TableCell>
                 <TableCell className="text-xs">{row.price_public_eur ? (row.price_confirmed ? 'Öffentlich (EUR), bestätigt' : 'Öffentlich (EUR)') : row.price_present ? 'Nicht öffentlich/eindeutig → Anfrage' : 'Kein DE-Preis → Anfrage'}</TableCell>
                 <TableCell className="text-xs">{row.market_status ? `${MARKET_LABELS[row.market_status]} · V${row.market_version}` : 'Keine Freigabe'}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{reasons.length ? reasonText(reasons.join(',')) : 'Keine'}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{reasons.length ? reasonText(reasons.join(',')) : exportHintText(exportHint(row)) || 'Keine'}</TableCell>
               </TableRow>; })}
             </TableBody>
           </Table>
@@ -110,6 +110,7 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
         <section aria-label="Vorschau" className="rounded-md border border-border p-3 text-sm">
           <p className="font-medium">{selected.length} Geräte erhalten die Marktfreigabe Deutschland (DE).</p>
           <p className="mt-1 max-h-24 overflow-auto text-muted-foreground">{selected.map(row => row.name).join(' · ')}</p>
+          {selected.some(row => exportHint(row)) && <p role="note" className="mt-2 text-destructive">{selected.filter(row => exportHint(row)).length} davon ohne genehmigte Prüfung (Compliance): Die Freigabe wird gespeichert und protokolliert, aber erst nach genehmigter Prüfung an Commerce/Beauty übertragen.</p>}
         </section>
         <div><Label htmlFor="bulk-evidence">Gemeinsamer interner Nachweis</Label><Textarea id="bulk-evidence" maxLength={4000} value={form.evidence} onChange={e => patch({ evidence: e.target.value })} /></div>
         <div className="flex items-center gap-2"><Checkbox id="bulk-individual" checked={form.useIndividual} onCheckedChange={value => patch({ useIndividual: value === true })} /><Label htmlFor="bulk-individual">Individuelle Nachweise je Gerät erfassen (leer = gemeinsamer Nachweis)</Label></div>
@@ -142,7 +143,7 @@ function BulkDialog({ api, onClose, onDone, retryWait }: { api: Api; onClose: ()
             <TableBody>{response.results.map(result => <TableRow key={result.product_id}>
               <TableCell>{byId.get(result.product_id)?.name ?? result.product_id}</TableCell>
               <TableCell><Badge variant={result.outcome === 'failed' ? 'destructive' : 'outline'}>{OUTCOME_LABELS[result.outcome] ?? result.outcome}</Badge></TableCell>
-              <TableCell className="text-xs">{reasonText(result.reason) || '—'}</TableCell>
+              <TableCell className="text-xs">{reasonText(result.reason) || exportHintText(result.export_blocked) || '—'}</TableCell>
               <TableCell className="text-xs">{result.price_confirmed ? 'Ja' : 'Nein'}</TableCell>
             </TableRow>)}</TableBody>
           </Table>

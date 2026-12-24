@@ -7,7 +7,7 @@ import { MarketBulkReleaseDE } from './MarketBulkReleaseDE';
 import type { BulkRow } from '@/lib/producthub/marketBulk';
 
 const row = (over: Partial<BulkRow>): BulkRow => ({ product_id: 'p1', name: 'Gerät A', alix_product_id: 'ALX-1', product_group: 'Diodenlaser', master_status: 'published', commerce_online: true, compliance_present: true, compliance_approved: true, images: 3, price_present: true, price_public_eur: false, market_status: null, market_version: 0, market_valid_from: null, market_valid_until: null, price_confirmed: false, ...over });
-const rows = [row({}), row({ product_id: 'p2', name: 'Gerät B' }), row({ product_id: 'p3', name: 'Gerät Gesperrt', market_status: 'blocked', market_version: 2 }), row({ product_id: 'p4', name: 'Gerät Ungeprüft', compliance_present: false, compliance_approved: false })];
+const rows = [row({}), row({ product_id: 'p2', name: 'Gerät B' }), row({ product_id: 'p3', name: 'Gerät Gesperrt', market_status: 'blocked', market_version: 2 }), row({ product_id: 'p4', name: 'Gerät Entwurf', master_status: 'draft' })];
 const makeApi = (over = {}) => ({ overview: vi.fn(async () => rows), release: vi.fn(async () => ({ requested: 2, granted: 2, unchanged: 0, skipped: 0, failed: 0, results: [{ product_id: 'p1', outcome: 'granted', reason: null, price_confirmed: false, version: 1 }, { product_id: 'p2', outcome: 'granted', reason: null, price_confirmed: false, version: 1 }] })), sync: vi.fn(async () => undefined), ...over }) as any;
 const mount = (api: any, canManage = true) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><MarketBulkReleaseDE canManage={canManage} api={api} retryWait={async () => undefined} /></MemoryRouter></QueryClientProvider>);
 const open = async (api: any) => { mount(api); fireEvent.click(screen.getByRole('button', { name: 'Sammelfreigabe Deutschland' })); await screen.findByText('Gerät A'); };
@@ -29,9 +29,9 @@ describe('Sammelfreigabe Deutschland', () => {
   it('wählt nur freigabefähige Geräte mit ausdrücklicher Anzahl und nennt Blockierungsgründe', async () => {
     await open(makeApi());
     expect(screen.getByLabelText('Gerät Gesperrt auswählen')).toBeDisabled();
-    expect(screen.getByLabelText('Gerät Ungeprüft auswählen')).toBeDisabled();
+    expect(screen.getByLabelText('Gerät Entwurf auswählen')).toBeDisabled();
     expect(screen.getByText(/gesperrt\/widerrufen – nur im Einzelvorgang/)).toBeInTheDocument();
-    expect(screen.getByText('Kein Prüfnachweis (Compliance) vorhanden')).toBeInTheDocument();
+    expect(screen.getByText('Master nicht veröffentlicht')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Alle 2 gefilterten freigabefähigen Geräte auswählen' }));
     expect(screen.getByText(/^2 ausgewählt/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Suche'), { target: { value: 'Gerät B' } });
