@@ -60943,6 +60943,24 @@ export type Database = {
         }
         Returns: undefined
       }
+      ph_market_release_bulk_de: {
+        Args: {
+          p_confirmed: boolean
+          p_evidence: string
+          p_items: Json
+          p_price_confirmed?: boolean
+          p_price_evidence?: string
+          p_price_valid_from?: string
+          p_price_valid_until?: string
+          p_valid_from: string
+          p_valid_until: string
+        }
+        Returns: Json
+      }
+      ph_market_release_bulk_overview: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       ph_market_release_read: { Args: { p_product_id: string }; Returns: Json }
       ph_market_release_save: {
         Args: {

@@ -9,6 +9,7 @@ import { ProductHubWorkspace, productStatusLabel } from '@/components/producthub
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { MarketBulkReleaseDE } from '@/components/producthub/MarketBulkReleaseDE';
 
 const db = supabase as any;
 const FLOW: Record<string, string> = { draft: 'review', review: 'approved', approved: 'published' };
@@ -17,6 +18,7 @@ const ACTION_LABELS: Record<string, string> = { draft: 'Zur Prüfung geben', rev
 export default function ProductHubFreigaben() {
   const { roles } = useAuth();
   const canWrite = (roles || []).some((r: string) => ['Super Admin', 'Admin'].includes(r));
+  const isSuperAdmin = (roles || []).includes('Super Admin');
   const [rows, setRows] = useState<any[]>([]);
 
   const load = async () => {
@@ -35,7 +37,7 @@ export default function ProductHubFreigaben() {
   return (
     <div className="p-4 md:p-6 space-y-4">
       <ProductHubWorkspace />
-      <PageHeader title="Freigaben" subtitle="Product Hub" icon={ShieldCheck} />
+      <PageHeader title="Freigaben" subtitle="Product Hub" icon={ShieldCheck} actions={<MarketBulkReleaseDE canManage={isSuperAdmin} />} />
       <div className="flex flex-wrap gap-6 border-b border-border pb-4">
         {['draft', 'review', 'approved'].map(status => <div key={status}><span className="text-2xl font-semibold">{rows.filter(p => p.status === status).length}</span><span className="ml-2 text-sm text-muted-foreground">{productStatusLabel(status)}</span></div>)}
       </div>
