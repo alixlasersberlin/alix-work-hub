@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Boxes, Globe, ShieldCheck, LayoutDashboard, MoreHorizontal, FileText, Image, Languages, History } from 'lucide-react';
+import { Boxes, Globe, ShieldCheck, LayoutDashboard, MoreHorizontal, FileText, Image, Languages, History, ShoppingBag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -14,6 +14,7 @@ const sections = [
   { path: '/product-hub/geraete', label: 'Geräte', icon: Boxes },
   { path: '/product-hub/freigaben', label: 'Freigaben', icon: ShieldCheck },
   { path: '/product-hub/webseiten', label: 'Webseiten', icon: Globe },
+  { path: '/product-hub/commerce', label: 'ALIX Commerce', icon: ShoppingBag },
 ];
 
 export function ProductHubWorkspace() {
