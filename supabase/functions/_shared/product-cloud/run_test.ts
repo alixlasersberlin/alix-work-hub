@@ -130,3 +130,21 @@ Deno.test('Commerce: ohne eigenen Schlüssel läuft der Abgleich weiter; mit Sch
   assertEquals([read().seq, read().sha256, read().signature === old.signature], [old.seq, old.sha256, false]);
   assertEquals(second.targets.filter((t: any) => t.resigned).every((t: any) => t.channel === 'commerce'), true);
 });
+
+const marketId='00000000-0000-4000-8000-000000000020';
+function marketData():MasterData {
+ const d=data();d.products[0].id=marketId;
+ d.links=[{product_id:marketId,channel_code:'commerce',status:'published',publish_state:'published',hold:false}];
+ d.marketReleases=[{product_id:marketId,country_code:'DE',status:'granted',gate_open:true,valid_from:new Date(Date.now()-86400000).toISOString(),valid_until:new Date(Date.now()+86400000).toISOString(),price_verified:false}];
+ d.marketRevision='synthetic-revision';return d;
+}
+const marketSnapshot=(m:ReturnType<typeof memory>)=>{const ptr=JSON.parse(new TextDecoder().decode(m.files.get('shadow/current/commerce/de.json')!));return {ptr,snapshot:JSON.parse(new TextDecoder().decode(m.files.get(ptr.path)!))};};
+Deno.test('market revoke updates manifest despite pending/missing hero; old hero never restores grants',async()=>{
+ const m=memory();await runShadow(marketData(),io(m),opts);const old=marketSnapshot(m);assertEquals(old.snapshot.market_release_manifest.releases.length,1);
+ const changed=marketData();changed.marketReleases![0].status='blocked';changed.products[0].hero_image_url='https://cdn.shopify.com/s/new-missing.png';
+ const report=await runShadow(changed,io(m),{...opts,limit:0,marketOnly:true}) as any;
+ const current=marketSnapshot(m);assertEquals(report.targets.length,1);assertEquals(report.targets[0].status,'written');assertEquals(current.snapshot.market_release_manifest.releases,[]);assertEquals(current.ptr.seq,old.ptr.seq+1);assertEquals(current.snapshot.products[0],old.snapshot.products[0]);
+});
+Deno.test('market empty is written on first sync, other targets keep old contract',async()=>{const m=memory(),d=marketData();d.marketReleases=[];await runShadow(d,io(m),opts);assertEquals(marketSnapshot(m).snapshot.market_release_manifest.releases,[]);for(const channel of ['de','com','beautyco','dubai']){const p=JSON.parse(new TextDecoder().decode(m.files.get(`shadow/current/${channel}/de.json`)!));const s=JSON.parse(new TextDecoder().decode(m.files.get(p.path)!));assertEquals('market_release_manifest'in s,false);}});
+Deno.test('market lease conflict and changed source do not advance the signed pointer',async()=>{const m=memory();await runShadow(marketData(),io(m),opts);const before=marketSnapshot(m).ptr;const d=marketData();d.marketReleases![0].status='blocked';const busy=await runShadow(d,{...io(m),claimMarket:async()=>null},{...opts,marketOnly:true}) as any;assertEquals(busy.targets[0].status,'market_sync_busy');const changed=await runShadow(d,{...io(m),verifyMarket:async()=>false},{...opts,marketOnly:true}) as any;assertEquals(changed.targets[0].reasons,['market_source_changed']);assertEquals(marketSnapshot(m).ptr,before);});
+Deno.test('market revocation refreshes pinned snapshot without changing pinned editorial products',async()=>{const m=memory();await runShadow(marketData(),io(m),opts);const old=marketSnapshot(m);m.files.set('shadow/current/commerce/de.json',new TextEncoder().encode(JSON.stringify({...old.ptr,pinned:true})));const d=marketData();d.products[0].name='Do not replace pinned name';d.marketReleases![0].status='blocked';await runShadow(d,io(m),{...opts,marketOnly:true});const next=marketSnapshot(m);assertEquals(next.ptr.pinned,true);assertEquals(next.snapshot.products,old.snapshot.products);assertEquals(next.snapshot.market_release_manifest.releases,[]);});

@@ -1,6 +1,7 @@
 // ALIX Product Cloud – Ablauf eines Shadow-Sync-Laufs (Bilder → Snapshot → Rücklesen → Zeiger).
 // Ein- und Ausgabe kommen von außen (io), damit derselbe Ablauf in der Serverfunktion und in Prüfungen läuft.
 // Schreibt ausschließlich über den übergebenen Speicher und damit nur in dessen Bereich (shadow/ oder Echtbereich).
+import { buildMarketManifest } from './market.ts';
 import { CLOUD_CHANNELS, CLOUD_LOCALES, type CloudChannel } from './fields.ts';
 import type { shadowStore } from './r2.ts';
 import { SNAPSHOT_CONTRACT } from './fields.ts';
@@ -13,10 +14,13 @@ import {
 } from './shadow.ts';
 
 type Row = Record<string, any>;
-export type MasterData = { products: Row[]; links: Row[]; channels: Row[]; translations: Row[]; media: Row[]; documents: Row[] };
+export type MasterData = { products: Row[]; links: Row[]; channels: Row[]; translations: Row[]; media: Row[]; documents: Row[]; marketReleases?: Row[]; marketRevision?: string };
 export type ShadowIo = {
   store: ReturnType<typeof shadowStore>; projectUrl: string; masterKey: string;
   env: (name: string) => string; fetcher: typeof fetch;
+  verifyMarket?: (revision: string) => Promise<boolean>;
+  claimMarket?: () => Promise<string | null>;
+  releaseMarket?: (token: string) => Promise<void>;
   readPrivate: (path: string) => Promise<{ bytes: Uint8Array; type: string | null } | null>;
 };
 
@@ -30,7 +34,7 @@ async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void
   }));
 }
 
-export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'check' | 'run'; limit: number; budgetMs: number }) {
+export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'check' | 'run'; limit: number; budgetMs: number; marketOnly?: boolean }) {
   const { mode, limit } = opts, { store, projectUrl } = io, paths = store.paths;
   const { products, links, channels, translations, media, documents } = data;
   const started = Date.now(), timeLeft = () => opts.budgetMs - (Date.now() - started);
@@ -90,16 +94,20 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
     } catch (e) { failed.push(`${label} (${(e as Error).message.slice(0, 60)})`); }
   });
   const mediaReport = { sources: list.length, available: copies.size, copied_now: copied, bytes_copied_now: bytesCopied, pending, failed, unusable };
-  if (mode === 'run' && pending > 0) return { status: 'media_pending', media: mediaReport, elapsed_ms: Date.now() - started };
+  if (mode === 'run' && pending > 0 && data.marketReleases === undefined) return { status: 'media_pending', media: mediaReport, elapsed_ms: Date.now() - started };
 
   // 3. Snapshots je Kanal und Sprache; im Prüfmodus wird nichts gelesen oder geschrieben außer dem Master.
   const now = new Date().toISOString();
-  const targets = CLOUD_CHANNELS.flatMap((channel) => CLOUD_LOCALES.map((locale) => ({ channel, locale })));
+  const targets = CLOUD_CHANNELS.flatMap((channel) => CLOUD_LOCALES.map((locale) => ({ channel, locale }))).filter(t => !opts.marketOnly || (t.channel==='commerce'&&t.locale==='de'));
   const results: Row[] = [];
   await pool(targets, 5, async ({ channel, locale }) => {
     const result: Row = { channel, locale };
     results.push(result);
+    const marketTarget = channel==='commerce'&&locale==='de'&&data.marketReleases!==undefined;
+    if(pending>0&&!marketTarget){result.status='media_pending';return;}
+    let lease:string|null=null,pinned=false;
     try {
+      if(mode==='run'&&marketTarget&&io.claimMarket){lease=await io.claimMarket();if(!lease){result.status='market_sync_busy';return;}}
       let previous: Snapshot | null = null, current: Record<string, any> | null = null;
       const env = SIGNING_ENV[channel];
       const signingKey = async () => {
@@ -114,7 +122,8 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
         if (raw) {
           const pointer = JSON.parse(dec.decode(raw));
           // Festgehaltener Stand (Rückkehr auf eine Vorversion): der Lauf setzt den Zeiger nicht wieder vor.
-          if (pointer.pinned === true) { result.status = 'pinned'; result.seq = pointer.seq; return; }
+          if (pointer.pinned === true && !marketTarget) { result.status = 'pinned'; result.seq = pointer.seq; return; }
+          pinned=pointer.pinned===true;
           const file = await store.read(pointer.path);
           if (!file || await sha256Hex(file) !== pointer.sha256) throw new Error('previous_snapshot_unreadable');
           previous = JSON.parse(dec.decode(file)) as Snapshot;
@@ -137,9 +146,10 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
         entries.push(built.entry);
       }
       const onlineIds = new Set(online[channel].map((p) => p.id));
+      const marketManifest=marketTarget ? buildMarketManifest(data.marketReleases!,products,now) : undefined;
       const next = buildSnapshot({
-        channel, locale, seq: (previous?.seq ?? 0) + 1, generatedAt: now, complete: true, products: entries,
-        offline: products.filter((p) => !onlineIds.has(p.id)).map(offlineNote), blocked: [],
+        channel, locale, seq: (previous?.seq ?? 0) + 1, generatedAt: now, complete: true, products: pinned&&marketTarget ? previous!.products : entries,
+        offline: pinned&&marketTarget ? previous!.offline : products.filter((p) => !onlineIds.has(p.id)).map(offlineNote), blocked: pinned&&marketTarget ? previous!.blocked : [], marketManifest,
       });
       Object.assign(result, { online: next.counts.online, offline: next.counts.offline, media: next.counts.media,
         media_missing: mediaMissing, hero_missing: heroMissing, hero_kept: heroKept });
@@ -166,10 +176,13 @@ export async function runShadow(data: MasterData, io: ShadowIo, opts: { mode: 'c
       await store.writeOnce(path, bytes, 'application/json');
       const back = await store.read(path);
       if (!back || await sha256Hex(back) !== sha256) throw new Error('readback_mismatch');
+      if(marketTarget&&io.verifyMarket&&!(await io.verifyMarket(data.marketRevision??''))) throw Error('market_source_changed');
+      const currentRaw=marketTarget ? await store.read(paths.pointer(channel,locale)) : null;
+      if(marketTarget&&currentRaw){const latest=JSON.parse(dec.decode(currentRaw));if(latest.seq!==current?.seq||latest.sha256!==current?.sha256)throw Error('market_pointer_changed');}
       const pointer = await buildPointer(next, sha256, path, now, previous?.seq ?? null, secret);
-      await store.writePointer(paths.pointer(channel, locale), JSON.stringify(pointer));
+      await store.writePointer(paths.pointer(channel, locale), JSON.stringify(pinned&&marketTarget?{...pointer,pinned:true}:pointer));
       Object.assign(result, { status: 'written', seq: next.seq, sha256, path, bytes: bytes.length, provisional_signature: !env });
-    } catch (e) { result.status = 'failed'; result.reasons = [(e as Error).message.slice(0, 120)]; }
+    } catch (e) { result.status = 'failed'; result.reasons = [(e as Error).message.slice(0, 120)]; } finally {if(lease&&io.releaseMarket)await io.releaseMarket(lease);}
   });
   results.sort((a, b) => `${a.channel}/${a.locale}`.localeCompare(`${b.channel}/${b.locale}`));
   const report = { status: mode === 'run' ? 'done' : 'checked', mode, area: store.area, generated_at: now, products_read: products.length, media: mediaReport, targets: results };

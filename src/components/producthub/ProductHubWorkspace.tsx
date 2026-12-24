@@ -45,7 +45,7 @@ const editorGroups = [
   { label: 'Gerätedaten', tabs: [['allgemein', 'Stammdaten'], ['technik', 'Technik'], ['konfiguration', 'Konfiguration'], ['anwendungen', 'Anwendungen'], ['smartki', 'Smart KI']] },
   { label: 'Inhalte & Medien', tabs: [['beschreibungen', 'Beschreibungen'], ['medien', 'Bilder & Medien'], ['dokumente', 'Dokumente'], ['sprachen', 'Übersetzungen'], ['seo', 'SEO']] },
   { label: 'Preise & Kataloge', tabs: [['preise', 'Preise'], ['preislisten', 'Preislisten']] },
-  { label: 'Prüfung & Webseiten', tabs: [['regulatory', 'Zulassung'], ['webseiten', 'Webseiten'], ['historie', 'Verlauf']] },
+  { label: 'Prüfung & Webseiten', tabs: [['regulatory', 'Zulassung'], ['marktfreigaben', 'Marktfreigaben'], ['webseiten', 'Webseiten'], ['historie', 'Verlauf']] },
 ];
 
 export function ProductEditorNavigation({ activeTab, onChange, mediaCount, documentCount }: { activeTab: string; onChange: (tab: string) => void; mediaCount?: number; documentCount?: number }) {

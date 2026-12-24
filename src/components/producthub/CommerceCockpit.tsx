@@ -12,6 +12,7 @@ import {
 import { catalogTree, CATALOG_REVIEW } from '@/lib/producthub/commerceCatalog';
 import { pmComplianceLabel } from '@/lib/produktmaster/config';
 import { productStatusLabel } from './ProductHubWorkspace';
+import { MarketReleasePanel } from './MarketReleasePanel';
 import { CommerceSwitch, type CommerceMfaDialog } from './CommerceSwitch';
 import type { SwitchDeps } from '@/lib/producthub/commerceSwitch';
 
@@ -88,6 +89,7 @@ function Row({ r, deps, MfaDialog, onChanged }: { r: CommerceRow; deps?: SwitchD
       <div className="flex flex-wrap gap-1">
         <Button asChild size="sm" variant="outline"><Link to={edit}>Produkt</Link></Button>
         <Button asChild size="sm" variant="outline"><Link to={`${edit}?tab=preise`}>Preise</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link to={`${edit}?tab=marktfreigaben`}>Marktfreigaben</Link></Button>
         <Button asChild size="sm" variant="outline"><Link to={`/artikel/${p.id}`}>Compliance</Link></Button>
       </div>
     </div>
@@ -165,6 +167,7 @@ export function CommerceCockpit({ load, switchDeps, MfaDialog }: CockpitProps) {
     {error && <p role="alert" className="text-sm text-destructive">Daten konnten nicht geladen werden: {error instanceof Error ? error.message : 'Unbekannter Fehler'}. Es werden keine Zahlen angezeigt.</p>}
     {isLoading && <p className="text-sm text-muted-foreground">Produkte werden geladen …</p>}
     {data && <>
+      {canDecide && <details className="rounded-md border border-border p-3"><summary className="cursor-pointer font-medium">Marktfreigaben · ALIX Commerce + Beauty Shop</summary><label className="mt-3 block text-sm">Produkt für Marktfreigaben<select className={selectClass} value={params.get("marktprodukt")??""} onChange={e=>set("marktprodukt",e.target.value,true)}><option value="">Produkt auswählen</option>{data.products.map(p=><option key={p.id} value={p.id}>{p.name??p.sku??p.id}</option>)}</select></label>{data.products.some(p=>p.id===params.get("marktprodukt")) && <div className="mt-4"><MarketReleasePanel productId={params.get("marktprodukt")!} canManage={canDecide}/></div>}</details>}
       <section aria-label="Kennzahlen" className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border lg:grid-cols-4">
         {tiles.map(([label, value, hint]) => <div key={label} className="min-w-0 bg-background p-3">
           <p className="text-xs text-muted-foreground">{label}</p>

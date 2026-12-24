@@ -1,0 +1,3 @@
+import {describe,it,expect} from 'vitest';
+import {releaseUTC,MARKET_COUNTRIES,EU_COUNTRIES} from './marketRelease';
+describe('explicit market input',()=>{it('keeps UTC rather than browser timezone',()=>expect(releaseUTC('2026-12-24T12:00')).toBe('2026-12-24T12:00:00.000Z'));it('optional end stays unbounded and invalid time is rejected',()=>{expect(releaseUTC('')).toBeNull();expect(()=>releaseUTC('bad')).toThrow();});it('EU is a group with individually represented countries',()=>{expect(MARKET_COUNTRIES).not.toContain('EU');expect(EU_COUNTRIES).toHaveLength(27);for(const c of ['DE','AT','CH','US','AE'])expect(MARKET_COUNTRIES).toContain(c);});});

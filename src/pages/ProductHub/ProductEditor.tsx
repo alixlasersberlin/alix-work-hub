@@ -44,6 +44,8 @@ import { pushGlobalProduct } from '@/lib/producthub/globalRelease';
 import { autoSyncTargets } from '@/lib/producthub/autoSync';
 import { AE_PULL_ONLY_NOTE, loadAePullOnly } from '@/lib/producthub/aePullOnly';
 import { globalPullNote, isGlobalPullOnly } from '@/lib/producthub/globalPullOnly';
+import { MarketReleasePanel } from '@/components/producthub/MarketReleasePanel';
+import { marketApi } from '@/lib/producthub/marketRelease';
 import { ProductIdentityCard } from '@/components/producthub/ProductIdentityCard';
 
 import { catalogsForProduct } from '@/lib/producthub/catalog';
@@ -396,6 +398,9 @@ export default function ProductHubEditor() {
       }, { onConflict: 'product_id' });
       if (seoErr) throw seoErr;
       toast.success('In AlixWork gespeichert – Änderungen wurden protokolliert');
+      if (isSuperAdmin && (JSON.stringify(savedForm.price_countries) !== JSON.stringify(original?.price_countries) || savedForm.price_public !== original?.price_public)) {
+        void marketApi.sync().catch(() => toast.info('Marktpreis-Abgleich ausstehend; der bestehende automatische Abgleich bleibt aktiv.'));
+      }
       if (isSuperAdmin && !skipAutoSync.current) {
         const targets = autoSyncTargets(code => isSiteSelected(form, code, customSites), siteList);
         const failed: string[] = [];
@@ -542,6 +547,8 @@ export default function ProductHubEditor() {
 
       <Tabs value={activeTab} onValueChange={tab => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })}>
         <ProductEditorNavigation activeTab={activeTab} mediaCount={media.length} documentCount={docs.length} onChange={tab => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next; }, { replace: true })} />
+
+        <TabsContent value="marktfreigaben">{id && <MarketReleasePanel productId={id} canManage={isSuperAdmin}/>}</TabsContent>
 
         <TabsContent value="preise">
           <CountryPricingTab

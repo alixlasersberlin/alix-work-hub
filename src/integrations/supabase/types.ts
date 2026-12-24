@@ -60943,6 +60943,31 @@ export type Database = {
         }
         Returns: undefined
       }
+      ph_market_release_read: { Args: { p_product_id: string }; Returns: Json }
+      ph_market_release_save: {
+        Args: {
+          p_country_code: string
+          p_evidence: string
+          p_expected_version: number
+          p_price_evidence?: string
+          p_price_valid_from?: string
+          p_price_valid_until?: string
+          p_product_id: string
+          p_status: string
+          p_valid_from: string
+          p_valid_until: string
+        }
+        Returns: Json
+      }
+      ph_market_release_snapshot: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      ph_market_sync_claim: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      ph_market_sync_release: { Args: { p_token: string }; Returns: undefined }
       ph_next_product_id: {
         Args: { p_id: string; p_name: string; p_slug: string }
         Returns: string

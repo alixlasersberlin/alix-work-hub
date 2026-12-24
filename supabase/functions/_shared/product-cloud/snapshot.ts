@@ -1,5 +1,6 @@
 // ALIX Product Cloud – Snapshot-Aufbau und Schutzregeln (pure except WebCrypto, no I/O).
 // Stufe 2 (Shadow-Sync) vorbereitet: von keiner bereitgestellten Funktion importiert.
+import { validMarketManifest, type MarketManifest } from './market.ts';
 import { type CloudChannel, forbiddenPaths, SNAPSHOT_CONTRACT } from './fields.ts';
 
 /** Mehr als 20 % oder mehr als 5 abgeschaltete Geräte brauchen die Bestätigung eines Super Admins. */
@@ -12,7 +13,7 @@ export type Entry = Row & { alix_product_id: string; product: Row };
 export type Snapshot = {
   contract: string; channel: CloudChannel; locale: string; seq: number; generated_at: string; kind: 'full';
   complete: boolean; counts: { online: number; offline: number; blocked: number; media: number };
-  products: Entry[]; offline: Note[]; blocked: Note[];
+  products: Entry[]; offline: Note[]; blocked: Note[]; market_release_manifest?: MarketManifest;
 };
 
 const enc = new TextEncoder();
@@ -36,7 +37,7 @@ const byId = <T extends { alix_product_id: string }>(list: T[]) =>
 
 export function buildSnapshot(input: {
   channel: CloudChannel; locale: string; seq: number; generatedAt: string; complete: boolean;
-  products: Entry[]; offline: Note[]; blocked: Note[];
+  products: Entry[]; offline: Note[]; blocked: Note[]; marketManifest?: MarketManifest;
 }): Snapshot {
   const products = byId(input.products);
   return {
@@ -47,6 +48,7 @@ export function buildSnapshot(input: {
       media: products.reduce((n, p) => n + (Array.isArray(p.media) ? p.media.length : 0), 0),
     },
     products, offline: byId(input.offline), blocked: byId(input.blocked),
+    ...(input.marketManifest !== undefined ? {market_release_manifest:input.marketManifest} : {}),
   };
 }
 
@@ -63,6 +65,7 @@ export function contentHash(s: Snapshot): Promise<string> {
 export function rejectReasons(next: Snapshot, previous: Snapshot | null, opts: { massOffConfirmed?: boolean } = {}): string[] {
   const reasons: string[] = [];
   if (next.contract !== SNAPSHOT_CONTRACT) reasons.push('wrong_contract');
+  if (next.market_release_manifest !== undefined && (next.channel !== 'commerce' || next.locale !== 'de' || !validMarketManifest(next.market_release_manifest))) reasons.push('invalid_market_manifest');
   if (next.complete !== true) reasons.push('incomplete_read');
   if (!next.products.length && !next.offline.length && !next.blocked.length) reasons.push('empty_snapshot');
   const ids = new Set<string>();

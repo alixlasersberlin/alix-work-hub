@@ -14,7 +14,7 @@ import { HEALTH_KEY, healthStatus, LIVE_HEALTH_KEY, runHealth } from '../_shared
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-const Body = z.object({ mode: z.enum(['check', 'run']).default('check'), area: z.enum(['shadow', 'live']).default('shadow'), limit: z.number().int().min(1).max(80).default(25) }).strict();
+const Body = z.object({ mode: z.enum(['check', 'run']).default('check'), area: z.enum(['shadow', 'live']).default('shadow'), limit: z.number().int().min(1).max(80).default(25), market_only:z.boolean().default(false) }).strict();
 
 type Row = Record<string, any>;
 
@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
   if (denied) return denied;
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return json(400, { error: 'invalid_request', fields: parsed.error.flatten().fieldErrors });
-  const { mode, limit, area } = parsed.data;
+  const { mode, limit, area, market_only } = parsed.data;
 
   const projectUrl = Deno.env.get('SUPABASE_URL') ?? '';
   const [accessKeyId, secretAccessKey] = R2_SECRET_NAMES.map((n) => Deno.env.get(n) ?? '');
@@ -76,17 +76,22 @@ Deno.serve(async (req) => {
       readAll('ph_media', 'id,product_id,url,storage_path,kind,media_type,title,alt_text,channels,sort_order,is_primary', undefined, 1000),
       readAll('ph_documents', 'id,product_id,title,doc_type,language,version,url,channels', (q) => q.eq('visibility', 'website'), 1000),
     ]);
-    const report = await runShadow({ products, links, channels, translations, media, documents }, {
+    const {data:market,error:marketError}=await db.rpc('ph_market_release_snapshot');
+    if(marketError||!market||!Array.isArray(market.releases)||typeof market.revision!=='string')throw Error('market_read_failed');
+    const report = await runShadow({ products, links, channels, translations, media, documents,marketReleases:market.releases,marketRevision:market.revision }, {
+      verifyMarket:async revision=>{const {data:current,error}=await db.rpc('ph_market_release_snapshot');return !error&&current?.revision===revision;},
+      claimMarket:async()=>{const {data,error}=await db.rpc('ph_market_sync_claim');if(error)throw Error('market_lock_failed');return data;},
+      releaseMarket:async token=>{const {error}=await db.rpc('ph_market_sync_release',{p_token:token});if(error)console.error('market_lock_release_failed');},
       store, projectUrl, masterKey: master, env: (name) => Deno.env.get(name) ?? '', fetcher: fetch,
       readPrivate: async (path) => {
         const { data, error } = await db.storage.from(PRIVATE_BUCKET).download(path);
         return error || !data ? null : { bytes: new Uint8Array(await data.arrayBuffer()), type: data.type || null };
       },
-    }, { mode, limit, budgetMs: 45_000 });
-    if (mode === 'run') await store.writeHealth(JSON.stringify(runHealth(report, new Date().toISOString())));
+    }, { mode, limit, budgetMs: 45_000,marketOnly:market_only });
+    if (mode === 'run' && !market_only) await store.writeHealth(JSON.stringify(runHealth(report, new Date().toISOString())));
     return json(200, report);
   } catch (e) {
-    if (mode === 'run') {
+    if (mode === 'run' && !market_only) {
       try { await store.writeHealth(JSON.stringify(runHealth({}, new Date().toISOString()))); }
       catch { /* R2-Ausfall: der letzte Nachweis läuft ab; externer Monitor prüft unabhängig. */ }
     }
