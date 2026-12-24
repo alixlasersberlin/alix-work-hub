@@ -5,7 +5,7 @@ const names = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]
 const active = { is_active: true, account_status: "active", invitation_status: "accepted", password_reset_required: false };
 const DE = { id: "de", code: "DE", zoho_source_system: "zoho_eu_1" }, AT = { id: "at", code: "AT", zoho_source_system: "zoho_eu_2" };
 const C = "11111111-1111-4111-8111-111111111111", O = "22222222-2222-4222-8222-222222222222";
-const customer = (source: string) => ({ id: C, customer_name: "Synthetic", email: "s@example.invalid", phone: "0", city: "X", country: "DE", source_system: source });
+const customer = (source: string) => ({ id: C, company_name: "Synthetic", contact_name: "S", email: "s@example.invalid", phone: "0", source_system: source });
 
 type Setup = { roles?: string[]; tenants?: any[]; profile?: any; customer?: any; order?: any; orders?: any[]; tickets?: any[] };
 function world(s: Setup) {
@@ -48,7 +48,7 @@ Deno.test("A3 rejects other roles, inactive accounts and admins without company"
 Deno.test("A3 own-company customer is returned without internal source", async () => {
   const r = await call({ customer: customer("zoho_eu_1"), tickets: [{ id: "t" }], orders: [{ id: "o", source_system: "zoho_eu_1" }] }, { customer_id: C });
   assertEquals(r.status, 200);
-  assertEquals(r.data.customer.customer_name, "Synthetic");
+  assertEquals(r.data.customer.company_name, "Synthetic");
   assertEquals("source_system" in r.data.customer, false);
   assertEquals(r.data.recent_orders, [{ id: "o" }]);
   assertEquals(r.data.recent_tickets, [{ id: "t" }]);
@@ -68,10 +68,18 @@ Deno.test("A3 orders of another company are dropped from an own customer", async
   const r = await call({ customer: customer("zoho_eu_1"), orders: [{ id: "a", source_system: "zoho_eu_2" }, { id: "b", source_system: "zoho_eu_1" }, { id: "c", source_system: null }] }, { customer_id: C });
   assertEquals(r.data.recent_orders, [{ id: "b" }]);
 });
+Deno.test("A3 tickets are read only through own-company orders", async () => {
+  const none = await call({ customer: customer("zoho_eu_1"), orders: [{ id: "a", source_system: "zoho_eu_2" }], tickets: [{ id: "t" }] }, { customer_id: C });
+  assertEquals([none.status, none.data.recent_tickets, none.read.includes("tickets")], [200, [], false]);
+});
+Deno.test("A3 selects only columns that exist in the schema", async () => {
+  const source = await Deno.readTextFile(new URL("./handler.ts", import.meta.url));
+  for (const gone of ["customer_name", "city, country", "currency_code", " notes,", '.eq("customer_id", customerId).order("created_at", { ascending: false }).limit(5)']) assertEquals(source.includes(gone), false, gone);
+});
 Deno.test("A3 focus order of another company is refused, own one returned", async () => {
-  assertEquals((await call({ order: { id: O, notes: "n", source_system: "zoho_eu_2" } }, { order_id: O })).status, 404);
-  const own = await call({ order: { id: O, notes: "n", source_system: "manual" } }, { order_id: O });
-  assertEquals([own.status, own.data.focus_order], [200, { id: O, notes: "n" }]);
+  assertEquals((await call({ order: { id: O, order_number: "n", source_system: "zoho_eu_2" } }, { order_id: O })).status, 404);
+  const own = await call({ order: { id: O, order_number: "n", source_system: "manual" } }, { order_id: O });
+  assertEquals([own.status, own.data.focus_order], [200, { id: O, order_number: "n" }]);
 });
 Deno.test("A3 Super Admin stays cross-company", async () => {
   const r = await call({ roles: ["Super Admin"], tenants: [], customer: customer("zoho_eu_2"), orders: [{ id: "o", source_system: "zoho_eu_2" }] }, { customer_id: C });

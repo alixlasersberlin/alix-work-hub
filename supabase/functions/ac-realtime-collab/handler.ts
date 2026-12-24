@@ -35,27 +35,29 @@ export async function handleCollab(req: Request, factory: typeof createClient = 
   let focus: Record<string, unknown> | null = null;
 
   if (customerId) {
-    const { data, error } = await svc.from("customers").select("id, customer_name, email, phone, city, country, source_system").eq("id", customerId).maybeSingle();
+    const { data, error } = await svc.from("customers").select("id, company_name, contact_name, email, phone, source_system").eq("id", customerId).maybeSingle();
     if (error) return json(503, { error: "unavailable" });
     // Same answer for unknown and foreign-company customers: no existence hint.
     if (!data || !own(data.source_system)) return json(404, { error: "not_found" });
     customer = publicRow(data);
   }
   if (orderId) {
-    const { data, error } = await svc.from("orders").select("id, order_number, status, notes, total_amount, source_system").eq("id", orderId).maybeSingle();
+    const { data, error } = await svc.from("orders").select("id, order_number, order_status, total_amount, source_system").eq("id", orderId).maybeSingle();
     if (error) return json(503, { error: "unavailable" });
     if (!data || !own(data.source_system)) return json(404, { error: "not_found" });
     focus = publicRow(data);
   }
   if (customerId) {
-    const [o, t] = await Promise.all([
-      svc.from("orders").select("id, order_number, status, created_at, total_amount, currency_code, source_system").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(20),
-      // tickets.source_system is the intake channel, so tickets follow the already checked customer.
-      svc.from("tickets").select("id, subject, status, priority, created_at").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(5),
-    ]);
-    if (o.error || t.error) return json(503, { error: "unavailable" });
-    orders = (o.data ?? []).filter((row: any) => own(row.source_system)).slice(0, 5).map(publicRow);
-    tickets = t.data ?? [];
+    const o = await svc.from("orders").select("id, order_number, order_status, created_at, total_amount, currency, source_system").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(20);
+    if (o.error) return json(503, { error: "unavailable" });
+    const ownOrders = (o.data ?? []).filter((row: any) => own(row.source_system));
+    orders = ownOrders.slice(0, 5).map(publicRow);
+    // Tickets carry no customer link and their source_system is the intake channel: follow the customer's own-company orders.
+    if (ownOrders.length) {
+      const t = await svc.from("tickets").select("id, subject, status, priority, created_at").in("order_id", ownOrders.map((row: any) => row.id)).order("created_at", { ascending: false }).limit(5);
+      if (t.error) return json(503, { error: "unavailable" });
+      tickets = t.data ?? [];
+    }
   }
 
   return json(200, { generated_at: new Date().toISOString(), customer, recent_orders: orders, recent_tickets: tickets, focus_order: focus });
