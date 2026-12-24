@@ -23,7 +23,7 @@ export function envClients() {
 }
 
 /** Authenticate caller, load active portal-user binding + customer id. */
-export async function authPortalUser(req: Request) {
+export async function authPortalUser(req: Request): Promise<{ error: Response } | { admin: any; user: any; customerId: string; ip: string | null; ua: string | null }> {
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) return { error: json({ error: 'unauthorized' }, 401) };
 

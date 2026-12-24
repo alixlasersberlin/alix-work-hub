@@ -59,7 +59,7 @@ for(const name of ['alixdocs2-nc-file','alixdocs2-match','alixdocs-signed-url','
  else Deno.test(`A1 ${name} only exports the caller companies`,()=>fixture(name,async(h,s)=>{s.foreign=true;const r=await h(req(name));const b=await r.json();if(r.status!==200)console.log(b);assertEquals(r.status,200);assertEquals(b.document_count??b.count,0);assertEquals(s.files,0);assertEquals(s.exports,1)}));
 }
 Deno.test('A1 signed-url rejects a manipulated stored version',()=>fixture('alixdocs-signed-url',async(h,s)=>{s.badPath=true;assertEquals((await h(req('alixdocs-signed-url'))).status,404);assertEquals(s.files,0)}));
-Deno.test('A1 signed-url preserves own-company download response',()=>fixture('alixdocs-signed-url',async(h,s)=>{const r=await h(req('alixdocs-signed-url'));assertEquals(r.status,200);const b=await r.json();assertEquals(b.expires_in,600);assert(b.url);assertEquals(s.files,1)}));
+Deno.test('A1 signed-url preserves own-company download response',()=>fixture('alixdocs-signed-url',async(h,s)=>{const r=await h(req('alixdocs-signed-url'));assertEquals(r.status,200);const b=await r.json();assertEquals(b.expires_in,60);assert(b.url);assertEquals(s.files,1)}));
 
 Deno.test('A1 AI processing rejects readable documents without update authority',()=>fixture('alixdocs-ai-process',async(h,s)=>{s.role='Read Only';assertEquals((await h(req('alixdocs-ai-process'))).status,403);assertEquals(s.jobs,0);assertEquals(s.files,0)}));
 Deno.test('A1 AI processing preserves service-only job writes after document authorization',()=>fixture('alixdocs-ai-process',async(h,s)=>{s.role='Order';const r=await h(req('alixdocs-ai-process'));assertEquals(r.status,200);assertEquals((await r.json()).skipped,'file_too_large');assertEquals(s.jobs,2)}));

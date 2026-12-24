@@ -12,8 +12,8 @@ for(const name of ['alixdocs-portal-list','alixdocs-portal-signed-url','portal-d
  if(u.pathname.endsWith('/auth/v1/user')) return json({id:'synthetic-user',email:'synthetic@example.invalid'});
  if(u.pathname.endsWith('/customer_portal_users')) return json({customer_id:'synthetic-customer',status});
  if(u.pathname.includes('/storage/')){files++;const b=await r.json();assertEquals(b.expiresIn,60);return json({signedURL:'/synthetic-file'});}
- reads++;
  if(r.method!=='GET')return json([]);
+ reads++;
  if(u.pathname.endsWith('/alixdocs_portal_shares'))return json(u.searchParams.has('id')?{id:'share',document_id:doc,customer_id:'synthetic-customer',revoked_at:null,expires_at:null}:[]);
  if(u.pathname.endsWith('/alixdocs_documents'))return json({current_version:1,mime_type:'application/pdf'});
  if(u.pathname.endsWith('/alixdocs_versions'))return json({storage_bucket:'alixdocs-private',storage_path:`docs/${doc}/v1/synthetic.pdf`});

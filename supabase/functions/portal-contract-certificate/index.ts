@@ -41,7 +41,8 @@ Deno.serve(async (req) => {
 
   // Return cached certificate if present
   if (sig.signature_storage_path) {
-    const { data: signed } = await portalSignedUrl(admin, user.id, customerId, BUCKET, path);
+    const { data: signed, error: accessError } = await portalSignedUrl(admin, user.id, customerId, BUCKET, path);
+    if (accessError?.message === 'portal_access_revoked') return json({ error: 'forbidden' }, 403);
     if (signed?.signedUrl) return json({ url: signed.signedUrl, cached: true });
   }
 
