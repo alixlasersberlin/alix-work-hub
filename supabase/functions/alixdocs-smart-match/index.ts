@@ -1,3 +1,5 @@
+import { filterTerm } from '../_shared/postgrest-filter.ts';
+import { requireDocumentAccess, documentInScope, companyCandidates, mayManageDocument } from '../_shared/document-access.ts';
 // AlixDocs Smart Match – Etappe 1
 // Kombiniert Dateiname-Regex + OCR + Gemini-Feldextraktion + gewichteten Score
 // über Kandidaten in orders / customers / lager_devices und schreibt das Ergebnis
@@ -125,7 +127,7 @@ type Candidate = {
   hits: string[];
 };
 
-async function findCandidates(supabase: any, f: ExtractedFields, weights: any): Promise<Candidate[]> {
+async function findCandidates(supabase: any, f: ExtractedFields, weights: any, access: any, tenantId: string | null): Promise<Candidate[]> {
   const scores = new Map<string, Candidate>();
   const bump = (key: string, cand: Omit<Candidate, "score" | "hits">, points: number, hit: string) => {
     const cur = scores.get(key);
@@ -135,40 +137,39 @@ async function findCandidates(supabase: any, f: ExtractedFields, weights: any): 
 
   // ORDERS
   if (f.order_no) {
-    const { data } = await supabase.from("orders")
-      .select("id, order_number, customer_id")
+    const { data } = await companyCandidates(supabase.from("orders").select("id, order_number, customer_id"),access,tenantId)
       .ilike("order_number", `%${f.order_no.replace(/^AW-?/i, "").replace(/^SO-?/i, "")}%`)
       .limit(10);
     for (const o of data ?? []) bump(`order:${o.id}`, { entity_type: "order", entity_id: o.id, label: o.order_number }, weights.order_number, "order_no");
   }
   if (f.invoice_no) {
-    const { data } = await supabase.from("orders")
-      .select("id, order_number")
-      .or(`raw_data->>invoice_number.ilike.%${f.invoice_no}%,external_order_id.ilike.%${f.invoice_no}%`)
+    const { data } = await companyCandidates(supabase.from("orders").select("id, order_number"),access,tenantId)
+      .or(`raw_data->>invoice_number.ilike.%${filterTerm(f.invoice_no)}%,external_order_id.ilike.%${filterTerm(f.invoice_no)}%`)
       .limit(5);
     for (const o of data ?? []) bump(`order:${o.id}`, { entity_type: "order", entity_id: o.id, label: o.order_number }, weights.invoice_number, "invoice_no");
   }
 
   // DEVICES (serial)
   if (f.serial_no) {
-    const { data } = await supabase.from("lager_devices")
-      .select("id, serial_number, model, order_id")
+    const { data } = await companyCandidates(supabase.from("lager_devices").select("id, serial_number, model_name, order_id"),access,tenantId)
       .ilike("serial_number", `%${f.serial_no}%`).limit(10);
     for (const d of data ?? []) {
-      bump(`device:${d.id}`, { entity_type: "device", entity_id: d.id, label: `${d.model ?? ""} ${d.serial_number ?? ""}`.trim() }, weights.serial_number, "serial_no");
-      if (d.order_id) bump(`order:${d.order_id}`, { entity_type: "order", entity_id: d.order_id, label: `Auftrag (Gerät ${d.serial_number})` }, Math.round(weights.serial_number * 0.6), "serial_no→order");
+      bump(`device:${d.id}`, { entity_type: "device", entity_id: d.id, label: `${d.model_name ?? ""} ${d.serial_number ?? ""}`.trim() }, weights.serial_number, "serial_no");
+      if (d.order_id) {
+        const { data: linkedOrder } = await companyCandidates(supabase.from("orders").select("id,order_number"),access,tenantId).eq("id",d.order_id).maybeSingle();
+        if (linkedOrder) bump(`order:${linkedOrder.id}`, { entity_type: "order", entity_id: linkedOrder.id, label: linkedOrder.order_number }, Math.round(weights.serial_number * 0.6), "serial_no→order");
+      }
     }
   }
 
   // CUSTOMERS
   const custOr: string[] = [];
-  if (f.email) custOr.push(`email.ilike.%${f.email}%`);
+  if (f.email) custOr.push(`email.ilike.%${filterTerm(f.email)}%`);
   if (f.phone) custOr.push(`phone.ilike.%${f.phone.replace(/\D/g, "").slice(-8)}%`);
-  if (f.company) custOr.push(`company_name.ilike.%${f.company}%`);
-  if (f.customer_name) custOr.push(`contact_name.ilike.%${f.customer_name}%`);
+  if (f.company) custOr.push(`company_name.ilike.%${filterTerm(f.company)}%`);
+  if (f.customer_name) custOr.push(`contact_name.ilike.%${filterTerm(f.customer_name)}%`);
   if (custOr.length) {
-    const { data } = await supabase.from("customers")
-      .select("id, company_name, contact_name, email, phone")
+    const { data } = await companyCandidates(supabase.from("customers").select("id, company_name, contact_name, email, phone"),access,tenantId)
       .or(custOr.join(",")).limit(20);
     for (const c of data ?? []) {
       const label = c.company_name || c.contact_name || c.email || c.id;
@@ -202,14 +203,11 @@ async function applyRules(supabase: any, filename: string, ocrText: string, extr
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  { const denied = await requireJobAccess(req, corsHeaders, ['Super Admin', 'Admin']); if (denied) return denied; }
+  const access = await requireDocumentAccess(req, corsHeaders, ['Super Admin','Admin'], true);
+  if ('response' in access) return access.response;
   if (req.method !== "POST") return json(405, { error: "method not allowed" });
 
-  const supabase = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
-
+  const supabase = access.client;
   let body: any = {};
   try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
   const { document_id, dry_run } = body;
@@ -217,11 +215,16 @@ Deno.serve(async (req) => {
 
   const { data: doc, error: docErr } = await supabase
     .from("alixdocs_documents")
-    .select("id, original_filename, title, ocr_text, ai_order_numbers, ai_serial_numbers, order_id, customer_id, device_id")
+    .select("id, original_filename, title, ocr_text, ai_order_numbers, ai_serial_numbers, order_id, customer_id, device_id,tenant_id,uploaded_by")
     .eq("id", document_id)
     .maybeSingle();
-  if (docErr || !doc) return json(404, { error: "document not found", details: docErr?.message });
+  if (docErr || !doc || !documentInScope(access,doc.tenant_id)) return json(404, { error: "document not found", details: docErr?.message });
 
+  if (!access.unrestricted && !mayManageDocument(access,doc)) return json(403,{ error: 'document_update_denied' });
+  if (access.unrestricted && doc.tenant_id && !access.tenants.some(t => t.id === doc.tenant_id)) {
+    const { data: company } = await supabase.from('tenants').select('id,code,zoho_source_system').eq('id',doc.tenant_id).maybeSingle();
+    if (company) access.tenants.push(company);
+  }
   const config = await loadConfig(supabase);
   const fileName = (doc.original_filename ?? doc.title ?? "") as string;
   const fromName = parseFilename(fileName);
@@ -233,7 +236,7 @@ Deno.serve(async (req) => {
   const fromAI = await extractFieldsAI(doc.ocr_text ?? "", fileName);
   const fields = merge(seed, fromAI);
 
-  const candidates = await findCandidates(supabase, fields, config.weights);
+  const candidates = await findCandidates(supabase, fields, config.weights, access, doc.tenant_id);
   const rules = await applyRules(supabase, fileName, doc.ocr_text ?? "", fields);
   for (const b of rules.bonuses) {
     const c = candidates.find(c => `${c.entity_type}:${c.entity_id}` === b.key);

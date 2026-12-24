@@ -6456,6 +6456,7 @@ export type Database = {
           id: string
           name: string
           notes: string | null
+          tenant_id: string | null
           updated_at: string
           username: string
           verify_ssl: boolean
@@ -6470,6 +6471,7 @@ export type Database = {
           id?: string
           name: string
           notes?: string | null
+          tenant_id?: string | null
           updated_at?: string
           username: string
           verify_ssl?: boolean
@@ -6483,11 +6485,20 @@ export type Database = {
           id?: string
           name?: string
           notes?: string | null
+          tenant_id?: string | null
           updated_at?: string
           username?: string
           verify_ssl?: boolean
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "alixdocs2_nc_servers_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       alixdocs2_nc_sync_runs: {
         Row: {

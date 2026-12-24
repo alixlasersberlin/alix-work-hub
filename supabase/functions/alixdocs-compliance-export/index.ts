@@ -1,3 +1,4 @@
+import { requireDocumentAccess, scopeDocuments, validStoredVersion } from '../_shared/document-access.ts';
 // AlixDocs Phase 14 — Compliance-Export (GoBD/DSGVO-konform)
 // Erzeugt einen Manifest-JSON mit SHA-256 Prüfsummen aller Dokumente + Metadaten
 // und signierte Download-URLs. Optional gefiltert nach Datum / Kategorie / Kunde.
@@ -14,48 +15,37 @@ const json = (s: number, b: unknown) =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
-    const auth = req.headers.get('Authorization') ?? '';
-    if (!auth) return json(401, { error: 'unauthorized' });
-
+    const access = await requireDocumentAccess(req, corsHeaders, ['Admin','Super Admin']);
+    if ('response' in access) return access.response;
+    const user = access.user;
     const url = Deno.env.get('SUPABASE_URL')!;
-    const anon = Deno.env.get('SUPABASE_ANON_KEY')!;
     const svc = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const asUser = createClient(url, anon, { global: { headers: { Authorization: auth } } });
-    const { data: userRes } = await asUser.auth.getUser();
-    const user = userRes?.user;
-    if (!user) return json(401, { error: 'unauthorized' });
-
-    // Rolle prüfen
-    const { data: hasSuper } = await asUser.rpc('has_role', { _user_id: user.id, _role: 'Super Admin' });
-    const { data: hasAdmin } = await asUser.rpc('has_role', { _user_id: user.id, _role: 'Admin' });
-    if (!hasSuper && !hasAdmin) return json(403, { error: 'forbidden' });
-
     const body = await req.json().catch(() => ({}));
     const { date_from, date_to, category, customer_id, include_urls = true } = body;
 
     const admin = createClient(url, svc);
-    let q = admin.from('alixdocs_documents').select('id,title,category,customer_id,order_id,current_version,created_at,updated_at,confidentiality_level,retention_until,mime_type');
+    let q = scopeDocuments(access.client.from('alixdocs_documents').select(`id,title,category:alixdocs_categories${category ? '!inner' : ''}(code),customer_id,order_id,current_version,created_at,updated_at,confidentiality_level,retention_until,mime_type`),access);
     if (date_from) q = q.gte('created_at', date_from);
     if (date_to) q = q.lte('created_at', date_to);
-    if (category) q = q.eq('category', category);
+    if (category) q = q.eq('category.code', category);
     if (customer_id) q = q.eq('customer_id', customer_id);
     const { data: docs, error } = await q.order('created_at', { ascending: true }).limit(5000);
     if (error) throw error;
 
     const items: any[] = [];
     for (const d of docs ?? []) {
-      const { data: ver } = await admin.from('alixdocs_versions')
+      const { data: ver } = await access.client.from('alixdocs_versions')
         .select('storage_bucket, storage_path, file_hash, file_size, mime_type, original_filename')
         .eq('document_id', d.id).eq('version_number', d.current_version).maybeSingle();
       let signedUrl: string | null = null;
-      if (include_urls && ver?.storage_bucket && ver.storage_path) {
+      if (include_urls && validStoredVersion(d.id,d.current_version,ver)) {
         const { data: sig } = await admin.storage.from(ver.storage_bucket).createSignedUrl(ver.storage_path, 60 * 60 * 24 * 7);
         signedUrl = sig?.signedUrl ?? null;
       }
       items.push({
         document_id: d.id,
         title: d.title,
-        category: d.category,
+        category: d.category?.code ?? null,
         customer_id: d.customer_id,
         order_id: d.order_id,
         confidentiality: d.confidentiality_level,

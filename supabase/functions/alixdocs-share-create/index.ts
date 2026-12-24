@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope } from '../_shared/document-access.ts';
 // AlixDocs — Create external share link
 // Body: { document_ids: string[], expires_at?: ISO, password?: string, max_downloads?: number, note?: string }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
@@ -25,16 +26,10 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
 
-  const authHeader = req.headers.get('Authorization') ?? '';
-  if (!authHeader) return json(401, { error: 'missing_auth' });
-  const url = Deno.env.get('SUPABASE_URL')!;
-  const anon = Deno.env.get('SUPABASE_ANON_KEY')!;
-  const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-
-  const userClient = createClient(url, anon, { global: { headers: { Authorization: authHeader } } });
-  const { data: u } = await userClient.auth.getUser();
-  if (!u?.user) return json(401, { error: 'unauthorized' });
-
+  const access = await requireDocumentAccess(req, corsHeaders);
+  if ('response' in access) return access.response;
+  const userClient = access.client, u = { user: access.user };
+  const url = Deno.env.get('SUPABASE_URL')!, service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   let body: any; try { body = await req.json(); } catch { return json(400, { error: 'invalid_json' }); }
   const ids: string[] = Array.isArray(body?.document_ids) ? body.document_ids.filter(Boolean) : [];
   if (ids.length === 0 || ids.length > 200) return json(400, { error: 'invalid_document_ids' });
@@ -42,8 +37,8 @@ Deno.serve(async (req) => {
   if (!ids.every((id) => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id))) return json(400, { error: 'invalid_document_ids' });
   const unique = [...new Set(ids)];
   // Every document must be visible to the caller (row-level rules incl. company and confidentiality) ...
-  const { data: visible, error: visErr } = await userClient.from('alixdocs_documents').select('id, uploaded_by').in('id', unique);
-  if (visErr || (visible ?? []).length !== unique.length) return json(403, { error: 'forbidden' });
+  const { data: visible, error: visErr } = await userClient.from('alixdocs_documents').select('id, uploaded_by,tenant_id').in('id', unique);
+  if (visErr || (visible ?? []).length !== unique.length || !(visible ?? []).every((d: any) => documentInScope(access,d.tenant_id))) return json(403, { error: 'forbidden' });
   // ... and the caller must be allowed to manage it: document manager roles or the uploader of each document.
   const roleChecks = await Promise.all(['Super Admin', 'Admin', 'Geschäftsführung', 'Buchhaltung', 'Order']
     .map((r) => userClient.rpc('has_role', { check_role: r })));

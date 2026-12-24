@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope } from '../_shared/document-access.ts';
 // ALIXDocs Embeddings — chunkt OCR-Text eines Dokuments und speichert Vektoren.
 // POST { document_id }        -> Indiziert Dokument
 // POST { query: "..." }       -> Liefert query-embedding + Treffer via RPC
@@ -37,16 +38,9 @@ async function embed(texts: string[], key: string): Promise<number[][]> {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const auth = req.headers.get("Authorization");
-    if (!auth) return json(401, { error: "unauthorized" });
-    const supa = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-      { global: { headers: { Authorization: auth } } }
-    );
-    const { data: userRes } = await supa.auth.getUser();
-    if (!userRes.user) return json(401, { error: "unauthorized" });
-
+    const access = await requireDocumentAccess(req, corsHeaders);
+    if ('response' in access) return access.response;
+    const supa = access.client;
     const key = Deno.env.get("LOVABLE_API_KEY");
     if (!key) return json(500, { error: "missing LOVABLE_API_KEY" });
 
@@ -69,10 +63,10 @@ Deno.serve(async (req) => {
 
     const { data: doc } = await supa
       .from("alixdocs2_documents")
-      .select("id,ocr_text,title,editor_html")
+      .select("id,ocr_text,title,editor_html,tenant_id")
       .eq("id", documentId)
       .maybeSingle();
-    if (!doc) return json(404, { error: "document not found" });
+    if (!doc || !documentInScope(access,doc.tenant_id)) return json(404, { error: "document not found" });
 
     const raw = [doc.title ?? "", doc.ocr_text ?? "", (doc.editor_html ?? "").replace(/<[^>]+>/g, " ")].join("\n");
     const chunks = chunkText(raw);

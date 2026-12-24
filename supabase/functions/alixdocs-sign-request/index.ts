@@ -1,3 +1,4 @@
+import { validStoredVersion } from '../_shared/document-access.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
@@ -27,9 +28,10 @@ Deno.serve(async (req) => {
     if (doc.mime_type !== 'application/pdf') return json(400, { error: 'nur PDF-Dokumente können signiert werden' });
 
     // Copy latest version into sig-documents bucket
-    const { data: ver } = await asUser.from('alixdocs_versions').select('storage_path').eq('document_id', document_id).eq('version_number', doc.current_version).single();
+    const { data: ver } = await asUser.from('alixdocs_versions').select('storage_bucket,storage_path').eq('document_id', document_id).eq('version_number', doc.current_version).single();
     if (!ver) return json(500, { error: 'version not found' });
 
+    if (!validStoredVersion(document_id,doc.current_version,ver)) return json(403,{ error: 'file_scope_denied' });
     const { data: fileBlob, error: dlErr } = await asUser.storage.from('alixdocs-private').download(ver.storage_path);
     if (dlErr) throw dlErr;
 

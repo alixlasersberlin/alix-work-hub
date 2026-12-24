@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope, companyCandidates } from '../_shared/document-access.ts';
 // ALIXDocs AI 2.0 — Phase 4: Auto-Zuordnung
 // Scored ein Dokument gegen customers/orders/lager_devices/zoho_invoices/finance_contracts/repair_orders/tickets
 // und liefert Top-Vorschläge (persistiert optional in alixdocs2_relations bei apply=true).
@@ -16,18 +17,11 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
   const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const admin = createClient(url, service);
 
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const isService = authHeader === `Bearer ${service}`;
-  if (!isService) {
-    if (!authHeader.startsWith("Bearer ")) return json(401, { error: "unauthorized" });
-    const uc = createClient(url, anon, { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } });
-    const { data: a } = await uc.rpc("has_role", { check_role: "Admin" });
-    const { data: s } = await uc.rpc("has_role", { check_role: "Super Admin" });
-    if (!a && !s) return json(403, { error: "forbidden" });
-  }
 
+  const access = await requireDocumentAccess(req, corsHeaders, ['Admin','Super Admin'], true);
+  if ('response' in access) return access.response;
+  const admin = access.client;
   const body = await req.json().catch(() => ({}));
   const document_id = String(body?.document_id ?? "");
   const apply: string[] = Array.isArray(body?.apply) ? body.apply : []; // Array von "type:id"
@@ -35,10 +29,14 @@ Deno.serve(async (req) => {
 
   const { data: doc } = await admin
     .from("alixdocs2_documents")
-    .select("id, title, ocr_text, ai_entities")
+    .select("id, title, ocr_text, ai_entities, tenant_id")
     .eq("id", document_id).maybeSingle();
-  if (!doc) return json(404, { error: "not_found" });
+  if (!doc || !documentInScope(access,doc.tenant_id)) return json(404, { error: "not_found" });
 
+  if (access.unrestricted && doc.tenant_id) {
+    const { data: company } = await admin.from('tenants').select('id,code,zoho_source_system').eq('id',doc.tenant_id).maybeSingle();
+    if (company && !access.tenants.some(t => t.id === company.id)) access.tenants.push(company);
+  }
   const ent = (doc.ai_entities ?? {}) as any;
   const hay = `${doc.title ?? ""} ${doc.ocr_text ?? ""}`.slice(0, 30000);
   const suggestions: Suggestion[] = [];
@@ -47,10 +45,9 @@ Deno.serve(async (req) => {
   // 1) Auftrags-Nr
   const auftragNr = String(ent.auftrag_nr ?? "").trim();
   if (auftragNr) {
-    const { data } = await admin.from("orders")
-      .select("id, order_number, customer_name").ilike("order_number", `%${auftragNr}%`).limit(3);
-    (data ?? []).forEach(o => push({
-      linked_type: "auftrag", linked_id: o.id, label: `${o.order_number} — ${o.customer_name ?? ""}`,
+    const { data } = await companyCandidates(admin.from("orders").select("id, order_number"),access,doc.tenant_id).ilike("order_number", `%${auftragNr}%`).limit(3);
+    (data ?? []).forEach((o: any) => push({
+      linked_type: "auftrag", linked_id: o.id, label: o.order_number,
       confidence: o.order_number === auftragNr ? 0.98 : 0.85, reason: `Auftrags-Nr ${auftragNr}`,
     }));
   }
@@ -58,9 +55,8 @@ Deno.serve(async (req) => {
   // 2) Serien-Nr
   const seriNr = String(ent.serien_nr ?? "").trim();
   if (seriNr) {
-    const { data } = await admin.from("lager_devices")
-      .select("id, serial_number, model_name").ilike("serial_number", `%${seriNr}%`).limit(3);
-    (data ?? []).forEach(d => push({
+    const { data } = await companyCandidates(admin.from("lager_devices").select("id, serial_number, model_name"),access,doc.tenant_id).ilike("serial_number", `%${seriNr}%`).limit(3);
+    (data ?? []).forEach((d: any) => push({
       linked_type: "geraet", linked_id: d.id, label: `${d.serial_number} — ${d.model_name ?? ""}`,
       confidence: d.serial_number === seriNr ? 0.97 : 0.8, reason: `Serien-Nr ${seriNr}`,
     }));
@@ -69,9 +65,8 @@ Deno.serve(async (req) => {
   // 3) Rechnungs-Nr
   const rechNr = String(ent.rechnung_nr ?? "").trim();
   if (rechNr) {
-    const { data } = await admin.from("zoho_invoices")
-      .select("id, invoice_number, customer_name").ilike("invoice_number", `%${rechNr}%`).limit(3);
-    (data ?? []).forEach(i => push({
+    const { data } = await companyCandidates(admin.from("zoho_invoices").select("id, invoice_number, customer_name"),access,doc.tenant_id).ilike("invoice_number", `%${rechNr}%`).limit(3);
+    (data ?? []).forEach((i: any) => push({
       linked_type: "rechnung", linked_id: i.id, label: `${i.invoice_number} — ${i.customer_name ?? ""}`,
       confidence: i.invoice_number === rechNr ? 0.95 : 0.8, reason: `Rechnungs-Nr ${rechNr}`,
     }));
@@ -82,16 +77,16 @@ Deno.serve(async (req) => {
   const kundeNr = String(ent.kunde_nr ?? "").trim();
   const email = String(ent.email ?? "").trim();
   if (kundeNr || kundeName || email) {
-    let q = admin.from("customers").select("id, customer_name, customer_number, email").limit(5);
+    let q = companyCandidates(admin.from("customers").select("id, company_name, contact_name, customer_number, email"),access,doc.tenant_id).limit(5);
     if (kundeNr) q = q.ilike("customer_number", `%${kundeNr}%`);
     else if (email) q = q.ilike("email", `%${email}%`);
     else if (kundeName) {
       const tokens = kundeName.split(/\s+/).filter(t => t.length > 2).slice(0, 3);
-      tokens.forEach(t => { q = q.ilike("customer_name", `%${t}%`); });
+      tokens.forEach(t => { q = q.ilike("company_name", `%${t}%`); });
     }
     const { data } = await q;
-    (data ?? []).forEach(c => push({
-      linked_type: "kunde", linked_id: c.id, label: `${c.customer_name} ${c.customer_number ? `(${c.customer_number})` : ""}`,
+    (data ?? []).forEach((c: any) => push({
+      linked_type: "kunde", linked_id: c.id, label: `${c.company_name || c.contact_name || ""} ${c.customer_number ? `(${c.customer_number})` : ""}`,
       confidence: kundeNr && c.customer_number === kundeNr ? 0.95 : email && c.email === email ? 0.9 : 0.7,
       reason: kundeNr ? `Kunden-Nr` : email ? `Email` : `Name`,
     }));
@@ -99,9 +94,8 @@ Deno.serve(async (req) => {
 
   // 5) Reparatur / Service
   if (auftragNr) {
-    const { data } = await admin.from("repair_orders")
-      .select("id, repair_number, customer_name").ilike("repair_number", `%${auftragNr}%`).limit(2);
-    (data ?? []).forEach(r => push({
+    const { data } = await admin.from("repair_orders").select("id, repair_number, customer_name").eq("tenant_id",doc.tenant_id ?? "00000000-0000-0000-0000-000000000000").ilike("repair_number", `%${auftragNr}%`).limit(2);
+    (data ?? []).forEach((r: any) => push({
       linked_type: "service", linked_id: r.id, label: `${r.repair_number} — ${r.customer_name ?? ""}`,
       confidence: 0.75, reason: `Reparatur-Nr`,
     }));
@@ -129,7 +123,7 @@ Deno.serve(async (req) => {
   }
   if (applied.length > 0) {
     await admin.from("alixdocs2_documents").update({ status: "zugeordnet" }).eq("id", document_id);
-    await admin.from("alixdocs2_audit").insert({ document_id, action: "auto_matched", detail: { applied } });
+    await admin.from("alixdocs2_audit").insert({ document_id, actor: access.user?.id ?? null, action: "auto_matched", meta: { applied } });
   }
 
   return json(200, { ok: true, suggestions: unique, applied });

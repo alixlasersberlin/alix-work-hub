@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope, validStoredVersion, mayManageDocument, companyCandidates } from '../_shared/document-access.ts';
 // AlixDocs KI — OCR, Kategorisierung, Serien-/Auftragsnummer-Erkennung,
 // Zusammenfassung. Ruft Lovable AI Gateway (Gemini) auf.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
@@ -21,40 +22,34 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
 
-  const authHeader = req.headers.get('Authorization') ?? '';
-  if (!authHeader) return json(401, { error: 'missing_auth' });
-
-  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
+  const access = await requireDocumentAccess(req, corsHeaders);
+  if ('response' in access) return access.response;
+  const userClient = access.client, userId = access.user.id;
   const lovableKey = Deno.env.get('LOVABLE_API_KEY');
-  if (!lovableKey) return json(500, { error: 'missing_lovable_api_key' });
-
-  const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
-  const { data: userData } = await userClient.auth.getUser();
-  if (!userData?.user) return json(401, { error: 'unauthorized' });
-  const userId = userData.user.id;
-
+  if (!lovableKey) return json(503, { error: 'ai_unavailable' });
   const body = await req.json().catch(() => ({}));
   const document_id = body.document_id as string;
   if (!document_id) return json(400, { error: 'document_id_required' });
 
-  const admin = createClient(supabaseUrl, serviceKey);
+  const admin = userClient;
+  const storage = createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
   // Load document (RLS-checked via userClient first)
   const { data: doc } = await userClient.from('alixdocs_documents')
-    .select('id, current_version, mime_type, title, category_id').eq('id', document_id).maybeSingle();
-  if (!doc) return json(404, { error: 'not_found_or_forbidden' });
+    .select('id, current_version, mime_type, title, category_id, tenant_id, uploaded_by, original_filename').eq('id', document_id).maybeSingle();
+  if (!doc || !documentInScope(access,doc.tenant_id)) return json(404, { error: 'not_found_or_forbidden' });
 
+  if (!mayManageDocument(access,doc)) return json(403, { error: 'document_update_denied' });
   const { data: ver } = await admin.from('alixdocs_versions')
-    .select('storage_bucket, storage_path, mime_type, file_hash')
+    .select('storage_bucket, storage_path, mime_type, file_hash, original_filename')
     .eq('document_id', document_id).eq('version_number', doc.current_version).maybeSingle();
-  if (!ver) return json(404, { error: 'version_not_found' });
+  if (!validStoredVersion(document_id,doc.current_version,ver)) return json(404, { error: 'version_not_found' });
 
   // Job start
-  const { data: job } = await admin.from('alixdocs_ai_jobs').insert({
+  const { data: job, error: jobError } = await storage.from('alixdocs_ai_jobs').insert({
     document_id, job_type: 'full', status: 'running', triggered_by: userId,
   }).select('id').single();
+  if (jobError || !job) return json(503, { error: 'ai_job_unavailable' });
   const startedAt = Date.now();
 
   // Skip AI for very large files – edge worker memory (~150MB) can't hold
@@ -72,7 +67,7 @@ Deno.serve(async (req) => {
     }
 
     // Check file size via storage metadata to avoid downloading huge files
-    const { data: fileInfo } = await admin.storage.from(ver.storage_bucket)
+    const { data: fileInfo } = await storage.storage.from(ver.storage_bucket)
       .list(ver.storage_path.substring(0, ver.storage_path.lastIndexOf('/')), {
         search: ver.storage_path.split('/').pop(),
       });
@@ -82,15 +77,15 @@ Deno.serve(async (req) => {
         ocr_status: 'skipped_too_large',
         ai_processed_at: new Date().toISOString(),
       }).eq('id', document_id);
-      await admin.from('alixdocs_ai_jobs').update({
+      await storage.from('alixdocs_ai_jobs').update({
         status: 'skipped', error: `file_too_large_${size}`,
         duration_ms: Date.now() - startedAt, finished_at: new Date().toISOString(),
-      }).eq('id', job!.id);
+      }).eq('id', job.id);
       return json(200, { ok: true, skipped: 'file_too_large', size });
     }
 
     // Download file
-    const { data: blob, error: dErr } = await admin.storage.from(ver.storage_bucket).download(ver.storage_path);
+    const { data: blob, error: dErr } = await storage.storage.from(ver.storage_bucket).download(ver.storage_path);
     if (dErr || !blob) throw new Error(`storage_download_failed: ${dErr?.message}`);
     const buf = new Uint8Array(await blob.arrayBuffer());
 
@@ -106,10 +101,10 @@ Deno.serve(async (req) => {
       else mime = 'application/pdf';
     }
     if (!b64 || b64.length === 0) {
-      await admin.from('alixdocs_ai_jobs').update({
+      await storage.from('alixdocs_ai_jobs').update({
         status: 'skipped', error: 'empty_file',
         duration_ms: Date.now() - startedAt, finished_at: new Date().toISOString(),
-      }).eq('id', job!.id);
+      }).eq('id', job.id);
       return json(200, { ok: true, skipped: 'empty_file' });
     }
 
@@ -183,15 +178,13 @@ Deno.serve(async (req) => {
     // Try to link order_id via first matched order_number
     let matchedOrderId: string | null = null;
     if (order_numbers.length) {
-      const { data: orderHit } = await admin.from('orders')
-        .select('id').in('order_number', order_numbers).limit(1).maybeSingle();
+      const { data: orderHit } = await companyCandidates(admin.from('orders').select('id'),access,doc.tenant_id).in('order_number', order_numbers).limit(1).maybeSingle();
       if (orderHit?.id) matchedOrderId = orderHit.id;
     }
     // Try to link device_id via first matched serial number
     let matchedDeviceId: string | null = null;
     if (serial_numbers.length) {
-      const { data: dev } = await admin.from('lager_devices')
-        .select('id').in('serial_number', serial_numbers).limit(1).maybeSingle();
+      const { data: dev } = await companyCandidates(admin.from('lager_devices').select('id'),access,doc.tenant_id).in('serial_number', serial_numbers).limit(1).maybeSingle();
       if (dev?.id) matchedDeviceId = dev.id;
     }
 
@@ -229,11 +222,11 @@ Deno.serve(async (req) => {
 
     await admin.from('alixdocs_documents').update(patch).eq('id', document_id);
 
-    await admin.from('alixdocs_ai_jobs').update({
+    await storage.from('alixdocs_ai_jobs').update({
       status: 'done', model, duration_ms: Date.now() - startedAt, finished_at: new Date().toISOString(),
-    }).eq('id', job!.id);
+    }).eq('id', job.id);
 
-    await admin.from('alixdocs_audit_log').insert({
+    await storage.from('alixdocs_audit_log').insert({
       document_id, user_id: userId, action: 'ai_processed',
       metadata: { category: category_code, serials: serial_numbers.length, orders: order_numbers.length },
       user_agent: req.headers.get('user-agent'),
@@ -258,9 +251,9 @@ Deno.serve(async (req) => {
       linked_order_id: matchedOrderId, linked_device_id: matchedDeviceId,
     });
   } catch (e: any) {
-    await admin.from('alixdocs_ai_jobs').update({
+    await storage.from('alixdocs_ai_jobs').update({
       status: 'failed', error: String(e?.message || e), duration_ms: Date.now() - startedAt, finished_at: new Date().toISOString(),
-    }).eq('id', job!.id);
+    }).eq('id', job.id);
     await admin.from('alixdocs_documents').update({ ocr_status: 'failed' }).eq('id', document_id);
     return json(500, { error: 'ai_failed', details: String(e?.message || e) });
   }

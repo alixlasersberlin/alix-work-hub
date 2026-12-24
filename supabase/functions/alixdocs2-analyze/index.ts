@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope } from '../_shared/document-access.ts';
 // ALIXDocs AI 2.0 — Phase 3: OCR + KI-Analyse
 // Lädt Datei aus Nextcloud (WebDAV), extrahiert Text (PDF), fallback OCR via Gemini Vision,
 // klassifiziert Doku-Typ + extrahiert Entitäten via Lovable AI Gateway.
@@ -58,32 +59,25 @@ Deno.serve(async (req) => {
   const lovable = Deno.env.get("LOVABLE_API_KEY");
   if (!lovable) return json(500, { error: "LOVABLE_API_KEY missing" });
 
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const isService = authHeader === `Bearer ${service}`;
-  if (!isService) {
-    if (!authHeader.startsWith("Bearer ")) return json(401, { error: "unauthorized" });
-    const uc = createClient(url, anon, { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } });
-    const { data: a } = await uc.rpc("has_role", { check_role: "Admin" });
-    const { data: s } = await uc.rpc("has_role", { check_role: "Super Admin" });
-    if (!a && !s) return json(403, { error: "forbidden" });
-  }
-
+  const access = await requireDocumentAccess(req, corsHeaders, ['Admin','Super Admin'], true);
+  if ('response' in access) return access.response;
+  const admin = access.client;
   const body = await req.json().catch(() => ({}));
   const document_id = String(body?.document_id ?? "");
   if (!document_id) return json(400, { error: "document_id required" });
 
-  const admin = createClient(url, service);
+
   const { data: doc, error: dErr } = await admin
     .from("alixdocs2_documents")
-    .select("id, nc_server_id, nc_path, size_bytes, mime, title, status")
+    .select("id, nc_server_id, nc_path, size_bytes, mime, title, status, tenant_id")
     .eq("id", document_id).maybeSingle();
-  if (dErr || !doc) return json(404, { error: "document_not_found" });
+  if (dErr || !doc || !documentInScope(access,doc.tenant_id)) return json(404, { error: "document_not_found" });
 
   const { data: srv } = await admin
     .from("alixdocs2_nc_servers")
-    .select("id, base_url, username, app_password_secret_name")
+    .select("id, base_url, username, app_password_secret_name, tenant_id")
     .eq("id", doc.nc_server_id).maybeSingle();
-  if (!srv) return json(500, { error: "nc_server_missing" });
+  if (!srv || !documentInScope(access,srv.tenant_id) || (doc.tenant_id && srv.tenant_id !== doc.tenant_id)) return json(500, { error: "nc_server_missing" });
   const password = Deno.env.get(srv.app_password_secret_name);
   if (!password) return json(500, { error: `secret_missing:${srv.app_password_secret_name}` });
 
@@ -187,7 +181,8 @@ Deno.serve(async (req) => {
     }).eq("id", document_id);
 
     await admin.from("alixdocs2_audit").insert({
-      document_id, action: "analyzed", detail: { doc_type: parsed.doc_type, confidence: parsed.confidence },
+      actor: access.user?.id ?? null,
+      document_id, action: "analyzed", meta: { doc_type: parsed.doc_type, confidence: parsed.confidence },
     }).select("id").maybeSingle();
 
     return json(200, { ok: true, doc_type: parsed.doc_type, confidence: parsed.confidence });

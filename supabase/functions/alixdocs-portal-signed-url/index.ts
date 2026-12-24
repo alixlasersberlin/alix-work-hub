@@ -1,3 +1,4 @@
+import { validStoredVersion } from '../_shared/document-access.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -32,8 +33,9 @@ Deno.serve(async (req) => {
     if (share.expires_at && new Date(share.expires_at) < new Date()) return json(410, { error: 'Freigabe abgelaufen' });
 
     const { data: doc } = await svc.from('alixdocs_documents').select('current_version, mime_type').eq('id', share.document_id).single();
-    const { data: ver } = await svc.from('alixdocs_versions').select('storage_path').eq('document_id', share.document_id).eq('version_number', doc!.current_version).single();
+    const { data: ver } = await svc.from('alixdocs_versions').select('storage_bucket,storage_path').eq('document_id', share.document_id).eq('version_number', doc!.current_version).single();
 
+    if (!doc || !validStoredVersion(share.document_id,doc.current_version,ver)) return json(403,{ error: 'file_scope_denied' });
     const { data: signed, error: sErr } = await svc.storage.from('alixdocs-private').createSignedUrl(ver!.storage_path, 600);
     if (sErr) throw sErr;
 

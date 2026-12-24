@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope } from '../_shared/document-access.ts';
 // ALIXDocs AI 2.0 – Nextcloud Scan
 // PROPFIND rekursiv, neue/aktualisierte Dateien nach alixdocs2_documents importieren.
 // Bleibt idempotent (unique nc_server_id + nc_path).
@@ -73,22 +74,12 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
   const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const admin = createClient(url, service);
 
-  // Auth: entweder Admin/Super Admin oder service-role (Cron)
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const isServiceCall = authHeader === `Bearer ${service}`;
-  if (!isServiceCall) {
-    if (!authHeader.startsWith("Bearer ")) return json(401, { error: "unauthorized" });
-    const uc = createClient(url, anon, {
-      global: { headers: { Authorization: authHeader } },
-      auth: { persistSession: false },
-    });
-    const { data: isAdmin } = await uc.rpc("has_role", { check_role: "Admin" });
-    const { data: isSuper } = await uc.rpc("has_role", { check_role: "Super Admin" });
-    if (!isAdmin && !isSuper) return json(403, { error: "forbidden" });
-  }
 
+  const access = await requireDocumentAccess(req, corsHeaders, ['Admin','Super Admin'], true);
+  if ('response' in access) return access.response;
+  const admin = access.client;
+  const runWriter = createClient(url,service);
   const body = await req.json().catch(() => ({}));
   const folder_id = body?.folder_id ? String(body.folder_id) : null;
 
@@ -112,14 +103,14 @@ Deno.serve(async (req) => {
 
     const { data: server } = await admin
       .from("alixdocs2_nc_servers")
-      .select("id, base_url, username, app_password_secret_name, active")
+      .select("id, base_url, username, app_password_secret_name, active, tenant_id")
       .eq("id", folder.server_id)
       .maybeSingle();
-    if (!server || !server.active) continue;
+    if (!server || !server.active || !server.tenant_id || !documentInScope(access,server.tenant_id)) continue;
 
     const password = Deno.env.get(server.app_password_secret_name);
     if (!password) {
-      await admin.from("alixdocs2_nc_sync_runs").insert({
+      await runWriter.from("alixdocs2_nc_sync_runs").insert({
         server_id: server.id,
         folder_id: folder.id,
         finished_at: new Date().toISOString(),
@@ -135,12 +126,13 @@ Deno.serve(async (req) => {
     const davBase = `/remote.php/dav/files/${encodedUser}/${encodedPath ? `${encodedPath}/` : ""}`;
     const davUrl = `${server.base_url.replace(/\/$/, "")}${davBase}`;
 
-    const runRow = await admin
+    const runRow = await runWriter
       .from("alixdocs2_nc_sync_runs")
       .insert({ server_id: server.id, folder_id: folder.id, status: "running" })
       .select("id")
       .single();
     const runId = runRow.data?.id;
+    if (runRow.error || !runId) { results.push({ folder_id: folder.id, status: 'error', error: 'sync_log_unavailable' }); continue; }
 
     try {
       let resp: Response | null = null;
@@ -180,7 +172,7 @@ Deno.serve(async (req) => {
 
         if (!existing) {
           await admin.from("alixdocs2_documents").insert({
-            nc_server_id: server.id,
+            nc_server_id: server.id, tenant_id: server.tenant_id,
             nc_path: relPath,
             etag: e.etag,
             size_bytes: e.size,
@@ -210,7 +202,7 @@ Deno.serve(async (req) => {
         }
       }
 
-      await admin.from("alixdocs2_nc_sync_runs").update({
+      await runWriter.from("alixdocs2_nc_sync_runs").update({
         finished_at: new Date().toISOString(),
         files_seen: entries.length,
         files_new: filesNew,
@@ -223,7 +215,7 @@ Deno.serve(async (req) => {
 
       results.push({ folder_id: folder.id, files_seen: entries.length, files_new: filesNew, files_updated: filesUpdated });
     } catch (err) {
-      await admin.from("alixdocs2_nc_sync_runs").update({
+      await runWriter.from("alixdocs2_nc_sync_runs").update({
         finished_at: new Date().toISOString(),
         status: "error",
         error: (err as Error).message,

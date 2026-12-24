@@ -1,9 +1,10 @@
+import { validStoredVersion } from '../_shared/document-access.ts';
 // AlixDocs — Public access to a share link
 // GET  ?token=...              -> metadata (docs listing) — password required check
 // POST { token, password? }    -> list + signed URLs (single-use per download increment)
 // GET  ?token=...&download=zip -> ZIP stream (after password unlock via POST returning session_key not implemented; keep simple: password param supported)
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
-import JSZip from 'https://esm.sh/jszip@3.10.1';
+import JSZip from 'npm:jszip@3.10.1';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -78,9 +79,9 @@ Deno.serve(async (req) => {
   if (mode === 'zip') {
     const zip = new JSZip(); const used = new Set<string>();
     for (const d of docs || []) {
-      const { data: v } = await admin.from('alixdocs_versions').select('storage_path')
+      const { data: v } = await admin.from('alixdocs_versions').select('storage_bucket,storage_path')
         .eq('document_id', d.id).eq('version_number', d.current_version).maybeSingle();
-      if (!v?.storage_path) continue;
+      if (!validStoredVersion(d.id,d.current_version,v)) return json(403,{ error: 'file_scope_denied' });
       const { data: blob } = await admin.storage.from(BUCKET).download(v.storage_path);
       if (!blob) continue;
       let name = (d.original_filename || `${d.title}.pdf`).replace(/[\\/:*?"<>|]/g, '_');
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
       download_count: link.download_count + 1, last_accessed_at: new Date().toISOString(),
     }).eq('id', link.id);
     const out = await zip.generateAsync({ type: 'uint8array' });
-    return new Response(out, { headers: { ...corsHeaders, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="alixdocs_share_${token.slice(0,8)}.zip"` } });
+    return new Response(new Uint8Array(out).buffer, { headers: { ...corsHeaders, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="alixdocs_share_${token.slice(0,8)}.zip"` } });
   }
 
   if (mode === 'signed_url') {
@@ -101,9 +102,9 @@ Deno.serve(async (req) => {
     if (!docId || !(link.document_ids as string[]).includes(String(docId))) return json(403, { error: 'not_in_share' });
     const doc = (docs || []).find(x => x.id === docId);
     if (!doc) return json(404, { error: 'doc_missing' });
-    const { data: v } = await admin.from('alixdocs_versions').select('storage_path')
+    const { data: v } = await admin.from('alixdocs_versions').select('storage_bucket,storage_path')
       .eq('document_id', doc.id).eq('version_number', doc.current_version).maybeSingle();
-    if (!v?.storage_path) return json(404, { error: 'no_file' });
+    if (!validStoredVersion(doc.id,doc.current_version,v)) return json(403, { error: 'file_scope_denied' });
     const { data: signed } = await admin.storage.from(BUCKET).createSignedUrl(v.storage_path, 300);
     await admin.from('alixdocs_share_links').update({
       download_count: link.download_count + 1, last_accessed_at: new Date().toISOString(),

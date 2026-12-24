@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope, companyCandidates } from '../_shared/document-access.ts';
 // ALIXDocs AI 2.0 — Nextcloud Order-Reconcile
 // Scannt einen NC-Ordner, extrahiert Auftrags-Nummern aus Dateinamen,
 // prüft ob der Auftrag in AlixWork (orders) existiert.
@@ -86,28 +87,24 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
-  const authHeader = req.headers.get("Authorization") ?? "";
-  if (!authHeader.startsWith("Bearer ")) return json(401, { error: "unauthorized" });
-  const uc = createClient(SUPABASE_URL, ANON_KEY, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { persistSession: false },
-  });
-  const { data: isAdmin } = await uc.rpc("has_role", { check_role: "Admin" });
-  const { data: isSuper } = await uc.rpc("has_role", { check_role: "Super Admin" });
-  if (!isAdmin && !isSuper) return json(403, { error: "forbidden" });
-
+  const authHeader = req.headers.get('Authorization') ?? '';
+  const access = await requireDocumentAccess(req, corsHeaders, ['Admin','Super Admin']);
+  if ('response' in access) return access.response;
   const body = await req.json().catch(() => ({}));
   const folder_id = String(body?.folder_id ?? "");
   const doImport = body?.import !== false; // default true
   if (!folder_id) return json(400, { error: "folder_id required" });
 
-  const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+  const admin = access.client;
   const { data: folder } = await admin.from("alixdocs2_nc_watched_folders")
     .select("id, server_id, path, recursive").eq("id", folder_id).maybeSingle();
   if (!folder) return json(404, { error: "folder_not_found" });
   const { data: server } = await admin.from("alixdocs2_nc_servers")
-    .select("id, base_url, username, app_password_secret_name").eq("id", folder.server_id).maybeSingle();
-  if (!server) return json(404, { error: "server_not_found" });
+    .select("id, base_url, username, app_password_secret_name, tenant_id").eq("id", folder.server_id).maybeSingle();
+  if (!server || !documentInScope(access,server.tenant_id) || !server.tenant_id) return json(404, { error: "server_not_found" });
+  const { data: company } = await admin.from('tenants').select('id,code,zoho_source_system').eq('id',server.tenant_id).maybeSingle();
+  if (!company) return json(403, { error: 'company_missing' });
+  if (!access.tenants.some(t => t.id === company.id)) access.tenants.push(company);
   const password = Deno.env.get(server.app_password_secret_name);
   if (!password) return json(400, { error: "secret_missing" });
 
@@ -168,7 +165,7 @@ Deno.serve(async (req) => {
   if (lookup.length) {
     for (let i = 0; i < lookup.length; i += 200) {
       const chunk = lookup.slice(i, i + 200);
-      const { data } = await admin.from("orders").select("order_number").in("order_number", chunk);
+      const { data } = await companyCandidates(admin.from("orders").select("order_number"),access,server.tenant_id).in("order_number", chunk);
       (data as any[] | null)?.forEach((r) => existingSet.add(String(r.order_number).toUpperCase()));
     }
   }
@@ -190,7 +187,7 @@ Deno.serve(async (req) => {
   if (doImport) {
     for (const num of missing) {
       const bareNum = stripAt(num);
-      const hits = await zohoSearch(authHeader, bareNum);
+      const hits = (await zohoSearch(authHeader, bareNum)).filter((h: any) => h.source_system === company.zoho_source_system);
       const exact = hits.find((h) => String(h.salesorder_number ?? "").toUpperCase() === bareNum.toUpperCase())
         || hits[0];
       if (!exact) {

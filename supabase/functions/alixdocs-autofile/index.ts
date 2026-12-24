@@ -1,3 +1,4 @@
+import { requireDocumentAccess, tenantForSource } from '../_shared/document-access.ts';
 // alixdocs-autofile: nimmt eine PDF/Bild als base64 entgegen und legt sie direkt in AlixDocs ab.
 // Body: { content_base64, filename, mime_type, order_id?, customer_id?, category_code?, title?, source?, confidentiality_level? }
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -26,14 +27,14 @@ Deno.serve(async (req) => {
   const shared = Deno.env.get('ALIXWORK_SHARED_KEY') ?? '';
 
   let userId: string | null = null;
+  let access: any = null;
   const auth = req.headers.get('Authorization') ?? '';
   const alixKey = req.headers.get('x-alix-key') ?? '';
   if (alixKey && shared && alixKey === shared) userId = null;
   else if (auth) {
-    const c = createClient(url, anon, { global: { headers: { Authorization: auth } } });
-    const { data } = await c.auth.getUser();
-    if (!data?.user) return json(401, { error: 'unauthorized' });
-    userId = data.user.id;
+    access = await requireDocumentAccess(req,corsHeaders);
+    if ('response' in access) return access.response;
+    userId = access.user.id;
   } else return json(401, { error: 'missing_auth' });
 
   const b = await req.json().catch(() => ({}));
@@ -43,7 +44,18 @@ Deno.serve(async (req) => {
   const uploadError = validateUploadEnvelope(content_base64, mime_type);
   if (uploadError) return json(400, { error: uploadError, max: MAX_UPLOAD_BYTES });
 
-  const admin = createClient(url, svc);
+  const admin = access?.client ?? createClient(url, svc);
+  let tenantId: string | null = null;
+  for (const [table, id] of [['orders',order_id],['customers',customer_id]]) {
+    if (!id) continue;
+    const { data: parent, error } = await admin.from(table).select(table === 'orders' ? 'id,source_system,customer_id' : 'id,source_system').eq('id',id).maybeSingle();
+    if (error || !parent || (table === 'orders' && customer_id && parent.customer_id !== customer_id)) return json(403,{ error: 'parent_scope_denied' });
+    if (access) {
+      const tenant = tenantForSource(access.tenants,parent.source_system);
+      if (!tenant || (tenantId && tenantId !== tenant.id)) return json(403,{ error: 'company_scope_denied' });
+      tenantId = tenant.id;
+    }
+  }
   const bin = Uint8Array.from(atob(content_base64), c => c.charCodeAt(0));
   const buf = bin.buffer as ArrayBuffer;
   const size = bin.byteLength;
@@ -62,7 +74,7 @@ Deno.serve(async (req) => {
 
   const { data: cat } = await admin.from('alixdocs_categories').select('id').eq('code', category_code).maybeSingle();
   const { data: doc, error: dErr } = await admin.from('alixdocs_documents').insert({
-    order_id, customer_id, category_id: cat?.id ?? null,
+    order_id, customer_id, ...(access ? { tenant_id: tenantId } : {}), category_id: cat?.id ?? null,
     title: title || filename, mime_type, file_size: size,
     original_filename: filename, current_version: 1,
     confidentiality_level, uploaded_by: userId, source,

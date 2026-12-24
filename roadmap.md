@@ -3,7 +3,11 @@
 - [x] Ticketliste: Reiterwechsel reagiert sofort, Liste folgt nachgelagert (gemessen p75 1,8 s je Klick). Nicht im angemeldeten Browser gemessen.
 - [x] A5: exakte aktive Super-Admin-Prüfung für geschützte ALIXSMART-Rollenimporte und administrative Passwortänderung; 18 synthetische Serverprüfungen und Deno check bestanden. Beide Funktionen gezielt bereitgestellt; je ohne/ungültige Anmeldung live 401. Andere Rollenimporte unverändert.
 - [ ] A5 echte Mitarbeiterabnahme: wartet auf bewusste Nutzerprüfung mit Anmeldung; keine echten Rollen oder Passwörter für Tests verändert.
-- [ ] Wartet auf Nutzer: A1–A4 (Mandantentrennung/Dokumente/Finanzen/Sperrung) getrennt freigeben; Rechte unverändert.
+- [x] A1: Dokumente/Dateien/Exporte/Suche/Analyse/Zuordnungen und neue Freigabelinks auf zugeordnete Firmen begrenzt; ausschließlich aktiver exakter Super Admin übergreifend. Dokumentgebundene Versionen und Cloud-Zuordnung durchgesetzt. 21 Funktionen live; 67 Servertests, 8 SQL-Dateipfadfälle, echte authenticated-Leerumfangprüfung, 20 Live-401 und synthetischer öffentlicher Link 404 bestanden. Deno check/Build OK; keine neue globale Prüfung/Veröffentlichung.
+- [ ] A1 angemeldete Mitarbeiterabnahme: wartet auf bewussten Dokumentabruf/Export des Nutzers; keine externe Mitarbeiter-Browsersitzung verfügbar.
+- [x] A1 bestätigte Altbestände: 333 AlixDocs-2-Dokumente und Cloud-Verbindung sowie 198 von 201 älteren Dokumenten DE zugeordnet; keine Austria-Kunden/-Aufträge oder Geräte umgeschrieben.
+- [ ] A1 drei ältere Dokumente: Firmenherkunft des verknüpften Geräts fehlt; coiffeur ramez2.pdf, Reperatur_Aesthera_260422D00008H06.pdf, Maiboroda_rekla_01.06.26.pdf bleiben geschützt und unverändert. Wartet auf Klärung der Gerätezuordnung, keine Sicherheitsregel umgehen.
+- [ ] Wartet auf Nutzer: A2–A4 (Finanzen/Zusammenarbeit/Sperrung) getrennt freigeben; Rechte unverändert.
 - [ ] Wartet auf Nutzer: Entfernen der Demo-/Entwurfsseiten und zweier unbenutzter Zusatzpakete freigeben; Behalten-/Prüfen-Liste liegt in Dateien.
 - [ ] Offen: langsame Reaktion im Angebotseditor (p75 0,5 s, 175 Klicks), Terminkalender und Dashboard; Ursache noch nicht bestätigt, braucht Messung mit Mitarbeiteranmeldung.
 

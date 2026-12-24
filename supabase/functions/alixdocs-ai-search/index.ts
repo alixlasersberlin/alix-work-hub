@@ -1,3 +1,4 @@
+import { requireDocumentAccess } from '../_shared/document-access.ts';
 // AlixDocs AI-Volltextsuche (Etappe 6, RAG)
 // - Nimmt Frage
 // - Holt Top-Snippets via Postgres FTS auf alixdocs_documents.search_tsv + ts_headline
@@ -17,28 +18,15 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
-  const authHeader = req.headers.get("Authorization") ?? "";
-  if (!authHeader.startsWith("Bearer ")) return json(401, { error: "unauthorized" });
-
-  const url = Deno.env.get("SUPABASE_URL")!;
-  const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const lovableKey = Deno.env.get("LOVABLE_API_KEY");
-  if (!lovableKey) return json(500, { error: "LOVABLE_API_KEY missing" });
-
-  const userClient = createClient(url, anon, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: isAdmin } = await userClient.rpc("has_role", { check_role: "Admin" });
-  const { data: isSuper } = await userClient.rpc("has_role", { check_role: "Super Admin" });
-  if (!isAdmin && !isSuper) return json(403, { error: "forbidden" });
-
+  const access = await requireDocumentAccess(req, corsHeaders, ['Admin','Super Admin']);
+  if ('response' in access) return access.response;
+  const lovableKey = Deno.env.get('LOVABLE_API_KEY');
+  if (!lovableKey) return json(503, { error: 'ai_unavailable' });
   const body = await req.json().catch(() => ({}));
   const question = String(body?.question ?? "").trim();
   if (!question) return json(400, { error: "question_required" });
 
-  const supa = createClient(url, service);
+  const supa = access.client;
 
   // Postgres FTS: plainto_tsquery('german', ...)
   const { data: hits, error } = await supa.rpc("alixdocs_fts_search", {
@@ -59,7 +47,7 @@ Deno.serve(async (req) => {
     if (!fallback || fallback.length === 0) {
       return json(200, { answer: "Keine relevanten Dokumente gefunden.", sources: [] });
     }
-    const sources = fallback.map((d, i) => ({
+    const sources = fallback.map((d: any, i: number) => ({
       idx: i + 1,
       id: d.id,
       title: d.title || d.original_filename || d.id,

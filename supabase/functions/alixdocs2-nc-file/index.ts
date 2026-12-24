@@ -1,3 +1,4 @@
+import { requireDocumentAccess, documentInScope } from '../_shared/document-access.ts';
 // ALIXDocs AI 2.0 – Nextcloud File Proxy
 // Streamt eine Datei via WebDAV nach RLS-Check. Query: ?document_id=UUID
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -34,36 +35,27 @@ Deno.serve(async (req) => {
   const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
 
-  const authHeader = req.headers.get("Authorization") ?? "";
-  if (!authHeader.startsWith("Bearer ")) return json(401, { error: "unauthorized" });
-
-  const uc = createClient(url, anon, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { persistSession: false },
-  });
-  const { data: isAdmin } = await uc.rpc("has_role", { check_role: "Admin" });
-  const { data: isSuper } = await uc.rpc("has_role", { check_role: "Super Admin" });
-  if (!isAdmin && !isSuper) return json(403, { error: "forbidden" });
-
+  const access = await requireDocumentAccess(req, corsHeaders, ['Admin','Super Admin']);
+  if ('response' in access) return access.response;
   const u = new URL(req.url);
   const documentId = u.searchParams.get("document_id");
   const download = u.searchParams.get("download") === "1";
   if (!documentId) return json(400, { error: "document_id required" });
 
-  const admin = createClient(url, service);
+  const admin = access.client;
   const { data: doc, error } = await admin
     .from("alixdocs2_documents")
-    .select("id, nc_path, mime, title, nc_server_id")
+    .select("id, nc_path, mime, title, nc_server_id, tenant_id")
     .eq("id", documentId)
     .maybeSingle();
-  if (error || !doc) return json(404, { error: "not_found" });
+  if (error || !doc || !documentInScope(access,doc.tenant_id)) return json(404, { error: "not_found" });
 
   const { data: server } = await admin
     .from("alixdocs2_nc_servers")
-    .select("base_url, username, app_password_secret_name")
+    .select("base_url, username, app_password_secret_name, tenant_id")
     .eq("id", doc.nc_server_id)
     .maybeSingle();
-  if (!server) return json(404, { error: "server_missing" });
+  if (!server || !documentInScope(access,server.tenant_id) || (doc.tenant_id && server.tenant_id !== doc.tenant_id)) return json(404, { error: "server_missing" });
 
   const password = Deno.env.get(server.app_password_secret_name);
   if (!password) return json(500, { error: "secret_missing" });
