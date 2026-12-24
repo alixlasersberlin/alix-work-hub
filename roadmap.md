@@ -19,7 +19,9 @@
 - [ ] A1 drei ältere Dokumente: Firmenherkunft des verknüpften Geräts fehlt; coiffeur ramez2.pdf, Reperatur_Aesthera_260422D00008H06.pdf, Maiboroda_rekla_01.06.26.pdf bleiben geschützt und unverändert. Wartet auf Klärung der Gerätezuordnung, keine Sicherheitsregel umgehen.
 - [x] A2: sechs Finanzfunktionen gezielt bereitgestellt; 64 additive Tabellenregeln und Provisions-Fälligkeitsschutz. 31 synthetische Serverprüfungen, SQL-Leerumfangprüfung für authenticated sowie sechs Live-401 bestanden. Negative belegte Rückforderungen erhalten; keine Finanzdaten/Schlüssel geändert.
 - [ ] A2 echte Mitarbeiterabnahme: eigener und fremder Firmen-/Regionszugriff benötigt bewusste Nutzerprüfung mit Anmeldung. 299 vorbestehende Hinweise bleiben offen.
-- [ ] Wartet auf Nutzer: A3–A4 (Zusammenarbeit/Sperrung) getrennt freigeben; Rechte unverändert.
+- [x] A3: Echtzeit-Zusammenarbeit liefert Kunden-/Auftrags-/Ticketdetails nur für zugeordnete Firmen, exakter Super Admin übergreifend; fremde und unbekannte Datensätze antworten gleich. Raum teilt nur den Verweis. ac-realtime-collab gezielt bereitgestellt; 9 Server- und 3 Regeltests, Live-Abweisungen bestanden. Kein Gesamt-Publish; Seite nur Vorschau.
+- [ ] A3 echte Mitarbeiterabnahme (eigene/fremde Firma) wartet auf bewusste Nutzerprüfung mit Anmeldung. Freie Raumnotizen und Raumnamen sind nicht firmengebunden; Einschränkung braucht eigene Freigabe.
+- [ ] Wartet auf Nutzer: A4 (Zugriff nach Sperrung/Widerruf) getrennt freigeben; Rechte unverändert.
 - [ ] Wartet auf Nutzer: Entfernen der Demo-/Entwurfsseiten und zweier unbenutzter Zusatzpakete freigeben; Behalten-/Prüfen-Liste liegt in Dateien.
 - [ ] Offen: langsame Reaktion im Angebotseditor (p75 0,5 s, 175 Klicks), Terminkalender und Dashboard; Ursache noch nicht bestätigt, braucht Messung mit Mitarbeiteranmeldung.
 

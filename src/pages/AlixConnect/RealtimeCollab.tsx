@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Users, Radio, Send, Loader2, UserCheck } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
+import { handoverBroadcast, handoverRef, type HandoverRef } from "@/lib/connect/handover";
 
 type Presence = { user_id: string; name: string; at: string };
 type NoteEvt = { user_id: string; name: string; text: string; at: string };
@@ -26,6 +27,20 @@ export default function RealtimeCollab() {
 
   const myName = useMemo(() => user?.email?.split("@")[0] ?? "agent", [user]);
 
+  const loadContext = async (body: HandoverRef) => {
+    setLoadingCtx(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("ac-realtime-collab", {
+        body: { action: "handover_context", ...body },
+      });
+      if (error) throw error;
+      setContext(data);
+    } catch {
+      setContext(null);
+      toast.error("Kontext nicht verfügbar: Datensatz nicht gefunden oder nicht für Ihre Firma freigegeben.");
+    } finally { setLoadingCtx(false); }
+  };
+
   useEffect(() => {
     if (!joined || !user) return;
     const channel = supabase.channel(`ac-collab:${room}`, {
@@ -43,7 +58,12 @@ export default function RealtimeCollab() {
         setNotes((n) => [...n.slice(-49), payload.payload as NoteEvt]);
       })
       .on("broadcast", { event: "handover" }, (payload) => {
-        toast.info(`Handover von ${(payload.payload as any).name}: ${(payload.payload as any).summary}`);
+        // Only the reference travels through the room; details are loaded with this user's own company rights.
+        const ref = handoverRef(payload.payload);
+        const from = String((payload.payload as any)?.name ?? "Kollege").slice(0, 60);
+        if (!ref) { toast.info(`Handover von ${from}`); return; }
+        toast.info(`Handover von ${from} – Kontext wird geladen`);
+        void loadContext(ref);
       })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
@@ -62,28 +82,17 @@ export default function RealtimeCollab() {
     setMsg("");
   };
 
-  const loadHandover = async () => {
-    setLoadingCtx(true);
-    try {
-      const body: any = {};
-      if (/^[0-9a-f-]{36}$/i.test(handoverId)) body.customer_id = handoverId;
-      else body.order_id = handoverId;
-      const { data, error } = await supabase.functions.invoke("ac-realtime-collab", {
-        body: { action: "handover_context", ...body },
-      });
-      if (error) throw error;
-      setContext(data);
-    } catch (e: any) { toast.error(e.message ?? "Fehler"); }
-    finally { setLoadingCtx(false); }
+  const loadHandover = () => {
+    const body: any = {};
+    if (/^[0-9a-f-]{36}$/i.test(handoverId)) body.customer_id = handoverId;
+    else body.order_id = handoverId;
+    return loadContext(body);
   };
 
   const broadcastHandover = async () => {
-    if (!context || !chanRef.current) return;
-    const summary = `${context.customer?.customer_name ?? "Kunde"} · ${context.recent_orders?.length ?? 0} Aufträge · ${context.recent_tickets?.length ?? 0} Tickets`;
-    await chanRef.current.send({
-      type: "broadcast", event: "handover",
-      payload: { name: myName, summary, context },
-    });
+    const payload = handoverBroadcast(myName, context);
+    if (!payload || !chanRef.current) return;
+    await chanRef.current.send({ type: "broadcast", event: "handover", payload });
     toast.success("Handover verteilt");
   };
 
