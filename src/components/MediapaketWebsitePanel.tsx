@@ -110,12 +110,17 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
         <label htmlFor="mpw-extras" className="text-xs font-medium text-foreground">2 · Zusätzliche Wünsche vor Prompt-Erstellung (optional)</label>
         <Textarea id="mpw-extras" value={extras} onChange={(e) => setExtras(e.target.value)} maxLength={4000} rows={3} placeholder="z. B. ruhige, helle Anmutung; Schwerpunkt Haarentfernung; Online-Terminbuchung hervorheben" />
         <div className="flex gap-2 flex-wrap">
-          <Button size="sm" disabled={working || !view || !check.ready || !view.config.ai_available} onClick={() => run('generate', { action: 'generate', extras }, 'Prompt erstellt und gespeichert')}>
+          <Button size="sm" disabled={working || !view || !view.config.ai_available} onClick={() => {
+            if (!check.ready) { toast.error(`Prompt noch nicht möglich: Bitte ${check.missing_required.join(' · ')} im Mediapaket ergänzen.`); return; }
+            run('generate', { action: 'generate', extras }, 'Prompt erstellt und gespeichert');
+          }}>
             {busy === 'generate' ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}{versions.length ? 'Prompt neu generieren' : 'Prompt generieren'}
           </Button>
           {view && <Button size="sm" variant="outline" disabled={working} onClick={() => run('fallback', { action: 'generate', extras, fallback: true }, 'Entwurf ohne KI gespeichert')}>Entwurf ohne KI speichern</Button>}
           {!view && <Button size="sm" variant="outline" onClick={() => copy(fallbackPrompt(brief, extras))}><Copy className="w-4 h-4 mr-2" />Entwurf ohne KI kopieren</Button>}
         </div>
+        {view && !check.ready && <p className="text-xs text-destructive" role="status">KI-Prompt noch nicht möglich: Bitte {check.missing_required.join(' · ')} im Mediapaket ergänzen. Ein Entwurf ohne KI ersetzt diese Pflichtangaben nicht.</p>}
+        {view && !view.config.ai_available && <p className="text-xs text-destructive">Die KI-Anbindung ist derzeit nicht verfügbar. Der Entwurf ohne KI bleibt nutzbar.</p>}
       </section>
 
       {/* 3 Prompt + Verlauf */}

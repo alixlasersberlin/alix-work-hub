@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import MediapaketWebsitePanel from './MediapaketWebsitePanel';
 import { buildBrief, completeness, emptyState } from '@/lib/mediapaket/website';
+import { toast } from 'sonner';
 
 const api = vi.fn();
 vi.mock('@/lib/mediapaket/website-api', async (orig) => ({ ...(await orig<any>()), websiteApi: (b: any) => api(b), websiteCall: (b: any) => api(b) }));
@@ -20,6 +21,27 @@ const show = () => render(<MemoryRouter><MediapaketWebsitePanel mpId="mp-1" cust
 
 describe('Mediapaket Website-Bereich', () => {
   beforeEach(() => { api.mockReset(); });
+  it('erklärt fehlende Behandlungen oder Preise und sendet beim Klick keinen KI-Auftrag', async () => {
+    const incomplete = buildBrief({ root: {}, ...sections, treatments: [] });
+    api.mockResolvedValue({ ...view({ versions: [{ version: 1, prompt: 'P'.repeat(80), extras: '', source: 'fallback' }] }), brief: incomplete, completeness: completeness(incomplete) });
+    show();
+    const button = await screen.findByRole('button', { name: 'Prompt neu generieren' });
+    expect(screen.getByRole('status')).toHaveTextContent('Bitte Behandlungen oder Preisliste im Mediapaket ergänzen');
+    fireEvent.click(button);
+    expect(toast.error).toHaveBeenCalledWith('Prompt noch nicht möglich: Bitte Behandlungen oder Preisliste im Mediapaket ergänzen.');
+    expect(api).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'generate' }));
+  });
+  it('generiert bei vollständigen Angaben eine neue Version mit den aktuellen Wünschen', async () => {
+    const old = { version: 1, prompt: 'Alter Entwurf '.repeat(30), extras: '', source: 'fallback' };
+    api.mockResolvedValueOnce(view({ versions: [old] })).mockResolvedValueOnce(view({ versions: [old, { version: 2, prompt: 'Neuer KI-Prompt '.repeat(30), extras: 'Schwarz und Gold', source: 'ai' }] }));
+    show();
+    const button = await screen.findByRole('button', { name: 'Prompt neu generieren' });
+    fireEvent.change(screen.getByLabelText('2 · Zusätzliche Wünsche vor Prompt-Erstellung (optional)'), { target: { value: 'Schwarz und Gold' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(api).toHaveBeenCalledWith({ action: 'generate', extras: 'Schwarz und Gold', mp_id: 'mp-1' }));
+    expect(await screen.findByText('3 · Lovable-Prompt · Version 2 (KI)')).toBeInTheDocument();
+    expect(screen.getByLabelText('3 · Lovable-Prompt · Version 2 (KI)')).toHaveValue('Neuer KI-Prompt '.repeat(30));
+  });
   it('zeigt ohne bereitgestellte Serverfunktion Datenprüfung und klaren Hinweis, keinen Erfolg', async () => {
     api.mockImplementation(() => Promise.reject(Object.assign(new Error('Die Serverfunktion ist noch nicht bereitgestellt.'), { code: 'not_deployed' })));
     show();
