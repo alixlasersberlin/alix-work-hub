@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feeAmounts, DOMAIN_FEE_TAX_BASIS, anniversary, berlinDate, billingCycle, buildBrief, completeness, cycleKey, dueCycles, emptyState, fallbackPrompt, nextCycle, projectName, promptInput, remoteToStatus, startDecision, type Contract } from './website';
+import { domainCandidates, domainSlug, validDomainLabel, feeAmounts, DOMAIN_FEE_TAX_BASIS, anniversary, berlinDate, billingCycle, buildBrief, completeness, cycleKey, dueCycles, emptyState, fallbackPrompt, nextCycle, projectName, promptInput, remoteToStatus, startDecision, type Contract } from './website';
 
 const src = {
   root: { id: 'mp-1', studio_name: 'Studio Dummy', internal_notes: 'GEHEIM intern', language: 'de', country: 'DE', customer_id: 'cust-uuid-1' },
@@ -110,5 +110,28 @@ describe('Jahresabrechnung Domain', () => {
     expect(berlinDate(new Date('2027-12-14T23:30:00Z'))).toBe('2027-12-15');
     expect(berlinDate(new Date('2027-06-30T21:59:00Z'))).toBe('2027-06-30');
     expect(berlinDate(new Date('2027-06-30T22:00:00Z'))).toBe('2027-07-01');
+  });
+});
+
+describe('Adresse unter alix-web.com', () => {
+  it('transliteriert Umlaute, entfernt Sonderzeichen und normalisiert Bindestriche', () => {
+    expect(domainSlug('Schönheits-Oase  Müller & Söhne GmbH!')).toBe('schoenheits-oase-mueller-soehne-gmbh');
+    expect(domainSlug('  Straße_Élégance — Café  ')).toBe('strasse-elegance-cafe');
+    expect(domainSlug('--Ärzte--Haus--')).toBe('aerzte-haus');
+    expect(domainSlug('💅✨')).toBe('');
+  });
+  it('bildet Name plus Ort, ohne den Ort zu doppeln, und bleibt je Mediapaket gleich', () => {
+    expect(domainCandidates('Beautystudio', 'Berlin', 'd4f44829-a05f')[0]).toBe('beautystudio-berlin');
+    expect(domainCandidates('Beauty Berlin', 'Berlin', 'd4f44829-a05f')[0]).toBe('beauty-berlin');
+    expect(domainCandidates('Beautystudio', '', 'd4f44829-a05f').slice(0, 2)).toEqual(['beautystudio', 'beautystudio-2']);
+    expect(domainCandidates('Beautystudio', 'Berlin', 'd4f44829-a05f')).toEqual(domainCandidates('Beautystudio', 'Berlin', 'd4f44829-a05f'));
+    expect(domainCandidates('Beautystudio', 'Berlin', 'd4f44829-a05f').at(-2)).toBe('beautystudio-berlin-d4f44829');
+  });
+  it('schließt reservierte, zu kurze und ungültige Namen aus und liefert immer eine gültige Ausweichadresse', () => {
+    for (const bad of ['www', 'admin', 'api', 'mail', 'ab', '-abc', 'abc-', 'xn--abc', 'Abc', 'a_b', 'a'.repeat(64)]) expect(validDomainLabel(bad)).toBe(false);
+    expect(domainCandidates('WWW', '', 'd4f44829-a05f')).toEqual(['studio-d4f44829']);
+    expect(domainCandidates('💅', '', 'd4f44829-a05f')).toEqual(['studio-d4f44829']);
+    const long = domainCandidates('A'.repeat(90), 'Ö'.repeat(50), 'd4f44829-a05f');
+    expect(long.every((l) => l.length <= 63 && validDomainLabel(l))).toBe(true);
   });
 });

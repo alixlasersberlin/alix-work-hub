@@ -7,10 +7,11 @@ import { streamResponse } from 'npm:@lovable.dev/ai-gateway@0.4.1';
 import type {} from '../_shared/ai-gateway/models.d.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { machineAuthorized } from '../_shared/job-auth.ts';
-import { buildBrief, completeness, emptyState, HISTORY_EVENT, HISTORY_PROMPT, LOVABLE_WORKSPACE_ID, LOVABLE_WORKSPACE_NAME, stateKey, STATE_KEY_PREFIX, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { assertPublicUrl } from '../_shared/outbound-url.ts';
+import { buildBrief, completeness, domainKey, emptyState, WEB_DOMAIN, HISTORY_EVENT, HISTORY_PROMPT, LOVABLE_WORKSPACE_ID, LOVABLE_WORKSPACE_NAME, stateKey, STATE_KEY_PREFIX, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
 import { accessToken, completeAuthorization, disconnect, OAuthError, startAuthorization, type OAuthConfig, type OAuthRow, type OAuthStore } from './oauth.ts';
-import { acknowledgeUncertain, applyBilling, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, type Billing, type Deps, type PromptVersion, type Store } from './service.ts';
+import { acknowledgeUncertain, applyBilling, checkDomain, ensureDomain, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, type Billing, type Deps, type DomainProbe, type PromptVersion, type Store } from './service.ts';
 import { backgroundTargets, checkFailureIsDefinite } from './jobs.ts';
 
 const APP_URL = 'https://app.alixwork.de';
@@ -30,6 +31,8 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('save_prompt'), ...mp, prompt: z.string().min(50).max(40000), based_on: z.number().int().positive() }),
   z.object({ action: z.literal('start'), ...mp, version: z.number().int().positive().optional(), new_project_confirmed: z.boolean().default(false) }),
   z.object({ action: z.literal('sync'), ...mp }),
+  z.object({ action: z.literal('domain_reserve'), ...mp }),
+  z.object({ action: z.literal('domain_check'), ...mp }),
   z.object({ action: z.literal('link_project'), ...mp, project_id: z.string().min(6).max(100).regex(/^[A-Za-z0-9_-]+$/), editor_url: z.string().url().startsWith('https://lovable.dev/').optional(), preview_url: z.string().url().startsWith('https://').optional() }),
 ]);
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -67,6 +70,15 @@ function makeStore(admin: any): Store {
       const { error } = await admin.from('media_package_history').insert({ media_package_id: mpId, user_id: userId, action: HISTORY_EVENT, entity: 'website', field_name: type, new_value: data });
       if (error) console.error('website event not stored', type, error.message);
     },
+    async claimLabel(label, mpId) {
+      // Insert-only: the unique settings key decides between concurrent packages; an existing claim is never overwritten.
+      const { error } = await admin.from('app_settings').insert({ key: domainKey(label), value: JSON.stringify({ mp_id: mpId }), updated_at: new Date().toISOString() });
+      if (!error) return true;
+      if (error.code !== '23505') throw error;
+      const { data, error: readError } = await admin.from('app_settings').select('value').eq('key', domainKey(label)).maybeSingle();
+      if (readError) throw readError;
+      try { return JSON.parse(data?.value ?? '{}').mp_id === mpId; } catch { return false; }
+    },
   };
 }
 
@@ -79,6 +91,33 @@ async function ai(system: string, input: string): Promise<string> {
   }
   if (!done) throw new JobError('ai_incomplete', 'Die KI-Antwort wurde nicht vollständig geliefert', 502);
   return text;
+}
+
+/** Real HTTPS request to the reserved address (DNS + certificate + answer) and, as proof of the project, to the addresses
+ *  Lovable reports for it. Only alix-web.com targets and lovable.app comparisons are ever contacted; nothing is changed. */
+async function probeDomain(host: string, compare: string[]): Promise<DomainProbe> {
+  if (!host.endsWith(`.${WEB_DOMAIN}`)) return { reachable: null, same: false, detail: 'Unzulässige Adresse' };
+  const get = async (url: string) => {
+    await assertPublicUrl(url);
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'AlixWork-Domainpruefung/1' } });
+    const body = res.status === 200 ? (await res.text()).slice(0, 300_000) : (await res.body?.cancel(), '');
+    return { status: res.status, location: res.headers.get('location'), body };
+  };
+  let target: Awaited<ReturnType<typeof get>>;
+  try { target = await get(`https://${host}/`); }
+  catch (e) {
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) return { reachable: null, same: false, detail: 'Zeitüberschreitung bei der Adressprüfung' };
+    return { reachable: false, same: false, detail: 'Kein gültiger DNS-Eintrag oder kein gültiges Zertifikat für diese Adresse.' };
+  }
+  if (target.status !== 200) return { reachable: false, same: false, detail: `Die Adresse antwortet mit Status ${target.status}.` };
+  for (const origin of compare.filter((u) => { try { return new URL(u).hostname.endsWith('.lovable.app'); } catch { return false; } }).slice(0, 3)) {
+    try {
+      const other = await get(`${origin}/`);
+      const redirected = other.status >= 300 && other.status < 400 && !!other.location && new URL(other.location, origin).hostname === host;
+      if (redirected || (other.status === 200 && other.body.length > 200 && other.body === target.body)) return { reachable: true, same: true, detail: null };
+    } catch { /* comparison unavailable: no proof */ }
+  }
+  return { reachable: true, same: false, detail: null };
 }
 
 async function loadSource(admin: any, mpId: string) {
@@ -173,7 +212,7 @@ async function billingView(admin: any, mpId: string) {
 
 // ---------- Background job: independent of any open screen or staff login ----------
 async function runJobs(admin: any) {
-  const out = { connection: null as unknown, synced: 0, built: 0, billing_activated: 0, sync_skipped: null as string | null, yearly: null as unknown };
+  const out = { connection: null as unknown, domain_tools: null as unknown, domains_checked: 0, synced: 0, built: 0, billing_activated: 0, sync_skipped: null as string | null, yearly: null as unknown };
   // Read-only hourly proof that the stored authorization still reaches the fixed workspace with the expected tools.
   try {
     if ((await resolveConnection(admin, false)).method) { const c = await checkConnection(admin, true); out.connection = { connected: c.connected, method: c.method, recorded: c.recorded }; }
@@ -181,14 +220,22 @@ async function runJobs(admin: any) {
   const { data: rows, error } = await admin.from('app_settings').select('key,value').like('key', `${STATE_KEY_PREFIX}%`).limit(1000);
   if (error) throw new Error('job state unavailable');
   const targets = backgroundTargets((rows ?? []).map((r: any) => { try { return { mpId: r.key.slice(STATE_KEY_PREFIX.length), state: { ...emptyState(), ...JSON.parse(r.value) } as WebsiteState }; } catch { return null; } }).filter(Boolean) as { mpId: string; state: WebsiteState }[], Date.now());
-  const deps: Deps = { store: makeStore(admin), mcp: null, billing: billingDep(admin), ai: null, now: () => new Date(), opId: () => crypto.randomUUID() };
-  if (targets.sync.length) {
+  const deps: Deps = { store: makeStore(admin), mcp: null, billing: billingDep(admin), ai: null, probe: probeDomain, now: () => new Date(), opId: () => crypto.randomUUID() };
+  const connected = (out.connection as { connected?: boolean } | null)?.connected === true;
+  if (targets.sync.length || targets.domains.length || connected) {
     try { deps.mcp = (await resolveConnection(admin, true)).mcp; } catch (e) { out.sync_skipped = e instanceof OAuthError ? e.kind : 'connection'; }
     if (!deps.mcp && !out.sync_skipped) out.sync_skipped = 'not_connected';
+    // Read-only discovery: whether this access offers any domain tool at all (names and argument names only).
+    if (deps.mcp && connected) { try { out.domain_tools = await deps.mcp.domainTools(); } catch { out.domain_tools = null; } }
     if (deps.mcp) for (const mpId of targets.sync) {
       try { const s = await syncBuild(deps, { mpId, userId: null }); out.synced++; if (s.status === 'built') out.built++; if (s.billing.status === 'active') out.billing_activated++; }
       catch (e) { console.error('website sync failed', e instanceof Error ? e.name : 'error'); }
     }
+  }
+  // Reserved addresses: read-only status check; connecting the address stays a manual step in Lovable.
+  for (const mpId of targets.domains) {
+    try { await checkDomain(deps, { mpId, userId: null }); out.domains_checked++; }
+    catch (e) { console.error('website domain check failed', e instanceof Error ? e.name : 'error'); }
   }
   // Builds confirmed earlier whose invoice is still missing (first attempt failed or predates billing).
   for (const mpId of targets.bill) {
@@ -266,8 +313,10 @@ Deno.serve(async (req) => {
       const names = new Map((customers ?? []).map((c: any) => [c.id, c.company_name || c.contact_name || 'Kunde']));
       const { data: orders } = (contracts ?? []).length ? await admin.from('media_packages').select('id,order_id').in('id', (contracts ?? []).map((c: any) => c.media_package_id)) : { data: [] };
       const orderOf = new Map((orders ?? []).map((o: any) => [o.id, o.order_id]));
+      const { data: states } = (contracts ?? []).length ? await admin.from('app_settings').select('key,value').in('key', (contracts ?? []).map((k: any) => stateKey(k.media_package_id))) : { data: [] };
+      const domainOf = new Map((states ?? []).map((s: any) => { try { const d = JSON.parse(s.value).domain; return [s.key.slice(STATE_KEY_PREFIX.length), d ? { host: d.host, status: d.status, active_url: d.active_url ?? null } : null]; } catch { return [s.key.slice(STATE_KEY_PREFIX.length), null]; } }));
       const c = await resolveConnection(admin, false);
-      return json({ contracts: (contracts ?? []).map((k: any) => ({ ...k, customer_name: names.get(k.customer_id) ?? 'Kunde', order_id: orderOf.get(k.media_package_id) ?? null })), connection: connectionView(c.row, c.method, access.roles), can_change: isAdmin, workspace_name: LOVABLE_WORKSPACE_NAME });
+      return json({ contracts: (contracts ?? []).map((k: any) => ({ ...k, customer_name: names.get(k.customer_id) ?? 'Kunde', order_id: orderOf.get(k.media_package_id) ?? null, domain: domainOf.get(k.media_package_id) ?? null })), connection: connectionView(c.row, c.method, access.roles), can_change: isAdmin, workspace_name: LOVABLE_WORKSPACE_NAME });
     }
 
     // Existing package access decides visibility; every other action needs the existing Mediapaket write authority.
@@ -282,7 +331,7 @@ Deno.serve(async (req) => {
       const { data: allowed, error } = await access.caller.rpc('can_write_media_package', { _mp_id: body.mp_id });
       if (error || allowed !== true) return json({ error: 'media_package_write_denied' }, 403);
     }
-    const remote = ['start', 'sync', 'link_project'].includes(body.action);
+    const remote = ['start', 'sync', 'link_project', 'domain_check'].includes(body.action);
     let conn: Awaited<ReturnType<typeof resolveConnection>>;
     try { conn = await resolveConnection(admin, remote); }
     catch (e) {
@@ -291,7 +340,7 @@ Deno.serve(async (req) => {
       return json({ error: 'connection_required', message: e.message }, 412);
     }
     const mcp = conn.mcp;
-    const deps: Deps = { store: makeStore(admin), mcp, billing: billingDep(admin), ai: Deno.env.get('LOVABLE_API_KEY') ? ai : null, now: () => new Date(), opId: () => crypto.randomUUID() };
+    const deps: Deps = { store: makeStore(admin), mcp, billing: billingDep(admin), ai: Deno.env.get('LOVABLE_API_KEY') ? ai : null, probe: probeDomain, now: () => new Date(), opId: () => crypto.randomUUID() };
     const src = await loadSource(admin, body.mp_id);
     if (!src) return json({ error: 'not_found' }, 404);
     const brief = buildBrief(src);
@@ -304,6 +353,9 @@ Deno.serve(async (req) => {
       }, mcp!);
     };
     const base = { mpId: body.mp_id, userId: access.user.id, company: String(brief.business.name ?? '') };
+    const address = { ...base, city: String(brief.address.city ?? '') };
+    // The address is reserved alongside the job; a failed reservation never blocks prompt, media or build.
+    const reserveQuietly = async () => { try { await ensureDomain(deps, address); } catch (e) { console.error('website domain reservation failed', e instanceof JobError ? e.code : 'error'); } };
     const view = async (state?: WebsiteState) => {
       const row = await conn.store.load(); const connection = connectionView(row, conn.method, access.roles);
       return {
@@ -316,14 +368,17 @@ Deno.serve(async (req) => {
       if (body.action === 'state' || body.action === 'billing_status') return json(await view());
       if (body.action === 'billing_retry') return json(await view(await applyBilling(deps, base)));
       if (body.action === 'acknowledge_uncertain') return json(await view(await acknowledgeUncertain(deps, base)));
+      if (body.action === 'domain_reserve') return json(await view(await ensureDomain(deps, address)));
+      if (body.action === 'domain_check') return json(await view(await checkDomain(deps, base)));
       if (body.action === 'generate') {
         if (!body.fallback && !completeness(brief).ready) return json({ error: 'incomplete', message: 'Pflichtdaten fehlen', missing: completeness(brief).missing_required }, 422);
         await generatePrompt(deps, { ...base, brief, extras: body.extras, changeRequest: body.change_request, fallback: body.fallback });
         return json(await view());
       }
       if (body.action === 'save_prompt') { await savePrompt(deps, { ...base, prompt: body.prompt, basedOn: body.based_on }); return json(await view()); }
-      if (body.action === 'start') { const s = await startBuild(deps, { ...base, version: body.version, newProjectConfirmed: body.new_project_confirmed }); await markChecked(conn.store, conn.method, null); return json(await view(s)); }
-      if (body.action === 'sync') return json(await view(await syncBuild(deps, base)));
+      if (body.action === 'start') { await reserveQuietly(); const s = await startBuild(deps, { ...base, version: body.version, newProjectConfirmed: body.new_project_confirmed }); await markChecked(conn.store, conn.method, null); return json(await view(s)); }
+      if (body.action === 'sync') { await reserveQuietly(); return json(await view(await syncBuild(deps, base))); }
+      await reserveQuietly();
       return json(await view(await linkProject(deps, { ...base, projectId: body.project_id, editorUrl: body.editor_url, previewUrl: body.preview_url })));
     } catch (e) {
       // A rejected credential is recorded, so the module never keeps showing a connection that stopped working.

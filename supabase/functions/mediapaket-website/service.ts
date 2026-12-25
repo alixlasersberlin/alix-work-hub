@@ -1,5 +1,5 @@
 // Website job rules with injected storage, AI and Lovable access, so every path is testable without a backend.
-import { berlinDate, emptyState, LOVABLE_WORKSPACE_ID, projectName, promptInput, PROMPT_SYSTEM, fallbackPrompt, remoteToStatus, startDecision, type WebsiteBrief, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { berlinDate, domainCandidates, emptyState, lockActive, WEB_DOMAIN, type DomainStatus, LOVABLE_WORKSPACE_ID, projectName, promptInput, PROMPT_SYSTEM, fallbackPrompt, remoteToStatus, startDecision, type WebsiteBrief, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { MAX_ORIGINAL_FILES } from './media.ts';
 import { McpError, type LovableMcp } from './lovable-mcp.ts';
 
@@ -11,10 +11,13 @@ export interface Store {
   prompts(mpId: string): Promise<PromptVersion[]>;
   insertPrompt(mpId: string, userId: string, p: PromptVersion): Promise<void>;
   event(mpId: string, userId: string | null, type: string, data: Record<string, unknown>): Promise<void>;
+  /** Atomic claim of one address label (unique key). True when the label is free or already belongs to this package. */
+  claimLabel?(label: string, mpId: string): Promise<boolean>;
 }
+export interface DomainProbe { reachable: boolean | null; same: boolean; detail: string | null }
 /** Protected billing step: first invoice and yearly contract exactly once, decided by the database from the stored build state. */
 export interface Billing { activate(mpId: string, userId: string | null): Promise<Record<string, any>> }
-export interface Deps { store: Store; mcp: LovableMcp | null; billing?: Billing | null; prepareFiles?: () => Promise<string[]>; ai: ((system: string, input: string) => Promise<string>) | null; now: () => Date; opId: () => string }
+export interface Deps { store: Store; mcp: LovableMcp | null; billing?: Billing | null; prepareFiles?: () => Promise<string[]>; probe?: (host: string, compare: string[]) => Promise<DomainProbe>; ai: ((system: string, input: string) => Promise<string>) | null; now: () => Date; opId: () => string }
 export class JobError extends Error { constructor(public code: string, message: string, public status = 409) { super(message); } }
 
 export const BILLING_BLOCKERS = ['Abrechnungsanbindung ist in dieser Umgebung nicht verfügbar'];
@@ -238,6 +241,52 @@ export async function linkProject(d: Deps, a: { mpId: string; userId: string; pr
   const next: WebsiteState = { ...state, status: 'awaiting_input', attempted_name: undefined, last_error: null, project: { id: a.projectId, name: projectName(a.company, a.mpId), editor_url: a.editorUrl, preview_url: a.previewUrl, created_at: d.now().toISOString(), manual: true } };
   if (!(await d.store.save(a.mpId, rev, next, a.userId))) throw new JobError('busy', 'Gleichzeitige Änderung – bitte erneut versuchen');
   await d.store.event(a.mpId, a.userId, 'project_linked_manually', { project_id: a.projectId });
+  return next;
+}
+
+/** Reserves the package's address under alix-web.com once. A stored address is never replaced, renamed or released here. */
+export async function ensureDomain(d: Deps, a: { mpId: string; userId: string | null; company: string; city?: string }): Promise<WebsiteState> {
+  let { state, rev } = await d.store.load(a.mpId);
+  // A running start owns the state row; writing now would make it lose its result. The next request reserves.
+  if (state.domain || !d.store.claimLabel || lockActive(state, d.now().getTime())) return state;
+  for (const label of domainCandidates(a.company, a.city ?? '', a.mpId)) {
+    if (!(await d.store.claimLabel(label, a.mpId))) continue;
+    for (let i = 0; i < 4; i++) {
+      if (state.domain || lockActive(state, d.now().getTime())) return state; // a parallel request stored it; both derive the same label
+      const next: WebsiteState = { ...state, domain: { label, host: `${label}.${WEB_DOMAIN}`, reserved_at: d.now().toISOString(), status: 'reserved', active_url: null, checked_at: null, last_error: null } };
+      if (await d.store.save(a.mpId, rev, next, a.userId)) { await d.store.event(a.mpId, a.userId, 'domain_reserved', { host: next.domain!.host }); return next; }
+      ({ state, rev } = await d.store.load(a.mpId));
+    }
+    throw new JobError('busy', 'Gleichzeitige Änderung – bitte erneut versuchen');
+  }
+  throw new JobError('domain_unavailable', 'Es konnte keine freie Adresse reserviert werden', 409);
+}
+
+const DOMAIN_NOTE: Record<DomainStatus, string | null> = {
+  live: null,
+  connecting: 'Lovable führt die Adresse am Projekt, sie antwortet aber noch nicht über HTTPS. DNS oder Zertifikat können noch in Arbeit sein.',
+  reachable: 'Die Adresse antwortet, Lovable bestätigt sie aber nicht für dieses Projekt. Sie gilt nicht als live.',
+  reserved: 'Die Adresse ist reserviert, aber noch nicht mit dem Projekt verbunden.',
+};
+/** Read-only status of the reserved address: what Lovable reports for the project plus a real HTTPS request. Changes nothing remotely.
+ *  "live" needs both an answering address and proof that it serves this project; an unanswered check keeps the last known status. */
+export async function checkDomain(d: Deps, a: { mpId: string; userId: string | null }): Promise<WebsiteState> {
+  const { state, rev } = await d.store.load(a.mpId);
+  const dom = state.domain;
+  if (!dom || !d.probe || lockActive(state, d.now().getTime())) return state;
+  const target = `https://${dom.host}`; const now = d.now().toISOString();
+  let urls: string[] | null = null;
+  if (state.project?.id && d.mcp) { try { urls = await d.mcp.projectUrls(state.project.id, LOVABLE_WORKSPACE_ID); } catch { urls = null; } }
+  let probe: DomainProbe;
+  try { probe = await d.probe(dom.host, (urls ?? []).filter((u) => u !== target)); } catch { probe = { reachable: null, same: false, detail: 'Prüfung nicht möglich' }; }
+  const reported = !!urls?.includes(target);
+  const unknown = probe.reachable === null || (probe.reachable && !probe.same && urls === null && !!state.project?.id);
+  const status: DomainStatus = unknown ? dom.status : probe.reachable && (reported || probe.same) ? 'live' : reported ? 'connecting' : probe.reachable ? 'reachable' : 'reserved';
+  const last_error = unknown ? `Status nicht bestätigt: ${probe.reachable === null ? probe.detail ?? 'keine Antwort' : 'Lovable-Projektabfrage fehlgeschlagen'}. Der bisherige Stand bleibt stehen.`
+    : status === 'live' ? null : [DOMAIN_NOTE[status], probe.detail].filter(Boolean).join(' ');
+  const next: WebsiteState = { ...state, domain: { ...dom, status, active_url: status === 'live' ? target : null, checked_at: now, last_error } };
+  if (!(await d.store.save(a.mpId, rev, next, a.userId))) return (await d.store.load(a.mpId)).state;
+  if (status !== dom.status) await d.store.event(a.mpId, a.userId, `domain_${status}`, { host: dom.host, project_id: state.project?.id ?? null });
   return next;
 }
 export { emptyState };

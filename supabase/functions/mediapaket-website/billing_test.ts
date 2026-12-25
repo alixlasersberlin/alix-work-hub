@@ -76,7 +76,7 @@ Deno.test('Hintergrundlauf: nur offene Aufträge mit Projekt und Baukennung, beg
     { mpId: 'done', state: { ...building(), status: 'built' as const, built_at: '2026-12-25T09:30:00Z', billing: { status: 'active' as const, blockers: [] } } },
     { mpId: 'unbilled', state: { ...building(), status: 'built' as const, built_at: '2026-12-25T09:30:00Z' } },
   ];
-  assertEquals(backgroundTargets(rows, now), { sync: ['open'], bill: ['unbilled'] });
+  assertEquals(backgroundTargets(rows, now), { sync: ['open'], bill: ['unbilled'], domains: [] });
   const many = Array.from({ length: 40 }, (_, i) => ({ mpId: `m${i}`, state: building() }));
   assertEquals(backgroundTargets(many, now).sync.length, SYNC_BATCH);
 });

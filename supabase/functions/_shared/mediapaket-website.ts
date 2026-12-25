@@ -127,6 +127,34 @@ export function projectName(company: string, mpId: string): string {
   return `${base} · MP-${mpId.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
 }
 
+// ---------- Customer address under alix-web.com ----------
+export const WEB_DOMAIN = 'alix-web.com';
+/** One row per label in the settings table: its unique key is the collision guard across all packages. */
+export const DOMAIN_KEY_PREFIX = 'mediapaket_website_domain:';
+export const domainKey = (label: string) => `${DOMAIN_KEY_PREFIX}${label}`;
+export const RESERVED_LABELS = new Set(['www', 'mail', 'email', 'webmail', 'smtp', 'imap', 'pop', 'pop3', 'mx', 'ftp', 'sftp', 'ns', 'ns1', 'ns2', 'dns', 'api', 'app', 'apps', 'admin', 'administrator', 'root', 'auth', 'login', 'sso', 'id', 'account', 'accounts', 'portal', 'intern', 'internal', 'test', 'dev', 'staging', 'demo', 'preview', 'cdn', 'static', 'assets', 'media', 'files', 'status', 'support', 'help', 'hilfe', 'kontakt', 'blog', 'shop', 'store', 'pay', 'billing', 'rechnung', 'alix', 'alixweb', 'alix-web', 'alixwork', 'alix-work', 'alix-lasers', 'lovable', 'autodiscover', 'autoconfig', 'localhost', 'web', 'website', 'home', 'kunde', 'kunden', 'studio']);
+/** Lower-case RFC 1123 label part: German umlauts transliterated, other accents stripped, everything else becomes one hyphen. */
+export function domainSlug(text: string): string {
+  return (text ?? '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+export const validDomainLabel = (l: string) => /^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$/.test(l) && !l.includes('--') && !RESERVED_LABELS.has(l);
+/** Labels to try in order. Deterministic for a package, so a repeated request claims the same label again. */
+export function domainCandidates(company: string, city: string, mpId: string): string[] {
+  const cut = (s: string, n: number) => s.slice(0, n).replace(/-+$/, '');
+  const name = cut(domainSlug(company), 40); const town = cut(domainSlug(city), 20);
+  const tail = mpId.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase() || 'kunde';
+  const joined = name && town && !name.split('-').includes(town) ? `${name}-${town}` : name;
+  const base = validDomainLabel(joined) ? joined : ''; // a reserved or too short name gets no numbered variants
+  const out = base ? [base, ...Array.from({ length: 8 }, (_, i) => `${base}-${i + 2}`), `${base}-${tail}`] : [];
+  out.push(`studio-${tail}`);
+  return [...new Set(out)].filter(validDomainLabel);
+}
+/** reserved: nothing connected · connecting: Lovable lists the address, HTTPS not answering yet · reachable: answers, but not confirmed for this project · live: confirmed and answering. */
+export type DomainStatus = 'reserved' | 'connecting' | 'reachable' | 'live';
+export interface WebsiteDomain { label: string; host: string; reserved_at: string; status: DomainStatus; active_url: string | null; checked_at?: string | null; last_error?: string | null }
+export const projectEditorUrl = (p: { id: string; editor_url?: string }) => p.editor_url ?? `https://lovable.dev/projects/${p.id}`;
+
 // ---------- Job state ----------
 export type JobStatus = 'idle' | 'starting' | 'building' | 'awaiting_input' | 'built' | 'failed' | 'uncertain';
 export interface WebsiteState {
@@ -138,6 +166,8 @@ export interface WebsiteState {
   message?: { id: string; thread_id?: string; prompt_version: number; sent_at: string } | null;
   /** Uploaded original file IDs waiting for sequential delivery to this project; server-written only. */
   media_pending?: string[][];
+  /** Reserved address under alix-web.com. Written once by the server and never replaced; `active_url` is set only after a real check. */
+  domain?: WebsiteDomain | null;
   attempted_name?: string; last_error?: string | null; last_sync?: string | null; built_at?: string | null;
   /** Display hint only; the contract table and the invoice ledger are the source of truth for billing. */
   billing: { status: 'not_started' | 'blocked' | 'pending_activation' | 'active' | 'error'; blockers: string[]; service_start?: string | null; contract_id?: string | null };

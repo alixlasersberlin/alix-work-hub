@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { websiteCall, type WebsiteApiError, type WebsiteContract, type WebsiteOverview } from '@/lib/mediapaket/website-api';
 import { DOMAIN_FEE_EUR, feeAmounts } from '@/lib/mediapaket/website';
 
+const DOMAIN_STATUS: Record<string, string> = { reserved: 'reserviert, nicht verbunden', connecting: 'wird verbunden', reachable: 'antwortet, Zuordnung unbestätigt', live: 'live' };
 const STATUS: Record<string, string> = { active: 'Aktiv', paused: 'Pausiert', cancelled: 'Gekündigt' };
 const day = (s?: string | null) => (s ? s.slice(0, 10).split('-').reverse().join('.') : '–');
 const when = (s?: string | null) => (s ? new Date(s).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–');
@@ -99,13 +100,14 @@ export default function MediapaketWebsites() {
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead><tr className="text-left text-muted-foreground border-b border-border">
-                  <th className="py-2 pr-3">Kunde</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Leistungsbeginn</th><th className="py-2 pr-3">Berechnete Jahre</th><th className="py-2 pr-3">Nächste Erzeugung</th><th className="py-2 pr-3">Nächste Fälligkeit</th><th className="py-2 pr-3">Hinweis</th><th className="py-2">Aktion</th>
+                  <th className="py-2 pr-3">Kunde</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Adresse</th><th className="py-2 pr-3">Leistungsbeginn</th><th className="py-2 pr-3">Berechnete Jahre</th><th className="py-2 pr-3">Nächste Erzeugung</th><th className="py-2 pr-3">Nächste Fälligkeit</th><th className="py-2 pr-3">Hinweis</th><th className="py-2">Aktion</th>
                 </tr></thead>
                 <tbody>
                   {data.contracts.map((c) => (
                     <tr key={c.id} className="border-b border-border/60 align-top">
                       <td className="py-2 pr-3 text-foreground">{c.order_id ? <Link className="underline" to={`/auftraege/${c.order_id}`}>{c.customer_name}</Link> : c.customer_name}</td>
                       <td className="py-2 pr-3"><Badge variant={c.status === 'active' ? 'default' : c.status === 'paused' ? 'secondary' : 'destructive'}>{STATUS[c.status]}</Badge></td>
+                      <td className="py-2 pr-3 break-all">{c.domain ? <>{c.domain.host}<br /><span className="text-muted-foreground">{DOMAIN_STATUS[c.domain.status]}</span></> : '–'}</td>
                       <td className="py-2 pr-3">{day(c.service_start)}</td>
                       <td className="py-2 pr-3">{c.billed_cycles.length}</td>
                       <td className="py-2 pr-3">{c.status === 'paused' ? 'pausiert' : day(c.next_generate_on)}</td>

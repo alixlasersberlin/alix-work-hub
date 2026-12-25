@@ -520,3 +520,10 @@
 - [ ] Agent-Kennung eintragen, Betriebsart Test, Testkonsole – durch Super Admin
 - [x] Voice Connect: Feiertagserkennung des Hauptagenten (Brandenburg + 24./31.12.) mit `holiday_status` live bereitgestellt (23.12.), 87 Servertests. Keine Verwaltung für Betriebsferien vorhanden – Oberfläche nur nach Rücksprache.
 - [ ] Voice Connect: `holiday_status` (Standard `unknown`) in ElevenLabs anlegen – durch Nutzer; echter Anruf mit gültigem Schlüssel ungeprüft.
+
+## Mediapaket: Adresse unter alix-web.com (25.12.2026)
+- [x] API-Realitätsprüfung: öffentliche Lovable-API (Publish, keine Domain-Endpunkte) und echter MCP-Zugang (nur `deploy_project` mit `name`, `project_id`; kein Domain-Werkzeug) – Verbinden bleibt manuell.
+- [x] Automatische, stabile Reservierung je Mediapaket (Name + Ort, Umlaute, reservierte Namen, Kollision über eindeutigen Schlüssel), Ziel-Adresse getrennt von aktiver Adresse.
+- [x] Lesende Statusprüfung (Lovable-Projektadressen + echte HTTPS-Anfrage) von Hand und im Stundenlauf; „live“ nur mit Nachweis.
+- [x] Anzeige im Mediapaket (Kopieren, Projektlink, Schritte) und in der Website-Übersicht; Tests und Browserprüfung mit künstlichen Daten.
+- [ ] Erste echte Verbindung: wartet auf einen Mitarbeiter, der ein Kundenprojekt in Lovable veröffentlicht und die Adresse dort verbindet.

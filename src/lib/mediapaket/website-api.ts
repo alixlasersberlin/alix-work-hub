@@ -5,7 +5,7 @@ export interface PromptVersionRow { version: number; prompt: string; extras: str
 export interface WebsiteContract {
   id: string; media_package_id: string; customer_id: string; status: 'active' | 'paused' | 'cancelled'; service_start: string; net_amount: number; tax_rate: number;
   billed_cycles: number[]; next_generate_on: string | null; next_due_date: string | null; project_id: string | null; last_error: string | null; ended_on: string | null;
-  customer_name?: string; order_id?: string | null;
+  customer_name?: string; order_id?: string | null; domain?: { host: string; status: 'reserved' | 'connecting' | 'reachable' | 'live'; active_url: string | null } | null;
 }
 export interface WebsiteInvoice { id: string; invoice_number: string | null; invoice_date: string | null; due_date: string | null; total: number | null; balance: number | null; payment_status: string | null; cycle: number | null }
 export interface WebsiteConnection {

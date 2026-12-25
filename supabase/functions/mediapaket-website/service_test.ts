@@ -1,20 +1,22 @@
 import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts';
 import { buildBrief, emptyState, LOVABLE_WORKSPACE_ID, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
-import { acknowledgeUncertain, trustedPrompts, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
+import { acknowledgeUncertain, checkDomain, ensureDomain, type DomainProbe, trustedPrompts, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
 import { prepareOriginalFiles } from './media.ts';
+import { backgroundTargets } from './jobs.ts';
 
 // Synthetic fixtures only: in-memory store, fake Lovable, fake AI. Nothing here reaches a real service.
 function memory() {
-  const states = new Map<string, { state: WebsiteState; rev: number }>(); const prompts = new Map<string, PromptVersion[]>(); const events: { mp: string; type: string }[] = [];
+  const states = new Map<string, { state: WebsiteState; rev: number }>(); const prompts = new Map<string, PromptVersion[]>(); const events: { mp: string; type: string }[] = []; const labels = new Map<string, string>();
   const store: Store = {
     load: async (mp) => { const s = states.get(mp); return s ? { state: structuredClone(s.state), rev: String(s.rev) } : { state: emptyState(), rev: null }; },
     save: async (mp, rev, state) => { const cur = states.get(mp); if ((cur ? String(cur.rev) : null) !== rev) return null; const n = (cur?.rev ?? 0) + 1; states.set(mp, { state: structuredClone(state), rev: n }); return String(n); },
     prompts: async (mp) => [...(prompts.get(mp) ?? [])],
     insertPrompt: async (mp, _u, p) => { prompts.set(mp, [...(prompts.get(mp) ?? []), p]); },
     event: async (mp, _u, type) => { events.push({ mp, type }); },
+    claimLabel: async (label, mp) => { if (!labels.has(label)) labels.set(label, mp); return labels.get(label) === mp; },
   };
-  return { store, states, prompts, events };
+  return { store, states, prompts, events, labels };
 }
 function fakeMcp(o: Partial<Record<keyof LovableMcp, any>> = {}) {
   const calls: string[] = []; const created: string[] = [];
@@ -24,6 +26,8 @@ function fakeMcp(o: Partial<Record<keyof LovableMcp, any>> = {}) {
     sendMessage: async (a) => { calls.push('send'); if (o.sendMessage) return o.sendMessage(a); return { message_id: 'msg-2' }; },
     getMessage: async (a) => { calls.push('get'); return o.getMessage ? o.getMessage(a) : { status: 'completed' }; },
     findProject: async (a) => { calls.push('find'); return o.findProject ? o.findProject(a) : null; },
+    projectUrls: async () => { calls.push('urls'); return o.projectUrls ? o.projectUrls() : []; },
+    domainTools: async () => [],
   };
   return { mcp, calls, created };
 }
@@ -292,4 +296,107 @@ Deno.test('Restbilder: laufender oder fehlgeschlagener Schritt löst keine Nachl
     await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await syncBuild(d, base);
     assertEquals(f.calls.filter(c => c === 'send').length, 0);
   }
+});
+
+// ---------- Adresse unter alix-web.com (nur künstliche Daten) ----------
+const addr = (mpId: string, company = 'Beautystudio', city = 'Berlin') => ({ mpId, userId: 'u1', company, city });
+const probing = (m: ReturnType<typeof memory>, mcp: LovableMcp | null, probe: (host: string, compare: string[]) => Promise<DomainProbe>): Deps => ({ ...deps(m, mcp), probe });
+Deno.test('Adresse: gleiche Namen erhalten verschiedene Adressen, Wiederholung und Umbenennung ändern nichts', async () => {
+  const m = memory(); const d = deps(m, null);
+  const [a, b] = await Promise.all([ensureDomain(d, addr('aaaaaaaa-1')), ensureDomain(d, addr('bbbbbbbb-2'))]);
+  assertEquals([a.domain!.host, b.domain!.host].sort(), ['beautystudio-berlin-2.alix-web.com', 'beautystudio-berlin.alix-web.com']);
+  assertEquals(a.domain!.status, 'reserved'); assertEquals(a.domain!.active_url, null);
+  const again = await ensureDomain(d, addr('aaaaaaaa-1', 'Ganz anderer Name', 'Hamburg'));
+  assertEquals(again.domain, a.domain, 'a stored address is never replaced');
+  assertEquals(m.events.filter((e) => e.type === 'domain_reserved').length, 2);
+  assertEquals(m.labels.size, 2);
+});
+Deno.test('Adresse: abgebrochene Reservierung wird beim nächsten Versuch übernommen statt neu vergeben', async () => {
+  const m = memory(); m.labels.set('beautystudio-berlin', 'aaaaaaaa-1'); // label claimed, state write lost
+  const s = await ensureDomain(deps(m, null), addr('aaaaaaaa-1'));
+  assertEquals(s.domain!.label, 'beautystudio-berlin'); assertEquals(m.labels.size, 1);
+});
+Deno.test('Adresse: Reservierung berührt weder Auftrag noch Abrechnung und startet nichts bei Lovable', async () => {
+  const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp);
+  let billed = 0; d.billing = { activate: async () => { billed++; return { contract_id: 'c1', invoice: { existing: false } }; } };
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await syncBuild(d, base);
+  const before = (await m.store.load(base.mpId)).state;
+  const s = await ensureDomain(d, addr(base.mpId));
+  assertEquals(billed, 1); assertEquals(s.status, before.status); assertEquals(s.billing, before.billing); assertEquals(s.project, before.project);
+  assertEquals(f.calls.filter((c) => c === 'create' || c === 'send').length, 1);
+  await checkDomain({ ...d, probe: async () => ({ reachable: true, same: true, detail: null }) }, base);
+  assertEquals(billed, 1, 'a status check never triggers billing');
+});
+Deno.test('Adressstatus: live nur mit Antwort und Nachweis des Projekts; sonst der tatsächliche Stand', async () => {
+  const cases: [string[], DomainProbe, string, boolean][] = [
+    [[], { reachable: false, same: false, detail: 'Kein gültiger DNS-Eintrag' }, 'reserved', false],
+    [['https://beautystudio-berlin.alix-web.com'], { reachable: false, same: false, detail: 'Kein Zertifikat' }, 'connecting', false],
+    [['https://x.lovable.app'], { reachable: true, same: false, detail: null }, 'reachable', false],
+    [['https://beautystudio-berlin.alix-web.com'], { reachable: true, same: false, detail: null }, 'live', true],
+    [['https://x.lovable.app'], { reachable: true, same: true, detail: null }, 'live', true],
+  ];
+  for (const [urls, probe, status, live] of cases) {
+    const m = memory(); const f = fakeMcp({ projectUrls: () => urls }); const d = probing(m, f.mcp, async () => probe);
+    await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await ensureDomain(d, addr(base.mpId));
+    const s = await checkDomain(d, base);
+    assertEquals(s.domain!.status, status); assertEquals(s.domain!.active_url, live ? 'https://beautystudio-berlin.alix-web.com' : null);
+    assertEquals(!!s.domain!.last_error, !live); assert(!f.calls.includes('send'), 'a check sends nothing to Lovable');
+  }
+});
+Deno.test('Adressstatus: Zeitüberschreitung oder Lovable-Ausfall behält den letzten Stand und bestätigt nichts', async () => {
+  const m = memory(); let urls: () => string[] = () => ['https://beautystudio-berlin.alix-web.com'];
+  const f = fakeMcp({ projectUrls: () => urls() }); let probe: DomainProbe = { reachable: true, same: false, detail: null };
+  const d = probing(m, f.mcp, async () => probe);
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await ensureDomain(d, addr(base.mpId));
+  probe = { reachable: null, same: false, detail: 'Zeitüberschreitung' };
+  const waiting = await checkDomain(d, base);
+  assertEquals(waiting.domain!.status, 'reserved'); assert(waiting.domain!.last_error!.includes('nicht bestätigt'));
+  probe = { reachable: true, same: false, detail: null };
+  assertEquals((await checkDomain(d, base)).domain!.status, 'live');
+  urls = () => { throw new McpError('uncertain', 'timeout'); };
+  const kept = await checkDomain(d, base);
+  assertEquals(kept.domain!.status, 'live'); assert(kept.domain!.last_error!.includes('Lovable-Projektabfrage'));
+  const failing = probing(m, f.mcp, async () => { throw new Error('boom'); });
+  assertEquals((await checkDomain(failing, base)).domain!.status, 'live');
+});
+Deno.test('Hintergrundlauf prüft nur reservierte, noch nicht bestätigte Adressen mit Projekt', () => {
+  const now = Date.parse('2026-12-25T10:00:00Z');
+  const dom = (status: 'reserved' | 'live', reserved_at = '2026-12-24T10:00:00Z') => ({ label: 'x', host: 'x.alix-web.com', reserved_at, status, active_url: null });
+  const project = { id: 'p', name: 'n', created_at: '2026-12-24T10:00:00Z' };
+  const rows = [
+    { mpId: 'open', state: { ...emptyState(), project, domain: dom('reserved') } },
+    { mpId: 'live', state: { ...emptyState(), project, domain: dom('live') } },
+    { mpId: 'noproject', state: { ...emptyState(), domain: dom('reserved') } },
+    { mpId: 'old', state: { ...emptyState(), project, domain: dom('reserved', '2026-10-01T10:00:00Z') } },
+  ];
+  assertEquals(backgroundTargets(rows, now).domains, ['open']);
+});
+Deno.test('Lovable-Zugang: Projektadressen und Domain-Werkzeuge werden nur gelesen', async () => {
+  const sent: string[] = [];
+  const fetchFn = (async (_u: string, init: RequestInit) => {
+    const b = JSON.parse(String(init.body)); sent.push(b.method === 'tools/call' ? b.params.name : b.method);
+    const reply = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id: b.id, result }), { headers: { 'content-type': 'application/json' } });
+    if (b.method === 'tools/list') return reply({ tools: [{ name: 'get_project', inputSchema: { properties: { project_id: {} } } }, { name: 'deploy_project', inputSchema: { properties: { project_id: {} } } }] });
+    if (b.method === 'tools/call') return reply({ structuredContent: { project: { id: 'p1', workspace_id: LOVABLE_WORKSPACE_ID, name: 'Dummy', url: 'https://dummy.lovable.app/', custom_domains: ['Dummy-Studio.alix-web.com'], note: 'kein link' } } });
+    return reply({});
+  }) as unknown as typeof fetch;
+  const mcp = createLovableMcp({ bearer: 't' }, fetchFn);
+  assertEquals((await mcp.projectUrls('p1', LOVABLE_WORKSPACE_ID)).sort(), ['https://dummy-studio.alix-web.com', 'https://dummy.lovable.app']);
+  assertEquals(await mcp.domainTools(), [{ name: 'deploy_project', args: ['project_id'] }]);
+  await assertRejects(() => mcp.projectUrls('p1', 'workspace_other'), McpError);
+  assert(!sent.includes('deploy_project'), 'nothing is published by a check');
+});
+Deno.test('Adresse: laufende Übergabe an Lovable wird weder durch Reservierung noch durch Statusprüfung gestört', async () => {
+  const m = memory(); let duringSend: (() => Promise<void>) | null = null;
+  const f = fakeMcp({ sendMessage: async () => { await duringSend?.(); return { message_id: 'msg-change' }; } });
+  const d = probing(m, f.mcp, async () => ({ reachable: false, same: false, detail: 'x' }));
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await syncBuild(d, base); await ensureDomain(d, addr(base.mpId));
+  duringSend = async () => { const before = m.states.get(base.mpId)!.rev; await checkDomain(d, base); assertEquals(m.states.get(base.mpId)!.rev, before, 'no write while the start holds the lock'); };
+  const s = await startBuild(d, base);
+  assertEquals(s.status, 'building'); assertEquals(s.message!.id, 'msg-change');
+  const locked = { ...emptyState(), status: 'starting' as const, lock: { op_id: 'o', at: '2026-12-25T09:59:00Z' }, project: { id: 'p', name: 'n', created_at: '2026-12-24T10:00:00Z' }, domain: s.domain! };
+  assertEquals(backgroundTargets([{ mpId: 'x', state: locked }], Date.parse('2026-12-25T10:00:00Z')).domains, []);
+  assertEquals(backgroundTargets([{ mpId: 'x', state: locked }], Date.parse('2026-12-25T10:30:00Z')).domains, ['x'], 'an expired lock no longer blocks checks');
+  const m2 = memory(); m2.states.set('mp-l', { state: { ...emptyState(), status: 'starting', lock: { op_id: 'o', at: '2026-12-25T09:59:00Z' } }, rev: 1 });
+  assertEquals((await ensureDomain(deps(m2, null), addr('mp-l'))).domain ?? null, null); assertEquals(m2.states.get('mp-l')!.rev, 1);
 });

@@ -8,13 +8,14 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Globe, Loader2, RefreshCw, Save, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { billingCycle, buildBrief, feeAmounts, completeness as localCompleteness, fallbackPrompt, DOMAIN_FEE_EUR, type WebsiteBrief } from '@/lib/mediapaket/website';
+import { billingCycle, buildBrief, feeAmounts, completeness as localCompleteness, fallbackPrompt, DOMAIN_FEE_EUR, projectEditorUrl, WEB_DOMAIN, type WebsiteBrief } from '@/lib/mediapaket/website';
 import { websiteApi, websiteCall, WebsiteApiError, type WebsiteView } from '@/lib/mediapaket/website-api';
 
 const STATUS_LABEL: Record<string, string> = {
   idle: 'Noch nicht gestartet', starting: 'Wird an Lovable übergeben …', building: 'Website wird gebaut …', awaiting_input: 'Wartet auf Prüfung in Lovable',
   built: 'Website erfolgreich erstellt', failed: 'Fehlgeschlagen', uncertain: 'Ergebnis ungewiss – vor erneutem Auftrag in Lovable prüfen',
 };
+const DOMAIN_LABEL: Record<string, string> = { reserved: 'Reserviert – noch nicht verbunden', connecting: 'Wird verbunden – noch nicht erreichbar', reachable: 'Antwortet – Zuordnung nicht bestätigt', live: 'Live – bestätigt' };
 const CONTRACT_LABEL: Record<string, string> = { active: 'Aktiv', paused: 'Pausiert', cancelled: 'Gekündigt' };
 const eur = (n: number | null | undefined) => `${Number(n ?? 0).toFixed(2).replace('.', ',')} €`;
 const SOURCE_LABEL: Record<string, string> = { ai: 'KI', manual: 'Bearbeitet', fallback: 'Entwurf ohne KI' };
@@ -70,7 +71,7 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
   const versions = [...(view?.versions ?? [])].sort((a, b) => b.version - a.version);
   const current = versions.find((v) => v.version === selected);
   const working = !!busy || state?.status === 'starting' || state?.status === 'building' || (state?.status === 'uncertain' && !!state.project);
-  const copy = async (text: string) => { await navigator.clipboard.writeText(text); toast.success('Prompt kopiert'); };
+  const copy = async (text: string, done = 'Prompt kopiert') => { await navigator.clipboard.writeText(text); toast.success(done); };
   const firstCycle = state?.billing.service_start ? billingCycle(state.billing.service_start, 0) : null;
   const secondCycle = state?.billing.service_start ? billingCycle(state.billing.service_start, 1) : null;
 
@@ -197,6 +198,53 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
               </div>
               <p className="text-[11px] text-muted-foreground">Ein verknüpftes Projekt gilt nicht automatisch als fertiggestellt; es wird nichts veröffentlicht und keine Domain registriert.</p>
             </div>
+          )}
+        </section>
+      )}
+
+      {/* Adresse unter alix-web.com */}
+      {view && state && (
+        <section className="space-y-2" aria-label="Adresse der Website">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-medium text-foreground">Adresse unter {WEB_DOMAIN}</span>
+            {state.domain && <Badge variant={state.domain.status === 'live' ? 'default' : 'secondary'}>{DOMAIN_LABEL[state.domain.status]}</Badge>}
+          </div>
+          {!state.domain ? (
+            <div className="flex gap-2 flex-wrap items-center">
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run('domain', { action: 'domain_reserve' }, 'Adresse reserviert')}>Adresse reservieren</Button>
+              <span className="text-xs text-muted-foreground">Wird aus Studioname und Ort gebildet und beim Start des Website-Auftrags automatisch reserviert.</span>
+            </div>
+          ) : (
+            <>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div><dt className="text-muted-foreground">Ziel-Adresse (reserviert)</dt>
+                  <dd className="text-foreground break-all flex items-center gap-2 flex-wrap">
+                    <span data-testid="mpw-domain-host">{state.domain.host}</span>
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => copy(state.domain!.host, 'Adresse kopiert')}><Copy className="w-3.5 h-3.5 mr-1" />Adresse kopieren</Button>
+                  </dd></div>
+                <div><dt className="text-muted-foreground">Tatsächlich aktive Adresse</dt>
+                  <dd className="text-foreground break-all" data-testid="mpw-domain-active">{state.domain.active_url ? <a className="text-primary underline" href={state.domain.active_url} target="_blank" rel="noopener noreferrer">{state.domain.active_url}</a> : 'Noch keine – die Ziel-Adresse ist nicht als live bestätigt'}</dd></div>
+                <div><dt className="text-muted-foreground">Lovable-Projekt</dt><dd className="text-foreground break-all">{state.project?.id ?? 'Noch kein Projekt'}</dd></div>
+                <div><dt className="text-muted-foreground">Letzte Statusprüfung</dt><dd className="text-foreground">{date(state.domain.checked_at)}</dd></div>
+              </dl>
+              {state.domain.last_error && <p className="text-xs text-foreground" role="status">{state.domain.last_error}</p>}
+              <div className="flex gap-2 flex-wrap items-center">
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run('domain', { action: 'domain_check' }, 'Adressstatus geprüft')}><RefreshCw className={`w-4 h-4 mr-2 ${busy === 'domain' ? 'animate-spin' : ''}`} />Adressstatus prüfen</Button>
+                {state.project && <a className="text-xs text-primary inline-flex items-center gap-1 underline" href={projectEditorUrl(state.project)} target="_blank" rel="noopener noreferrer">Projekt in Lovable öffnen <ExternalLink className="w-3 h-3" /></a>}
+              </div>
+              {state.domain.status !== 'live' && (
+                <div className="text-xs rounded-lg border border-border bg-muted/30 p-3 space-y-1">
+                  <p className="font-medium text-foreground">Verbinden von Hand – Lovable bietet dafür keine automatische Schnittstelle an</p>
+                  <ol className="list-decimal pl-4 space-y-0.5 text-muted-foreground">
+                    <li>Projekt in Lovable öffnen und veröffentlichen.</li>
+                    <li>Dort unter Project Settings → Domains „Connect Domain“ wählen.</li>
+                    <li>Die kopierte Adresse einfügen. Die DNS-Einträge setzt Lovable für {WEB_DOMAIN} selbst.</li>
+                    <li>Hier „Adressstatus prüfen“ wählen. Der Hintergrundlauf prüft zusätzlich stündlich.</li>
+                  </ol>
+                  <p className="text-muted-foreground">Bestehende Adressen des Kunden werden nicht umgestellt. Die Adresse gilt erst als live, wenn sie antwortet und nachweislich dieses Projekt zeigt.</p>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}

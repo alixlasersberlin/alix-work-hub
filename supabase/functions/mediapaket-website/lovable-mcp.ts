@@ -16,6 +16,10 @@ export interface LovableMcp {
   sendMessage(a: { projectId: string; message: string; files?: string[] }): Promise<{ message_id: string; thread_id?: string }>;
   getMessage(a: { projectId: string; messageId: string; threadId?: string }): Promise<{ status: string; summary?: string }>;
   findProject(a: { workspaceId: string; name: string }): Promise<{ id: string; name: string; editor_url?: string; preview_url?: string } | null>;
+  /** Read-only: every https origin Lovable itself reports for this project (published address, connected domains). */
+  projectUrls(projectId: string, workspaceId: string): Promise<string[]>;
+  /** Read-only discovery: tools of this access that deal with domains or publishing, with their argument names. */
+  domainTools(): Promise<{ name: string; args: string[] }[]>;
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
@@ -136,6 +140,25 @@ export function createLovableMcp(auth: McpAuth, fetchFn: Fetch = fetch, url = 'h
       const status = str(r.response?.status) ?? str(r.status);
       if (!status) throw new McpError('uncertain', 'Lovable hat keinen Baustatus zurückgegeben');
       return { status, summary: str(r.response?.summary) ?? str(r.summary) };
+    },
+    async projectUrls(projectId, workspaceId) {
+      const r = await call('get_project', { project_id: projectId }, ['project_id']);
+      const p = project(r);
+      if (p.id !== projectId || p.workspace_id !== workspaceId) throw new McpError('contract', 'Projekt gehört nicht nachweislich zum vorgesehenen Workspace');
+      const out = new Set<string>();
+      const walk = (v: unknown, depth: number) => {
+        if (typeof v === 'string') {
+          const s = v.trim();
+          if (s.length < 300 && /^https:\/\/\S+$/.test(s)) { try { out.add(new URL(s).origin.toLowerCase()); } catch { /* not a URL */ } }
+          else if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(s) && s.length < 254 && /[a-z]/i.test(s.split('.').pop()!)) out.add(`https://${s.toLowerCase()}`);
+        } else if (v && typeof v === 'object' && depth < 6) for (const x of Object.values(v)) walk(x, depth + 1);
+      };
+      walk(r, 0);
+      return [...out].slice(0, 40);
+    },
+    async domainTools() {
+      await init();
+      return [...tools!.entries()].filter(([name]) => /domain|deploy|publish/i.test(name)).map(([name, props]) => ({ name, args: Object.keys(props).sort() })).sort((a, b) => a.name.localeCompare(b.name));
     },
     async findProject({ workspaceId, name }) {
       const hits: Json[] = []; let cursor: string | undefined;

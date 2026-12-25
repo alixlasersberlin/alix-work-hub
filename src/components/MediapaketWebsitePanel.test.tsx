@@ -108,4 +108,29 @@ describe('Mediapaket Website-Bereich', () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith({ action: 'billing_status', status: 'paused', confirm: true, mp_id: 'mp-1' }));
     confirm.mockRestore();
   });
+  it('zeigt eine reservierte Adresse als nicht verbunden, ohne aktive Adresse, mit Kopierfunktion und Projektlink', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    api.mockResolvedValue(view({ state: { project: { id: 'proj-synthetic', name: 'Dummy', created_at: '2026-12-25T10:00:00Z' }, domain: { label: 'dummy-studio-berlin', host: 'dummy-studio-berlin.alix-web.com', reserved_at: '2026-12-25T10:00:00Z', status: 'reserved', active_url: null, last_error: 'Die Adresse ist reserviert, aber noch nicht mit dem Projekt verbunden.' } } }));
+    show();
+    expect(await screen.findByTestId('mpw-domain-host')).toHaveTextContent('dummy-studio-berlin.alix-web.com');
+    expect(screen.getByText('Reserviert – noch nicht verbunden')).toBeInTheDocument();
+    expect(screen.getByTestId('mpw-domain-active')).toHaveTextContent('Noch keine');
+    expect(screen.queryByText('Live – bestätigt')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Projekt in Lovable öffnen/ })).toHaveAttribute('href', 'https://lovable.dev/projects/proj-synthetic');
+    expect(screen.getByText(/keine automatische Schnittstelle/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Adresse kopieren' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('dummy-studio-berlin.alix-web.com'));
+    fireEvent.click(screen.getByRole('button', { name: 'Adressstatus prüfen' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith({ action: 'domain_check', mp_id: 'mp-1' }));
+  });
+  it('zeigt die aktive Adresse nur beim bestätigten Stand und reserviert auf Wunsch von Hand', async () => {
+    api.mockResolvedValueOnce(view()).mockResolvedValueOnce(view({ state: { domain: { label: 'dummy-studio-berlin', host: 'dummy-studio-berlin.alix-web.com', reserved_at: '2026-12-25T10:00:00Z', status: 'live', active_url: 'https://dummy-studio-berlin.alix-web.com' } } }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Adresse reservieren' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith({ action: 'domain_reserve', mp_id: 'mp-1' }));
+    expect(await screen.findByText('Live – bestätigt')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'https://dummy-studio-berlin.alix-web.com' })).toBeInTheDocument();
+    expect(screen.queryByText(/keine automatische Schnittstelle/)).not.toBeInTheDocument();
+  });
 });
