@@ -48,7 +48,7 @@ function deps(): Deps {
 
 // Interner Selbsttest: signiert mit dem hinterlegten Sandbox-Schlüssel echte HTTP-Aufrufe gegen diese Funktion.
 // Er gibt nur Wahr/Falsch je Prüfung zurück, niemals Schlüssel oder Signaturen.
-async function selfTest(): Promise<{ ok: boolean; configured: boolean; checks: Record<string, boolean> }> {
+async function selfTest(suite: string): Promise<{ ok: boolean; configured: boolean; checks: Record<string, boolean> }> {
   const secret = Deno.env.get(KEYS['sandbox-v1'].secret);
   if (!secret || secret.length < 32) return { ok: false, configured: false, checks: {} };
   const origin = Deno.env.get('SUPABASE_URL')!;
@@ -66,9 +66,14 @@ async function selfTest(): Promise<{ ok: boolean; configured: boolean; checks: R
       Object.assign(headers, { 'X-EAnamnese-Key-Id': 'sandbox-v1', 'X-EAnamnese-Timestamp': timestamp, 'X-EAnamnese-Nonce': nonce, 'X-EAnamnese-Signature': o.tamper ? signature.replace(/.$/, (c) => (c === '0' ? '1' : '0')) : signature });
       if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     }
-    const res = await fetch(`${origin}${FUNCTION_PATH}${rest}`, { method, headers, body: method === 'GET' ? undefined : body });
-    let data: any = null; try { data = await res.json(); } catch { /* ignore */ }
-    return { status: res.status, data };
+    try {
+      const res = await fetch(`${origin}${FUNCTION_PATH}${rest}`, { method, headers, body: method === 'GET' ? undefined : body });
+      let data: any = null; try { data = await res.json(); } catch { /* ignore */ }
+      return { status: res.status, data };
+    } catch (e) {
+      console.error('eAnamnese self-test call failed', method, rest.split('?')[0], e instanceof Error ? e.name : 'unknown');
+      return { status: 0, data: null as any };
+    }
   };
   const contract = (n: string, over: Record<string, unknown> = {}) => ({
     event_id: `selftest-${run}-${n}`, studio_id: `selftest-${run}-studio`, studio_name: 'Teststudio Selbsttest', alixwork_customer_number: 'TEST-ALIX-0001',
@@ -82,6 +87,7 @@ async function selfTest(): Promise<{ ok: boolean; configured: boolean; checks: R
   const sync = '/v1/sandbox/contracts/sync';
   const statusPath = `/v1/sandbox/contracts/selftest-${run}-contract/status`;
 
+  if (suite !== 'lifecycle') {
   const unsigned = await call('GET', '/v1/sandbox/health', undefined, { unsigned: true });
   c.unsigned_rejected = unsigned.status === 401;
   c.wrong_key_rejected = (await call('GET', '/v1/sandbox/health', undefined, { key: 'x'.repeat(48) })).status === 401;
@@ -134,6 +140,8 @@ async function selfTest(): Promise<{ ok: boolean; configured: boolean; checks: R
   const stale = await call('POST', sync, contract('j'));
   c.older_version_rejected = stale.status === 409 && stale.data?.error?.code === 'VERSION_CONFLICT';
 
+  }
+  if (suite !== 'core') {
   // Zweiter künstlicher Vertrag: Preisversion, Pause, Fortsetzung, Kündigung.
   const id2 = `selftest-${run}-contract2`;
   const second = (n: string, version: number, over: Record<string, unknown> = {}) => contract(n, { contract_id: id2, contract_version: version, ...over });
@@ -162,8 +170,9 @@ async function selfTest(): Promise<{ ok: boolean; configured: boolean; checks: R
   const endReplay = await call('POST', sync, second('q', 5, { monthly_price_minor: 5900, status: 'cancelled', effective_from: '2027-06-30', effective_end: '2027-06-30' }));
   c.version_event_replayed = endReplay.status === 200 && endReplay.data?.replayed === true;
 
-  const ok = Object.values(c).every(Boolean);
-  await db().from('integration_logs').insert({ source: 'eanamnese:admin', event: 'self_test', external_id: `selftest-${run}`, status: ok ? 'ok' : 'error', message: ok ? 'Isolierter Selbsttest bestanden' : 'Isolierter Selbsttest nicht vollständig bestanden', payload: { checks: c } });
+  }
+  const ok = Object.values(c).length > 0 && Object.values(c).every(Boolean);
+  await db().from('integration_logs').insert({ source: 'eanamnese:admin', event: 'self_test', external_id: `selftest-${run}`, status: ok ? 'ok' : 'error', message: ok ? 'Isolierter Selbsttest bestanden' : 'Isolierter Selbsttest nicht vollständig bestanden', payload: { suite, checks: c } });
   return { ok, configured: true, checks: c };
 }
 
@@ -174,8 +183,9 @@ Deno.serve(async (req: Request) => {
     if (req.method !== 'POST' || !machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')) {
       return new Response(JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED' } }), { status: 401, headers });
     }
-    try { return new Response(JSON.stringify(await selfTest()), { headers }); }
-    catch { return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR' } }), { status: 500, headers }); }
+    const suite = new URL(req.url).searchParams.get('suite') === 'lifecycle' ? 'lifecycle' : 'core';
+    try { return new Response(JSON.stringify({ suite, ...(await selfTest(suite)) }), { headers }); }
+    catch (e) { console.error('eAnamnese self-test failed', e instanceof Error ? e.name : 'unknown'); return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR' } }), { status: 500, headers }); }
   }
   return handle(req, deps());
 });
