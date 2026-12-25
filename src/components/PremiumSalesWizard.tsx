@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Loader2, Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Turnstile from '@/components/Turnstile';
@@ -181,12 +181,12 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
     [seq, layout, t],
   );
   const [attempted, setAttempted] = useState<Record<number, boolean>>({});
-  /** Unterschritte: pro Schritt nur eine Frage. */
+  /** Profilfragen einzeln; Bedarf mit gemeinsamer Auswahl und separater Nachricht. */
   const step1Subs = useMemo(
     () => ['name', ...(isFieldVisible('premium', layout, 'company') ? ['company'] : []), 'email', 'phone'] as const,
     [layout],
   );
-  const SUB_COUNT: Record<number, number> = { 1: step1Subs.length, 3: 4 };
+  const SUB_COUNT: Record<number, number> = { 1: step1Subs.length, 3: 2 };
   const subTotal = SUB_COUNT[cur] ?? 1;
   const [sub, setSub] = useState(0);
   useEffect(() => { setSub(0); }, [cur]);
@@ -250,9 +250,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
       case 2:
         return !!data.category;
       case 3:
-        if (sub === 0) return !!data.delivery_preference;
-        if (sub === 1) return !!data.consultation_type;
-        if (sub === 2) return true;
+        if (sub === 0) return !!data.delivery_preference && !!data.consultation_type;
         return !errors.notes;
       case LAST_STEP:
         return data.consent_data && data.consent_contact && (publicMode && !captchaUnavailable ? !!captchaToken : true);
@@ -272,20 +270,6 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
     if (sub > 0) { setSub((s) => s - 1); return; }
     setStep((s) => Math.max(0, s - 1));
   }
-
-  /** Antwort gegeben → automatisch zur nächsten Frage sliden (nur einmal, nur mit Auswahl). */
-  const advanceTimer = useRef<number | null>(null);
-  useEffect(() => () => { if (advanceTimer.current) window.clearTimeout(advanceTimer.current); }, []);
-  function autoAdvance(hasValue: boolean) {
-    if (advanceTimer.current) window.clearTimeout(advanceTimer.current);
-    if (!hasValue) return;
-    const from = sub;
-    advanceTimer.current = window.setTimeout(() => {
-      advanceTimer.current = null;
-      setSub((s) => (s === from && s < subTotal - 1 ? s + 1 : s));
-    }, 650);
-  }
-
 
   /** Blockierter „Weiter“-Klick: alle Fehler des Schritts sichtbar machen. */
   function revealStepErrors() {
@@ -670,40 +654,35 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
             <Chapter title={so(3).title || t.c3_title} sub={so(3).sub ?? t.c3_sub(tv(t.categories, data.category))}>
               <div key={`sub-${sub}`} className="animate-in fade-in slide-in-from-right-8 duration-500">
                 {sub === 0 && (
+                  <div className="space-y-6 divide-y divide-slate-200 [&>div+div]:pt-6">
                   <Group
                     label={t.g_delivery}
                     valid={!!data.delivery_preference}
                     error={attempted[3] && !data.delivery_preference ? t.g_delivery_err : null}
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 min-w-0 gap-2 sm:gap-3">
                       {deliveryOptions.map((d) => (
-                        <Pill key={d} active={csvHas(data.delivery_preference, d)} onClick={() => { const v = csvToggle(data.delivery_preference, d); setData({ ...data, delivery_preference: v }); autoAdvance(!!v); }}>
+                        <Pill key={d} active={csvHas(data.delivery_preference, d)} onClick={() => setData((current) => ({ ...current, delivery_preference: csvToggle(current.delivery_preference, d) }))}>
                           {tv(t.delivery, d)}
                         </Pill>
                       ))}
                     </div>
                   </Group>
-                )}
-
-                {sub === 1 && (
                   <Group
                     label={t.g_consultation}
                     valid={!!data.consultation_type}
                     error={attempted[3] && !data.consultation_type ? t.g_consultation_err : null}
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 min-w-0 gap-2 sm:gap-3">
                       {consultationOptions.map((c) => (
-                        <Pill key={c} active={csvHas(data.consultation_type, c)} onClick={() => { const v = csvToggle(data.consultation_type, c); setData({ ...data, consultation_type: v }); autoAdvance(!!v); }}>
+                        <Pill key={c} active={csvHas(data.consultation_type, c)} onClick={() => setData((current) => ({ ...current, consultation_type: csvToggle(current.consultation_type, c) }))}>
                           {tv(t.consultation, c)}
                         </Pill>
                       ))}
                     </div>
                   </Group>
-                )}
-
-                {sub === 2 && (
                   <Group label={t.g_additional}>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 min-w-0 gap-2 sm:gap-3">
                       {additionalOptions.map((a) => (
                         <Pill key={a} active={data.additional_interests.includes(a)} onClick={() => toggleAdditional(a)}>
                           {tv(t.additional, a)}
@@ -711,9 +690,10 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                       ))}
                     </div>
                   </Group>
+                  </div>
                 )}
 
-                {sub === 3 && (
+                {sub === 1 && (
                   <Group label={t.g_notes} error={showError('notes')}>
                     <textarea
                       rows={5}
@@ -973,14 +953,14 @@ function Pill({ active, onClick, children }: { active: boolean; onClick: () => v
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        'relative min-h-[56px] w-full rounded-2xl border pl-12 pr-5 text-left text-sm font-light transition',
+        'relative min-h-[56px] min-w-0 w-full rounded-2xl border py-3 pl-8 pr-2 sm:pl-12 sm:pr-5 text-left text-[13px] sm:text-sm break-words font-light transition',
         active
           ? '!border-emerald-400 !bg-white !text-slate-900 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.6)]'
           : '!border-slate-200 !bg-white/80 !text-slate-700 hover:!border-slate-300',
       )}
     >
       {active && (
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-[0_6px_16px_-6px_rgba(16,185,129,0.9)] animate-in zoom-in duration-200">
+        <span className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 flex h-4 w-4 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-[0_6px_16px_-6px_rgba(16,185,129,0.9)] animate-in zoom-in duration-200">
           <ArrowRight className="h-3.5 w-3.5" />
         </span>
       )}
