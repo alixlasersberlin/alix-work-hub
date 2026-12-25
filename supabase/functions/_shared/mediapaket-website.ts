@@ -137,7 +137,8 @@ export interface WebsiteState {
   project?: { id: string; name: string; editor_url?: string; preview_url?: string; created_at: string; manual?: boolean } | null;
   message?: { id: string; thread_id?: string; prompt_version: number; sent_at: string } | null;
   attempted_name?: string; last_error?: string | null; last_sync?: string | null; built_at?: string | null;
-  billing: { status: 'not_started' | 'blocked' | 'pending_activation'; blockers: string[]; service_start?: string | null };
+  /** Display hint only; the contract table and the invoice ledger are the source of truth for billing. */
+  billing: { status: 'not_started' | 'blocked' | 'pending_activation' | 'active' | 'error'; blockers: string[]; service_start?: string | null; contract_id?: string | null };
 }
 export const emptyState = (): WebsiteState => ({ v: 1, status: 'idle', prompt_version: 0, billing: { status: 'not_started', blockers: [] } });
 export const LOCK_TTL_MS = 5 * 60_000;

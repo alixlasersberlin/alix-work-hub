@@ -34519,6 +34519,131 @@ export type Database = {
           },
         ]
       }
+      mediapaket_website_contracts: {
+        Row: {
+          billed_cycles: number[]
+          cancelled_at: string | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          customer_id: string
+          ended_on: string | null
+          id: string
+          last_error: string | null
+          last_invoice_id: string | null
+          media_package_id: string
+          net_amount: number
+          next_due_date: string | null
+          next_generate_on: string | null
+          paused_at: string | null
+          project_id: string | null
+          service_start: string
+          status: string
+          tax_rate: number
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          billed_cycles?: number[]
+          cancelled_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          customer_id: string
+          ended_on?: string | null
+          id?: string
+          last_error?: string | null
+          last_invoice_id?: string | null
+          media_package_id: string
+          net_amount?: number
+          next_due_date?: string | null
+          next_generate_on?: string | null
+          paused_at?: string | null
+          project_id?: string | null
+          service_start: string
+          status?: string
+          tax_rate: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          billed_cycles?: number[]
+          cancelled_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          customer_id?: string
+          ended_on?: string | null
+          id?: string
+          last_error?: string | null
+          last_invoice_id?: string | null
+          media_package_id?: string
+          net_amount?: number
+          next_due_date?: string | null
+          next_generate_on?: string | null
+          paused_at?: string | null
+          project_id?: string | null
+          service_start?: string
+          status?: string
+          tax_rate?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      mediapaket_website_oauth: {
+        Row: {
+          authorized_at: string | null
+          authorized_by: string | null
+          expires_at: string | null
+          id: string
+          last_checked_at: string | null
+          last_error: string | null
+          pending: Json | null
+          refresh_lease_until: string | null
+          scope: string | null
+          token_ciphertext: string | null
+          updated_at: string
+          verified_at: string | null
+          verified_method: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          authorized_at?: string | null
+          authorized_by?: string | null
+          expires_at?: string | null
+          id?: string
+          last_checked_at?: string | null
+          last_error?: string | null
+          pending?: Json | null
+          refresh_lease_until?: string | null
+          scope?: string | null
+          token_ciphertext?: string | null
+          updated_at?: string
+          verified_at?: string | null
+          verified_method?: string | null
+          version?: number
+        }
+        Update: {
+          authorized_at?: string | null
+          authorized_by?: string | null
+          expires_at?: string | null
+          id?: string
+          last_checked_at?: string | null
+          last_error?: string | null
+          pending?: Json | null
+          refresh_lease_until?: string | null
+          scope?: string | null
+          token_ciphertext?: string | null
+          updated_at?: string
+          verified_at?: string | null
+          verified_method?: string | null
+          version?: number
+        }
+        Relationships: []
+      }
       mfa_reauth_events: {
         Row: {
           expires_at: string
@@ -60752,6 +60877,35 @@ export type Database = {
       monatslauf_claim: {
         Args: { p_profile: string; p_run: string; p_run_date: string }
         Returns: Json
+      }
+      mpw_billing_activate: {
+        Args: { p_actor?: string; p_mp: string; p_today?: string }
+        Returns: Json
+      }
+      mpw_billing_generate: {
+        Args: { p_limit?: number; p_today?: string }
+        Returns: Json
+      }
+      mpw_billing_issue: {
+        Args: { p_contract: string; p_index: number; p_today: string }
+        Returns: Json
+      }
+      mpw_billing_refresh_next: {
+        Args: { p_contract: string }
+        Returns: undefined
+      }
+      mpw_billing_set_status: {
+        Args: {
+          p_actor: string
+          p_mp: string
+          p_reason?: string
+          p_status: string
+        }
+        Returns: Json
+      }
+      mpw_cycle_due: {
+        Args: { p_index: number; p_start: string }
+        Returns: string
       }
       next_backup_window: {
         Args: Record<PropertyKey, never>

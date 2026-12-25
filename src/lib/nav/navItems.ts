@@ -919,6 +919,7 @@ export const navItems: NavItem[] = [
           { path: '/portal-admin', label: 'Kundenportal', icon: Globe, roles: ['Super Admin'] },
           { path: '/operation/kundenportal', label: 'Kundenportal Konfiguration', icon: Globe, roles: ['Super Admin'] },
           { path: '/mediapaket/admin', label: 'Mediapaket-Konfigurator', icon: PackageIcon, roles: ['Super Admin'] },
+          { path: '/mediapaket/websites', label: 'Mediapaket-Websites', icon: Globe, roles: ['Admin', 'Super Admin', 'Buchhaltung Admin', 'Buchhaltung EU', 'Buchhaltung CH'] },
         ],
       },
 

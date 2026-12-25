@@ -1,5 +1,5 @@
-// Server-only client for the official Lovable MCP server (https://mcp.lovable.dev) with a workspace API key
-// (`Lovable-API-Key` header, documented for Business/Enterprise workspaces). No invented endpoints: every tool
+// Server-only client for the official Lovable MCP server (https://mcp.lovable.dev). It authenticates with an OAuth
+// bearer token (administrator authorization) or a workspace API key (`Lovable-API-Key` header), both documented. No invented endpoints: every tool
 // and argument is checked against the server's own tools/list before a call, and unknown replies fail closed.
 import { assertPublicUrl } from '../_shared/outbound-url.ts';
 export type McpKind = 'auth' | 'contract' | 'remote' | 'uncertain';
@@ -20,7 +20,8 @@ export interface LovableMcp {
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
-export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = 'https://mcp.lovable.dev', timeoutMs = 55_000, verifyUploadUrl: (url: string) => Promise<unknown> = assertPublicUrl): LovableMcp {
+export type McpAuth = string | { bearer: string };
+export function createLovableMcp(auth: McpAuth, fetchFn: Fetch = fetch, url = 'https://mcp.lovable.dev', timeoutMs = 55_000, verifyUploadUrl: (url: string) => Promise<unknown> = assertPublicUrl): LovableMcp {
   let session: string | null = null; let ready = false; let tools: Map<string, Json> | null = null; let seq = 0;
 
   async function rpc(method: string, params: Json | undefined, notify = false): Promise<Json> {
@@ -29,7 +30,7 @@ export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = '
     try {
       res = await fetchFn(url, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'Lovable-API-Key': apiKey, ...(session ? { 'Mcp-Session-Id': session } : {}) },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(typeof auth === 'string' ? { 'Lovable-API-Key': auth } : { Authorization: `Bearer ${auth.bearer}` }), ...(session ? { 'Mcp-Session-Id': session } : {}) },
         body: JSON.stringify({ jsonrpc: '2.0', ...(id ? { id } : {}), method, ...(params ? { params } : {}) }),
       });
     } catch (e) { throw new McpError('uncertain', `Keine Antwort von Lovable (${method}): ${e instanceof Error ? e.name : 'Fehler'}`); }

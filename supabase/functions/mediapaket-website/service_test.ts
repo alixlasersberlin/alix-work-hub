@@ -99,12 +99,12 @@ Deno.test('Buildfehler: fehlgeschlagen, keine Abrechnung; unbekannter Status än
   const unknown = await syncBuild(d, base); assertEquals(unknown.status, 'building'); assertEquals(unknown.billing.status, 'not_started');
   reply = { status: 'running' }; assertEquals((await syncBuild(d, base)).status, 'building');
 });
-Deno.test('Erfolgsmeldung mehrfach: ein Ereignis, ein Fertigstellungsdatum, Abrechnung nur vorbereitet und gesperrt', async () => {
+Deno.test('Erfolgsmeldung mehrfach: ein Ereignis, ein Fertigstellungsdatum; ohne Abrechnungsanbindung bleibt die Abrechnung gesperrt', async () => {
   const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp);
   await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base);
   const a = await syncBuild(d, base); const b = await syncBuild({ ...d, now: () => new Date('2027-01-05T10:00:00Z') }, base); await syncBuild(d, base);
   assertEquals(a.status, 'built'); assertEquals(b.built_at, a.built_at); assertEquals(a.billing.service_start, '2026-12-25');
-  assertEquals(a.billing.status, 'blocked'); assert(a.billing.blockers.length >= 2);
+  assertEquals(a.billing.status, 'blocked'); assert(a.billing.blockers.length >= 1);
   assertEquals(m.events.filter((e) => e.type === 'build_built').length, 1); assertEquals(f.calls.filter((c) => c === 'get').length, 1);
 });
 Deno.test('Neuanlage nur mit ausdrücklicher Bestätigung; manuelles Verknüpfen verhindert Doppelanlage', async () => {

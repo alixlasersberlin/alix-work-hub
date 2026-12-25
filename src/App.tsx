@@ -1029,6 +1029,7 @@ const BookTechnik = lazy(() => import("./pages/ESC/public/Technik"));
 const BookVerkauf = lazy(() => import("./pages/ESC/public/Verkauf"));
 const MediapaketOverview = lazy(() => import("./pages/mediapaket/MediapaketOverview"));
 const MediapaketAdmin = lazy(() => import("./pages/mediapaket/MediapaketAdmin"));
+const MediapaketWebsites = lazy(() => import("./pages/mediapaket/MediapaketWebsites"));
 const MediapaketPrint = lazy(() => import("./pages/mediapaket/MediapaketPrint"));
 const MediapaketPreview = lazy(() => import("./pages/mediapaket/MediapaketPreview"));
 const MediapaketTemplates = lazy(() => import("./pages/mediapaket/MediapaketTemplates"));
@@ -1616,6 +1617,7 @@ function AppRoutes() {
           <Route path="/freigaben" element={<ProtectedRoute><Freigaben /></ProtectedRoute>} />
           <Route path="/mediapaket" element={<ProtectedRoute requiredRoles={['Admin', 'Super Admin', 'Order', 'Mediapaket', 'Auftragsverwaltung', 'SACHBEARBEITUNG']}><MediapaketOverview /></ProtectedRoute>} />
           <Route path="/mediapaket/admin" element={<ProtectedRoute requiredRoles={['Super Admin']}><MediapaketAdmin /></ProtectedRoute>} />
+          <Route path="/mediapaket/websites" element={<ProtectedRoute requiredRoles={[...FINANCE_ROLES, 'Order', 'Mediapaket', 'Auftragsverwaltung', 'SACHBEARBEITUNG']}><MediapaketWebsites /></ProtectedRoute>} />
           <Route path="/mediapaket/templates" element={<ProtectedRoute requiredRoles={['Super Admin']}><MediapaketTemplates /></ProtectedRoute>} />
           <Route path="/mediapaket/print/:mpId" element={<ProtectedRoute requiredRoles={['Admin', 'Super Admin', 'Order', 'Mediapaket', 'Auftragsverwaltung', 'SACHBEARBEITUNG']}><MediapaketPrint /></ProtectedRoute>} />
           <Route path="/mediapaket/analytics" element={<ProtectedRoute requiredRoles={['Admin', 'Super Admin']}><MediapaketAnalytics /></ProtectedRoute>} />

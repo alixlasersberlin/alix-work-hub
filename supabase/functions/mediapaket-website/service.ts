@@ -6,18 +6,46 @@ export interface PromptVersion { version: number; prompt: string; extras: string
 export interface Store {
   load(mpId: string): Promise<{ state: WebsiteState; rev: string | null }>;
   /** Compare-and-swap on the revision; null means another request won. */
-  save(mpId: string, rev: string | null, state: WebsiteState, userId: string): Promise<string | null>;
+  save(mpId: string, rev: string | null, state: WebsiteState, userId: string | null): Promise<string | null>;
   prompts(mpId: string): Promise<PromptVersion[]>;
   insertPrompt(mpId: string, userId: string, p: PromptVersion): Promise<void>;
-  event(mpId: string, userId: string, type: string, data: Record<string, unknown>): Promise<void>;
+  event(mpId: string, userId: string | null, type: string, data: Record<string, unknown>): Promise<void>;
 }
-export interface Deps { store: Store; mcp: LovableMcp | null; prepareFiles?: () => Promise<string[]>; ai: ((system: string, input: string) => Promise<string>) | null; now: () => Date; opId: () => string }
+/** Protected billing step: first invoice and yearly contract exactly once, decided by the database from the stored build state. */
+export interface Billing { activate(mpId: string, userId: string | null): Promise<Record<string, any>> }
+export interface Deps { store: Store; mcp: LovableMcp | null; billing?: Billing | null; prepareFiles?: () => Promise<string[]>; ai: ((system: string, input: string) => Promise<string>) | null; now: () => Date; opId: () => string }
 export class JobError extends Error { constructor(public code: string, message: string, public status = 409) { super(message); } }
 
-export const BILLING_BLOCKERS = [
-  'Abrechnungsanbindung ist noch nicht freigeschaltet (Datenbankschritt im Hauptprojekt und Freigabe erforderlich)',
-  'Anwendbarer MwSt.-Satz muss bei Rechnungsanlage aus den bestehenden Mandanten-/Kundenregeln bestimmt werden (Nettobasis 29,95 € ist festgelegt)',
-];
+export const BILLING_BLOCKERS = ['Abrechnungsanbindung ist in dieser Umgebung nicht verfügbar'];
+const BILLING_REASON: Record<string, string> = {
+  not_built: 'Website ist nicht als erfolgreich erstellt bestätigt',
+  package_missing: 'Mediapaket nicht gefunden',
+  tenant_not_supported: 'Automatische Rechnung ist nur für Alix Deutschland eingerichtet – bitte Buchhaltung prüfen',
+  tenant_locked: 'Mandant ist für neue Belege gesperrt',
+  customer_locked: 'Kunde gehört zu einem gesperrten Mandanten – keine neue Rechnung',
+  customer_missing: 'Kunde des Mediapakets nicht gefunden',
+  tax_review: 'Kunde außerhalb Deutschlands – die anwendbare MwSt. muss die Buchhaltung prüfen; es wurde keine Rechnung erzeugt',
+};
+/** Runs the protected billing step for a build already stored as successful. Failed or unverified builds never reach it. */
+export async function applyBilling(d: Deps, a: { mpId: string; userId: string | null }): Promise<WebsiteState> {
+  let { state, rev } = await d.store.load(a.mpId);
+  if (state.status !== 'built' || !d.billing) return state;
+  let billing: WebsiteState['billing']; let created = false; let result: Record<string, any> = {};
+  try {
+    result = await d.billing.activate(a.mpId, a.userId);
+    const reason = result.blocked ?? result.skipped;
+    if (reason) billing = { ...state.billing, status: 'blocked', blockers: [BILLING_REASON[String(reason)] ?? 'Abrechnung nicht möglich – bitte Buchhaltung prüfen'] };
+    else if (result.contract_id) { billing = { ...state.billing, status: 'active', blockers: [], contract_id: String(result.contract_id) }; created = result.invoice?.existing === false; }
+    else billing = { ...state.billing, status: 'error', blockers: ['Abrechnung lieferte kein auswertbares Ergebnis'] };
+  } catch { billing = { ...state.billing, status: 'error', blockers: ['Rechnung konnte nicht angelegt werden; der nächste Hintergrundlauf versucht es erneut, ohne doppelt zu berechnen'] }; }
+  for (let i = 0; i < 3; i++) {
+    const next = { ...state, billing };
+    if (await d.store.save(a.mpId, rev, next, a.userId)) { state = next; break; }
+    ({ state, rev } = await d.store.load(a.mpId));
+  }
+  if (created) await d.store.event(a.mpId, a.userId, 'billing_first_invoice', { contract_id: result.contract_id, invoice_id: result.invoice?.invoice_id, number: result.invoice?.number });
+  return state;
+}
 
 async function sha256(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -143,7 +171,7 @@ export async function acknowledgeUncertain(d: Deps, a: { mpId: string; userId: s
   return next;
 }
 
-export async function syncBuild(d: Deps, a: { mpId: string; userId: string }): Promise<WebsiteState> {
+export async function syncBuild(d: Deps, a: { mpId: string; userId: string | null }): Promise<WebsiteState> {
   const { state, rev } = await d.store.load(a.mpId);
   if (!d.mcp || !state.project || !state.message || !['building', 'awaiting_input'].includes(state.status)) return state;
   let remote: { status: string; summary?: string };
@@ -157,12 +185,12 @@ export async function syncBuild(d: Deps, a: { mpId: string; userId: string }): P
   const next: WebsiteState = { ...state, status, last_sync: now, last_error: status === 'failed' ? (remote.summary ?? `Lovable meldet „${remote.status}“`) : null };
   if (status === 'built') {
     next.built_at = state.built_at ?? now;
-    // Billing is only prepared here; no invoice exists until the protected billing step is activated.
-    next.billing = { status: 'blocked', blockers: BILLING_BLOCKERS, service_start: state.billing.service_start ?? berlinDate(new Date(next.built_at)) };
+    // The invoice is created by the protected billing step below, only after this successful state is stored.
+    next.billing = state.billing.status === 'active' ? state.billing : { status: d.billing ? 'pending_activation' : 'blocked', blockers: d.billing ? [] : BILLING_BLOCKERS, service_start: state.billing.service_start ?? berlinDate(new Date(next.built_at)) };
   }
   if (!(await d.store.save(a.mpId, rev, next, a.userId))) return (await d.store.load(a.mpId)).state;
   if (status !== state.status) await d.store.event(a.mpId, a.userId, `build_${status}`, { project_id: state.project.id, remote: remote.status });
-  return next;
+  return status === 'built' && next.billing.status !== 'active' ? applyBilling(d, a) : next;
 }
 
 export async function linkProject(d: Deps, a: { mpId: string; userId: string; projectId: string; editorUrl?: string; previewUrl?: string; company: string }) {

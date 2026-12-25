@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -8,12 +9,14 @@ import { Progress } from '@/components/ui/progress';
 import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Globe, Loader2, RefreshCw, Save, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { billingCycle, buildBrief, feeAmounts, completeness as localCompleteness, fallbackPrompt, DOMAIN_FEE_EUR, type WebsiteBrief } from '@/lib/mediapaket/website';
-import { websiteApi, WebsiteApiError, type WebsiteView } from '@/lib/mediapaket/website-api';
+import { websiteApi, websiteCall, WebsiteApiError, type WebsiteView } from '@/lib/mediapaket/website-api';
 
 const STATUS_LABEL: Record<string, string> = {
   idle: 'Noch nicht gestartet', starting: 'Wird an Lovable übergeben …', building: 'Website wird gebaut …', awaiting_input: 'Wartet auf Prüfung in Lovable',
   built: 'Website erfolgreich erstellt', failed: 'Fehlgeschlagen', uncertain: 'Ergebnis ungewiss – vor erneutem Auftrag in Lovable prüfen',
 };
+const CONTRACT_LABEL: Record<string, string> = { active: 'Aktiv', paused: 'Pausiert', cancelled: 'Gekündigt' };
+const eur = (n: number | null | undefined) => `${Number(n ?? 0).toFixed(2).replace('.', ',')} €`;
 const SOURCE_LABEL: Record<string, string> = { ai: 'KI', manual: 'Bearbeitet', fallback: 'Entwurf ohne KI' };
 const date = (s?: string | null) => (s ? new Date(s).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–');
 const day = (s: string) => s.split('-').reverse().join('.');
@@ -143,10 +146,15 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
         <section className="space-y-2">
           <span className="text-xs font-medium text-foreground">4 · Website in Lovable</span>
           {!view.config.lovable_connected && (
-            <p className="text-xs rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">{view.config.connection_error ?? `Die automatische Projektanlage ist noch nicht aktiv: Es fehlt der Zugangsschlüssel des Workspace „${view.config.workspace_name}“.`} Ein manuell angelegtes Projekt kann erst nach bestätigtem Workspace-Zugang verknüpft werden.</p>
+            <p className="text-xs rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">{view.config.connection_error ?? `Die automatische Projektanlage ist noch nicht aktiv: Der Zugang zum Workspace „${view.config.workspace_name}“ ist noch nicht autorisiert.`} Ein manuell angelegtes Projekt kann erst nach bestätigtem Workspace-Zugang verknüpft werden.</p>
           )}
           <div className="flex gap-2 flex-wrap items-center">
-            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run('load', { action: 'state' })}>Verbindung prüfen</Button>
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={async () => {
+              // Administrators trigger the real read-only check; everyone else reloads its stored result.
+              if (view.connection?.can_check) { setBusy('check'); try { await websiteCall({ action: 'connection' }); } catch (e) { toast.error((e as WebsiteApiError).message); } finally { setBusy(null); } }
+              run('load', { action: 'state' });
+            }}>Verbindung prüfen</Button>
+            {view.connection?.can_manage && !view.config.lovable_connected && <Link className="text-xs text-primary underline" to="/mediapaket/websites">Lovable-Verbindung einrichten</Link>}
             <Button size="sm" className="h-auto min-h-9 whitespace-normal" disabled={working || !versions.length || !view.config.lovable_connected} onClick={() => run('start', { action: 'start', version: selected ?? undefined }, state.project ? 'Änderung an das bestehende Projekt gesendet' : 'Website-Auftrag gestartet')}>
               {busy === 'start' ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Globe className="w-4 h-4 mr-2" />}{state.project ? `Version ${selected ?? ''} an bestehendes Projekt senden` : 'Website erstellen'}
             </Button>
@@ -190,10 +198,49 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
       {view && state && (
         <section className="space-y-1.5">
           <span className="text-xs font-medium text-foreground">5 · Abrechnung: Erstellung Webseite 0,00 € · Jahresgebühr Domain {DOMAIN_FEE_EUR.toFixed(2).replace('.', ',')} € netto zzgl. MwSt. (bei 19 %: {feeAmounts(19).gross.toFixed(2).replace('.', ',')} € brutto)</span>
-          <p className="text-xs rounded-lg border border-border bg-muted/30 p-3">
-            Nicht aktiv – es wird keine Rechnung und keine jährliche Abrechnung erzeugt. Offen: {view.config.billing_blockers.join(' · ')}.
-            {firstCycle && secondCycle && <> Vorgesehener Ablauf nach Freischaltung: Erstrechnung {day(firstCycle.due_date)} (Erstellung Webseite 0,00 € + Jahresgebühr Domain), Folgerechnung wird am {day(secondCycle.generate_on)} erzeugt und ist am {day(secondCycle.due_date)} fällig.</>}
-          </p>
+          {!view.config.billing_active && (
+            <p className="text-xs rounded-lg border border-border bg-muted/30 p-3">
+              Nicht aktiv – es wird keine Rechnung und keine jährliche Abrechnung erzeugt. Offen: {view.config.billing_blockers.join(' · ')}.
+              {firstCycle && secondCycle && <> Vorgesehener Ablauf nach Freischaltung: Erstrechnung {day(firstCycle.due_date)} (Erstellung Webseite 0,00 € + Jahresgebühr Domain), Folgerechnung wird am {day(secondCycle.generate_on)} erzeugt und ist am {day(secondCycle.due_date)} fällig.</>}
+            </p>
+          )}
+          {view.config.billing_active && !view.billing?.contract && (
+            <div className="text-xs rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+              <p>Sobald Lovable die Website als erfolgreich erstellt meldet, entstehen automatisch genau einmal die Erstrechnung und der Jahresvertrag. Es wird nichts versendet und nichts abgebucht; fehlgeschlagene oder ungeprüfte Aufträge erzeugen keine Rechnung.</p>
+              {state.billing.blockers.length > 0 && <p className="text-destructive">Noch keine Rechnung: {state.billing.blockers.join(' · ')}</p>}
+              {state.status === 'built' && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run('billing', { action: 'billing_retry' }, 'Abrechnung geprüft')}>Abrechnung erneut prüfen</Button>}
+            </div>
+          )}
+          {view.config.billing_active && view.billing?.contract && (() => {
+            const c = view.billing.contract; const change = (status: string, question: string) => { if (window.confirm(question)) run('billing', { action: 'billing_status', status, confirm: true }, 'Vertrag aktualisiert'); };
+            return (
+              <div className="text-xs rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant={c.status === 'active' ? 'default' : c.status === 'paused' ? 'secondary' : 'destructive'}>Jahresvertrag: {CONTRACT_LABEL[c.status]}</Badge>
+                  <span>Leistungsbeginn {day(c.service_start)}</span>
+                  {c.next_generate_on && c.next_due_date && <span>· Nächste Rechnung wird am {day(c.next_generate_on)} erzeugt, fällig am {day(c.next_due_date)}{c.status === 'paused' ? ' (pausiert – keine Erzeugung)' : ''}</span>}
+                  {c.ended_on && <span>· Beendet zum {day(c.ended_on)}</span>}
+                </div>
+                {c.last_error && <p className="text-destructive">Letzter Abrechnungslauf: {c.last_error}</p>}
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {view.billing.invoices.map((i) => (
+                    <li key={i.id} className="px-2 py-1.5 flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-medium text-foreground">{i.invoice_number ?? 'Ohne Nummer'} · {i.cycle === 0 ? 'Erstrechnung' : 'Jahresrechnung'}</span>
+                      <span className="text-muted-foreground">{i.invoice_date ? day(i.invoice_date) : '–'} · fällig {i.due_date ? day(i.due_date) : '–'} · {eur(i.total)} · {i.payment_status ?? '–'}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-muted-foreground">Rechnungen stehen in der Rechnungsliste und den offenen Posten; Versand und Zahlung erfolgen dort von Hand.</p>
+                {view.config.can_change_billing && c.status !== 'cancelled' && (
+                  <div className="flex gap-2 flex-wrap">
+                    {c.status === 'active' && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => change('paused', 'Jahresvertrag pausieren? Solange er pausiert ist, wird keine Jahresrechnung erzeugt.')}>Pausieren</Button>}
+                    {c.status === 'paused' && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => change('active', 'Jahresvertrag fortsetzen? Bereits fällige, noch nicht berechnete Jahre werden beim nächsten Lauf nachgeholt.')}>Fortsetzen</Button>}
+                    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => change('cancelled', 'Jahresvertrag endgültig kündigen? Es werden keine weiteren Jahresrechnungen erzeugt. Das lässt sich nicht rückgängig machen.')}>Kündigen</Button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </section>
       )}
     </div>
