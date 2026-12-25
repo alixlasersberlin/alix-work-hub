@@ -195,7 +195,9 @@ Deno.test('Originalbilder: nur zugängliche Bilder, neutrale Dateinamen, kein st
   const image = { scope: null, approval_status: 'pending', mime_type: 'image/webp', storage_path: 'package/photo.webp', original_filename: 'private-id.webp' };
   const ids = await prepareOriginalFiles([image, { ...image, scope: 'internal' }, { ...image, approval_status: 'rejected' }, { ...image, mime_type: 'application/pdf' }], async (p) => { read.push(p); return new Uint8Array([1,2]); }, f.mcp);
   assertEquals(ids, ['file-1']); assertEquals(read, ['package/photo.webp']); assertEquals(uploaded[0].name, 'Originalbild-01.webp');
-  await assertRejects(() => prepareOriginalFiles(Array(13).fill(image), async () => new Uint8Array([1]), f.mcp), JobError);
+  await assertRejects(() => prepareOriginalFiles(Array(11).fill(image), async () => new Uint8Array([1]), f.mcp), JobError, 'höchstens 10');
+  assertEquals(uploaded.length, 1); // limit is checked before any upload
+  assertEquals((await prepareOriginalFiles(Array(10).fill(image), async () => new Uint8Array([1]), fakeMcp().mcp)).length, 10);
   await assertRejects(() => prepareOriginalFiles([image], async () => new Uint8Array(), f.mcp), JobError);
   assertEquals(uploaded.length, 1);
 });
