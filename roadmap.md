@@ -527,3 +527,9 @@
 - [x] Lesende Statusprüfung (Lovable-Projektadressen + echte HTTPS-Anfrage) von Hand und im Stundenlauf; „live“ nur mit Nachweis.
 - [x] Anzeige im Mediapaket (Kopieren, Projektlink, Schritte) und in der Website-Übersicht; Tests und Browserprüfung mit künstlichen Daten.
 - [ ] Erste echte Verbindung: wartet auf einen Mitarbeiter, der ein Kundenprojekt in Lovable veröffentlicht und die Adresse dort verbindet.
+
+## eAnamnese-Sandbox
+- [x] Sandbox-Endpunkte, Signaturprüfung, isolierter Testspeicher, 27 Tests
+- [ ] Erneute Bereitstellung (Pausenkorrektur, Schlüssel wirksam) – wartet: Server lehnt mit „zu viele Schlüssel“ ab; Einträge im Supabase-Projekt müssen reduziert werden
+- [ ] Signierter Selbsttest gegen die bereitgestellte Funktion – wartet auf Bereitstellung
+- [ ] Aufruf aus eAnamnese – wartet auf Schlüssel in eAnamnese
