@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PremiumSalesWizard from './PremiumSalesWizard';
 import { P_DICT, type PLang } from '@/i18n/premium-wizard';
+import { PREMIUM_CATEGORIES } from '@/lib/beratung-premium/categories';
 
 const fixture = vi.hoisted(() => ({
   layout: { order: [2, 3, 1, 4], steps: {}, options: {}, fields: {} } as any,
@@ -38,9 +39,9 @@ async function start() {
   choose(t().intro_cta);
 }
 async function needs(category = 'Haarentfernung') {
-  await start(); vi.useFakeTimers();
+  await start();
   choose(new RegExp(t().categories[category]));
-  act(() => { vi.advanceTimersByTime(1500); }); vi.useRealTimers();
+  fireEvent.click(next());
   await screen.findByText(t().g_delivery);
 }
 async function profile() {
@@ -143,4 +144,40 @@ describe('Premium-Gesamtablauf', () => {
       expect(body.notes).toContain('Empfohlene Systeme: —\n');
     });
   }
+  it('Anwendung: Mehrfachwahl, Abwahl, Weiter-Sperre, kein Auto-Wechsel und Erhalt bei Zurück', async () => {
+    await start(); vi.useFakeTimers();
+    const card = (k: string) => screen.getByRole('button', { name: new RegExp(t().categories[k]) });
+    expect(screen.getByText(t().c2_sub)).toHaveTextContent('einen oder mehrere');
+    expect(next()).toHaveAttribute('aria-disabled', 'true'); fireEvent.click(next()); expect(screen.queryByText(t().g_delivery)).not.toBeInTheDocument();
+    for (const c of PREMIUM_CATEGORIES) fireEvent.click(card(c.key));
+    act(() => { vi.advanceTimersByTime(3000); }); vi.useRealTimers();
+    expect(screen.queryByText(t().g_delivery)).not.toBeInTheDocument(); expect(screen.queryByText(t().analyzing)).not.toBeInTheDocument();
+    for (const c of PREMIUM_CATEGORIES) expect(card(c.key)).toHaveAttribute('aria-pressed', 'true');
+    for (const c of PREMIUM_CATEGORIES) fireEvent.click(card(c.key));
+    for (const c of PREMIUM_CATEGORIES) expect(card(c.key)).toHaveAttribute('aria-pressed', 'false');
+    expect(next()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(card('Luxme Germany')); fireEvent.click(card('Haarentfernung')); fireEvent.click(card('Tattoo & Pigment')); fireEvent.click(card('Tattoo & Pigment'));
+    expect(next()).toHaveAttribute('aria-disabled', 'false'); fireEvent.click(next());
+    expect(screen.getByText('Schwerpunkt: Haarentfernung · Luxme Germany')).toBeInTheDocument();
+    choose(t().back);
+    expect(card('Haarentfernung')).toHaveAttribute('aria-pressed', 'true'); expect(card('Luxme Germany')).toHaveAttribute('aria-pressed', 'true'); expect(card('Tattoo & Pigment')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(card('Haarentfernung')); fireEvent.click(card('Alix Beauty Geräte')); fireEvent.click(next());
+    expect(screen.getByText('Schwerpunkt: Alix Beauty Geräte · Luxme Germany')).toBeInTheDocument();
+  });
+  it('sendet alle gewählten Kategorien kanonisch geordnet, Empfehlungen vereint und dedupliziert', async () => {
+    await start();
+    for (const k of ['Tattoo & Pigment', 'Luxme Germany', 'Haarentfernung']) choose(new RegExp(t().categories[k]));
+    fireEvent.click(next()); choose('schnellstmöglich'); choose('Telefonische Beratung'); fireEvent.click(next()); requiredProfile(); fireEvent.click(next()); fireEvent.click(next()); choose('Test captcha'); choose(t().send);
+    await screen.findByText(t().done_text);
+    const body = fixture.invoke.mock.calls[0][1].body;
+    expect(body.interests).toEqual(['Haarentfernung', 'Tattoo & Pigment', 'Luxme Germany']);
+    expect(body.additional_interests).toEqual(['Kategorie: Haarentfernung', 'Kategorie: Tattoo & Pigment', 'Kategorie: Luxme Germany']);
+    expect(body.notes).toContain('consultation_category: Haarentfernung, Tattoo & Pigment, Luxme Germany');
+    const rec = body.notes.split('\n').find((l: string) => l.startsWith('Empfohlene Systeme: '))!.slice(20).split(', ');
+    expect(rec.filter((n: string) => n === 'Alix Lumina')).toHaveLength(1); expect(rec).toHaveLength(10); expect(new Set(rec).size).toBe(10);
+  });
+  for (const lang of ['de', 'en', 'es', 'ru'] as const) it(`Untertitel nennt Mehrfachauswahl in ${lang}`, async () => {
+    fixture.lang = lang; await start();
+    expect(screen.getByText(t().c2_sub)).toHaveTextContent({ de: 'einen oder mehrere', en: 'one or more', es: 'una o varias', ru: 'одно или несколько' }[lang]);
+  });
 });

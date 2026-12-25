@@ -138,7 +138,7 @@ const de: PDict = {
   hint_no_leading_zero: 'ohne führende 0',
 
   c2_title: 'WAS MÖCHTEN SIE BEHANDELN?',
-  c2_sub: 'Wählen Sie Ihren Schwerpunkt – wir führen Sie anschliessend zu den passenden ALIX Systemen.',
+  c2_sub: 'Wählen Sie einen oder mehrere Schwerpunkte – wir führen Sie anschliessend zu den passenden ALIX Systemen.',
 
   c3_title: 'IHR BEDARF',
   c3_sub: (cat) => `Schwerpunkt: ${cat}`,
@@ -259,7 +259,7 @@ const en: PDict = {
   hint_no_leading_zero: 'without leading 0',
 
   c2_title: 'WHAT WOULD YOU LIKE TO TREAT?',
-  c2_sub: 'Choose your focus – we will then guide you to the matching ALIX systems.',
+  c2_sub: 'Choose one or more areas of focus – we will then guide you to the matching ALIX systems.',
 
   c3_title: 'YOUR REQUIREMENTS',
   c3_sub: (cat) => `Focus: ${cat}`,
@@ -379,7 +379,7 @@ const es: PDict = {
   hint_no_leading_zero: 'sin el 0 inicial',
 
   c2_title: '¿QUÉ DESEA TRATAR?',
-  c2_sub: 'Elija su área principal: le guiaremos a los sistemas ALIX adecuados.',
+  c2_sub: 'Elija una o varias áreas de interés: le guiaremos a los sistemas ALIX adecuados.',
 
   c3_title: 'SU NECESIDAD',
   c3_sub: (cat) => `Área principal: ${cat}`,
@@ -499,7 +499,7 @@ const ru: PDict = {
   hint_no_leading_zero: 'без ведущего 0',
 
   c2_title: 'ЧТО ВЫ ХОТИТЕ ЛЕЧИТЬ?',
-  c2_sub: 'Выберите основное направление — мы подберём подходящие системы ALIX.',
+  c2_sub: 'Выберите одно или несколько направлений — мы подберём подходящие системы ALIX.',
 
   c3_title: 'ВАШИ ПОТРЕБНОСТИ',
   c3_sub: (cat) => `Направление: ${cat}`,

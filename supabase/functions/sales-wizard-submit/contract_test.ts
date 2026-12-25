@@ -26,6 +26,19 @@ Deno.test('Premium captcha requires configured secret and valid provider respons
 for (const category of ['Alix Beauty Geräte','Luxme Germany']) Deno.test(`accepts canonical brand ${category} without recommendations`,()=>{
  const p=Body.parse({...input,interests:[category],additional_interests:[`Kategorie: ${category}`]});check(p.interests[0]===category);check(p.additional_interests.length===1);
 });
-Deno.test('Premium rejects unknown or multiple categories',()=>{
- check(!Body.safeParse({...input,interests:['Unknown']}).success);check(!Body.safeParse({...input,interests:['Alix Beauty Geräte','Luxme Germany']}).success);
+const ALL=['Haarentfernung','Haut & Anti Aging','Körper & Abnehmen','Tattoo & Pigment','Alix Beauty Geräte','Luxme Germany'];
+Deno.test('Premium accepts one to six unique canonical categories and keeps all',()=>{
+ for(let n=1;n<=6;n++){const p=Body.parse({...input,interests:ALL.slice(0,n)});check(p.interests.length===n);check(p.interests.join('|')===ALL.slice(0,n).join('|'));}
+});
+Deno.test('Premium rejects empty, unknown, duplicate or more than six categories',()=>{
+ check(!Body.safeParse({...input,interests:[]}).success);
+ check(!Body.safeParse({...input,interests:['Unknown']}).success);
+ check(!Body.safeParse({...input,interests:['Luxme Germany','Unknown']}).success);
+ check(!Body.safeParse({...input,interests:['Luxme Germany','Luxme Germany']}).success);
+ check(!Body.safeParse({...input,interests:[...ALL,'Haarentfernung']}).success);
+ check(!Body.safeParse({...input,interests:['luxme germany']}).success);
+});
+Deno.test('Standard form interests stay unrestricted by the Premium category rule',()=>{
+ const {request_contract:_c,request_purpose:_p,...legacy}=input;
+ check(Body.safeParse({...legacy,source:'alixwork_wizard',interests:['Alix Academy','Etwas anderes'],consent_data:true,consent_contact:true}).success);
 });

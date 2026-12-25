@@ -8,7 +8,7 @@ import { loadBeratungLayoutFor, visibleSequence, defaultLayout, resolveOptions, 
 import logoAsset from '@/assets/alix-lasers-logo-gold-new.png.asset.json';
 import {
   PREMIUM_CATEGORIES,
-  devicesForCategory,
+  devicesForCategories,
   type PremiumCategory,
 } from '@/lib/beratung-premium/categories';
 import {
@@ -116,7 +116,7 @@ type State = {
   country_code: string;
   phone: string;
   email: string;
-  category: PremiumCategory | '';
+  categories: PremiumCategory[];
   devices: string[];
   delivery_preference: string;
   additional_interests: string[];
@@ -131,7 +131,7 @@ const INITIAL: State = {
   country_code: '+49',
   phone: '',
   email: '',
-  category: '',
+  categories: [],
   devices: [],
   delivery_preference: '',
   additional_interests: [],
@@ -182,14 +182,13 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step]);
 
-  const devices = useMemo(() => devicesForCategory(data.category), [data.category]);
+  const devices = useMemo(() => devicesForCategories(data.categories), [data.categories]);
 
 
   const toggleAdditional = (v: string) =>
@@ -229,13 +228,13 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
         return step1Ok;
 
       case 2:
-        return !!data.category;
+        return data.categories.length > 0;
       case 3:
         return !!data.delivery_preference && !!data.consultation_type;
       case 5:
         return !errors.notes;
       case LAST_STEP:
-        return !!data.category && step1Ok && !!data.delivery_preference && !!data.consultation_type && !errors.notes && (!publicMode || !!captchaToken);
+        return data.categories.length > 0 && step1Ok && !!data.delivery_preference && !!data.consultation_type && !errors.notes && (!publicMode || !!captchaToken);
       default:
         return true;
     }
@@ -267,13 +266,12 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
   }
 
 
-  function selectCategory(cat: PremiumCategory) {
-    setData((d) => ({ ...d, category: cat, devices: [] }));
-    setAnalyzing(true);
-    window.setTimeout(() => {
-      setAnalyzing(false);
-      setStep((s) => s + 1);
-    }, 1500);
+  /** Mehrfachauswahl: jede Karte einzeln an/aus, Reihenfolge stets kanonisch (01–06). */
+  function toggleCategory(cat: PremiumCategory) {
+    setData((d) => {
+      const picked = d.categories.includes(cat) ? d.categories.filter((c) => c !== cat) : [...d.categories, cat];
+      return { ...d, categories: PREMIUM_CATEGORIES.map((c) => c.key).filter((k) => picked.includes(k)), devices: [] };
+    });
   }
 
   async function submit() {
@@ -283,7 +281,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
       const recommended = devices.map((d) => d.name);
       const answerLines = [
         `Quelle: ALIX Premium Beratung`,
-        `consultation_category: ${data.category}`,
+        `consultation_category: ${data.categories.join(', ')}`,
         `Lieferzeitraum: ${data.delivery_preference || '—'}`,
         `Beratungsart: ${data.consultation_type || '—'}`,
         `Weitere Interessen: ${data.additional_interests.join(', ') || '—'}`,
@@ -296,9 +294,9 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
 
       const { data: json, error: fnError } = await supabase.functions.invoke('sales-wizard-submit', {
         body: {
-          interests: [data.category].filter(Boolean),
+          interests: [...data.categories],
           additional_interests: [
-            `Kategorie: ${data.category}`,
+            ...data.categories.map((c) => `Kategorie: ${c}`),
             ...data.additional_interests,
             ...data.devices.map((d) => `Gerät: ${d}`),
           ],
@@ -334,7 +332,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
   }
 
   const activeWorld =
-    PREMIUM_CATEGORIES.find((c) => c.key === data.category)?.world ??
+    PREMIUM_CATEGORIES.find((c) => c.key === data.categories[0])?.world ??
     'from-[#fdfdfc] via-[#f5f6f7] to-[#eceef1]';
 
   return (
@@ -585,16 +583,17 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                   className="grid grid-cols-2 min-w-0 gap-3 sm:gap-5"
                 >
                   {PREMIUM_CATEGORIES.map((c) => {
-                    const active = data.category === c.key;
+                    const active = data.categories.includes(c.key);
                     return (
                       <button
                         key={c.key}
                         type="button"
-                        onClick={() => selectCategory(c.key)}
+                        onClick={() => toggleCategory(c.key)}
+                        aria-pressed={active}
                         className={cn(
                           'group relative min-w-0 text-left rounded-[26px] p-[1px] transition-transform duration-500 hover:-translate-y-[3px]',
                           chrome,
-                          active && 'ring-2 ring-sky-300/70',
+                          active && 'ring-2 ring-sky-500 ring-offset-2 ring-offset-white',
                         )}
                       >
                         <div className="relative flex h-full flex-col overflow-hidden rounded-[25px] !bg-white shadow-[0_30px_80px_-40px_rgba(15,23,42,0.35)]">
@@ -609,6 +608,16 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                             /> : <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-white via-slate-100 to-slate-200 px-3 pt-5 text-center"><span className="text-sm sm:text-xl font-light tracking-wide !text-slate-700">{c.key === 'Alix Beauty Geräte' ? 'ALIX Beauty' : 'Luxme Germany'}</span></div>}
                             <div className="absolute inset-0 bg-gradient-to-t from-white/85 via-white/10 to-transparent" />
                             <span className="absolute top-3 left-4 text-[10px] tracking-[0.3em] text-slate-500">{c.no}</span>
+                            <span
+                              aria-hidden
+                              data-testid={`category-check-${c.no}`}
+                              className={cn(
+                                'absolute top-2 right-2 z-10 flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full border transition-all duration-200',
+                                active ? 'border-sky-500 bg-sky-500 text-white shadow-md' : 'border-slate-300 bg-white/80 text-transparent',
+                              )}
+                            >
+                              <Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={3} />
+                            </span>
                             <span
                               aria-hidden
                               className="pointer-events-none absolute -inset-x-1 top-0 h-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-[linear-gradient(115deg,transparent_35%,rgba(255,255,255,0.7)_50%,transparent_65%)]"
@@ -631,7 +640,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
 
           {/* 3 — Bedarf */}
           {cur === 3 && (
-            <Chapter title={so(3).title || t.c3_title} sub={so(3).sub ?? t.c3_sub(tv(t.categories, data.category))}>
+            <Chapter title={so(3).title || t.c3_title} sub={so(3).sub ?? t.c3_sub(data.categories.map((c) => tv(t.categories, c)).join(' · '))}>
               <div className="animate-in fade-in slide-in-from-right-8 duration-500">
                   <div className="space-y-6 divide-y divide-slate-200 [&>div+div]:pt-6">
                   <Group
@@ -809,18 +818,6 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
               </button>
             )}
           </div>
-        </div>
-      )}
-
-      {/* SMART KI Moment */}
-      {analyzing && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-white/85 backdrop-blur-xl animate-in fade-in duration-300">
-          <div className="relative w-64 h-px overflow-hidden bg-slate-200">
-            <span className="absolute inset-y-0 -left-1/3 w-1/3 bg-[linear-gradient(90deg,transparent,rgba(56,189,248,0.9),transparent)] animate-[a2scan_1.2s_ease-in-out_infinite]" />
-          </div>
-          <p className="mt-8 text-[11px] tracking-[0.4em] uppercase text-slate-800">{t.brand}</p>
-          <p className="mt-2 text-[11px] tracking-[0.3em] uppercase !text-slate-500">{t.analyzing}</p>
-          <style>{`@keyframes a2scan{0%{transform:translateX(0)}100%{transform:translateX(300%)}}`}</style>
         </div>
       )}
     </div>

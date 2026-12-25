@@ -37,6 +37,15 @@ Deno.test('real Premium handler stores request purpose and null consent, no cust
  const tasks=calls.find(c=>c.url.includes('/rest/v1/sales_followups')&&Array.isArray(c.body))?.body;
  check(tasks.some((t:any)=>t.title==='Videoberatung planen'));check(!tasks.some((t:any)=>t.type==='Rückruf'));
 }));
+Deno.test('real Premium handler stores every selected category; duplicates stop before network',()=>isolated(async(calls)=>{
+ const all=['Haarentfernung','Haut & Anti Aging','Körper & Abnehmen','Tattoo & Pigment','Alix Beauty Geräte','Luxme Germany'];
+ const response=await handler(request({...base,interests:all,additional_interests:all.map(c=>`Kategorie: ${c}`)}));check(response.status===200);
+ const row=calls.find(c=>c.url.includes('/rest/v1/sales_leads')&&c.body)?.body;
+ check(JSON.stringify(row.interests)===JSON.stringify(all));
+ for(const c of all){check(row.additional_interests.includes(`Kategorie: ${c}`));check(row.requested_products.includes(c));}
+ const before=calls.length;
+ const bad=await handler(request({...base,interests:['Luxme Germany','Luxme Germany']}));check(bad.status===400);check(calls.length===before);
+}));
 Deno.test('Premium failed Turnstile performs no inserts or mail calls',()=>isolated(async(calls)=>{
  const response=await handler(request(base));check(response.status===403);check(calls.length===1);
 },false));

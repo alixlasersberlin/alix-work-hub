@@ -111,7 +111,10 @@ export const PREMIUM_CATEGORIES: PremiumCategoryDef[] = [
   },
 ];
 
-export function devicesForCategory(cat: PremiumCategory | ''): PremiumDevice[] {
-  return PREMIUM_CATEGORIES.find((c) => c.key === cat)?.devices ?? [];
+/** Vereinte, nach Gerätename deduplizierte Empfehlungen aller gewählten Kategorien (kanonische Reihenfolge). */
+export function devicesForCategories(cats: readonly PremiumCategory[]): PremiumDevice[] {
+  const seen = new Set<string>();
+  return PREMIUM_CATEGORIES.filter((c) => cats.includes(c.key))
+    .flatMap((c) => c.devices)
+    .filter((d) => (seen.has(d.name) ? false : (seen.add(d.name), true)));
 }
-

@@ -27,7 +27,7 @@ const PremiumBody = LegacyBody.extend({
   request_contract: z.literal(PREMIUM_CONTRACT),
   request_purpose: z.literal("requested_consultation"),
   source: z.literal("ALIX Premium Beratung"),
-  interests: z.array(z.enum(['Haarentfernung', 'Haut & Anti Aging', 'Körper & Abnehmen', 'Tattoo & Pigment', 'Alix Beauty Geräte', 'Luxme Germany'])).length(1),
+  interests: z.array(z.enum(['Haarentfernung', 'Haut & Anti Aging', 'Körper & Abnehmen', 'Tattoo & Pigment', 'Alix Beauty Geräte', 'Luxme Germany'])).min(1).max(6).refine((v) => new Set(v).size === v.length, 'duplicate category'),
   delivery_preference: z.string().trim().min(1).max(400),
   consultation_type: z.string().trim().min(1).max(400),
   first_name: z.string().trim().max(100).optional().nullable().default(""),
