@@ -27,6 +27,7 @@ import {
   optionLists,
   profileFields,
   defaultLayout,
+  normalizeLayout,
   type BeratungLayoutConfig,
 } from '@/lib/beratung/formLayout';
 
@@ -52,7 +53,8 @@ export default function BeratungForms() {
       const j = i + dir;
       if (i < 0 || j < 0 || j >= order.length) return prev;
       [order[i], order[j]] = [order[j], order[i]];
-      return { ...prev, [form]: { ...prev[form], order } };
+      const next = { ...prev[form], order };
+      return { ...prev, [form]: form === 'premium' ? normalizeLayout(form, next) : next };
     });
 
   const setStepCfg = (form: BeratungFormKey, id: number, patch: Record<string, unknown>) =>
@@ -299,7 +301,7 @@ export default function BeratungForms() {
                                 size="icon"
                                 variant="ghost"
                                 className="h-7 w-7"
-                                disabled={idx === 0}
+                                disabled={idx === 0 || (meta.key === 'premium' && id === 4)}
                                 onClick={() => moveStep(meta.key, id, -1)}
                                 aria-label="Nach oben"
                               >
@@ -309,7 +311,7 @@ export default function BeratungForms() {
                                 size="icon"
                                 variant="ghost"
                                 className="h-7 w-7"
-                                disabled={idx === layout[meta.key].order.length - 1}
+                                disabled={idx === layout[meta.key].order.length - 1 || (meta.key === 'premium' && layout[meta.key].order[idx + 1] === 4)}
                                 onClick={() => moveStep(meta.key, id, 1)}
                                 aria-label="Nach unten"
                               >

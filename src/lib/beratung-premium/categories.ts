@@ -10,7 +10,9 @@ export type PremiumCategory =
   | 'Haarentfernung'
   | 'Haut & Anti Aging'
   | 'Körper & Abnehmen'
-  | 'Tattoo & Pigment';
+  | 'Tattoo & Pigment'
+  | 'Alix Beauty Geräte'
+  | 'Luxme Germany';
 
 export type PremiumDevice = {
   name: string;
@@ -23,7 +25,7 @@ export type PremiumCategoryDef = {
   key: PremiumCategory;
   no: string;
   desc: string;
-  img: string;
+  img?: string;
   /** Tailwind gradient tokens für die visuelle Welt der Kategorie. */
   world: string;
   devices: PremiumDevice[];
@@ -88,6 +90,20 @@ export const PREMIUM_CATEGORIES: PremiumCategoryDef[] = [
       { name: 'Alix Saphir', features: ['Feine Pigmentarbeit', 'Stabile Energieabgabe', 'Kompaktes Gehäuse'] },
       { name: 'Alix Lumina', features: ['Multiwellenlänge', 'Kombinierbare Protokolle', 'Hoher Komfort'] },
     ],
+  },
+  {
+    key: 'Alix Beauty Geräte',
+    no: '05',
+    desc: 'Professionelle Kosmetik- und Beautygeräte von ALIX Beauty.',
+    world: 'from-[#fdfbf7] via-[#f7f1e6] to-[#efe6d6]',
+    devices: [],
+  },
+  {
+    key: 'Luxme Germany',
+    no: '06',
+    desc: 'Entdecken Sie die Gerätewelt von Luxme Germany.',
+    world: 'from-[#fafafa] via-[#eceef0] to-[#dfe3e6]',
+    devices: [],
   },
 ];
 

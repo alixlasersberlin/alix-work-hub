@@ -22,7 +22,7 @@ export type PDict = {
   intro_title: string;
   intro_lead: string;
   intro_cta: string;
-  steps: [string, string, string, string];
+  steps: [string, string, string, string, string];
   step_of: (a: number, b: number) => string;
   progress_aria: string;
   back: string;
@@ -58,6 +58,14 @@ export type PDict = {
   g_additional: string;
   g_notes: string;
 
+  notes_title: string;
+  privacy_info: string;
+  privacy_link: string;
+  contact_title: string;
+  contact_address: string;
+  contact_phone: string;
+  contact_country: string;
+  contact_whatsapp: string;
   c4_title: string;
   c4_sub: string;
   consent_data: string;
@@ -105,7 +113,7 @@ const de: PDict = {
   intro_lead:
     'In wenigen Schritten zu den passenden ALIX Systemen — persönlich, unverbindlich und direkt von einem ALIX Berater begleitet.',
   intro_cta: 'Beratung starten',
-  steps: ['PROFIL', 'ANWENDUNG', 'BEDARF', 'ABSCHLUSS'],
+  steps: ['PROFIL', 'ANWENDUNG', 'BEDARF', 'ABSCHLUSS', 'NACHRICHT'],
   step_of: (a, b) => `Schritt ${a} von ${b}`,
   progress_aria: 'Fortschritt der Beratung',
   back: 'Zurück',
@@ -141,8 +149,16 @@ const de: PDict = {
   g_additional: 'Weitere Interessen (optional)',
   g_notes: 'Ihre Nachricht (optional)',
 
+  notes_title: 'Ihre Nachricht',
+  privacy_info: 'Ihre Daten werden zur Bearbeitung Ihrer Beratungsanfrage verwendet. Wir kontaktieren Sie über den von Ihnen ausgewählten Beratungsweg.',
+  privacy_link: 'ALIX Datenschutzhinweise',
+  contact_title: 'Direkter Kontakt',
+  contact_address: 'Anschrift',
+  contact_phone: 'Telefon',
+  contact_country: 'Deutschland',
+  contact_whatsapp: 'WhatsApp Beratung',
   c4_title: 'ABSCHLUSS',
-  c4_sub: 'Bitte bestätigen Sie die Datenschutzhinweise.',
+  c4_sub: 'Prüfen Sie die Hinweise und senden Sie Ihre Beratungsanfrage.',
   consent_data: 'Ich stimme der Verarbeitung meiner Daten zur Bearbeitung meiner Anfrage zu.',
   consent_contact: 'Ich bin mit einer Kontaktaufnahme per Telefon, E-Mail oder WhatsApp einverstanden.',
   consent_required: 'Diese Einwilligung ist erforderlich.',
@@ -177,12 +193,16 @@ const de: PDict = {
     'Haut & Anti Aging': 'Haut & Anti Aging',
     'Körper & Abnehmen': 'Körper & Abnehmen',
     'Tattoo & Pigment': 'Tattoo & Pigment',
+    'Alix Beauty Geräte': 'Alix Beauty Geräte',
+    'Luxme Germany': 'Luxme Germany',
   },
   category_desc: {
     'Haarentfernung': 'Dauerhafte Haarreduktion mit Dioden- und SHR-Technologie.',
     'Haut & Anti Aging': 'Hautbild, Straffung und Regeneration auf medizinischem Niveau.',
     'Körper & Abnehmen': 'Körperformung, Fettreduktion und Straffung.',
     'Tattoo & Pigment': 'Tattoo-Entfernung und Pigmentkorrektur.',
+    'Alix Beauty Geräte': 'Professionelle Kosmetik- und Beautygeräte von ALIX Beauty.',
+    'Luxme Germany': 'Entdecken Sie die Gerätewelt von Luxme Germany.',
   },
   delivery: {
     'schnellstmöglich': 'schnellstmöglich',
@@ -214,7 +234,7 @@ const en: PDict = {
   intro_lead:
     'Just a few steps to the right ALIX systems — personal, non-binding and guided by an ALIX consultant.',
   intro_cta: 'Start consultation',
-  steps: ['PROFILE', 'APPLICATION', 'NEEDS', 'FINISH'],
+  steps: ['PROFILE', 'APPLICATION', 'NEEDS', 'FINISH', 'MESSAGE'],
   step_of: (a, b) => `Step ${a} of ${b}`,
   progress_aria: 'Consultation progress',
   back: 'Back',
@@ -250,8 +270,16 @@ const en: PDict = {
   g_additional: 'Additional interests (optional)',
   g_notes: 'Your message (optional)',
 
+  notes_title: 'Your message',
+  privacy_info: 'Your data will be used to process your consultation request. We will contact you via the consultation method you selected.',
+  privacy_link: 'ALIX privacy notice',
+  contact_title: 'Direct contact',
+  contact_address: 'Address',
+  contact_phone: 'Phone',
+  contact_country: 'Germany',
+  contact_whatsapp: 'WhatsApp consultation',
   c4_title: 'FINISH',
-  c4_sub: 'Please confirm the privacy notices.',
+  c4_sub: 'Review the information and send your consultation request.',
   consent_data: 'I agree to the processing of my data to handle my request.',
   consent_contact: 'I agree to be contacted by phone, email or WhatsApp.',
   consent_required: 'This consent is required.',
@@ -286,12 +314,16 @@ const en: PDict = {
     'Haut & Anti Aging': 'Skin & anti aging',
     'Körper & Abnehmen': 'Body & weight loss',
     'Tattoo & Pigment': 'Tattoo & pigment',
+    'Alix Beauty Geräte': 'Alix Beauty Geräte',
+    'Luxme Germany': 'Luxme Germany',
   },
   category_desc: {
     'Haarentfernung': 'Permanent hair reduction with diode and SHR technology.',
     'Haut & Anti Aging': 'Skin quality, tightening and regeneration at medical level.',
     'Körper & Abnehmen': 'Body contouring, fat reduction and tightening.',
     'Tattoo & Pigment': 'Tattoo removal and pigment correction.',
+    'Alix Beauty Geräte': 'Professional cosmetic and beauty devices from ALIX Beauty.',
+    'Luxme Germany': 'Discover the device range of Luxme Germany.',
   },
   delivery: {
     'schnellstmöglich': 'as soon as possible',
@@ -322,7 +354,7 @@ const es: PDict = {
   intro_lead:
     'En pocos pasos hacia los sistemas ALIX adecuados: personal, sin compromiso y acompañado por un asesor ALIX.',
   intro_cta: 'Iniciar asesoría',
-  steps: ['PERFIL', 'APLICACIÓN', 'NECESIDAD', 'FINALIZAR'],
+  steps: ['PERFIL', 'APLICACIÓN', 'NECESIDAD', 'FINALIZAR', 'MENSAJE'],
   step_of: (a, b) => `Paso ${a} de ${b}`,
   progress_aria: 'Progreso de la asesoría',
   back: 'Atrás',
@@ -358,8 +390,16 @@ const es: PDict = {
   g_additional: 'Intereses adicionales (opcional)',
   g_notes: 'Su mensaje (opcional)',
 
+  notes_title: 'Su mensaje',
+  privacy_info: 'Sus datos se utilizarán para gestionar su solicitud de asesoramiento. Le contactaremos por el medio de asesoramiento que haya seleccionado.',
+  privacy_link: 'Aviso de privacidad de ALIX',
+  contact_title: 'Contacto directo',
+  contact_address: 'Dirección',
+  contact_phone: 'Teléfono',
+  contact_country: 'Alemania',
+  contact_whatsapp: 'Asesoramiento por WhatsApp',
   c4_title: 'FINALIZAR',
-  c4_sub: 'Confirme los avisos de protección de datos.',
+  c4_sub: 'Revise la información y envíe su solicitud de asesoramiento.',
   consent_data: 'Acepto el tratamiento de mis datos para gestionar mi solicitud.',
   consent_contact: 'Acepto ser contactado por teléfono, correo electrónico o WhatsApp.',
   consent_required: 'Este consentimiento es obligatorio.',
@@ -394,12 +434,16 @@ const es: PDict = {
     'Haut & Anti Aging': 'Piel y antiedad',
     'Körper & Abnehmen': 'Cuerpo y adelgazamiento',
     'Tattoo & Pigment': 'Tatuajes y pigmentos',
+    'Alix Beauty Geräte': 'Alix Beauty Geräte',
+    'Luxme Germany': 'Luxme Germany',
   },
   category_desc: {
     'Haarentfernung': 'Reducción permanente del vello con tecnología de diodo y SHR.',
     'Haut & Anti Aging': 'Calidad de la piel, reafirmación y regeneración a nivel médico.',
     'Körper & Abnehmen': 'Remodelación corporal, reducción de grasa y reafirmación.',
     'Tattoo & Pigment': 'Eliminación de tatuajes y corrección de pigmentos.',
+    'Alix Beauty Geräte': 'Equipos profesionales de cosmética y belleza de ALIX Beauty.',
+    'Luxme Germany': 'Descubra los equipos de Luxme Germany.',
   },
   delivery: {
     'schnellstmöglich': 'lo antes posible',
@@ -430,7 +474,7 @@ const ru: PDict = {
   intro_lead:
     'Всего несколько шагов до подходящих систем ALIX — персонально, без обязательств и с поддержкой консультанта ALIX.',
   intro_cta: 'Начать консультацию',
-  steps: ['ПРОФИЛЬ', 'ПРИМЕНЕНИЕ', 'ПОТРЕБНОСТИ', 'ЗАВЕРШЕНИЕ'],
+  steps: ['ПРОФИЛЬ', 'ПРИМЕНЕНИЕ', 'ПОТРЕБНОСТИ', 'ЗАВЕРШЕНИЕ', 'СООБЩЕНИЕ'],
   step_of: (a, b) => `Шаг ${a} из ${b}`,
   progress_aria: 'Ход консультации',
   back: 'Назад',
@@ -466,8 +510,16 @@ const ru: PDict = {
   g_additional: 'Дополнительные интересы (необязательно)',
   g_notes: 'Ваше сообщение (необязательно)',
 
+  notes_title: 'Ваше сообщение',
+  privacy_info: 'Ваши данные будут использованы для обработки вашего запроса на консультацию. Мы свяжемся с вами выбранным вами способом консультации.',
+  privacy_link: 'Информация ALIX о конфиденциальности',
+  contact_title: 'Прямой контакт',
+  contact_address: 'Адрес',
+  contact_phone: 'Телефон',
+  contact_country: 'Германия',
+  contact_whatsapp: 'Консультация в WhatsApp',
   c4_title: 'ЗАВЕРШЕНИЕ',
-  c4_sub: 'Подтвердите условия обработки данных.',
+  c4_sub: 'Ознакомьтесь с информацией и отправьте запрос на консультацию.',
   consent_data: 'Я согласен на обработку моих данных для рассмотрения запроса.',
   consent_contact: 'Я согласен на связь по телефону, e-mail или WhatsApp.',
   consent_required: 'Это согласие обязательно.',
@@ -502,12 +554,16 @@ const ru: PDict = {
     'Haut & Anti Aging': 'Кожа и анти-эйдж',
     'Körper & Abnehmen': 'Тело и похудение',
     'Tattoo & Pigment': 'Тату и пигмент',
+    'Alix Beauty Geräte': 'Alix Beauty Geräte',
+    'Luxme Germany': 'Luxme Germany',
   },
   category_desc: {
     'Haarentfernung': 'Постоянное удаление волос по диодной и SHR-технологии.',
     'Haut & Anti Aging': 'Качество кожи, подтяжка и регенерация на медицинском уровне.',
     'Körper & Abnehmen': 'Коррекция фигуры, уменьшение жира и подтяжка.',
     'Tattoo & Pigment': 'Удаление татуировок и коррекция пигментации.',
+    'Alix Beauty Geräte': 'Профессиональные косметологические и бьюти-аппараты ALIX Beauty.',
+    'Luxme Germany': 'Откройте для себя мир аппаратов Luxme Germany.',
   },
   delivery: {
     'schnellstmöglich': 'как можно скорее',

@@ -1,3 +1,12 @@
+## Premium-Beratung Gesamtintegration (25.12.2026)
+- [x] Sechs Kategorien in 2×3, ursprüngliche Bilder unverändert; ALIX Beauty / Luxme Germany mit ausdrücklich neutralen Markenflächen und ohne erfundene Empfehlungen.
+- [x] Bedarf und Kontaktdaten jeweils eine Seite; Nachrichtenkapitel ID 5 nach Profil, Abschluss ID 4 stets zuletzt; bestehendes Layout [2,3,1,4] ohne DB-Schreiben ergänzt, Studio Beratung bleibt ausgeblendet.
+- [x] Premium-Vertrag alix-premium-consultation/1: consent_data/consent_contact null, eigener Anfragezweck und gewählte Kontaktwege, Turnstile strikt geprüft; Standard-/Mietvalidierung unverändert; keine automatische Kundenbestätigungsmail oder neue KI-Datenübermittlung.
+- [x] Offizielle Datenschutzhinweise und Impressumsanschrift gelesen; Kontaktbereich nur nach erfolgreichem Absenden, tel/WhatsApp-Links und lokal eingebundenes Markensymbol geprüft.
+- [x] Build OK, 22 Frontend-/Layouttests, 19 isolierte Server-/Handlerprüfungen, Deno check, elf Browserprüfungen (beide Adressen, 320/390/768/1280 Pixel, vier Sprachen); unabhängige Prüfung ohne kritische/hohe Befunde. Kein echter Lead, Anruf, Mail oder WhatsApp-Test.
+- [ ] Wartet auf Nutzer-Gesamtabnahme: Oberfläche NICHT veröffentlicht und sales-wizard-submit NICHT bereitgestellt. Vor echter Nutzung den geprüften Serververtrag zusammen mit der Oberfläche freigeben; echte Turnstile-Konfiguration/Zustellung nicht getestet.
+
+
 ## UVP-Anzeige Beauty Shop Deutschland (24.12.2026)
 - [x] Getrennte, versionierte und protokollierte UVP-Bestätigung nur für Beauty/DE (drei neue Serverfunktionen plus Schalter, zwei additive Migrationen, live in der Datenbank); optionale Felder display_uvp / beauty_excluded im signierten Commerce/de-Manifest, product-cloud-shadow bereitgestellt.
 - [x] 226 Product-Hub-Tests, 102 Product-Cloud-Tests, zurückgerollte Serverprüfung market-beauty-uvp.sql, sieben Live-Abweisungen ohne Anmeldung (401); Build OK.

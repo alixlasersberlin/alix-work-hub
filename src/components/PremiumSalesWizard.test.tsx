@@ -1,117 +1,146 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PremiumSalesWizard from './PremiumSalesWizard';
+import { P_DICT, type PLang } from '@/i18n/premium-wizard';
 
 const fixture = vi.hoisted(() => ({
-  layout: { order: [3, 1, 2, 4], steps: {}, options: {}, fields: {} } as any,
+  layout: { order: [2, 3, 1, 4], steps: {}, options: {}, fields: {} } as any,
+  lang: 'de' as PLang,
   invoke: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke: fixture.invoke } } }));
-vi.mock('@/components/Turnstile', () => ({ default: () => null }));
+vi.mock('@/components/Turnstile', () => ({ default: ({ onToken, onUnavailable }: any) => <><button onClick={() => onToken('synthetic-captcha')}>Test captcha</button><button onClick={onUnavailable}>Test unavailable</button></> }));
 vi.mock('@/lib/beratung/formSettings', () => ({ loadBeratungFormOverride: async () => ({}) }));
-vi.mock('@/lib/beratung/formLayout', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/beratung/formLayout')>(),
-  loadBeratungLayoutFor: async () => fixture.layout,
-}));
+vi.mock('@/lib/beratung/formLayout', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/beratung/formLayout')>();
+  return { ...original, loadBeratungLayoutFor: async () => original.normalizeLayout('premium', fixture.layout) };
+});
 vi.mock('@/i18n/premium-wizard', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/i18n/premium-wizard')>();
-  return { ...original, usePremiumLang: () => ({ lang: 'de', setLang: vi.fn(), t: original.P_DICT.de }) };
+  return { ...original, usePremiumLang: () => ({ lang: fixture.lang, setLang: vi.fn(), t: original.P_DICT[fixture.lang] }) };
 });
-
 beforeEach(() => {
-  fixture.layout = { order: [3, 1, 2, 4], steps: {}, options: {}, fields: {} };
-  fixture.invoke.mockReset();
+  fixture.layout = { order: [2, 3, 1, 4], steps: {}, options: {}, fields: {} };
+  fixture.lang = 'de';
+  fixture.invoke.mockReset().mockResolvedValue({ data: { ok: true, lead_id: 'synthetic' }, error: null });
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
-
-async function openNeeds() {
-  render(<PremiumSalesWizard publicMode={false} />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Beratung starten' })).toBeInTheDocument());
-  // Allow the synthetic admin configuration to resolve before starting.
-  await act(async () => {});
-  fireEvent.click(screen.getByRole('button', { name: 'Beratung starten' }));
-  await screen.findByText('Gewünschter Lieferzeitraum (Mehrfachauswahl) *');
+const t = () => P_DICT[fixture.lang];
+const next = () => screen.getByRole('button', { name: t().next });
+const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+function fill(label: string, value: string) {
+  const input = screen.getByText(label).parentElement!.querySelector('input')!;
+  fireEvent.change(input, { target: { value } }); return input;
 }
-const next = () => screen.getByRole('button', { name: 'Weiter' });
-const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+async function start() {
+  render(<PremiumSalesWizard />); await act(async () => {});
+  choose(t().intro_cta);
+}
+async function needs(category = 'Haarentfernung') {
+  await start(); vi.useFakeTimers();
+  choose(new RegExp(t().categories[category]));
+  act(() => { vi.advanceTimersByTime(1500); }); vi.useRealTimers();
+  await screen.findByText(t().g_delivery);
+}
+async function profile() {
+  await needs(); choose(t().delivery['schnellstmöglich']); choose(t().consultation['Telefonische Beratung']);
+  fireEvent.click(next()); await screen.findByText(t().last_name);
+}
+function requiredProfile(emailLabel = t().email) {
+  fill(t().last_name, 'Raster'); fill(emailLabel, 'profile@example.invalid'); fill(t().phone, '1711234567');
+}
+async function finish() {
+  await profile(); requiredProfile(); fireEvent.click(next());
+  expect(screen.getByRole('heading', { name: t().notes_title })).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Synthetische Nachricht' } });
+  fireEvent.click(next());
+}
 
-describe('Premium-Bedarf: gemeinsame Auswahl und separate Nachricht', () => {
-  it('verlangt mindestens eine Lieferung UND Beratungsart', async () => {
-    await openNeeds();
-    expect(next()).toHaveAttribute('aria-disabled', 'true');
-    choose('schnellstmöglich');
-    expect(next()).toHaveAttribute('aria-disabled', 'true');
-    choose('Telefonische Beratung');
-    expect(next()).toHaveAttribute('aria-disabled', 'false');
-    choose('schnellstmöglich');
-    expect(next()).toHaveAttribute('aria-disabled', 'true');
-    choose('schnellstmöglich');
-    choose('Telefonische Beratung');
-    expect(next()).toHaveAttribute('aria-disabled', 'true');
+describe('Premium-Gesamtablauf', () => {
+  it('verlangt Lieferung UND Beratungsart, Interessen bleiben optional', async () => {
+    await needs(); expect(next()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(next()); expect(screen.getByText(t().g_delivery_err)).toBeInTheDocument(); expect(screen.getByText(t().g_consultation_err)).toBeInTheDocument();
+    choose('schnellstmöglich'); expect(next()).toHaveAttribute('aria-disabled', 'true');
+    choose('Telefonische Beratung'); expect(next()).toHaveAttribute('aria-disabled', 'false');
+    choose('schnellstmöglich'); expect(next()).toHaveAttribute('aria-disabled', 'true');
+    choose('schnellstmöglich'); choose('Telefonische Beratung'); expect(next()).toHaveAttribute('aria-disabled', 'true');
   });
-
-  it('lässt weitere Interessen optional und meldet beide fehlenden Pflichtgruppen', async () => {
-    await openNeeds();
-    fireEvent.click(next());
-    expect(screen.getByText('Bitte mindestens einen Lieferzeitraum wählen.')).toBeInTheDocument();
-    expect(screen.getByText('Bitte mindestens eine Beratungsart wählen.')).toBeInTheDocument();
-    choose('schnellstmöglich'); choose('Telefonische Beratung');
-    fireEvent.click(next());
-    expect(screen.getByText('Ihre Nachricht (optional)')).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toHaveValue('');
-    expect(next()).toHaveAttribute('aria-disabled', 'false');
-    expect(fixture.invoke).not.toHaveBeenCalled();
-  });
-
-  it('erhält Mehrfachauswahl in allen Gruppen ohne automatischen Seitenwechsel', async () => {
-    await openNeeds();
-    vi.useFakeTimers();
+  it('erhält echte Mehrfachauswahl ohne Auto-Wechsel', async () => {
+    await needs(); vi.useFakeTimers();
     for (const name of ['schnellstmöglich', '2–4 Wochen', 'Telefonische Beratung', 'WhatsApp Beratung', 'NiSV Ausbildung', 'Laserschulung']) choose(name);
     act(() => { vi.advanceTimersByTime(2500); });
-    for (const name of ['schnellstmöglich', '2–4 Wochen', 'Telefonische Beratung', 'WhatsApp Beratung', 'NiSV Ausbildung', 'Laserschulung']) {
-      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
-    }
-    expect(screen.queryByText('Ihre Nachricht (optional)')).not.toBeInTheDocument();
-    choose('NiSV Ausbildung');
-    expect(screen.getByRole('button', { name: 'NiSV Ausbildung' })).toHaveAttribute('aria-pressed', 'false');
+    for (const name of ['schnellstmöglich', '2–4 Wochen', 'Telefonische Beratung', 'WhatsApp Beratung', 'NiSV Ausbildung', 'Laserschulung']) expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    choose('NiSV Ausbildung'); expect(screen.getByRole('button', { name: 'NiSV Ausbildung' })).toHaveAttribute('aria-pressed', 'false');
   });
-
-  it('hat genau zwei Unterschritte, erhält Antworten beim Zurückgehen und berechnet den Fortschritt', async () => {
-    await openNeeds();
-    expect(screen.getByText('13 %')).toBeInTheDocument();
-    choose('schnellstmöglich'); choose('Telefonische Beratung'); choose('Laserschulung');
-    fireEvent.click(next());
-    expect(screen.getByText('25 %')).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Synthetische Nachricht' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
-    expect(screen.getByText('13 %')).toBeInTheDocument();
-    for (const name of ['schnellstmöglich', 'Telefonische Beratung', 'Laserschulung']) expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(next());
-    expect(screen.getByRole('textbox')).toHaveValue('Synthetische Nachricht');
-    fireEvent.click(next());
-    expect(screen.getByRole('heading', { name: 'IHRE KONTAKTDATEN' })).toBeInTheDocument();
+  it('zeigt alle Profilfelder gleichzeitig; Vorname und Firma sind optional', async () => {
+    await profile();
+    for (const label of [t().first_name, t().last_name, t().company, t().email, t().phone]) expect(screen.getByText(label)).toBeInTheDocument();
+    expect(next()).toHaveAttribute('aria-disabled', 'true'); fill(t().last_name, 'Raster'); expect(next()).toHaveAttribute('aria-disabled', 'true');
+    fill(t().email, 'profile@example.invalid'); expect(next()).toHaveAttribute('aria-disabled', 'true'); fill(t().phone, '1711234567'); expect(next()).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.click(next()); expect(screen.getByRole('heading', { name: t().notes_title })).toBeInTheDocument();
   });
-
-  it('behält die Nachrichtenvalidierung im zweiten Unterschritt', async () => {
-    await openNeeds();
-    choose('schnellstmöglich'); choose('Telefonische Beratung'); fireEvent.click(next());
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'x'.repeat(2001) } });
-    expect(next()).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(next());
-    expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true');
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'x'.repeat(2000) } });
-    expect(next()).toHaveAttribute('aria-disabled', 'false');
+  it('validiert optionale Eingaben, E-Mail und Telefon am jeweiligen Feld', async () => {
+    await profile(); requiredProfile();
+    expect(fill(t().first_name, 'T3st')).toHaveAttribute('aria-invalid', 'true'); expect(next()).toHaveAttribute('aria-disabled', 'true'); fill(t().first_name, '');
+    expect(fill(t().email, 'kein-email')).toHaveAttribute('aria-invalid', 'true'); expect(next()).toHaveAttribute('aria-disabled', 'true'); fill(t().email, 'profile@example.invalid');
+    expect(fill(t().phone, '123')).toHaveAttribute('aria-invalid', 'true'); expect(next()).toHaveAttribute('aria-disabled', 'true');
   });
-
-  it('verwendet weiterhin Admin-Titel und konfigurierte Auswahloptionen', async () => {
+  it('behält Firmen-Sichtbarkeit, Label- und Placeholder-Overrides', async () => {
+    fixture.layout.fields = { company: { hidden: true }, email: { label: 'Kontaktmail', placeholder: 'Ihre Mail' } };
+    await profile(); expect(screen.queryByText(t().company)).not.toBeInTheDocument(); expect(screen.getByPlaceholderText('Ihre Mail')).toBeInTheDocument();
+    requiredProfile('Kontaktmail'); expect(next()).toHaveAttribute('aria-disabled', 'false');
+  });
+  it('verlangt eine gültige individuelle Ländervorwahl', async () => {
+    await profile(); requiredProfile(); fireEvent.change(screen.getByRole('combobox'), { target: { value: '__custom__' } });
+    expect(next()).toHaveAttribute('aria-disabled', 'true'); fireEvent.change(screen.getByPlaceholderText('+000'), { target: { value: '+49' } }); expect(next()).toHaveAttribute('aria-disabled', 'false');
+  });
+  it('hat fünf Kapitel und erhält Eingaben und Fortschritt beim Zurückgehen', async () => {
+    await needs(); expect(screen.getByText('40 %')).toBeInTheDocument(); choose('schnellstmöglich'); choose('Telefonische Beratung'); fireEvent.click(next());
+    expect(screen.getByText('60 %')).toBeInTheDocument(); requiredProfile(); fireEvent.click(next()); expect(screen.getByText('80 %')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Notiz' } }); choose(t().back); expect(screen.getByDisplayValue('profile@example.invalid')).toBeInTheDocument(); choose(t().back);
+    expect(screen.getByRole('button', { name: 'schnellstmöglich' })).toHaveAttribute('aria-pressed', 'true'); fireEvent.click(next()); fireEvent.click(next()); expect(screen.getByRole('textbox')).toHaveValue('Notiz');
+    fireEvent.click(next()); expect(screen.getByText('100 %')).toBeInTheDocument();
+  });
+  it('Nachricht ist optional, begrenzt auf 2000 Zeichen und separat validiert', async () => {
+    await profile(); requiredProfile(); fireEvent.click(next()); const message = screen.getByRole('textbox'); expect(message).toHaveAttribute('maxlength', '2000'); expect(next()).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.change(message, { target: { value: 'x'.repeat(2001) } }); expect(next()).toHaveAttribute('aria-disabled', 'true'); expect(message).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(message, { target: { value: 'x'.repeat(2000) } }); expect(next()).toHaveAttribute('aria-disabled', 'false'); expect(screen.getByText('2000/2000')).toBeInTheDocument();
+  });
+  it('behält Admin-Titel, Optionsreihenfolge und ausgeblendete Studio-Beratung', async () => {
     fixture.layout.steps = { '3': { title: 'Individueller Bedarf', sub: 'Konfigurierter Hinweis' } };
-    fixture.layout.options = { delivery: { order: ['2–4 Wochen', 'schnellstmöglich'], hidden: ['4–8 Wochen'], extra: ['Nach Absprache'] } };
-    await openNeeds();
-    expect(screen.getByRole('heading', { name: 'Individueller Bedarf' })).toBeInTheDocument();
-    expect(screen.getByText('Konfigurierter Hinweis')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '4–8 Wochen' })).not.toBeInTheDocument();
-    choose('Nach Absprache'); choose('Telefonische Beratung');
-    expect(next()).toHaveAttribute('aria-disabled', 'false');
+    fixture.layout.options = { consultation: { order: ['WhatsApp Beratung', 'Telefonische Beratung'], hidden: ['Studio Beratung'] }, delivery: { extra: ['Nach Absprache'] } };
+    await needs(); expect(screen.getByRole('heading', { name: 'Individueller Bedarf' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Studio Beratung' })).not.toBeInTheDocument();
+    choose('Nach Absprache'); choose('Telefonische Beratung'); expect(next()).toHaveAttribute('aria-disabled', 'false');
   });
+  it('kein fingiertes Consent; Turnstile muss auch bei Nichterreichbarkeit bestehen bleiben', async () => {
+    await finish(); expect(screen.queryByRole('checkbox')).not.toBeInTheDocument(); expect(screen.getByRole('link', { name: t().privacy_link })).toHaveAttribute('href', 'https://alix-lasers.de/datenschutz');
+    const send = screen.getByRole('button', { name: t().send }); expect(send).toHaveAttribute('aria-disabled', 'true'); choose('Test unavailable'); expect(send).toHaveAttribute('aria-disabled', 'true');
+    choose('Test captcha'); expect(send).toHaveAttribute('aria-disabled', 'false'); fireEvent.click(send); await screen.findByText(t().done_text);
+    expect(fixture.invoke).toHaveBeenCalledWith('sales-wizard-submit', { body: expect.objectContaining({ request_contract: 'alix-premium-consultation/1', request_purpose: 'requested_consultation', consent_data: null, consent_contact: null, request_message: 'Synthetische Nachricht', turnstile_token: 'synthetic-captcha', consultation_type: 'Telefonische Beratung' }) });
+  });
+  it('zeigt bei fehlgeschlagenem Versand keine Dankeseite und keinen Kontaktbereich', async () => {
+    fixture.invoke.mockResolvedValue({ data: { error: 'captcha_failed' }, error: null }); await finish(); choose('Test captcha'); choose(t().send); await screen.findByText('captcha_failed');
+    expect(screen.queryByText(t().contact_title)).not.toBeInTheDocument(); expect(screen.queryByText(t().done_text)).not.toBeInTheDocument();
+  });
+  for (const lang of ['de', 'en', 'es', 'ru'] as const) it(`Dankeseite und Anfragevertrag in ${lang}, keine echten Kontakte`, async () => {
+    fixture.lang = lang; await finish(); expect(screen.queryByText(t().contact_title)).not.toBeInTheDocument(); choose('Test captcha'); choose(t().send); await screen.findByText(t().done_text);
+    expect(screen.getByRole('link', { name: '+49 30 577 127 45' })).toHaveAttribute('href', 'tel:+493057712745');
+    const wa = screen.getByRole('link', { name: `${t().contact_whatsapp}: +49 171 165 1000` }); expect(wa).toHaveAttribute('href', 'https://wa.me/491711651000'); expect(wa).toHaveAttribute('target', '_blank'); expect(wa).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText(/Alix Lasers GmbH/)).toHaveTextContent(t().contact_country); expect(fixture.invoke).toHaveBeenCalledTimes(1);
+  });
+  for (const category of ['Alix Beauty Geräte', 'Luxme Germany']) {
+    it(`übernimmt ${category} ohne erfundene Geräteempfehlungen in Schwerpunkt und Anfrage`, async () => {
+      await needs(category);
+      expect(screen.getByText(`Schwerpunkt: ${category}`)).toBeInTheDocument();
+      choose('schnellstmöglich'); choose('Telefonische Beratung'); fireEvent.click(next()); requiredProfile(); fireEvent.click(next()); fireEvent.click(next()); choose('Test captcha'); choose(t().send);
+      await screen.findByText(t().done_text);
+      const body = fixture.invoke.mock.calls[0][1].body;
+      expect(body.interests).toEqual([category]);
+      expect(body.additional_interests).toEqual([`Kategorie: ${category}`]);
+      expect(body.notes).toContain(`consultation_category: ${category}`);
+      expect(body.notes).toContain('Empfohlene Systeme: —\n');
+    });
+  }
 });

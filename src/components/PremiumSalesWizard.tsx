@@ -122,8 +122,6 @@ type State = {
   additional_interests: string[];
   consultation_type: string;
   notes: string;
-  consent_data: boolean;
-  consent_contact: boolean;
 };
 
 const INITIAL: State = {
@@ -139,12 +137,9 @@ const INITIAL: State = {
   additional_interests: [],
   consultation_type: '',
   notes: '',
-  consent_data: false,
-  consent_contact: false,
 };
 
 const LAST_STEP = 4; // ABSCHLUSS
-const DONE_STEP = 5;
 
 const chrome =
   'bg-[linear-gradient(135deg,rgba(255,255,255,0.95),rgba(203,213,225,0.55)_45%,rgba(255,255,255,0.95)_70%,rgba(186,214,232,0.6))]';
@@ -181,28 +176,18 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
     [seq, layout, t],
   );
   const [attempted, setAttempted] = useState<Record<number, boolean>>({});
-  /** Profilfragen einzeln; Bedarf mit gemeinsamer Auswahl und separater Nachricht. */
-  const step1Subs = useMemo(
-    () => ['name', ...(isFieldVisible('premium', layout, 'company') ? ['company'] : []), 'email', 'phone'] as const,
-    [layout],
-  );
-  const SUB_COUNT: Record<number, number> = { 1: step1Subs.length, 3: 2 };
-  const subTotal = SUB_COUNT[cur] ?? 1;
-  const [sub, setSub] = useState(0);
-  useEffect(() => { setSub(0); }, [cur]);
-  const s1 = step1Subs[sub];
+  /** Profil gemeinsam; Bedarf mit gemeinsamer Auswahl und separater Nachricht. */
 
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaUnavailable, setCaptchaUnavailable] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [step, sub]);
+  }, [step]);
 
   const devices = useMemo(() => devicesForCategory(data.category), [data.category]);
 
@@ -235,25 +220,22 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
   };
 
   const step1Ok = (['first_name', 'last_name', 'company', 'email', 'country_code', 'phone'] as FieldKey[]).every(
-    (k) => !errors[k],
+    (k) => (k === 'company' && !fVisible('company')) || !errors[k],
   );
 
   function canContinue(): boolean {
     switch (cur) {
       case 1:
-        if (s1 === 'name') return !errors.first_name && !errors.last_name;
-        if (s1 === 'company') return !errors.company;
-        if (s1 === 'email') return !errors.email;
-        if (s1 === 'phone') return !errors.country_code && !errors.phone;
         return step1Ok;
 
       case 2:
         return !!data.category;
       case 3:
-        if (sub === 0) return !!data.delivery_preference && !!data.consultation_type;
+        return !!data.delivery_preference && !!data.consultation_type;
+      case 5:
         return !errors.notes;
       case LAST_STEP:
-        return data.consent_data && data.consent_contact && (publicMode && !captchaUnavailable ? !!captchaToken : true);
+        return !!data.category && step1Ok && !!data.delivery_preference && !!data.consultation_type && !errors.notes && (!publicMode || !!captchaToken);
       default:
         return true;
     }
@@ -262,12 +244,10 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
   /** Weiter: erst Unterfrage, dann Schritt. */
   function goNext() {
     if (!canContinue()) { revealStepErrors(); return; }
-    if (sub < subTotal - 1) { setSub((s) => s + 1); return; }
     setStep((s) => s + 1);
   }
 
   function goBack() {
-    if (sub > 0) { setSub((s) => s - 1); return; }
     setStep((s) => Math.max(0, s - 1));
   }
 
@@ -331,8 +311,11 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
           email: data.email,
           consultation_type: data.consultation_type || null,
           notes: mergedNotes,
-          consent_data: true,
-          consent_contact: true,
+          request_contract: 'alix-premium-consultation/1',
+          request_purpose: 'requested_consultation',
+          request_message: data.notes.trim(),
+          consent_data: null,
+          consent_contact: null,
           service_rating: 0,
           source: 'ALIX Premium Beratung',
           turnstile_token: captchaToken,
@@ -340,6 +323,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
       });
       if (fnError) throw new Error(fnError.message || t.err_submit);
       if (json?.error) throw new Error(json.message || json.error);
+      if (json?.ok !== true) throw new Error(t.err_submit);
       setDone(true);
       setStep(lastSlot + 1);
     } catch (e) {
@@ -410,13 +394,13 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                 {t.step_of(step, STEP_LABELS.length)} · {STEP_LABELS[step - 1]}
               </span>
               <span className="tabular-nums shrink-0">
-                {Math.round(((step - 1 + (sub + 1) / subTotal) / STEP_LABELS.length) * 100)} %
+                {Math.round((step / STEP_LABELS.length) * 100)} %
               </span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-slate-200/70 overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-sky-500 to-sky-400 transition-[width] duration-500 ease-out"
-                style={{ width: `${((step - 1 + (sub + 1) / subTotal) / STEP_LABELS.length) * 100}%` }}
+                style={{ width: `${(step / STEP_LABELS.length) * 100}%` }}
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={STEP_LABELS.length}
@@ -456,9 +440,9 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
           {/* 1 — Profil */}
           {cur === 1 && (
             <Chapter title={so(1).title || t.c1_title} sub={so(1).sub ?? t.c1_sub}>
-              <div key={`p-sub-${sub}`} className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 animate-in fade-in slide-in-from-right-8 duration-500">
+              <div className="space-y-4 sm:space-y-5">
 
-                {s1 === 'name' && (<>
+                <div className="grid grid-cols-2 min-w-0 gap-3 sm:gap-5">
                 <Labeled label={fl('first_name', t.first_name)} error={showError('first_name')} valid={isValid('first_name')}>
                   <input
                     className={cn(fieldCls, showError('first_name') && '!border-red-300 focus:!ring-red-200')}
@@ -479,8 +463,8 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                     onChange={(e) => update('last_name', e.target.value)}
                   />
                 </Labeled>
-                </>)}
-                {s1 === 'company' && (
+                </div>
+                {fVisible('company') && (
                 <Labeled label={fl('company', t.company)} error={showError('company')} valid={isValid('company')}>
                   <input
                     className={cn(fieldCls, showError('company') && '!border-red-300 focus:!ring-red-200')}
@@ -494,7 +478,6 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                 </Labeled>
                 )}
 
-                {s1 === 'email' && (
                 <Labeled label={fl('email', t.email)} error={showError('email')} valid={isValid('email')}>
                   <input
                     type="email"
@@ -509,8 +492,6 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                     onChange={(e) => update('email', e.target.value)}
                   />
                 </Labeled>
-                )}
-                {s1 === 'phone' && (
                 <Labeled
                   label={fl('phone', t.phone)}
 
@@ -575,7 +556,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                       maxLength={20}
                       placeholder={fp('phone', t.phone_ph)}
                       aria-invalid={!!showError('phone')}
-                      className={cn(fieldCls, 'flex-1 min-w-[160px]', showError('phone') && '!border-red-300 focus:!ring-red-200')}
+                      className={cn(fieldCls, 'flex-1 min-w-[140px]', showError('phone') && '!border-red-300 focus:!ring-red-200')}
                       value={data.phone}
                       onBlur={() => markTouched('phone')}
                       onChange={(e) => update('phone', e.target.value.replace(/[^\d\s+()/-]/g, ''))}
@@ -588,7 +569,6 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                       : `${findCountry(data.country_code)?.label ?? ''} — ${t.hint_no_leading_zero}`}
                   </p>
                 </Labeled>
-                )}
               </div>
 
             </Chapter>
@@ -619,14 +599,14 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                       >
                         <div className="relative flex h-full flex-col overflow-hidden rounded-[25px] !bg-white shadow-[0_30px_80px_-40px_rgba(15,23,42,0.35)]">
                           <div className="relative aspect-[16/10] max-h-32 sm:max-h-36 overflow-hidden">
-                            <img
+                            {c.img ? <img
                               src={c.img}
                               alt={c.key}
                               loading="lazy"
                               width={1024}
                               height={768}
                               className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] group-hover:scale-[1.05]"
-                            />
+                            /> : <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-white via-slate-100 to-slate-200 px-3 pt-5 text-center"><span className="text-sm sm:text-xl font-light tracking-wide !text-slate-700">{c.key === 'Alix Beauty Geräte' ? 'ALIX Beauty' : 'Luxme Germany'}</span></div>}
                             <div className="absolute inset-0 bg-gradient-to-t from-white/85 via-white/10 to-transparent" />
                             <span className="absolute top-3 left-4 text-[10px] tracking-[0.3em] text-slate-500">{c.no}</span>
                             <span
@@ -652,8 +632,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
           {/* 3 — Bedarf */}
           {cur === 3 && (
             <Chapter title={so(3).title || t.c3_title} sub={so(3).sub ?? t.c3_sub(tv(t.categories, data.category))}>
-              <div key={`sub-${sub}`} className="animate-in fade-in slide-in-from-right-8 duration-500">
-                {sub === 0 && (
+              <div className="animate-in fade-in slide-in-from-right-8 duration-500">
                   <div className="space-y-6 divide-y divide-slate-200 [&>div+div]:pt-6">
                   <Group
                     label={t.g_delivery}
@@ -691,14 +670,20 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                     </div>
                   </Group>
                   </div>
-                )}
+              </div>
 
-                {sub === 1 && (
+            </Chapter>
+          )}
+
+          {/* 5 — Eigene Nachricht, vor Abschluss */}
+          {cur === 5 && (
+            <Chapter title={so(5).title || t.notes_title} sub={so(5).sub ?? t.g_notes}>
+
                   <Group label={t.g_notes} error={showError('notes')}>
                     <textarea
                       rows={5}
                       value={data.notes}
-                      maxLength={2100}
+                      maxLength={2000}
                       aria-invalid={!!showError('notes')}
                       onBlur={() => markTouched('notes')}
                       onChange={(e) => update('notes', e.target.value)}
@@ -708,8 +693,6 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                       {data.notes.length}/2000
                     </p>
                   </Group>
-                )}
-              </div>
 
             </Chapter>
           )}
@@ -718,59 +701,19 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
           {cur === LAST_STEP && (
             <Chapter title={so(4).title || t.c4_title} sub={so(4).sub ?? t.c4_sub}>
               <div className="space-y-4 max-w-2xl">
-                <label
-                  className={cn(
-                    'flex items-start gap-3 rounded-2xl border !bg-white p-4 cursor-pointer transition',
-                    attempted[cur] && !data.consent_data ? '!border-red-300' : '!border-slate-200',
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={data.consent_data}
-                    aria-invalid={attempted[cur] && !data.consent_data}
-                    onChange={(e) => setData({ ...data, consent_data: e.target.checked })}
-                    className="mt-1 h-4 w-4 accent-sky-500"
-                  />
-                  <span className="text-sm !text-slate-600 font-light">
-                    {t.consent_data}
-                  </span>
-                </label>
-                {attempted[cur] && !data.consent_data && (
-                  <p role="alert" className="-mt-2 text-[12px] !text-red-500 font-light">
-                    {t.consent_required}
-                  </p>
-                )}
-                <label
-                  className={cn(
-                    'flex items-start gap-3 rounded-2xl border !bg-white p-4 cursor-pointer transition',
-                    attempted[cur] && !data.consent_contact ? '!border-red-300' : '!border-slate-200',
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={data.consent_contact}
-                    aria-invalid={attempted[cur] && !data.consent_contact}
-                    onChange={(e) => setData({ ...data, consent_contact: e.target.checked })}
-                    className="mt-1 h-4 w-4 accent-sky-500"
-                  />
-                  <span className="text-sm !text-slate-600 font-light">
-                    {t.consent_contact}
-                  </span>
-                </label>
-                {attempted[cur] && !data.consent_contact && (
-                  <p role="alert" className="-mt-2 text-[12px] !text-red-500 font-light">
-                    {t.consent_required}
-                  </p>
-                )}
-                {publicMode && !captchaUnavailable && (
+                <div className="rounded-2xl border !border-slate-200 !bg-white p-4 sm:p-5">
+                  <p className="text-sm !text-slate-600 font-light leading-relaxed">{t.privacy_info}</p>
+                  <a href="https://alix-lasers.de/datenschutz" target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-sm text-sky-700 underline underline-offset-4">{t.privacy_link}</a>
+                </div>
+                {publicMode && (
                   <Turnstile
                     theme="light"
                     onToken={(tok) => setCaptchaToken(tok)}
                     onExpire={() => setCaptchaToken(null)}
-                    onUnavailable={() => setCaptchaUnavailable(true)}
+                    onUnavailable={() => setCaptchaToken(null)}
                   />
                 )}
-                {attempted[cur] && publicMode && !captchaUnavailable && !captchaToken && (
+                {attempted[cur] && publicMode && !captchaToken && (
                   <p role="alert" className="text-[12px] !text-red-500 font-light">
                     {t.captcha_required}
                   </p>
@@ -796,6 +739,23 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
               <p className="mt-2 text-sm !text-slate-500 font-light">
                 {override.thanks_hint || t.done_hint}
               </p>
+              <div className="mx-auto mt-8 max-w-2xl rounded-[26px] border border-slate-200 bg-white/80 p-5 sm:p-7 text-left shadow-[0_25px_60px_-35px_rgba(15,23,42,0.3)]">
+                <h3 className="text-base !text-slate-900 font-light">{t.contact_title}</h3>
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm !text-slate-600">
+                  <div>
+                    <p className="mb-2 text-[11px] uppercase tracking-widest !text-slate-500">{t.contact_address}</p>
+                    <address className="not-italic leading-relaxed">Alix Lasers GmbH<br />Zeppelinstraße 3<br />12529 Schönefeld-Waltersdorf<br />{t.contact_country}</address>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="mb-2 text-[11px] uppercase tracking-widest !text-slate-500">{t.contact_phone}</p>
+                    <a href="tel:+493057712745" className="inline-block !text-slate-900 underline underline-offset-4">+49 30 577 127 45</a>
+                    <a href="https://wa.me/491711651000" target="_blank" rel="noopener noreferrer" aria-label={`${t.contact_whatsapp}: +49 171 165 1000`} className="mt-4 flex items-center gap-3 rounded-2xl bg-[#128C7E] px-4 py-3 text-white transition hover:bg-[#075E54]">
+                      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" className="h-6 w-6 shrink-0 fill-current"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" /></svg>
+                      <span className="min-w-0"><span className="block text-sm">{t.contact_whatsapp}</span><span className="block mt-1 text-xs">+49 171 165 1000</span></span>
+                    </a>
+                  </div>
+                </div>
+              </div>
             </section>
           )}
         </div>
@@ -924,7 +884,7 @@ function Labeled({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <label className="flex items-center gap-2 text-[11px] tracking-[0.24em] uppercase !text-slate-500">
         {label}
         {valid && !error && (

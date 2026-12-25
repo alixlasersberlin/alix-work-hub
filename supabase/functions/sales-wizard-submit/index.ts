@@ -2,7 +2,7 @@
 // Validates input, verifies Turnstile, deduplicates against customers,
 // runs Lovable AI lead-scoring, inserts sales_leads + follow-ups, notifies sales.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { z } from "npm:zod@3";
+import { Body, isPremium, requestMetadata, verifyPremiumTurnstile, type WizardInput } from "./contract.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,26 +11,6 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const Body = z.object({
-  interests: z.array(z.string()).default([]),
-  additional_interests: z.array(z.string()).default([]),
-  delivery_preference: z.string().max(400).optional().nullable(),
-  first_name: z.string().trim().max(80).optional().nullable().default(""),
-  last_name: z.string().trim().min(1).max(80),
-  company: z.string().trim().max(160).optional().nullable(),
-  country_code: z.string().trim().max(8).optional().nullable(),
-  phone: z.string().trim().min(3).max(40),
-  email: z.string().trim().email().max(160),
-  consultation_type: z.string().max(400).optional().nullable(),
-  notes: z.string().max(4000).optional().nullable(),
-  consent_data: z.literal(true),
-  consent_contact: z.literal(true),
-  service_rating: z.number().int().min(0).max(5).optional().nullable(),
-  source: z.string().max(80).default("alixwork_wizard"),
-  turnstile_token: z.string().min(1).optional().nullable(),
-});
-
-type WizardInput = z.infer<typeof Body>;
 
 async function verifyTurnstile(token: string | null | undefined, ip: string) {
   const secret = Deno.env.get("TURNSTILE_SECRET_KEY");
@@ -89,7 +69,7 @@ async function scoreLead(input: WizardInput): Promise<{
   const cat = (s: number) =>
     s >= 85 ? "Sofortkontakt" : s >= 70 ? "Heiß" : s >= 45 ? "Warm" : "Kalt";
 
-  if (!key) {
+  if (!key || isPremium(input)) {
     return {
       score: ruleScore,
       category: cat(ruleScore),
@@ -177,7 +157,9 @@ Deno.serve(async (req) => {
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "0.0.0.0";
   const isInternal = input.source === "alixwork_wizard_internal";
   if (!isInternal) {
-    const ok = await verifyTurnstile(input.turnstile_token, ip);
+    const ok = isPremium(input)
+      ? await verifyPremiumTurnstile(input.turnstile_token, Deno.env.get("TURNSTILE_SECRET_KEY"), ip)
+      : await verifyTurnstile(input.turnstile_token, ip);
     if (!ok) {
       return Response.json({ error: "captcha_failed" }, { status: 403, headers: corsHeaders });
     }
@@ -232,7 +214,7 @@ Deno.serve(async (req) => {
 
   const insertPayload = {
     source: input.source,
-    form_name: "Alix AI Sales Wizard",
+    form_name: isPremium(input) ? "ALIX Premium Beratung" : "Alix AI Sales Wizard",
     external_id: `wizard-${crypto.randomUUID()}`,
     first_name: input.first_name,
     last_name: input.last_name,
@@ -258,7 +240,7 @@ Deno.serve(async (req) => {
     lead_status: "Importiert - Angebot offen",
     // Öffentliches Formular: Kundenzuordnung nur als Hinweis, nie automatisch verknüpfen.
     converted_customer_id: null,
-    metadata: { ip, user_agent: req.headers.get("user-agent") || null, possible_customer_id: matched_customer_id },
+    metadata: { ip, user_agent: req.headers.get("user-agent") || null, possible_customer_id: matched_customer_id, ...requestMetadata(input) },
   };
 
   const { data: lead, error } = await supabase
@@ -271,17 +253,27 @@ Deno.serve(async (req) => {
 
   // Auto follow-ups
   try {
+    // The existing insert trigger labels every new lead as a callback.
+    // Relabel only that fresh Premium task; never alter existing leads/tasks.
+    if (isPremium(input)) {
+      const { error: taskError } = await supabase.from("sales_followups")
+        .update({ type: "Wiedervorlage", title: `Beratung über gewählten Weg: ${input.consultation_type}`, description: "Ausdrücklich angeforderte Premium-Beratung; keine Marketingeinwilligung." })
+        .eq("lead_id", lead.id).eq("type", "Rückruf")
+        .eq("title", "Kontaktaufnahme erforderlich")
+        .eq("description", "Automatisch erzeugt nach Lead-Import");
+      if (taskError) console.warn("premium followup labeling failed");
+    }
     const tasks: Array<Record<string, unknown>> = [];
     if (ai.score >= 80) {
       tasks.push({
         lead_id: lead.id,
-        type: "Rückruf",
-        title: "Sofort kontaktieren (Lead-Score hoch)",
+        type: isPremium(input) ? "Wiedervorlage" : "Rückruf",
+        title: isPremium(input) ? `Beratung über gewählten Weg: ${input.consultation_type}` : "Sofort kontaktieren (Lead-Score hoch)",
         due_date: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
         status: "Offen",
       });
     }
-    if (input.consultation_type === "Videoberatung") {
+    if (isPremium(input) ? input.consultation_type.split(",").map((v) => v.trim()).includes("Videoberatung") : input.consultation_type === "Videoberatung") {
       tasks.push({
         lead_id: lead.id,
         type: "Termin",
@@ -302,8 +294,7 @@ Deno.serve(async (req) => {
     }
     if (input.additional_interests?.includes("NiSV Ausbildung") ||
         input.additional_interests?.includes("Laserschulung") ||
-        input.interests?.includes("Alix Academy") ||
-        input.interests?.includes("Professional Kurs")) {
+        input.interests?.some((value) => value === "Alix Academy" || value === "Professional Kurs")) {
       tasks.push({
         lead_id: lead.id,
         type: "Wiedervorlage",
@@ -385,8 +376,9 @@ Deno.serve(async (req) => {
     console.warn("internal lead notification failed", e);
   }
 
-  // Bestätigungs-Email an den Anfragenden (BCC an support@alix-lasers.com)
-  try {
+  // Premium: no automatic customer email outside their selected consultation method.
+  // Legacy confirmation remains unchanged.
+  if (!isPremium(input)) try {
     await supabase.functions.invoke("send-transactional-email", {
       body: {
         templateName: "sales-wizard-confirmation",

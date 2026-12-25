@@ -32,10 +32,11 @@ export const STANDARD_STEP_DEFS: BeratungStepDef[] = [
 ];
 
 export const PREMIUM_STEP_DEFS: BeratungStepDef[] = [
+  { id: 2, name: 'Anwendung', note: 'Sechs Anwendungskategorien einschließlich ALIX Beauty und Luxme Germany', required: true },
+  { id: 3, name: 'Bedarf & System', note: 'Lieferzeitraum, Beratungsart, weitere Interessen', required: true },
   { id: 1, name: 'Profil', note: 'Name, Firma, E-Mail, Telefon', required: true },
-  { id: 2, name: 'Anwendung', note: 'Kategorieauswahl (Haarentfernung, Haut …)', required: true },
-  { id: 3, name: 'Bedarf & System', note: 'Lieferzeitraum, Beratungsart, Systeme, Nachricht', required: true },
-  { id: 4, name: 'Abschluss', note: 'Einwilligungen und Absenden', required: true },
+  { id: 5, name: 'Ihre Nachricht', note: 'Optionale Nachricht, maximal 2000 Zeichen', required: true },
+  { id: 4, name: 'Abschluss', note: 'Datenschutzhinweise, Captcha und Anfrage absenden', required: true },
 ];
 
 export function stepDefs(form: BeratungFormKey): BeratungStepDef[] {
@@ -92,7 +93,14 @@ export function normalizeLayout(form: BeratungFormKey, raw: unknown): BeratungFo
   const valid = defs.map((d) => d.id);
   const cfg = (raw || {}) as Partial<BeratungFormLayout>;
   const order = Array.isArray(cfg.order) ? cfg.order.filter((n) => valid.includes(n)) : [];
-  for (const id of valid) if (!order.includes(id)) order.push(id);
+  for (const id of valid) if (!order.includes(id)) {
+    if (form === 'premium' && id === 5) order.splice(order.indexOf(1) + 1, 0, id);
+    else order.push(id);
+  }
+  if (form === 'premium') {
+    const withoutFinish = [...new Set(order.filter((id) => id !== 4))];
+    order.splice(0, order.length, ...withoutFinish, 4);
+  }
   return {
     order,
     steps: cfg.steps || {},
@@ -145,7 +153,7 @@ export const BERATUNG_TAIL_STEPS: Record<BeratungFormKey, number[]> = {
 /** Sichtbare Schrittfolge (IDs) in konfigurierter Reihenfolge. */
 export function visibleSequence(form: BeratungFormKey, layout: BeratungFormLayout | null): number[] {
   const defs = stepDefs(form);
-  const l = layout ?? defaultLayout(form);
+  const l = form === 'premium' ? normalizeLayout(form, layout) : layout ?? defaultLayout(form);
   const seq = l.order.filter((id) => {
     const def = defs.find((d) => d.id === id);
     if (!def) return false;
