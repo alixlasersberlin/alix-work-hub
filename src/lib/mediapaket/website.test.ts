@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anniversary, berlinDate, billingCycle, buildBrief, completeness, cycleKey, dueCycles, emptyState, fallbackPrompt, nextCycle, projectName, promptInput, remoteToStatus, startDecision, type Contract } from './website';
+import { feeAmounts, DOMAIN_FEE_TAX_BASIS, anniversary, berlinDate, billingCycle, buildBrief, completeness, cycleKey, dueCycles, emptyState, fallbackPrompt, nextCycle, projectName, promptInput, remoteToStatus, startDecision, type Contract } from './website';
 
 const src = {
   root: { id: 'mp-1', studio_name: 'Studio Dummy', internal_notes: 'GEHEIM intern', language: 'de', country: 'DE', customer_id: 'cust-uuid-1' },
@@ -94,9 +94,17 @@ describe('Jahresabrechnung Domain', () => {
     expect(dueCycles(contract({ built: false, service_start: null }), '2026-12-25')).toMatchObject({ cycles: [] });
     expect(dueCycles(contract({ status: 'paused' }), '2027-12-15').blockers).toContain('Vertrag ist pausiert');
     expect(dueCycles(contract({ status: 'cancelled' }), '2027-12-15').cycles).toHaveLength(0);
-    expect(dueCycles(contract({ tax_basis: null }), '2026-12-25').blockers[0]).toMatch(/Steuerbasis/);
+    expect(dueCycles(contract({ tax_basis: null }), '2026-12-25').blockers[0]).toMatch(/netto/);
+    expect(dueCycles(contract({ tax_basis: 'gross' }), '2026-12-25').cycles).toHaveLength(0);
     expect(nextCycle(contract({ status: 'paused' }), '2027-01-01')).toBeNull();
     expect(nextCycle(contract({ billed: [0] }), '2027-01-01')).toMatchObject({ index: 1, generate_on: '2027-12-15' });
+  });
+  it('Nettobasis 29,95 € für Erst- und Folgerechnung, MwSt. kommt obendrauf', () => {
+    expect(DOMAIN_FEE_TAX_BASIS).toBe('net');
+    expect(feeAmounts(19)).toEqual({ net: 29.95, tax: 5.69, gross: 35.64 });
+    expect(feeAmounts(0)).toEqual({ net: 29.95, tax: 0, gross: 29.95 });
+    expect(feeAmounts(20).net).toBe(29.95);
+    expect(billingCycle('2026-12-25', 0).lines[1].amount).toBe(billingCycle('2026-12-25', 3).lines[0].amount);
   });
   it('rechnet das Datum in Europe/Berlin', () => {
     expect(berlinDate(new Date('2027-12-14T23:30:00Z'))).toBe('2027-12-15');

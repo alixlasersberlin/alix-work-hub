@@ -35,6 +35,7 @@ describe('Mediapaket Website-Bereich', () => {
     expect(screen.getByText(/automatische Projektanlage ist noch nicht aktiv/)).toBeInTheDocument();
     expect(await screen.findByText(/Dummy Bearbeiter/)).toBeInTheDocument();
     expect(screen.getByText(/Nicht aktiv – es wird keine Rechnung/)).toBeInTheDocument();
+    expect(screen.getByText(/29,95 € netto zzgl\. MwSt\. \(bei 19 %: 35,64 € brutto\)/)).toBeInTheDocument();
   });
   it('sendet bei bestehendem Projekt an dasselbe Projekt und zeigt den Abrechnungsplan nur als Vorschau', async () => {
     api.mockResolvedValue(view({ config: { lovable_connected: true }, versions: [{ version: 2, prompt: 'P'.repeat(80), extras: '', change_request: '', source: 'manual', based_on: 1 }],

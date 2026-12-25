@@ -16,7 +16,7 @@ export class JobError extends Error { constructor(public code: string, message: 
 
 export const BILLING_BLOCKERS = [
   'Abrechnungsanbindung ist noch nicht freigeschaltet (Datenbankschritt im Hauptprojekt und Freigabe erforderlich)',
-  'Steuerbasis der Domaingebühr (29,95 € netto oder brutto) ist nicht festgelegt',
+  'Anwendbarer MwSt.-Satz muss bei Rechnungsanlage aus den bestehenden Mandanten-/Kundenregeln bestimmt werden (Nettobasis 29,95 € ist festgelegt)',
 ];
 
 async function reserveVersion(d: Deps, mpId: string, userId: string): Promise<number> {

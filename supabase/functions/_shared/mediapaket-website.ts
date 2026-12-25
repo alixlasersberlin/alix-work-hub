@@ -157,7 +157,14 @@ export function remoteToStatus(remote: string): JobStatus {
 }
 
 // ---------- Yearly domain fee calendar (calendar days, Europe/Berlin, no holiday shifting) ----------
+/** Confirmed by the owner (25.12.2026): 29.95 EUR NET for the first and every yearly invoice; website creation 0.00 EUR. */
 export const DOMAIN_FEE_EUR = 29.95;
+export const DOMAIN_FEE_TAX_BASIS = 'net' as const;
+/** VAT is added on top with the rate the existing tenant/customer tax rules yield; the net amount never changes. */
+export function feeAmounts(vatPercent: number): { net: number; tax: number; gross: number } {
+  const tax = Math.round(DOMAIN_FEE_EUR * vatPercent) / 100;
+  return { net: DOMAIN_FEE_EUR, tax, gross: Math.round((DOMAIN_FEE_EUR + tax) * 100) / 100 };
+}
 export const GENERATE_DAYS_BEFORE = 10;
 export type TaxBasis = 'net' | 'gross';
 const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -191,7 +198,7 @@ export interface Contract { service_start: string | null; status: 'active' | 'pa
 export function dueCycles(c: Contract, today: string, maxCatchUp = 5): { cycles: BillingCycle[]; blockers: string[] } {
   const blockers: string[] = [];
   if (!c.built || !c.service_start) blockers.push('Website ist nicht als erfolgreich erstellt bestätigt');
-  if (!c.tax_basis) blockers.push('Steuerbasis (netto/brutto) ist nicht festgelegt');
+  if (c.tax_basis !== DOMAIN_FEE_TAX_BASIS) blockers.push('Steuerbasis muss netto sein (29,95 € zzgl. MwSt.)');
   if (c.status !== 'active') blockers.push(c.status === 'paused' ? 'Vertrag ist pausiert' : 'Vertrag ist gekündigt');
   if (blockers.length || !c.service_start) return { cycles: [], blockers };
   const cycles: BillingCycle[] = [];

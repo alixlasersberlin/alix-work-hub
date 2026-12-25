@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Globe, Loader2, RefreshCw, Save, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { billingCycle, buildBrief, completeness as localCompleteness, fallbackPrompt, DOMAIN_FEE_EUR, type WebsiteBrief } from '@/lib/mediapaket/website';
+import { billingCycle, buildBrief, feeAmounts, completeness as localCompleteness, fallbackPrompt, DOMAIN_FEE_EUR, type WebsiteBrief } from '@/lib/mediapaket/website';
 import { websiteApi, WebsiteApiError, type WebsiteView } from '@/lib/mediapaket/website-api';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -185,7 +185,7 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
       {/* 5 Abrechnung */}
       {view && state && (
         <section className="space-y-1.5">
-          <span className="text-xs font-medium text-foreground">5 · Abrechnung Domain-Jahresgebühr ({DOMAIN_FEE_EUR.toFixed(2).replace('.', ',')} €)</span>
+          <span className="text-xs font-medium text-foreground">5 · Abrechnung: Erstellung Webseite 0,00 € · Jahresgebühr Domain {DOMAIN_FEE_EUR.toFixed(2).replace('.', ',')} € netto zzgl. MwSt. (bei 19 %: {feeAmounts(19).gross.toFixed(2).replace('.', ',')} € brutto)</span>
           <p className="text-xs rounded-lg border border-border bg-muted/30 p-3">
             Nicht aktiv – es wird keine Rechnung und keine jährliche Abrechnung erzeugt. Offen: {view.config.billing_blockers.join(' · ')}.
             {firstCycle && secondCycle && <> Vorgesehener Ablauf nach Freischaltung: Erstrechnung {day(firstCycle.due_date)} (Erstellung Webseite 0,00 € + Jahresgebühr Domain), Folgerechnung wird am {day(secondCycle.generate_on)} erzeugt und ist am {day(secondCycle.due_date)} fällig.</>}
