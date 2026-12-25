@@ -11,7 +11,7 @@ import { buildBrief, completeness, emptyState, HISTORY_EVENT, HISTORY_PROMPT, LO
 import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
 import { accessToken, completeAuthorization, disconnect, OAuthError, startAuthorization, type OAuthConfig, type OAuthRow, type OAuthStore } from './oauth.ts';
 import { acknowledgeUncertain, applyBilling, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, type Billing, type Deps, type PromptVersion, type Store } from './service.ts';
-import { backgroundTargets } from './jobs.ts';
+import { backgroundTargets, checkFailureIsDefinite } from './jobs.ts';
 
 const APP_URL = 'https://app.alixwork.de';
 const MANAGE_PATH = '/mediapaket/websites';
@@ -130,18 +130,19 @@ async function markChecked(store: OAuthStore, method: Method, error: string | nu
   for (let i = 0; i < 3; i++) { const row = await store.load(); if (await store.save(row.version, { verified_at: error ? null : now, verified_method: error ? null : method, last_error: error, last_checked_at: now })) return; }
 }
 /** The one real read-only check: MCP handshake, tool contract and the fixed workspace. Its result is stored, never assumed. */
-async function checkConnection(admin: any): Promise<{ connected: boolean; method: Method; error: string | null }> {
+async function checkConnection(admin: any, background = false): Promise<{ connected: boolean; method: Method; error: string | null; recorded: boolean }> {
   const store = oauthStore(admin); let method: Method = null;
   try {
     const c = await resolveConnection(admin, true); method = c.method;
     if (!c.mcp) throw new McpError('auth', 'Lovable ist noch nicht autorisiert');
     await c.mcp.checkConnection(LOVABLE_WORKSPACE_ID);
     await markChecked(store, method, null);
-    return { connected: true, method, error: null };
+    return { connected: true, method, error: null, recorded: true };
   } catch (e) {
     const error = e instanceof McpError || e instanceof OAuthError ? e.message : 'Verbindungsprüfung fehlgeschlagen';
-    await markChecked(store, method, error);
-    return { connected: false, method, error };
+    const definite = !background || checkFailureIsDefinite(e instanceof McpError || e instanceof OAuthError ? e.kind : null);
+    if (definite) await markChecked(store, method, error);
+    return { connected: false, method, error, recorded: definite };
   }
 }
 function connectionView(row: OAuthRow, method: Method, roles: string[]) {
@@ -172,7 +173,11 @@ async function billingView(admin: any, mpId: string) {
 
 // ---------- Background job: independent of any open screen or staff login ----------
 async function runJobs(admin: any) {
-  const out = { synced: 0, built: 0, billing_activated: 0, sync_skipped: null as string | null, yearly: null as unknown };
+  const out = { connection: null as unknown, synced: 0, built: 0, billing_activated: 0, sync_skipped: null as string | null, yearly: null as unknown };
+  // Read-only hourly proof that the stored authorization still reaches the fixed workspace with the expected tools.
+  try {
+    if ((await resolveConnection(admin, false)).method) { const c = await checkConnection(admin, true); out.connection = { connected: c.connected, method: c.method, recorded: c.recorded }; }
+  } catch { out.connection = { connected: false, method: null, recorded: false }; }
   const { data: rows, error } = await admin.from('app_settings').select('key,value').like('key', `${STATE_KEY_PREFIX}%`).limit(1000);
   if (error) throw new Error('job state unavailable');
   const targets = backgroundTargets((rows ?? []).map((r: any) => { try { return { mpId: r.key.slice(STATE_KEY_PREFIX.length), state: { ...emptyState(), ...JSON.parse(r.value) } as WebsiteState }; } catch { return null; } }).filter(Boolean) as { mpId: string; state: WebsiteState }[], Date.now());

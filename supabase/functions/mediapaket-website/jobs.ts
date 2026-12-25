@@ -12,3 +12,9 @@ export function backgroundTargets(rows: { mpId: string; state: WebsiteState }[],
     bill: rows.filter(({ state: s }) => s.status === 'built' && !!s.project?.id && !!s.built_at && s.billing?.status !== 'active' && s.billing?.status !== 'blocked').map((r) => r.mpId),
   };
 }
+
+/** A failed background check withdraws the stored verification only when Lovable rejected the access or its contract.
+ *  A timeout or outage says nothing about the authorization, so it must not block staff until the next hour. */
+export function checkFailureIsDefinite(kind: string | null): boolean {
+  return kind === 'auth' || kind === 'contract' || kind === 'reauthorize' || kind === 'not_configured';
+}

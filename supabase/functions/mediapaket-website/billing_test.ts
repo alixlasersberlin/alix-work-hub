@@ -2,7 +2,7 @@ import { assert, assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.t
 import { emptyState, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import type { LovableMcp } from './lovable-mcp.ts';
 import { applyBilling, syncBuild, type Deps, type Store } from './service.ts';
-import { backgroundTargets, SYNC_BATCH } from './jobs.ts';
+import { backgroundTargets, checkFailureIsDefinite, SYNC_BATCH } from './jobs.ts';
 
 // Synthetic only: in-memory state, fake Lovable status and a fake billing step.
 function memory(initial: WebsiteState) {
@@ -79,4 +79,9 @@ Deno.test('Hintergrundlauf: nur offene Aufträge mit Projekt und Baukennung, beg
   assertEquals(backgroundTargets(rows, now), { sync: ['open'], bill: ['unbilled'] });
   const many = Array.from({ length: 40 }, (_, i) => ({ mpId: `m${i}`, state: building() }));
   assertEquals(backgroundTargets(many, now).sync.length, SYNC_BATCH);
+});
+
+Deno.test('Hintergrundprüfung: nur Ablehnung oder Vertragsbruch entzieht die Bestätigung, ein Ausfall nicht', () => {
+  for (const kind of ['auth', 'contract', 'reauthorize', 'not_configured']) assert(checkFailureIsDefinite(kind));
+  for (const kind of ['uncertain', 'remote', 'unavailable', 'busy', null]) assertEquals(checkFailureIsDefinite(kind), false);
 });
