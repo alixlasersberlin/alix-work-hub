@@ -496,7 +496,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                   error={showError('country_code') ?? showError('phone')}
                   valid={isValid('phone') && !errors.country_code}
                 >
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex min-w-0 flex-wrap gap-2">
 
                     <select
                       value={customCode ? CUSTOM_CODE : data.country_code}
@@ -509,7 +509,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                           setData({ ...data, country_code: e.target.value });
                         }
                       }}
-                      className={cn(fieldCls, 'w-[120px] sm:w-[132px] shrink-0 px-3')}
+                      className={cn(fieldCls, 'w-full min-w-0 sm:w-auto sm:min-w-[280px] sm:max-w-[360px] shrink-0 pl-3 pr-8 text-[13px] sm:text-sm')}
                       aria-label={t.country_code_aria}
                     >
                       <option value={CUSTOM_CODE}>{t.code_other}</option>
@@ -554,7 +554,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                       maxLength={20}
                       placeholder={fp('phone', t.phone_ph)}
                       aria-invalid={!!showError('phone')}
-                      className={cn(fieldCls, 'flex-1 min-w-[140px]', showError('phone') && '!border-red-300 focus:!ring-red-200')}
+                      className={cn(fieldCls, 'w-full min-w-0 flex-1 basis-full sm:w-auto sm:basis-0 sm:min-w-[140px]', showError('phone') && '!border-red-300 focus:!ring-red-200')}
                       value={data.phone}
                       onBlur={() => markTouched('phone')}
                       onChange={(e) => update('phone', e.target.value.replace(/[^\d\s+()/-]/g, ''))}
