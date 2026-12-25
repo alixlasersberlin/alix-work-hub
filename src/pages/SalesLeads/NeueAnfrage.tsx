@@ -1,32 +1,17 @@
-import SalesWizard from '@/components/SalesWizard';
-import logoAsset from '@/assets/alix-lasers-logo-gold-new.png.asset.json';
+import { useEffect } from 'react';
 
+const PREMIUM_BERATUNG_URL = 'https://ticket.alix-operation.de/beratung/premium';
+
+/** Both internal inquiry-creation routes use the current public Premium form. */
 export default function NeueAnfrage() {
-  return (
-    <div className="relative min-h-screen overflow-hidden bg-[radial-gradient(120%_120%_at_0%_0%,#fdf6ec_0%,transparent_55%),radial-gradient(120%_120%_at_100%_100%,#eef2ff_0%,transparent_55%),linear-gradient(160deg,#ffffff_0%,#f7f6f2_60%,#eef0f5_100%)]">
-      {/* Soft ambient blooms */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 -left-32 h-[34rem] w-[34rem] rounded-full bg-amber-200/40 blur-3xl" />
-        <div className="absolute -bottom-48 -right-32 h-[38rem] w-[38rem] rounded-full bg-sky-200/40 blur-3xl" />
-        <div className="absolute top-1/3 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-rose-100/40 blur-3xl" />
-      </div>
-      {/* Subtle grid */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.35] bg-[linear-gradient(transparent_95%,rgba(15,23,42,0.04)_95%),linear-gradient(90deg,transparent_95%,rgba(15,23,42,0.04)_95%)] bg-[size:42px_42px]"
-      />
+  useEffect(() => {
+    window.location.replace(PREMIUM_BERATUNG_URL);
+  }, []);
 
-      <div className="relative z-10 px-4 sm:px-6 pt-6">
-        <div className="mb-4 inline-flex items-center gap-4 rounded-2xl border border-white/70 bg-white/70 px-5 py-3 shadow-[0_10px_40px_-15px_rgba(15,23,42,0.18)] backdrop-blur-xl">
-          <img src={logoAsset.url} alt="Alix Lasers" className="h-8 sm:h-9 w-auto" />
-          <div className="h-8 w-px bg-slate-200" />
-          <div>
-            <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900">Neue Anfrage</h1>
-            <p className="text-[11px] sm:text-xs text-slate-500">AI Sales Wizard</p>
-          </div>
-        </div>
-        <SalesWizard />
-      </div>
+  return (
+    <div className="p-6" role="status">
+      <p>Sie werden zur aktuellen ALIX Premium-Beratung weitergeleitet.</p>
+      <a className="underline" href={PREMIUM_BERATUNG_URL}>Premium-Beratung öffnen</a>
     </div>
   );
 }
