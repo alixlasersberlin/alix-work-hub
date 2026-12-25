@@ -536,3 +536,6 @@ verify_jwt = false
 
 [functions.voice-call-summary]
 verify_jwt = false
+
+[functions.eanamnese-api]
+verify_jwt = false

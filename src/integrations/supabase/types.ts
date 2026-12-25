@@ -59795,6 +59795,23 @@ export type Database = {
         }
         Returns: undefined
       }
+      ea_sandbox_commit: {
+        Args: {
+          p_contract: Json
+          p_contract_id: string
+          p_customer_number: string
+          p_event_hash: string
+          p_event_id: string
+          p_expected_version: number
+          p_result: Json
+          p_studio_id: string
+        }
+        Returns: Json
+      }
+      ea_sandbox_nonce: {
+        Args: { p_key_id: string; p_nonce: string }
+        Returns: boolean
+      }
       esc_event_tenant_ok: { Args: { _event_id: string }; Returns: boolean }
       esc_generate_token: { Args: Record<PropertyKey, never>; Returns: string }
       esc_is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
