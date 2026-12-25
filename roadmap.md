@@ -8,7 +8,7 @@
 
 ## Premium-Beratung Gesamtintegration (25.12.2026)
 - [x] Einstieg: 18 native Faktenkacheln im Nutzerwortlaut direkt unter dem Startbutton, 6/3/2 Spalten; beide Routen bei 1280/768/390/320 px geprüft, bestehende 35 Premium-Tests bestanden. Keine anderen Formularschritte oder Sicherheitsregeln geändert.
-- [ ] Veröffentlichung weiterhin gesperrt bis Gesamtabnahme einschließlich echter Cloudflare-Prüfung; Ergänzung des Produktionshostnamens im Widget Alix_finance laut Nutzer noch nicht bestätigt.
+- [ ] Gesamtabnahme 25.12. 06:15 UTC technisch grün (35 Formular-, 22 Servertests, 6 Gesamtabläufe, 8 Faktenansichten; Live-Server mit 3/6 Kategorien → 403 captcha_failed, Dublette/leer/unbekannt → 400; ticket.alix-operation.de ohne 110200). NICHT veröffentlicht: Live = ca16115d1, HEAD enthält zusätzlich die unveröffentlichte Mediapaket-Website (68cfd8b72, c50fd638f, 619ef0718). Wartet auf Nutzerentscheidung, ob Mediapaket-Website mit ausgeliefert werden darf. Echte Lösung der Sicherheitsabfrage mit Token nicht geprüft.
 - [x] Sechs Kategorien in 2×3, ursprüngliche Bilder unverändert; ALIX Beauty / Luxme Germany mit ausdrücklich neutralen Markenflächen und ohne erfundene Empfehlungen.
 - [x] Bedarf und Kontaktdaten jeweils eine Seite; Nachrichtenkapitel ID 5 nach Profil, Abschluss ID 4 stets zuletzt; bestehendes Layout [2,3,1,4] ohne DB-Schreiben ergänzt, Studio Beratung bleibt ausgeblendet.
 - [x] Premium-Vertrag alix-premium-consultation/1: consent_data/consent_contact null, eigener Anfragezweck und gewählte Kontaktwege, Turnstile strikt geprüft; Standard-/Mietvalidierung unverändert; keine automatische Kundenbestätigungsmail oder neue KI-Datenübermittlung.
