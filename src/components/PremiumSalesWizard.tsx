@@ -159,12 +159,6 @@ interface Props {
 export default function PremiumSalesWizard({ publicMode = true }: Props) {
   const { lang, setLang, t } = usePremiumLang();
   const [step, setStep] = useState(0);
-  const sliderRef = useRef<HTMLDivElement | null>(null);
-  const slideBy = (dir: number) => {
-    const el = sliderRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir * Math.max(240, el.clientWidth * 0.8), behavior: 'smooth' });
-  };
   const [data, setData] = useState<State>(INITIAL);
   const [customCode, setCustomCode] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
@@ -624,8 +618,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
             >
               <div className="relative">
                 <div
-                  ref={sliderRef}
-                  className="flex gap-4 sm:gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3 -mx-4 px-4 sm:mx-0 sm:px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="grid grid-cols-2 min-w-0 gap-3 sm:gap-5"
                 >
                   {PREMIUM_CATEGORIES.map((c) => {
                     const active = data.category === c.key;
@@ -635,8 +628,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                         type="button"
                         onClick={() => selectCategory(c.key)}
                         className={cn(
-                          'group relative shrink-0 snap-start text-left rounded-[26px] p-[1px] transition-transform duration-500 hover:-translate-y-[3px]',
-                          'w-[78%] xs:w-[70%] sm:w-[46%] md:w-[32%] lg:w-[30%]',
+                          'group relative min-w-0 text-left rounded-[26px] p-[1px] transition-transform duration-500 hover:-translate-y-[3px]',
                           chrome,
                           active && 'ring-2 ring-sky-300/70',
                         )}
@@ -658,9 +650,9 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                               className="pointer-events-none absolute -inset-x-1 top-0 h-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-[linear-gradient(115deg,transparent_35%,rgba(255,255,255,0.7)_50%,transparent_65%)]"
                             />
                           </div>
-                          <div className="px-4 pb-4 pt-2.5">
-                            <h3 className="!text-slate-900 text-sm sm:text-base font-light tracking-tight uppercase text-balance">{tv(t.categories, c.key)}</h3>
-                            <p className="mt-1 text-[12px] leading-snug text-slate-500 font-light line-clamp-2">{t.category_desc[c.key] ?? c.desc}</p>
+                          <div className="min-w-0 px-2.5 sm:px-4 pb-4 pt-2.5">
+                            <h3 className="!text-slate-900 text-[13px] sm:text-base font-light tracking-tight uppercase text-balance break-words">{tv(t.categories, c.key)}</h3>
+                            <p className="mt-1 text-[12px] leading-snug text-slate-500 font-light break-words">{t.category_desc[c.key] ?? c.desc}</p>
                           </div>
                         </div>
                       </button>
@@ -668,24 +660,6 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                   })}
                 </div>
 
-                <div className="mt-1 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    aria-label="Zurück"
-                    onClick={() => slideBy(-1)}
-                    className="h-9 w-9 rounded-full border border-slate-200 bg-white/90 !text-slate-600 flex items-center justify-center shadow-sm hover:!text-slate-900 transition"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Weiter"
-                    onClick={() => slideBy(1)}
-                    className="h-9 w-9 rounded-full border border-slate-200 bg-white/90 !text-slate-600 flex items-center justify-center shadow-sm hover:!text-slate-900 transition"
-                  >
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </div>
               </div>
 
             </Chapter>
