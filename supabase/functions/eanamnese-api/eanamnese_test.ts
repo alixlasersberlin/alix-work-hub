@@ -308,3 +308,26 @@ Deno.test('Speicherausfall beim Schreiben: keine erfundene Bestätigung, Wiederh
   const retry = await call(deps, 'POST', SYNC, base());
   assertEquals([retry.status, contracts.size], [201, 1]);
 });
+Deno.test('Pause bleibt nach Fortsetzung oder Kündigung unberechnet', async () => {
+  const { deps } = memory();
+  await call(deps, 'POST', SYNC, base());
+  await call(deps, 'POST', SYNC, base({ event_id: 'evt-2', contract_version: 2, status: 'paused', effective_from: '2027-02-15' }));
+  const resume = await call(deps, 'POST', SYNC, base({ event_id: 'evt-3', contract_version: 3, status: 'active', effective_from: '2027-03-15' }));
+  assertEquals(resume.status, 201);
+  const feb = (await status(deps, '2027-02')).data.simulation;
+  assertEquals([feb.billable_days, feb.period_end, feb.net_minor], [14, '2027-02-14', 2450]);
+  const mar = (await status(deps, '2027-03')).data.simulation;
+  assertEquals([mar.billable_days, mar.period_start, mar.invoice_date, mar.due_date, mar.net_minor], [17, '2027-03-15', '2027-03-15', '2027-03-29', 2687]);
+  assertEquals((await status(deps, '2027-04')).data.simulation.net_minor, 4900);
+  await call(deps, 'POST', SYNC, base({ event_id: 'evt-4', contract_version: 4, status: 'cancelled', effective_from: '2027-04-30', effective_end: '2027-04-30' }));
+  assertEquals((await status(deps, '2027-02')).data.simulation.billable_days, 14);
+  assertEquals((await status(deps, '2027-04')).data.simulation.billable_days, 30);
+  assertEquals((await status(deps, '2027-05')).data.simulation.reason, 'ENDED');
+
+  const p = memory();
+  await call(p.deps, 'POST', SYNC, base());
+  await call(p.deps, 'POST', SYNC, base({ event_id: 'evt-2', contract_version: 2, status: 'paused', effective_from: '2027-02-01' }));
+  await call(p.deps, 'POST', SYNC, base({ event_id: 'evt-3', contract_version: 3, status: 'active', effective_from: '2027-04-01' }));
+  const whole = (await status(p.deps, '2027-03')).data;
+  assertEquals([whole.simulation.billable, whole.simulation.reason, whole.invoice.status], [false, 'PAUSED', 'not_due']);
+});

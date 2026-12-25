@@ -91,31 +91,34 @@ export function simulateMonth(versions: Snapshot[], month: string, recipient: bo
   if (config.status !== 'ready') return { ...base, simulated_status: config.status, reason: config.reason, missing_fields: config.missing_fields };
 
   const b = terms.billing;
+  const sorted = [...versions].sort((x, y) => x.contract_version - y.contract_version);
+  // Pausen aus dem gesamten Verlauf: jede pausierte Version gilt bis zum Tag vor der nächsten Version.
+  const pauses = sorted.flatMap((v, i) => v.status !== 'paused' ? [] : [{ from: v.effective_from, to: sorted[i + 1] ? addDays(sorted[i + 1].effective_from, -1) : '9999-12-31' }])
+    .filter((p) => p.from <= p.to);
   let end = me;
   if (latest.effective_end) end = minDate(end, latest.effective_end);
-  const pausedFrom = latest.status === 'paused' ? latest.effective_from : null;
-  if (pausedFrom) end = minDate(end, addDays(pausedFrom, -1));
   const paidStart = maxDate(latest.contract_start, monthStart(b.first_billing_month!), ...(b.free_until ? [addDays(b.free_until, 1)] : []));
   const start = maxDate(ms, paidStart);
-  if (start > end) {
-    if (pausedFrom && addDays(pausedFrom, -1) < start && !(latest.effective_end && latest.effective_end < addDays(pausedFrom, -1))) {
-      return { ...base, simulated_status: 'paused', reason: 'PAUSED' };
-    }
+  const billableDays: string[] = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) if (!pauses.some((p) => p.from <= d && d <= p.to)) billableDays.push(d);
+  if (!billableDays.length) {
+    if (start <= end) return { ...base, simulated_status: latest.status === 'paused' ? 'paused' : 'ready', reason: 'PAUSED' };
     if (latest.effective_end && latest.effective_end < start && latest.effective_end < me) return { ...base, simulated_status: 'ended', reason: 'ENDED' };
     if (latest.contract_start > me) return { ...base, reason: 'BEFORE_CONTRACT_START' };
     if (b.free_until && b.free_until >= me) return { ...base, reason: 'FREE_PERIOD' };
     if (month < b.first_billing_month!) return { ...base, reason: 'BEFORE_FIRST_BILLING_MONTH' };
     return { ...base, reason: 'NO_BILLABLE_DAYS' };
   }
-  const days = daysBetween(start, end);
-  const period = { billable_days: days, period_start: start, period_end: end };
+  const days = billableDays.length;
+  const first = billableDays[0];
+  const period = { billable_days: days, period_start: first, period_end: billableDays[days - 1] };
   if (terms.monthly_price_minor === 0) return { ...base, ...period, reason: 'ZERO_PRICE' };
   const amount = days === dim ? terms.monthly_price_minor : roundDiv(terms.monthly_price_minor * days, dim);
   const bp = b.vat_rate_basis_points!;
   let net: number, tax: number, gross: number;
   if (terms.price_basis === 'gross') { gross = amount; net = roundDiv(gross * 10000, 10000 + bp); tax = gross - net; }
   else { net = amount; tax = roundDiv(net * bp, 10000); gross = net + tax; }
-  return { ...base, ...period, billable: true, net_minor: net, tax_minor: tax, gross_minor: gross, invoice_date: start, due_date: addDays(start, b.due_days!) };
+  return { ...base, ...period, billable: true, net_minor: net, tax_minor: tax, gross_minor: gross, invoice_date: first, due_date: addDays(first, b.due_days!) };
 }
 
 /** Erster voraussichtlich kostenpflichtiger Monat, soweit aus den Angaben bestimmbar. */
