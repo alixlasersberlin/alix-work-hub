@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-const SITE_KEY = '0x4AAAAAADTSYFDjvq4rKJlT';
+export const TURNSTILE_SITE_KEY = '0x4AAAAAADTSYFDjvq4rKJlT';
 
 declare global {
   interface Window {
@@ -64,7 +64,7 @@ export default function Turnstile({ onToken, onExpire, onUnavailable, theme = 'd
           if (waitInterval !== null) { clearInterval(waitInterval); waitInterval = null; }
           try {
             widgetId.current = window.turnstile.render(ref.current, {
-              sitekey: SITE_KEY,
+              sitekey: TURNSTILE_SITE_KEY,
               theme,
               callback: (token: string) => { solved = true; onToken(token); },
               'expired-callback': () => { solved = false; onExpire?.(); },

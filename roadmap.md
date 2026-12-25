@@ -4,7 +4,9 @@
 - [x] Premium-Vertrag alix-premium-consultation/1: consent_data/consent_contact null, eigener Anfragezweck und gewählte Kontaktwege, Turnstile strikt geprüft; Standard-/Mietvalidierung unverändert; keine automatische Kundenbestätigungsmail oder neue KI-Datenübermittlung.
 - [x] Offizielle Datenschutzhinweise und Impressumsanschrift gelesen; Kontaktbereich nur nach erfolgreichem Absenden, tel/WhatsApp-Links und lokal eingebundenes Markensymbol geprüft.
 - [x] Build OK, 22 Frontend-/Layouttests, 19 isolierte Server-/Handlerprüfungen, Deno check, elf Browserprüfungen (beide Adressen, 320/390/768/1280 Pixel, vier Sprachen); unabhängige Prüfung ohne kritische/hohe Befunde. Kein echter Lead, Anruf, Mail oder WhatsApp-Test.
-- [ ] Wartet auf Nutzer-Gesamtabnahme: Oberfläche NICHT veröffentlicht und sales-wizard-submit NICHT bereitgestellt. Vor echter Nutzung den geprüften Serververtrag zusammen mit der Oberfläche freigeben; echte Turnstile-Konfiguration/Zustellung nicht getestet.
+- [x] Stand 25.12.2026 05:41 UTC: Oberfläche (ca16115d1) wurde extern veröffentlicht; sales-wizard-submit ist live im neuen Premium-Vertrag (Probe: ungültiger Token → 403 captcha_failed, kein Lead). Frontend und Server passen zusammen.
+- [x] Sicherheitsprüfung Premium: eigene Komponente PremiumTurnstile (Ladefehler/Zeitlimit, Fehlercode sichtbar, begrenzte Wiederholung, Klick „erneut versuchen“, Telefonalternative, Token-Reset nach Ablauf/abgelehntem Versand); Login/Standard/Miete unverändert. 35 Frontend-, 22 Servertests, 7 Browserabläufe mit abgefangenem Versand.
+- [ ] Wartet auf Nutzer: Turnstile-Reparatur ist gespeichert, aber NICHT veröffentlicht. Vor Freigabe einmal von Hand die echte Prüfung lösen (Vorschau und ticket.alix-operation.de) – automatisiert nicht möglich/zulässig. Cloudflare-Zugang des Projekts sieht kein Konto; Hostnamenliste des Widgets daher nicht lesbar.
 
 
 ## UVP-Anzeige Beauty Shop Deutschland (24.12.2026)

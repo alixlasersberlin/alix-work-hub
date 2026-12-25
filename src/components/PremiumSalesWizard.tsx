@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Loader2, Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import Turnstile from '@/components/Turnstile';
+import PremiumTurnstile from '@/components/PremiumTurnstile';
 import { supabase } from '@/integrations/supabase/client';
 import { loadBeratungFormOverride, type BeratungFormOverride } from '@/lib/beratung/formSettings';
 import { loadBeratungLayoutFor, visibleSequence, defaultLayout, resolveOptions, fieldLabel, fieldPlaceholder, isFieldVisible, DEFAULT_ADDITIONAL, DEFAULT_DELIVERY, DEFAULT_CONSULTATION, type BeratungFormLayout } from '@/lib/beratung/formLayout';
@@ -182,6 +182,7 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -326,6 +327,9 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
       setStep(lastSlot + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : t.err_unknown);
+      // Ein Token ist nur einmal gültig: nach abgelehntem Versand neue Prüfung verlangen.
+      setCaptchaToken(null);
+      setCaptchaReset((n) => n + 1);
     } finally {
       setSubmitting(false);
     }
@@ -715,11 +719,12 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
                   <a href="https://alix-lasers.de/datenschutz" target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-sm text-sky-700 underline underline-offset-4">{t.privacy_link}</a>
                 </div>
                 {publicMode && (
-                  <Turnstile
-                    theme="light"
-                    onToken={(tok) => setCaptchaToken(tok)}
-                    onExpire={() => setCaptchaToken(null)}
-                    onUnavailable={() => setCaptchaToken(null)}
+                  <PremiumTurnstile
+                    lang={lang}
+                    resetSignal={captchaReset}
+                    onToken={setCaptchaToken}
+                    phoneHref="tel:+493057712745"
+                    phoneLabel="+49 30 577 127 45"
                   />
                 )}
                 {attempted[cur] && publicMode && !captchaToken && (

@@ -10,7 +10,7 @@ const fixture = vi.hoisted(() => ({
   invoke: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke: fixture.invoke } } }));
-vi.mock('@/components/Turnstile', () => ({ default: ({ onToken, onUnavailable }: any) => <><button onClick={() => onToken('synthetic-captcha')}>Test captcha</button><button onClick={onUnavailable}>Test unavailable</button></> }));
+vi.mock('@/components/PremiumTurnstile', () => ({ default: ({ onToken, resetSignal }: any) => <><button onClick={() => onToken('synthetic-captcha')}>Test captcha</button><button onClick={() => onToken(null)}>Test unavailable</button><span data-testid="captcha-reset">{resetSignal}</span></> }));
 vi.mock('@/lib/beratung/formSettings', () => ({ loadBeratungFormOverride: async () => ({}) }));
 vi.mock('@/lib/beratung/formLayout', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/beratung/formLayout')>();
@@ -122,7 +122,7 @@ describe('Premium-Gesamtablauf', () => {
     expect(fixture.invoke).toHaveBeenCalledWith('sales-wizard-submit', { body: expect.objectContaining({ request_contract: 'alix-premium-consultation/1', request_purpose: 'requested_consultation', consent_data: null, consent_contact: null, request_message: 'Synthetische Nachricht', turnstile_token: 'synthetic-captcha', consultation_type: 'Telefonische Beratung' }) });
   });
   it('zeigt bei fehlgeschlagenem Versand keine Dankeseite und keinen Kontaktbereich', async () => {
-    fixture.invoke.mockResolvedValue({ data: { error: 'captcha_failed' }, error: null }); await finish(); choose('Test captcha'); choose(t().send); await screen.findByText('captcha_failed');
+    fixture.invoke.mockResolvedValue({ data: { error: 'captcha_failed' }, error: null }); await finish(); choose('Test captcha'); choose(t().send); await screen.findByText('captcha_failed'); expect(screen.getByTestId('captcha-reset')).toHaveTextContent('1'); expect(screen.getByRole('button', { name: t().send })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText(t().contact_title)).not.toBeInTheDocument(); expect(screen.queryByText(t().done_text)).not.toBeInTheDocument();
   });
   for (const lang of ['de', 'en', 'es', 'ru'] as const) it(`Dankeseite und Anfragevertrag in ${lang}, keine echten Kontakte`, async () => {
