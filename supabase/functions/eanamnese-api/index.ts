@@ -134,6 +134,34 @@ async function selfTest(): Promise<{ ok: boolean; configured: boolean; checks: R
   const stale = await call('POST', sync, contract('j'));
   c.older_version_rejected = stale.status === 409 && stale.data?.error?.code === 'VERSION_CONFLICT';
 
+  // Zweiter künstlicher Vertrag: Preisversion, Pause, Fortsetzung, Kündigung.
+  const id2 = `selftest-${run}-contract2`;
+  const second = (n: string, version: number, over: Record<string, unknown> = {}) => contract(n, { contract_id: id2, contract_version: version, ...over });
+  const month = async (m: string) => (await call('GET', `/v1/sandbox/contracts/${id2}/status?billing_month=${m}`)).data;
+  const v1 = await call('POST', sync, second('k', 1));
+  const midMonth = await call('POST', sync, second('l', 2, { monthly_price_minor: 5900, effective_from: '2027-03-15' }));
+  c.price_change_mid_month_requires_review = v1.status === 201 && midMonth.status === 422 && midMonth.data?.error?.code === 'CHANGE_REQUIRES_REVIEW';
+  const v2 = await call('POST', sync, second('m', 2, { monthly_price_minor: 5900, effective_from: '2027-03-01' }));
+  const [febOld, marNew] = await Promise.all([month('2027-02'), month('2027-03')]);
+  c.price_version_from_month_start = v2.status === 201 && febOld?.simulation?.net_minor === 4900 && marNew?.simulation?.net_minor === 5900
+    && marNew?.simulation?.price_version === 2 && marNew?.simulation?.gross_minor === 7021;
+  const gap = await call('POST', sync, second('n', 4, { monthly_price_minor: 5900, status: 'paused', effective_from: '2027-04-15' }));
+  c.version_gap_rejected = gap.status === 422 && gap.data?.error?.code === 'CHANGE_REQUIRES_REVIEW';
+  const pause = await call('POST', sync, second('o', 3, { monthly_price_minor: 5900, status: 'paused', effective_from: '2027-04-15' }));
+  const [aprPaused, mayPaused] = await Promise.all([month('2027-04'), month('2027-05')]);
+  c.pause_stops_billing = pause.status === 201 && aprPaused?.simulation?.billable_days === 14 && aprPaused?.simulation?.period_end === '2027-04-14' && aprPaused?.simulation?.net_minor === 2753
+    && mayPaused?.simulation?.billable === false && mayPaused?.simulation?.reason === 'PAUSED' && mayPaused?.invoice?.status === 'not_due';
+  const resume = await call('POST', sync, second('p', 4, { monthly_price_minor: 5900, status: 'active', effective_from: '2027-05-15' }));
+  const [aprAfter, mayAfter, junAfter] = await Promise.all([month('2027-04'), month('2027-05'), month('2027-06')]);
+  c.resume_keeps_pause_unbilled = resume.status === 201 && aprAfter?.simulation?.billable_days === 14 && mayAfter?.simulation?.billable_days === 17 && mayAfter?.simulation?.period_start === '2027-05-15'
+    && mayAfter?.simulation?.invoice_date === '2027-05-15' && mayAfter?.simulation?.due_date === '2027-05-29' && mayAfter?.simulation?.net_minor === 3235 && junAfter?.simulation?.net_minor === 5900;
+  const end = await call('POST', sync, second('q', 5, { monthly_price_minor: 5900, status: 'cancelled', effective_from: '2027-06-30', effective_end: '2027-06-30' }));
+  const [aprEnd, junEnd, julEnd] = await Promise.all([month('2027-04'), month('2027-06'), month('2027-07')]);
+  c.cancel_after_pause_and_resume = end.status === 201 && aprEnd?.simulation?.billable_days === 14 && junEnd?.simulation?.billable_days === 30 && junEnd?.simulation?.net_minor === 5900
+    && julEnd?.simulation?.billable === false && julEnd?.simulation?.reason === 'ENDED' && noEffects(julEnd);
+  const endReplay = await call('POST', sync, second('q', 5, { monthly_price_minor: 5900, status: 'cancelled', effective_from: '2027-06-30', effective_end: '2027-06-30' }));
+  c.version_event_replayed = endReplay.status === 200 && endReplay.data?.replayed === true;
+
   const ok = Object.values(c).every(Boolean);
   await db().from('integration_logs').insert({ source: 'eanamnese:admin', event: 'self_test', external_id: `selftest-${run}`, status: ok ? 'ok' : 'error', message: ok ? 'Isolierter Selbsttest bestanden' : 'Isolierter Selbsttest nicht vollständig bestanden', payload: { checks: c } });
   return { ok, configured: true, checks: c };
