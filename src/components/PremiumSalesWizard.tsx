@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Loader2, Send } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Loader2, Send, Award, Sparkles, ShieldCheck, Clock, Infinity, Package, Headset, Euro, Percent, GraduationCap, Laptop, BadgeCheck, Megaphone, CalendarCheck, ClipboardCheck, Monitor, Files, Smartphone } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import PremiumTurnstile from '@/components/PremiumTurnstile';
 import { supabase } from '@/integrations/supabase/client';
@@ -140,6 +140,28 @@ const INITIAL: State = {
 };
 
 const LAST_STEP = 4; // ABSCHLUSS
+
+// Wortlaut und Reihenfolge ausschließlich aus dem vom Nutzer gelieferten Serviceposter.
+const SERVICE_FACTS = [
+  { text: '15+ Jahre Erfahrung', icon: Award },
+  { text: 'Europas KI Leader', icon: Sparkles },
+  { text: '10 Jahre Geräte-Garantie vor Ort', icon: ShieldCheck },
+  { text: 'Ersatzgerät innerhalb 24 Stunden', icon: Clock },
+  { text: 'Long Life Laserschüsse Garantie', icon: Infinity },
+  { text: 'Kein Aufladen oder Einsenden von Schüssen/Geräten', icon: Package },
+  { text: '24/7 Betreuung durch Hotline', icon: Headset },
+  { text: 'Flexible Finanzierung auch ohne Anzahlung', icon: Euro },
+  { text: 'ALIX Mietkauf mit 0 % Zinsen', icon: Percent },
+  { text: 'Schulungswochenende in Berlin', icon: GraduationCap },
+  { text: 'ALIX Akademie zur Online-Schule', icon: Laptop },
+  { text: 'Original ALIX Lasers Ware', icon: BadgeCheck },
+  { text: 'Umfangreiches kostenfreies Media Paket', icon: Megaphone },
+  { text: 'Online-Reservierungstool', icon: CalendarCheck },
+  { text: 'Online-Anamnesebogen', icon: ClipboardCheck },
+  { text: 'Media Paket eigene Webseite', icon: Monitor },
+  { text: '5000 Flyer inklusive', icon: Files },
+  { text: 'Social-Media-Vorlagen inklusive', icon: Smartphone },
+];
 
 const chrome =
   'bg-[linear-gradient(135deg,rgba(255,255,255,0.95),rgba(203,213,225,0.55)_45%,rgba(255,255,255,0.95)_70%,rgba(186,214,232,0.6))]';
@@ -436,6 +458,26 @@ export default function PremiumSalesWizard({ publicMode = true }: Props) {
               >
                 {t.intro_cta} <ArrowRight className="h-4 w-4" />
               </button>
+              <ul lang="de" className="mt-8 sm:mt-10 grid min-w-0 grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6" data-testid="premium-service-facts">
+                {SERVICE_FACTS.map(({ text, icon: Icon }, index) => (
+                  <li
+                    key={text}
+                    className={cn(
+                      'min-w-0 flex flex-col items-center justify-center gap-2 rounded-[2rem] border px-2 py-5 shadow-[0_4px_18px_-12px_rgba(15,23,42,0.2)]',
+                      index < 2
+                        ? 'border-sky-200 bg-gradient-to-b from-sky-100/80 to-white font-semibold'
+                        : index >= 12
+                          ? 'border-rose-100 bg-gradient-to-b from-rose-50 to-white font-medium'
+                          : 'border-sky-100 bg-gradient-to-b from-sky-50 to-white font-medium',
+                    )}
+                  >
+                    <Icon aria-hidden="true" className={cn('shrink-0 !text-slate-700', index < 2 ? 'h-7 w-7' : 'h-6 w-6')} strokeWidth={1.5} />
+                    <span className={cn('w-full min-w-0 hyphens-auto break-words leading-relaxed !text-slate-800', index < 2 ? 'text-sm sm:text-[15px]' : 'text-[13px]')}>
+                      {text === 'Schulungswochenende in Berlin' ? <>Schulungs<wbr />wochenende in Berlin</> : text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
 
