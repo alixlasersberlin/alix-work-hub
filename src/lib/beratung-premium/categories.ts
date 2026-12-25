@@ -5,6 +5,8 @@ import imgHair from '@/assets/wizard-premium/haarentfernung.jpg';
 import imgSkin from '@/assets/wizard-premium/haut.jpg';
 import imgBody from '@/assets/wizard-premium/koerper.jpg';
 import imgTattoo from '@/assets/wizard-premium/tattoo.jpg';
+import imgBeauty from '@/assets/wizard-premium/alix-beauty-behandlung.webp.asset.json';
+import imgLuxme from '@/assets/wizard-premium/luxme-pflege.webp.asset.json';
 
 export type PremiumCategory =
   | 'Haarentfernung'
@@ -95,6 +97,7 @@ export const PREMIUM_CATEGORIES: PremiumCategoryDef[] = [
     key: 'Alix Beauty Geräte',
     no: '05',
     desc: 'Professionelle Kosmetik- und Beautygeräte von ALIX Beauty.',
+    img: imgBeauty.url,
     world: 'from-[#fdfbf7] via-[#f7f1e6] to-[#efe6d6]',
     devices: [],
   },
@@ -102,6 +105,7 @@ export const PREMIUM_CATEGORIES: PremiumCategoryDef[] = [
     key: 'Luxme Germany',
     no: '06',
     desc: 'Entdecken Sie die Gerätewelt von Luxme Germany.',
+    img: imgLuxme.url,
     world: 'from-[#fafafa] via-[#eceef0] to-[#dfe3e6]',
     devices: [],
   },
