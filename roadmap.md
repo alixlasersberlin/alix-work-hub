@@ -530,6 +530,6 @@
 
 ## eAnamnese-Sandbox
 - [x] Sandbox-Endpunkte, Signaturprüfung, isolierter Testspeicher, 27 Tests
-- [ ] Erneute Bereitstellung (Pausenkorrektur, Schlüssel wirksam) – wartet: Server lehnt mit „zu viele Schlüssel“ ab; Einträge im Supabase-Projekt müssen reduziert werden
-- [ ] Signierter Selbsttest gegen die bereitgestellte Funktion – wartet auf Bereitstellung
+- [x] Erneute Bereitstellung am 25.12.2026 nach Nutzerbereinigung erfolgreich; Pausenkorrektur bereitgestellt und Sandbox-Schlüssel wirksam
+- [x] Signierter Live-Selbsttest: HTTP 200, configured/ok true, 23 von 23 Prüfungen bestanden; 27 isolierte Tests und Funktionstypprüfung erneut bestanden
 - [ ] Aufruf aus eAnamnese – wartet auf Schlüssel in eAnamnese
