@@ -1,10 +1,14 @@
-## Mediapaket – Website-Automatisierung (25.12.2026, Entwurf)
+## Mediapaket – Website-Automatisierung (25.12.2026, Aktivierung blockiert)
 - [x] Bereich „Website“ im Mediapaket: Datenprüfung, Zusatzwünsche, versionierte Prompts, Lovable-Auftrag, Abrechnungsvorschau; 16 Oberflächen-/Regeltests, 15 Servertests, Build OK; unabhängige Prüfung: 2 hohe Befunde behoben (untergeschobene Prompt-Versionen, Antwortformat der Projektanlage).
-- [ ] Wartet auf Nutzer: Serverfunktion mediapaket-website bereitstellen (wirkt sofort auf das gemeinsame Live-Backend) – Freigabe nötig.
-- [ ] Wartet auf Nutzer: Zugangsschlüssel des Workspace „Alix Kunden Projekte“ als LOVABLE_WORKSPACE_API_KEY hinterlegen; danach echte Verbindung prüfen (Werkzeugvertrag wird beim ersten Aufruf gegen Lovable abgeglichen; Antwortfelder von Baustatus und Projektliste an einer echten Antwort bestätigen, sonst kann ein Auftrag im Zustand „wird gebaut“ hängen bleiben).
+- [x] Serverfunktion mediapaket-website bereitgestellt; bestehende aktive Mitarbeiter-/Mediapaketrechte bleiben erforderlich. Anonymer Live-Aufruf ergibt 401.
+- [x] Aktivierungsprüfungen: 17 Oberflächen-/Regeltests + 23 Servertests, Deno-Prüfung und Build OK; isolierter Ablauf mit abgefangenen Anfragen bei 1280/390/320 px bestanden. Ein hoher Review-Befund (dauerhafte Sperre bei Fehler vor Versand) behoben und getestet; bewusste Entsperrung nach manueller Lovable-Prüfung ohne erneuten Versand ergänzt.
+- [x] Workspace-Zugang sicher als MEDIAPAKET_LOVABLE_API_KEY gespeichert; tatsächliche MCP-Werkzeuge und Bild-Anhangvertrag gelesen.
+- [ ] BLOCKER: echte MCP-Aufrufe get_workspace und list_workspaces liefern 403 authentication_type_forbidden trotz erfolgreichem initialize/tools/list. Keine Website-Aufträge ausgelöst. Dokumentation bestätigt API-Key-Unterstützung, erklärt diese Ablehnung nicht; Workspace-Schlüssel/Third-party-MCP-Einstellung müssen geprüft werden. Keinen erfolgreichen Verbindungsstatus vortäuschen.
+- [ ] Angemeldete Abnahme/echte Website-Erstellung wartet auf funktionierenden Workspace-Zugang; externe Supabase-Anmeldung kann hier nicht erzeugt werden. Neue Oberfläche noch nicht veröffentlicht.
 - [x] Steuerbasis festgelegt (25.12.2026): 29,95 € netto zzgl. anwendbarer MwSt., Erstellung 0,00 €; als Regel hinterlegt und in der Maske angezeigt.
 - [ ] Rechnung + jährliche Abrechnung: NICHT gebaut. Braucht Datenbankschritt im Hauptprojekt (geschützte Rechnungsanlage mit Nummernkreis, Eindeutigkeit je Mediapaket/Periode), täglichen Lauf und Abgrenzung zum Monatslauf; Anzeige in Finance folgt damit.
-- [ ] Automatischer Statusabgleich ohne geöffnete Maske (Zeitplan) und Übergabe der Originalbilder an Lovable noch offen; Status wird derzeit beim Öffnen/Klick abgeglichen.
+- [x] Originalbilder über geschützten bestehenden Speicher und temporäre Lovable-Uploads angebunden (höchstens 12 Bilder/20 MB, keine internen Dateien, kein stilles Weglassen); nur isoliert geprüft, echte Übertragung wartet auf Zugang. Ungewisse Änderungsaufträge werden nicht wiederholt; bewusste manuelle Prüfung kann die Sperre ohne Versand aufheben.
+- [ ] Automatischer Statusabgleich ohne geöffnete Maske (Zeitplan) bleibt offen; aktuelle Statusabfrage per Klick.
 
 ## Premium-Beratung Gesamtintegration (25.12.2026)
 - [x] Einstieg: 18 native Faktenkacheln im Nutzerwortlaut direkt unter dem Startbutton, 6/3/2 Spalten; beide Routen bei 1280/768/390/320 px geprüft, bestehende 35 Premium-Tests bestanden. Keine anderen Formularschritte oder Sicherheitsregeln geändert.

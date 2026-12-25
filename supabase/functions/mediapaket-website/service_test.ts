@@ -1,7 +1,8 @@
 import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts';
 import { buildBrief, emptyState, LOVABLE_WORKSPACE_ID, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
-import { trustedPrompts, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
+import { acknowledgeUncertain, trustedPrompts, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
+import { prepareOriginalFiles } from './media.ts';
 
 // Synthetic fixtures only: in-memory store, fake Lovable, fake AI. Nothing here reaches a real service.
 function memory() {
@@ -18,6 +19,7 @@ function memory() {
 function fakeMcp(o: Partial<Record<keyof LovableMcp, any>> = {}) {
   const calls: string[] = []; const created: string[] = [];
   const mcp: LovableMcp = {
+    checkConnection: async () => {}, checkProject: async () => {}, uploadFile: async () => "file-1",
     createProject: async (a) => { calls.push('create'); if (o.createProject) return o.createProject(a); assertEquals(a.workspaceId, LOVABLE_WORKSPACE_ID); created.push(a.name); return { id: `proj-${created.length}`, name: a.name, editor_url: 'https://lovable.dev/projects/x', preview_url: 'https://preview.example', message_id: 'msg-1' }; },
     sendMessage: async (a) => { calls.push('send'); if (o.sendMessage) return o.sendMessage(a); return { message_id: 'msg-2' }; },
     getMessage: async (a) => { calls.push('get'); return o.getMessage ? o.getMessage(a) : { status: 'completed' }; },
@@ -154,7 +156,7 @@ Deno.test('Client: abweichender Vertrag, fremder Workspace, Ablehnung und Timeou
   assertEquals(await kind(createLovableMcp('k', (async () => { throw new DOMException('t', 'TimeoutError'); }) as typeof fetch).createProject(args)), 'uncertain');
 });
 Deno.test('Client: Baustatus und Projektsuche', async () => {
-  const s = server([tool('get_message', 'message_id', 'thread_id', 'wait_seconds'), tool('list_projects', 'workspace_id', 'query', 'limit'), tool('send_message', 'project_id', 'message', 'wait')],
+  const s = server([tool('get_message', 'project_id', 'message_id', 'thread_id', 'wait_seconds'), tool('list_projects', 'workspace_id', 'query', 'limit'), tool('send_message', 'project_id', 'message', 'wait')],
     (n) => n === 'get_message' ? ok({ response: { status: 'completed', summary: 'fertig' } }) : n === 'send_message' ? ok({ message_id: 'm9' }) : ok({ projects: [{ id: 'a', name: 'N alt' }, { id: 'b', name: 'N' }] }));
   const c = createLovableMcp('k', s.f);
   assertEquals(await c.getMessage({ projectId: 'p', messageId: 'm' }), { status: 'completed', summary: 'fertig' });
@@ -183,6 +185,77 @@ Deno.test('Client: veröffentlichte camelCase-Antwort von create_project wird er
   assertEquals(s.seen[0].args, { workspace_id: LOVABLE_WORKSPACE_ID, initial_message: 'P', project_name: 'N', wait: false });
   const other = server([tool('create_project', 'workspace_id', 'initial_message')], () => ok({ projectId: 'p', workspaceId: 'other' }));
   assertEquals(((await assertRejects(() => createLovableMcp('k', other.f).createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N', prompt: 'P' }), McpError)) as McpError).kind, 'contract');
-  const g = server([tool('get_message', 'message_id')], () => ok({ status: 'in_progress' }));
+  const g = server([tool('get_message', 'project_id', 'message_id')], () => ok({ status: 'in_progress' }));
   assertEquals((await createLovableMcp('k', g.f).getMessage({ projectId: 'p', messageId: 'm' })).status, 'in_progress');
+});
+
+Deno.test('Originalbilder: nur zugängliche Bilder, neutrale Dateinamen, kein stilles Abschneiden', async () => {
+  const uploaded: any[] = []; const read: string[] = [];
+  const f = fakeMcp(); f.mcp.uploadFile = async (a) => { uploaded.push(a); return `file-${uploaded.length}`; };
+  const image = { scope: null, approval_status: 'pending', mime_type: 'image/webp', storage_path: 'package/photo.webp', original_filename: 'private-id.webp' };
+  const ids = await prepareOriginalFiles([image, { ...image, scope: 'internal' }, { ...image, approval_status: 'rejected' }, { ...image, mime_type: 'application/pdf' }], async (p) => { read.push(p); return new Uint8Array([1,2]); }, f.mcp);
+  assertEquals(ids, ['file-1']); assertEquals(read, ['package/photo.webp']); assertEquals(uploaded[0].name, 'Originalbild-01.webp');
+  await assertRejects(() => prepareOriginalFiles(Array(13).fill(image), async () => new Uint8Array([1]), f.mcp), JobError);
+  await assertRejects(() => prepareOriginalFiles([image], async () => new Uint8Array(), f.mcp), JobError);
+  assertEquals(uploaded.length, 1);
+});
+Deno.test('Ungewisse Änderung am bestehenden Projekt wird niemals automatisch erneut gesendet', async () => {
+  const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp);
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await syncBuild(d, base);
+  f.mcp.sendMessage = async () => { throw new McpError('uncertain', 'Keine Antwort'); };
+  await assertRejects(() => startBuild(d, base), JobError);
+  assertEquals(m.states.get(base.mpId)!.state.status, 'uncertain');
+  await assertRejects(() => startBuild(d, base), JobError, 'läuft bereits');
+  await acknowledgeUncertain(d, base);
+  assertEquals(m.states.get(base.mpId)!.state.status, 'awaiting_input');
+  assertEquals(m.states.get(base.mpId)!.state.message, null);
+});
+Deno.test('Vorübergehender Fehler vor Versand sperrt nicht dauerhaft; Bildfehler gibt Auftragsreservierung frei', async () => {
+  const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp);
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await syncBuild(d, base);
+  f.mcp.checkConnection = async () => { throw new McpError('uncertain', 'Verbindung unterbrochen'); };
+  await assertRejects(() => startBuild(d, base), JobError);
+  assertEquals(m.states.get(base.mpId)!.state.status, 'failed');
+  f.mcp.checkConnection = async () => {};
+  await assertRejects(() => startBuild({ ...d, prepareFiles: async () => { throw new JobError('media_unavailable', 'Bild fehlt'); } }, base), JobError);
+  assertEquals(m.states.get(base.mpId)!.state.lock, null);
+  assertEquals((await startBuild(d, base)).status, 'building');
+});
+Deno.test('Fremdes manuelles Projekt wird vor Speicherung und Versand abgewiesen', async () => {
+  const m = memory(); const f = fakeMcp(); f.mcp.checkProject = async () => { throw new McpError('contract', 'Fremder Workspace'); };
+  await assertRejects(() => linkProject(deps(m, f.mcp), { ...base, projectId: 'foreign' }), McpError);
+  assertEquals(m.states.size, 0); assertEquals(f.calls, []);
+});
+Deno.test('Originalbild-Dateikennungen werden beim Erstellen und Ändern mitgegeben', async () => {
+  const m = memory(); const f = fakeMcp(); const seen: any[] = [];
+  f.mcp.createProject = async (a) => { seen.push(a.files); return { id: 'p', name: a.name, message_id: 'm' }; };
+  f.mcp.sendMessage = async (a) => { seen.push(a.files); return { message_id: 'm2' }; };
+  const d = { ...deps(m, f.mcp), prepareFiles: async () => ['image-1', 'image-2'] };
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await syncBuild(d, base); await startBuild(d, base);
+  assertEquals(seen, [['image-1', 'image-2'], ['image-1', 'image-2']]);
+});
+Deno.test('Projektsuche prüft auch weitere Seiten vor einer möglichen Neuanlage', async () => {
+  const s = server([tool('list_projects', 'workspace_id', 'query', 'limit', 'cursor')], (_n, a) => ok(a.cursor ? { data: [{ id: 'p', name: 'N' }], pagination: { next_cursor: null } } : { data: [], pagination: { next_cursor: 'next' } }));
+  assertEquals((await createLovableMcp('k', s.f).findProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N' }))!.id, 'p');
+  assertEquals(s.seen.length, 2);
+});
+Deno.test('Upload verwendet nur bestätigte Adresse und gibt keinen API-Schlüssel an den Upload weiter', async () => {
+  const s = server([tool('get_file_upload_url', 'file_name', 'content_type')], () => ok({ url: 'https://uploads.example/image', file_id: 'f', headers: { 'x-upload': 'ok' } }));
+  let put = false;
+  const fetcher = (async (u: any, init: any) => {
+    if (String(u).startsWith('https://uploads.example')) { put = true; assertEquals(new Headers(init.headers).get('Lovable-API-Key'), null); assertEquals(init.redirect, 'error'); return new Response(null, { status: 200 }); }
+    return s.f(u, init);
+  }) as typeof fetch;
+  const c = createLovableMcp('secret', fetcher, 'https://mcp.lovable.dev', 1000, async () => {});
+  assertEquals(await c.uploadFile({ name: 'original.webp', type: 'image/webp', bytes: new Uint8Array([1]) }), 'f'); assert(put);
+  put = false;
+  await assertRejects(() => createLovableMcp('secret', fetcher, 'https://mcp.lovable.dev', 1000, async () => { throw new Error('private host'); }).uploadFile({ name: 'x', type: 'image/webp', bytes: new Uint8Array([1]) }));
+  assertEquals(put, false);
+});
+Deno.test('Client übergibt Bilder als vom echten Werkzeug deklarierte file_id-Objekte', async () => {
+  const s = server([tool('create_project', 'workspace_id', 'initial_message', 'files'), tool('send_message', 'project_id', 'message', 'files')], () => ok({ projectId: 'p', agent_response: { message_id: 'm', thread_id: 't' } }));
+  const c = createLovableMcp('k', s.f);
+  const p = await c.createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N', prompt: 'P', files: ['f1'] });
+  assertEquals(p.message_id, 'm'); assertEquals(p.thread_id, 't'); assertEquals(s.seen[0].args.files, [{ file_id: 'f1' }]);
+  await c.sendMessage({ projectId: 'p', message: 'P', files: ['f2'] }); assertEquals(s.seen[1].args.files, [{ file_id: 'f2' }]);
 });

@@ -47,4 +47,13 @@ describe('Mediapaket Website-Bereich', () => {
     fireEvent.click(send);
     await waitFor(() => expect(api).toHaveBeenCalledWith({ action: 'start', version: 2, mp_id: 'mp-1' }));
   });
+  it('bestätigt Verbindung erst nach erfolgreicher Prüfung und erlaubt erneuten Verbindungscheck', async () => {
+    api.mockResolvedValue(view({ config: { connection_error: 'Der Workspace-Zugang konnte nicht bestätigt werden.' } }));
+    show();
+    expect(await screen.findByText(/Workspace-Zugang konnte nicht bestätigt/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Verknüpfen' })).toBeDisabled();
+    api.mockResolvedValue(view({ config: { lovable_connected: true } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verbindung prüfen' }));
+    expect(await screen.findByText('Lovable verbunden · Alix Kunden Projekte')).toBeInTheDocument();
+  });
 });

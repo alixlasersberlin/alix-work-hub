@@ -7,10 +7,12 @@ import { streamResponse } from 'npm:@lovable.dev/ai-gateway@0.4.1';
 import type {} from '../_shared/ai-gateway/models.d.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { buildBrief, completeness, emptyState, HISTORY_EVENT, HISTORY_PROMPT, LOVABLE_WORKSPACE_ID, LOVABLE_WORKSPACE_NAME, stateKey, type WebsiteState } from '../_shared/mediapaket-website.ts';
-import { createLovableMcp } from './lovable-mcp.ts';
-import { generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, BILLING_BLOCKERS, type Deps, type PromptVersion, type Store } from './service.ts';
+import { createLovableMcp, McpError } from './lovable-mcp.ts';
+import { acknowledgeUncertain, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, BILLING_BLOCKERS, type Deps, type PromptVersion, type Store } from './service.ts';
 
 const Body = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('connection') }),
+  z.object({ action: z.literal('acknowledge_uncertain'), mp_id: z.string().uuid(), checked_in_lovable: z.literal(true) }),
   z.object({ action: z.literal('state'), mp_id: z.string().uuid() }),
   z.object({ action: z.literal('generate'), mp_id: z.string().uuid(), extras: z.string().max(4000).default(''), change_request: z.string().max(4000).default(''), fallback: z.boolean().default(false) }),
   z.object({ action: z.literal('save_prompt'), mp_id: z.string().uuid(), prompt: z.string().min(50).max(40000), based_on: z.number().int().positive() }),
@@ -88,6 +90,14 @@ Deno.serve(async (req) => {
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: 'invalid_request', fields: parsed.error.flatten().fieldErrors }, 400);
     const body = parsed.data;
+    const key = Deno.env.get('MEDIAPAKET_LOVABLE_API_KEY') ?? '';
+    const mcp = key ? createLovableMcp(key) : null;
+    if (body.action === 'connection') {
+      if (!access.roles.some((r: string) => ['Admin', 'Super Admin'].includes(r))) return json({ error: 'Forbidden' }, 403);
+      if (!mcp) return json({ error: 'connection_required', message: 'Workspace-Zugang fehlt' }, 412);
+      await mcp.checkConnection(LOVABLE_WORKSPACE_ID);
+      return json({ connected: true, workspace_name: LOVABLE_WORKSPACE_NAME });
+    }
     // Existing package access decides visibility; every other action needs the existing Mediapaket write authority.
     const { data: visible } = await access.caller.from('media_packages').select('id').eq('id', body.mp_id).maybeSingle();
     if (!visible) return json({ error: 'not_found' }, 404);
@@ -96,17 +106,31 @@ Deno.serve(async (req) => {
       if (error || allowed !== true) return json({ error: 'media_package_write_denied' }, 403);
     }
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
-    const key = Deno.env.get('LOVABLE_WORKSPACE_API_KEY') ?? '';
-    const deps: Deps = { store: makeStore(admin), mcp: key ? createLovableMcp(key) : null, ai: Deno.env.get('LOVABLE_API_KEY') ? ai : null, now: () => new Date(), opId: () => crypto.randomUUID() };
+    const deps: Deps = { store: makeStore(admin), mcp, ai: Deno.env.get('LOVABLE_API_KEY') ? ai : null, now: () => new Date(), opId: () => crypto.randomUUID() };
     const src = await loadSource(admin, body.mp_id);
     if (!src) return json({ error: 'not_found' }, 404);
     const brief = buildBrief(src);
+    deps.prepareFiles = async () => {
+      const { prepareOriginalFiles } = await import('./media.ts');
+      return prepareOriginalFiles(src.files, async (path) => {
+        const { data, error } = await access.caller.storage.from('mediapaket-files').download(path);
+        if (error || !data) throw new JobError('media_unavailable', 'Ein Originalbild konnte nicht gelesen werden. Es wurde kein Website-Auftrag gesendet.', 422);
+        return new Uint8Array(await data.arrayBuffer());
+      }, mcp!);
+    };
+    let connectionError: string | null = null;
+    let connected = false;
+    if (mcp) {
+      try { await mcp.checkConnection(LOVABLE_WORKSPACE_ID); connected = true; }
+      catch { connectionError = 'Der Workspace-Zugang konnte nicht bestätigt werden. Bitte Zugang und „Third-party MCP clients“ im Workspace prüfen.'; }
+    }
     const base = { mpId: body.mp_id, userId: access.user.id, company: String(brief.business.name ?? '') };
     const view = async (state?: WebsiteState) => ({
       state: state ?? (await deps.store.load(body.mp_id)).state, brief, completeness: completeness(brief), versions: await trustedPrompts(deps, body.mp_id),
-      config: { ai_available: !!deps.ai, lovable_connected: !!deps.mcp, workspace_id: LOVABLE_WORKSPACE_ID, workspace_name: LOVABLE_WORKSPACE_NAME, billing_active: false, billing_blockers: BILLING_BLOCKERS },
+      config: { ai_available: !!deps.ai, lovable_connected: connected, connection_error: connectionError, workspace_id: LOVABLE_WORKSPACE_ID, workspace_name: LOVABLE_WORKSPACE_NAME, billing_active: false, billing_blockers: BILLING_BLOCKERS },
     });
     if (body.action === 'state') return json(await view());
+    if (body.action === 'acknowledge_uncertain') return json(await view(await acknowledgeUncertain(deps, base)));
     if (body.action === 'generate') {
       if (!body.fallback && !completeness(brief).ready) return json({ error: 'incomplete', message: 'Pflichtdaten fehlen', missing: completeness(brief).missing_required }, 422);
       await generatePrompt(deps, { ...base, brief, extras: body.extras, changeRequest: body.change_request, fallback: body.fallback });
@@ -118,6 +142,7 @@ Deno.serve(async (req) => {
     return json(await view(await linkProject(deps, { ...base, projectId: body.project_id, editorUrl: body.editor_url, previewUrl: body.preview_url })));
   } catch (e) {
     if (e instanceof JobError) return json({ error: e.code, message: e.message }, e.status);
+    if (e instanceof McpError) return json({ error: 'connection_failed', message: e.message }, 412);
     console.error('mediapaket-website failed', e instanceof Error ? e.message : e);
     return json({ error: 'internal_error', message: 'Vorgang konnte nicht abgeschlossen werden' }, 500);
   }

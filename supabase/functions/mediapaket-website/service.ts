@@ -11,7 +11,7 @@ export interface Store {
   insertPrompt(mpId: string, userId: string, p: PromptVersion): Promise<void>;
   event(mpId: string, userId: string, type: string, data: Record<string, unknown>): Promise<void>;
 }
-export interface Deps { store: Store; mcp: LovableMcp | null; ai: ((system: string, input: string) => Promise<string>) | null; now: () => Date; opId: () => string }
+export interface Deps { store: Store; mcp: LovableMcp | null; prepareFiles?: () => Promise<string[]>; ai: ((system: string, input: string) => Promise<string>) | null; now: () => Date; opId: () => string }
 export class JobError extends Error { constructor(public code: string, message: string, public status = 409) { super(message); } }
 
 export const BILLING_BLOCKERS = [
@@ -95,7 +95,9 @@ export async function startBuild(d: Deps, a: { mpId: string; userId: string; com
     await d.store.event(a.mpId, a.userId, event, data);
     return { ...next, lock: null };
   };
+  let remoteWriteStarted = false;
   try {
+    await d.mcp.checkConnection(LOVABLE_WORKSPACE_ID);
     if (decision === 'reconcile') {
       // A create request may have succeeded remotely: look first, create only when Lovable confirms absence.
       const found = await d.mcp.findProject({ workspaceId: LOVABLE_WORKSPACE_ID, name });
@@ -103,30 +105,49 @@ export async function startBuild(d: Deps, a: { mpId: string; userId: string; com
         last_error: 'Projekt nach unterbrochener Anlage wiedergefunden. Baustand in Lovable prüfen oder Änderung senden.' }, 'project_adopted', { project_id: found.id });
     }
     if (decision === 'send') {
-      const m = await d.mcp.sendMessage({ projectId: state.project!.id, message: prompt.prompt });
+      await d.mcp.checkProject(state.project!.id, LOVABLE_WORKSPACE_ID);
+      const files = await d.prepareFiles?.();
+      remoteWriteStarted = true;
+      const m = await d.mcp.sendMessage({ projectId: state.project!.id, message: prompt.prompt, files });
       return await finish({ ...state, status: 'building', built_at: state.built_at ?? null, message: { id: m.message_id, thread_id: m.thread_id, prompt_version: prompt.version, sent_at: at } }, 'message_sent', { project_id: state.project!.id, prompt_version: prompt.version });
     }
-    const p = await d.mcp.createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name, prompt: prompt.prompt });
+    const files = await d.prepareFiles?.();
+    remoteWriteStarted = true;
+    const p = await d.mcp.createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name, prompt: prompt.prompt, files });
     return await finish({ ...state, status: p.message_id ? 'building' : 'awaiting_input', attempted_name: undefined,
       project: { id: p.id, name: p.name, editor_url: p.editor_url, preview_url: p.preview_url, created_at: at },
       message: p.message_id ? { id: p.message_id, thread_id: p.thread_id, prompt_version: prompt.version, sent_at: at } : null,
       last_error: p.message_id ? null : 'Projekt angelegt, aber ohne Baukennung. Baustand in Lovable prüfen.' }, 'project_created', { project_id: p.id, prompt_version: prompt.version });
   } catch (e) {
-    if (e instanceof JobError) throw e;
+    if (e instanceof JobError) {
+      await finish({ ...state, status: 'failed', last_error: e.message }, 'start_failed', { kind: 'validation', message: e.message, decision });
+      throw e;
+    }
     const kind = e instanceof McpError ? e.kind : 'uncertain';
     const message = e instanceof Error ? e.message : 'Unbekannter Fehler';
     // Unknown outcome of a create call stays "uncertain": the next start reconciles instead of creating again.
-    const uncertainCreate = kind === 'uncertain' && !state.project;
-    await finish({ ...state, status: uncertainCreate ? 'uncertain' : 'failed', attempted_name: uncertainCreate ? name : state.project ? undefined : name, last_error: message }, 'start_failed', { kind, message, decision });
+    const uncertainWrite = kind === 'uncertain' && remoteWriteStarted;
+    const uncertainCreate = (uncertainWrite || decision === 'reconcile') && !state.project;
+    await finish({ ...state, status: uncertainWrite || uncertainCreate ? 'uncertain' : 'failed', attempted_name: uncertainCreate ? name : state.project ? undefined : name, last_error: message }, 'start_failed', { kind, message, decision });
     throw new JobError(kind === 'auth' ? 'connection_required' : uncertainCreate ? 'uncertain' : 'remote_failed', message, kind === 'auth' ? 412 : 502);
   }
+}
+
+/** Explicit staff acknowledgment of a manual remote check. It sends nothing and clears no create uncertainty. */
+export async function acknowledgeUncertain(d: Deps, a: { mpId: string; userId: string }) {
+  const { state, rev } = await d.store.load(a.mpId);
+  if (state.status !== 'uncertain' || !state.project) throw new JobError('invalid_state', 'Nur ein ungewisser Änderungsauftrag kann bestätigt werden');
+  await d.store.event(a.mpId, a.userId, 'uncertain_manually_checked', { project_id: state.project.id });
+  const next: WebsiteState = { ...state, status: 'awaiting_input', message: null, lock: null, last_error: 'Auftrag manuell in Lovable geprüft. Es wurde nichts erneut übertragen.' };
+  if (!(await d.store.save(a.mpId, rev, next, a.userId))) throw new JobError('busy', 'Gleichzeitige Änderung');
+  return next;
 }
 
 export async function syncBuild(d: Deps, a: { mpId: string; userId: string }): Promise<WebsiteState> {
   const { state, rev } = await d.store.load(a.mpId);
   if (!d.mcp || !state.project || !state.message || !['building', 'awaiting_input'].includes(state.status)) return state;
   let remote: { status: string; summary?: string };
-  try { remote = await d.mcp.getMessage({ projectId: state.project.id, messageId: state.message.id, threadId: state.message.thread_id }); }
+  try { await d.mcp.checkProject(state.project.id, LOVABLE_WORKSPACE_ID); remote = await d.mcp.getMessage({ projectId: state.project.id, messageId: state.message.id, threadId: state.message.thread_id }); }
   catch (e) { // status unknown: keep the job as it is, never mark built or failed on a missing answer
     const next = { ...state, last_error: e instanceof Error ? e.message : 'Statusabfrage fehlgeschlagen', last_sync: d.now().toISOString() };
     await d.store.save(a.mpId, rev, next, a.userId); return next;
@@ -145,6 +166,8 @@ export async function syncBuild(d: Deps, a: { mpId: string; userId: string }): P
 }
 
 export async function linkProject(d: Deps, a: { mpId: string; userId: string; projectId: string; editorUrl?: string; previewUrl?: string; company: string }) {
+  if (!d.mcp) throw new JobError('connection_required', 'Lovable-Verbindung ist zur Prüfung des Projekts erforderlich', 412);
+  await d.mcp.checkProject(a.projectId, LOVABLE_WORKSPACE_ID);
   const { state, rev } = await d.store.load(a.mpId);
   if (state.project) throw new JobError('project_exists', 'Diesem Mediapaket ist bereits ein Lovable-Projekt zugeordnet');
   if (startDecision(state, d.now().getTime()) === 'busy') throw new JobError('busy', 'Es läuft bereits ein Auftrag für diese Website');

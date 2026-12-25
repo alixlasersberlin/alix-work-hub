@@ -12,7 +12,7 @@ import { websiteApi, WebsiteApiError, type WebsiteView } from '@/lib/mediapaket/
 
 const STATUS_LABEL: Record<string, string> = {
   idle: 'Noch nicht gestartet', starting: 'Wird an Lovable übergeben …', building: 'Website wird gebaut …', awaiting_input: 'Wartet auf Prüfung in Lovable',
-  built: 'Website erfolgreich erstellt', failed: 'Fehlgeschlagen', uncertain: 'Ergebnis ungewiss – wird vor erneutem Versuch abgeglichen',
+  built: 'Website erfolgreich erstellt', failed: 'Fehlgeschlagen', uncertain: 'Ergebnis ungewiss – vor erneutem Auftrag in Lovable prüfen',
 };
 const SOURCE_LABEL: Record<string, string> = { ai: 'KI', manual: 'Bearbeitet', fallback: 'Entwurf ohne KI' };
 const date = (s?: string | null) => (s ? new Date(s).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–');
@@ -66,7 +66,7 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
   const state = view?.state;
   const versions = [...(view?.versions ?? [])].sort((a, b) => b.version - a.version);
   const current = versions.find((v) => v.version === selected);
-  const working = !!busy || state?.status === 'starting' || state?.status === 'building';
+  const working = !!busy || state?.status === 'starting' || state?.status === 'building' || (state?.status === 'uncertain' && !!state.project);
   const copy = async (text: string) => { await navigator.clipboard.writeText(text); toast.success('Prompt kopiert'); };
   const firstCycle = state?.billing.service_start ? billingCycle(state.billing.service_start, 0) : null;
   const secondCycle = state?.billing.service_start ? billingCycle(state.billing.service_start, 1) : null;
@@ -120,9 +120,9 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <label htmlFor="mpw-prompt" className="text-xs font-medium text-foreground">3 · Lovable-Prompt · Version {current?.version} ({SOURCE_LABEL[current?.source ?? 'ai']})</label>
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap min-w-0">
               <Button size="sm" variant="outline" onClick={() => copy(draft)}><Copy className="w-4 h-4 mr-2" />Kopieren</Button>
-              <Button size="sm" variant="outline" disabled={working || !current || draft === current.prompt || draft.length < 50} onClick={() => run('save', { action: 'save_prompt', prompt: draft, based_on: current!.version }, 'Als neue Version gespeichert')}><Save className="w-4 h-4 mr-2" />Als neue Version speichern</Button>
+              <Button size="sm" variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={working || !current || draft === current.prompt || draft.length < 50} onClick={() => run('save', { action: 'save_prompt', prompt: draft, based_on: current!.version }, 'Als neue Version gespeichert')}><Save className="w-4 h-4 mr-2 shrink-0" />Als neue Version speichern</Button>
             </div>
           </div>
           <Textarea id="mpw-prompt" value={draft} onChange={(e) => setDraft(e.target.value)} rows={12} className="font-mono text-xs" />
@@ -143,10 +143,11 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
         <section className="space-y-2">
           <span className="text-xs font-medium text-foreground">4 · Website in Lovable</span>
           {!view.config.lovable_connected && (
-            <p className="text-xs rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">Die automatische Projektanlage ist noch nicht aktiv: Es fehlt der Zugangsschlüssel des Workspace „{view.config.workspace_name}“. Bis dahin Prompt kopieren, Projekt dort von Hand anlegen und unten verknüpfen.</p>
+            <p className="text-xs rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">{view.config.connection_error ?? `Die automatische Projektanlage ist noch nicht aktiv: Es fehlt der Zugangsschlüssel des Workspace „${view.config.workspace_name}“.`} Ein manuell angelegtes Projekt kann erst nach bestätigtem Workspace-Zugang verknüpft werden.</p>
           )}
           <div className="flex gap-2 flex-wrap items-center">
-            <Button size="sm" disabled={working || !versions.length || !view.config.lovable_connected} onClick={() => run('start', { action: 'start', version: selected ?? undefined }, state.project ? 'Änderung an das bestehende Projekt gesendet' : 'Website-Auftrag gestartet')}>
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run('load', { action: 'state' })}>Verbindung prüfen</Button>
+            <Button size="sm" className="h-auto min-h-9 whitespace-normal" disabled={working || !versions.length || !view.config.lovable_connected} onClick={() => run('start', { action: 'start', version: selected ?? undefined }, state.project ? 'Änderung an das bestehende Projekt gesendet' : 'Website-Auftrag gestartet')}>
               {busy === 'start' ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Globe className="w-4 h-4 mr-2" />}{state.project ? `Version ${selected ?? ''} an bestehendes Projekt senden` : 'Website erstellen'}
             </Button>
             <Button size="sm" variant="outline" disabled={!!busy || !state.message} onClick={() => run('sync', { action: 'sync' })}><RefreshCw className={`w-4 h-4 mr-2 ${busy === 'sync' ? 'animate-spin' : ''}`} />Status aktualisieren</Button>
@@ -160,6 +161,9 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
             <div><dt className="text-muted-foreground">Letzter Abgleich</dt><dd className="text-foreground">{date(state.last_sync)}</dd></div>
           </dl>
           {state.last_error && <p className="text-xs text-destructive">Letzte Meldung: {state.last_error}</p>}
+          {state.status === 'uncertain' && state.project && <Button size="sm" variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={!!busy} onClick={() => {
+            if (window.confirm('Haben Sie den ungewissen Änderungsauftrag direkt in Lovable geprüft? Diese Bestätigung hebt nur die Sperre auf und sendet nichts erneut.')) run('acknowledge', { action: 'acknowledge_uncertain', checked_in_lovable: true });
+          }}>Auftrag in Lovable geprüft – Sperre aufheben</Button>}
 
           {state.project && (
             <div className="space-y-2 pt-1">
@@ -174,7 +178,7 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
               <div className="flex gap-2 flex-wrap">
                 <Input className="h-8 text-xs max-w-[220px]" placeholder="Lovable-Projektkennung" value={link.project_id} onChange={(e) => setLink({ ...link, project_id: e.target.value.trim() })} />
                 <Input className="h-8 text-xs max-w-[320px]" placeholder="https://lovable.dev/projects/…" value={link.editor_url} onChange={(e) => setLink({ ...link, editor_url: e.target.value.trim() })} />
-                <Button size="sm" variant="outline" disabled={working || link.project_id.length < 6} onClick={() => run('link', { action: 'link_project', project_id: link.project_id, ...(link.editor_url ? { editor_url: link.editor_url } : {}) }, 'Projekt verknüpft')}>Verknüpfen</Button>
+                <Button size="sm" variant="outline" disabled={working || !view.config.lovable_connected || link.project_id.length < 6} onClick={() => run('link', { action: 'link_project', project_id: link.project_id, ...(link.editor_url ? { editor_url: link.editor_url } : {}) }, 'Projekt verknüpft')}>Verknüpfen</Button>
               </div>
               <p className="text-[11px] text-muted-foreground">Ein verknüpftes Projekt gilt nicht automatisch als fertiggestellt; es wird nichts veröffentlicht und keine Domain registriert.</p>
             </div>

@@ -1,6 +1,7 @@
 // Server-only client for the official Lovable MCP server (https://mcp.lovable.dev) with a workspace API key
 // (`Lovable-API-Key` header, documented for Business/Enterprise workspaces). No invented endpoints: every tool
 // and argument is checked against the server's own tools/list before a call, and unknown replies fail closed.
+import { assertPublicUrl } from '../_shared/outbound-url.ts';
 export type McpKind = 'auth' | 'contract' | 'remote' | 'uncertain';
 export class McpError extends Error {
   constructor(public kind: McpKind, message: string) { super(message); }
@@ -8,15 +9,18 @@ export class McpError extends Error {
 type Json = Record<string, any>;
 type Fetch = typeof fetch;
 export interface LovableMcp {
-  createProject(a: { workspaceId: string; name: string; prompt: string }): Promise<{ id: string; name: string; editor_url?: string; preview_url?: string; message_id?: string; thread_id?: string }>;
-  sendMessage(a: { projectId: string; message: string }): Promise<{ message_id: string; thread_id?: string }>;
+  checkConnection(workspaceId: string): Promise<void>;
+  checkProject(projectId: string, workspaceId: string): Promise<void>;
+  uploadFile(a: { name: string; type: string; bytes: Uint8Array }): Promise<string>;
+  createProject(a: { workspaceId: string; name: string; prompt: string; files?: string[] }): Promise<{ id: string; name: string; editor_url?: string; preview_url?: string; message_id?: string; thread_id?: string }>;
+  sendMessage(a: { projectId: string; message: string; files?: string[] }): Promise<{ message_id: string; thread_id?: string }>;
   getMessage(a: { projectId: string; messageId: string; threadId?: string }): Promise<{ status: string; summary?: string }>;
   findProject(a: { workspaceId: string; name: string }): Promise<{ id: string; name: string; editor_url?: string; preview_url?: string } | null>;
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
-export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = 'https://mcp.lovable.dev', timeoutMs = 55_000): LovableMcp {
+export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = 'https://mcp.lovable.dev', timeoutMs = 55_000, verifyUploadUrl: (url: string) => Promise<unknown> = assertPublicUrl): LovableMcp {
   let session: string | null = null; let ready = false; let tools: Map<string, Json> | null = null; let seq = 0;
 
   async function rpc(method: string, params: Json | undefined, notify = false): Promise<Json> {
@@ -24,7 +28,7 @@ export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = '
     let res: Response;
     try {
       res = await fetchFn(url, {
-        method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'Lovable-API-Key': apiKey, ...(session ? { 'Mcp-Session-Id': session } : {}) },
         body: JSON.stringify({ jsonrpc: '2.0', ...(id ? { id } : {}), method, ...(params ? { params } : {}) }),
       });
@@ -74,34 +78,77 @@ export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = '
     return { id: str(p.project_id) ?? str(p.projectId) ?? str(p.id), name: str(p.name) ?? str(p.display_name) ?? str(p.displayName) ?? str(p.project_name), editor_url: str(p.editor_url) ?? str(p.editorUrl) ?? str(p.url), preview_url: str(p.preview_url) ?? str(p.previewUrl), workspace_id: str(p.workspace_id) ?? str(p.workspaceId) };
   };
 
-  const msgId = (r: Json) => str(r.message_id) ?? str(r.messageId) ?? str(r.message?.id);
-  const threadId = (r: Json) => str(r.thread_id) ?? str(r.threadId);
+  const msgId = (r: Json) => str(r.message_id) ?? str(r.messageId) ?? str(r.agent_response?.message_id) ?? str(r.message?.id);
+  const threadId = (r: Json) => str(r.thread_id) ?? str(r.threadId) ?? str(r.agent_response?.thread_id);
 
   return {
-    async createProject({ workspaceId, name, prompt }) {
-      const r = await call('create_project', { workspace_id: workspaceId, initial_message: prompt, name, project_name: name, wait: false }, ['workspace_id', 'initial_message']);
+    async checkConnection(workspaceId) {
+      const r = await call('get_workspace', { workspace_id: workspaceId }, ['workspace_id']);
+      const w = r.workspace ?? r;
+      if ((str(w.id) ?? str(w.workspace_id) ?? str(w.workspaceId)) !== workspaceId) throw new McpError('contract', 'Der Zugang bestätigt nicht den vorgesehenen Workspace');
+      for (const [name, required] of [['create_project', ['workspace_id', 'initial_message']], ['send_message', ['project_id', 'message']], ['get_message', ['project_id', 'message_id']], ['get_project', ['project_id']], ['list_projects', ['workspace_id']], ['get_file_upload_url', ['file_name']]] as [string, string[]][]) {
+        const props = tools!.get(name);
+        if (!props || required.some((p) => !(p in props))) throw new McpError('contract', `Lovable stellt „${name}“ nicht mit dem benötigten Vertrag bereit`);
+      }
+      if (!('files' in tools!.get('create_project')!) || !('files' in tools!.get('send_message')!)) throw new McpError('contract', 'Lovable bestätigt keine Originalbild-Anhänge');
+    },
+    async checkProject(projectId, workspaceId) {
+      const p = project(await call('get_project', { project_id: projectId }, ['project_id']));
+      if (p.id !== projectId || p.workspace_id !== workspaceId) throw new McpError('contract', 'Projekt gehört nicht nachweislich zum vorgesehenen Workspace');
+    },
+    async uploadFile({ name, type, bytes }) {
+      const r = await call('get_file_upload_url', { file_name: name, content_type: type }, ['file_name']);
+      const target = str(r.url); const id = str(r.file_id);
+      if (!target || !id) throw new McpError('contract', 'Lovable hat keinen gültigen Bild-Upload bestätigt');
+      await verifyUploadUrl(target);
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(r.headers ?? {})) {
+        if (typeof v !== 'string' || /^(authorization|cookie|host|lovable-api-key)$/i.test(k)) throw new McpError('contract', 'Unzulässiger Upload-Header');
+        headers.set(k, v);
+      }
+      headers.set('Content-Type', type);
+      try {
+        const res = await fetchFn(target, { method: 'PUT', headers, body: new Blob([bytes as BlobPart]), redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+        await res.body?.cancel();
+        if (!res.ok) throw new McpError('remote', `Originalbild-Upload fehlgeschlagen (${res.status})`);
+      } catch (e) { if (e instanceof McpError) throw e; throw new McpError('remote', 'Originalbild konnte nicht übertragen werden'); }
+      return id;
+    },
+    async createProject({ workspaceId, name, prompt, files }) {
+      if (files?.length && !('files' in (await init(), tools!.get('create_project') ?? {}))) throw new McpError('contract', 'Originalbilder können nicht angehängt werden');
+      const r = await call('create_project', { workspace_id: workspaceId, initial_message: prompt, name, project_name: name, wait: false, files: files?.map((file_id) => ({ file_id })) }, ['workspace_id', 'initial_message']);
       if (str(r.status) === 'WAITING') throw new McpError('contract', 'Lovable verlangt eine Workspace-Auswahl; es wurde kein Projekt angelegt');
       const p = project(r);
       if (!p.id) throw new McpError('uncertain', 'Lovable hat keine Projektkennung zurückgegeben');
       if (p.workspace_id && p.workspace_id !== workspaceId) throw new McpError('contract', 'Projekt liegt nicht im vorgesehenen Workspace');
       return { id: p.id, name: p.name ?? name, editor_url: p.editor_url, preview_url: p.preview_url, message_id: msgId(r), thread_id: threadId(r) };
     },
-    async sendMessage({ projectId, message }) {
-      const r = await call('send_message', { project_id: projectId, message, wait: false }, ['project_id', 'message']);
+    async sendMessage({ projectId, message, files }) {
+      if (files?.length && !('files' in (await init(), tools!.get('send_message') ?? {}))) throw new McpError('contract', 'Originalbilder können nicht angehängt werden');
+      const r = await call('send_message', { project_id: projectId, message, wait: false, files: files?.map((file_id) => ({ file_id })) }, ['project_id', 'message']);
       const id = msgId(r) ?? str(r.id);
       if (!id) throw new McpError('uncertain', 'Lovable hat keine Nachrichtenkennung zurückgegeben');
       return { message_id: id, thread_id: threadId(r) };
     },
     async getMessage({ projectId, messageId, threadId }) {
-      const r = await call('get_message', { project_id: projectId, message_id: messageId, thread_id: threadId, wait_seconds: 5 }, ['message_id']);
+      const r = await call('get_message', { project_id: projectId, message_id: messageId, thread_id: threadId, wait_seconds: 5 }, ['project_id', 'message_id']);
       const status = str(r.response?.status) ?? str(r.status);
       if (!status) throw new McpError('uncertain', 'Lovable hat keinen Baustatus zurückgegeben');
       return { status, summary: str(r.response?.summary) ?? str(r.summary) };
     },
     async findProject({ workspaceId, name }) {
-      const r = await call('list_projects', { workspace_id: workspaceId, query: name, limit: 10 }, ['workspace_id']);
-      if (!Array.isArray(r.projects)) throw new McpError('uncertain', 'Projektliste von Lovable nicht auswertbar');
-      const hits = r.projects.map(project).filter((p: Json) => p.id && p.name === name);
+      const hits: Json[] = []; let cursor: string | undefined;
+      for (let page = 0; page < 100; page++) {
+        const r = await call('list_projects', { workspace_id: workspaceId, query: name, limit: 100, cursor }, ['workspace_id']);
+        const rows = r.projects ?? r.data;
+        if (!Array.isArray(rows)) throw new McpError('uncertain', 'Projektliste von Lovable nicht auswertbar');
+        hits.push(...rows.map(project).filter((p: Json) => p.id && p.name === name));
+        const next = str(r.pagination?.next_cursor);
+        if (!next && r.pagination?.has_more) throw new McpError('uncertain', 'Unvollständige Projektliste');
+        if (!next) break;
+        if (next === cursor || page === 99 || !('cursor' in tools!.get('list_projects')!)) throw new McpError('uncertain', 'Projektliste kann nicht vollständig abgeglichen werden');
+        cursor = next;
+      }
       if (hits.length > 1) throw new McpError('contract', 'Mehrere Lovable-Projekte mit diesem Namen – bitte manuell verknüpfen');
       return hits[0] ? { id: hits[0].id as string, name, editor_url: hits[0].editor_url, preview_url: hits[0].preview_url } : null;
     },

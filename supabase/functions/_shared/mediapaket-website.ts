@@ -146,7 +146,7 @@ export function lockActive(s: WebsiteState, now: number): boolean {
 }
 /** What a start request may do. A dropped create call must be reconciled remotely before any new project. */
 export function startDecision(s: WebsiteState, now: number): 'busy' | 'reconcile' | 'create' | 'send' {
-  if (lockActive(s, now) || s.status === 'building') return 'busy';
+  if (lockActive(s, now) || s.status === 'building' || (s.status === 'uncertain' && s.project?.id)) return 'busy';
   if (s.project?.id) return 'send';
   if (s.status === 'uncertain' || (s.status === 'starting' && s.attempted_name)) return 'reconcile';
   return 'create';

@@ -4,7 +4,7 @@ import type { Completeness, WebsiteBrief, WebsiteState } from './website';
 export interface PromptVersionRow { version: number; prompt: string; extras: string; change_request: string; source: 'ai' | 'manual' | 'fallback'; based_on?: number | null; created_at?: string; user_id?: string | null }
 export interface WebsiteView {
   state: WebsiteState; brief: WebsiteBrief; completeness: Completeness; versions: PromptVersionRow[];
-  config: { ai_available: boolean; lovable_connected: boolean; workspace_id: string; workspace_name: string; billing_active: boolean; billing_blockers: string[] };
+  config: { ai_available: boolean; lovable_connected: boolean; connection_error?: string | null; workspace_id: string; workspace_name: string; billing_active: boolean; billing_blockers: string[] };
 }
 export class WebsiteApiError extends Error { constructor(public code: string, message: string) { super(message); } }
 
