@@ -53,7 +53,7 @@ export default function VoiceConnect() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.includes(params.get('tab') as any) ? params.get('tab')! : 'uebersicht';
   const qc = useQueryClient();
-  const overview = useQuery({ queryKey: ['voice-connect'], queryFn: () => voiceAdmin<VoiceOverview>({ action: 'overview' }) });
+  const overview = useQuery({ queryKey: ['voice-connect'], queryFn: () => voiceAdmin<VoiceOverview>({ action: 'overview' }), retry: false });
   const refresh = () => qc.invalidateQueries({ queryKey: ['voice-connect'] });
 
   const [form, setForm] = useState<VoiceSettings | null>(null);

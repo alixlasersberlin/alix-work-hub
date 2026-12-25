@@ -264,7 +264,7 @@ export default function Rueckrufzentrale() {
     onError: (e: Error) => { toast.error(e.message); qc.invalidateQueries({ queryKey: QUERY_KEY }); },
   });
 
-  const query = useQuery({ queryKey: QUERY_KEY, queryFn: () => voiceAdmin<CallbackOverview>({ action: 'callbacks_list' }), refetchInterval: 30_000, refetchOnWindowFocus: true });
+  const query = useQuery({ queryKey: QUERY_KEY, queryFn: () => voiceAdmin<CallbackOverview>({ action: 'callbacks_list' }), retry: false, refetchInterval: (query) => query.state.error ? false : 30_000, refetchOnWindowFocus: true });
 
   if (query.isLoading) return <PageLoading />;
   if (query.isError || !query.data) return <PageError message={(query.error as Error)?.message ?? 'Daten konnten nicht geladen werden.'} onRetry={() => query.refetch()} />;
