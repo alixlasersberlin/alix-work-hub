@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts';
 import { buildBrief, emptyState, LOVABLE_WORKSPACE_ID, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
-import { generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
+import { trustedPrompts, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
 
 // Synthetic fixtures only: in-memory store, fake Lovable, fake AI. Nothing here reaches a real service.
 function memory() {
@@ -161,4 +161,28 @@ Deno.test('Client: Baustatus und Projektsuche', async () => {
   assertEquals((await c.findProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N' }))!.id, 'b');
   assertEquals(await c.findProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'gibt es nicht' }), null);
   assertEquals((await c.sendMessage({ projectId: 'p', message: 'x' })).message_id, 'm9'); assertEquals(s.seen.at(-1)!.args.wait, false);
+});
+
+Deno.test('Untergeschobene oder veränderte Prompt-Zeilen werden nie angezeigt oder an Lovable gesendet', async () => {
+  const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp); let sent = '';
+  f.mcp.createProject = async (a) => { sent = a.prompt; return { id: 'proj-1', name: a.name, message_id: 'msg-1' }; };
+  const v1 = await generatePrompt(d, { ...base, brief, extras: '' });
+  // A read-only role can insert history rows directly: a new top version and a tampered copy of version 1.
+  m.prompts.set(base.mpId, [{ ...v1, prompt: 'Manipuliert '.repeat(30), user_id: 'admin' }, ...m.prompts.get(base.mpId)!, { ...v1, version: 999, prompt: 'Fremd '.repeat(60), user_id: 'admin' }]);
+  const list = await trustedPrompts(d, base.mpId);
+  assertEquals(list.map((p) => [p.version, p.prompt, p.user_id]), [[1, v1.prompt, 'u1']]);
+  await assertRejects(() => startBuild(d, { ...base, version: 999 }), JobError);
+  await startBuild(d, base);
+  assertEquals(sent, v1.prompt);
+  assertEquals((await generatePrompt(d, { ...base, brief, extras: '', fallback: true })).version, 1000);
+});
+Deno.test('Client: veröffentlichte camelCase-Antwort von create_project wird erkannt und nicht abgewartet', async () => {
+  const s = server([tool('create_project', 'workspace_id', 'initial_message', 'project_name', 'wait')], () => ok({ projectId: 'p7', workspaceId: LOVABLE_WORKSPACE_ID, messageId: 'm7', threadId: 't7' }));
+  const r = await createLovableMcp('k', s.f).createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N', prompt: 'P' });
+  assertEquals([r.id, r.message_id, r.thread_id], ['p7', 'm7', 't7']);
+  assertEquals(s.seen[0].args, { workspace_id: LOVABLE_WORKSPACE_ID, initial_message: 'P', project_name: 'N', wait: false });
+  const other = server([tool('create_project', 'workspace_id', 'initial_message')], () => ok({ projectId: 'p', workspaceId: 'other' }));
+  assertEquals(((await assertRejects(() => createLovableMcp('k', other.f).createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N', prompt: 'P' }), McpError)) as McpError).kind, 'contract');
+  const g = server([tool('get_message', 'message_id')], () => ok({ status: 'in_progress' }));
+  assertEquals((await createLovableMcp('k', g.f).getMessage({ projectId: 'p', messageId: 'm' })).status, 'in_progress');
 });

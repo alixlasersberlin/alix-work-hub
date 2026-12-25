@@ -71,29 +71,32 @@ export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = '
   }
   const project = (r: Json) => {
     const p = r.project && typeof r.project === 'object' ? r.project : r;
-    return { id: str(p.project_id) ?? str(p.id), name: str(p.name) ?? str(p.display_name), editor_url: str(p.editor_url) ?? str(p.url), preview_url: str(p.preview_url), workspace_id: str(p.workspace_id) };
+    return { id: str(p.project_id) ?? str(p.projectId) ?? str(p.id), name: str(p.name) ?? str(p.display_name) ?? str(p.displayName) ?? str(p.project_name), editor_url: str(p.editor_url) ?? str(p.editorUrl) ?? str(p.url), preview_url: str(p.preview_url) ?? str(p.previewUrl), workspace_id: str(p.workspace_id) ?? str(p.workspaceId) };
   };
+
+  const msgId = (r: Json) => str(r.message_id) ?? str(r.messageId) ?? str(r.message?.id);
+  const threadId = (r: Json) => str(r.thread_id) ?? str(r.threadId);
 
   return {
     async createProject({ workspaceId, name, prompt }) {
-      const r = await call('create_project', { workspace_id: workspaceId, initial_message: prompt, name, project_name: name }, ['workspace_id', 'initial_message']);
+      const r = await call('create_project', { workspace_id: workspaceId, initial_message: prompt, name, project_name: name, wait: false }, ['workspace_id', 'initial_message']);
       if (str(r.status) === 'WAITING') throw new McpError('contract', 'Lovable verlangt eine Workspace-Auswahl; es wurde kein Projekt angelegt');
       const p = project(r);
       if (!p.id) throw new McpError('uncertain', 'Lovable hat keine Projektkennung zurückgegeben');
       if (p.workspace_id && p.workspace_id !== workspaceId) throw new McpError('contract', 'Projekt liegt nicht im vorgesehenen Workspace');
-      return { id: p.id, name: p.name ?? name, editor_url: p.editor_url, preview_url: p.preview_url, message_id: str(r.message_id) ?? str(r.message?.id), thread_id: str(r.thread_id) };
+      return { id: p.id, name: p.name ?? name, editor_url: p.editor_url, preview_url: p.preview_url, message_id: msgId(r), thread_id: threadId(r) };
     },
     async sendMessage({ projectId, message }) {
       const r = await call('send_message', { project_id: projectId, message, wait: false }, ['project_id', 'message']);
-      const id = str(r.message_id) ?? str(r.message?.id) ?? str(r.id);
+      const id = msgId(r) ?? str(r.id);
       if (!id) throw new McpError('uncertain', 'Lovable hat keine Nachrichtenkennung zurückgegeben');
-      return { message_id: id, thread_id: str(r.thread_id) };
+      return { message_id: id, thread_id: threadId(r) };
     },
     async getMessage({ projectId, messageId, threadId }) {
       const r = await call('get_message', { project_id: projectId, message_id: messageId, thread_id: threadId, wait_seconds: 5 }, ['message_id']);
-      const status = str(r.response?.status);
+      const status = str(r.response?.status) ?? str(r.status);
       if (!status) throw new McpError('uncertain', 'Lovable hat keinen Baustatus zurückgegeben');
-      return { status, summary: str(r.response?.summary) };
+      return { status, summary: str(r.response?.summary) ?? str(r.summary) };
     },
     async findProject({ workspaceId, name }) {
       const r = await call('list_projects', { workspace_id: workspaceId, query: name, limit: 10 }, ['workspace_id']);

@@ -19,12 +19,31 @@ export const BILLING_BLOCKERS = [
   'Anwendbarer MwSt.-Satz muss bei Rechnungsanlage aus den bestehenden Mandanten-/Kundenregeln bestimmt werden (Nettobasis 29,95 € ist festgelegt)',
 ];
 
-async function reserveVersion(d: Deps, mpId: string, userId: string): Promise<number> {
+async function sha256(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/** Only versions this service signed in the admin-only state row count. The history table accepts inserts from
+ *  read-only roles, so an unsigned or altered row is never shown, edited or sent, and the editor comes from the signature. */
+export async function trustedPrompts(d: Deps, mpId: string): Promise<PromptVersion[]> {
+  const [{ state }, rows] = await Promise.all([d.store.load(mpId), d.store.prompts(mpId)]);
+  const sigs = state.prompt_sigs ?? {};
+  const out: PromptVersion[] = []; const seen = new Set<number>();
+  for (const r of rows) {
+    const sig = sigs[String(r.version)];
+    if (!sig || seen.has(r.version) || typeof r.prompt !== 'string' || (await sha256(r.prompt)) !== sig.h) continue;
+    seen.add(r.version); out.push({ ...r, user_id: sig.by });
+  }
+  return out;
+}
+
+async function reserveVersion(d: Deps, mpId: string, userId: string, prompt: string): Promise<number> {
+  const h = await sha256(prompt);
   for (let i = 0; i < 4; i++) {
     const { state, rev } = await d.store.load(mpId);
     const existing = (await d.store.prompts(mpId)).reduce((m, p) => Math.max(m, p.version), 0);
     const next = Math.max(state.prompt_version, existing) + 1;
-    if (await d.store.save(mpId, rev, { ...state, prompt_version: next }, userId)) return next;
+    if (await d.store.save(mpId, rev, { ...state, prompt_version: next, prompt_sigs: { ...(state.prompt_sigs ?? {}), [String(next)]: { h, by: userId } } }, userId)) return next;
   }
   throw new JobError('busy', 'Gleichzeitige Änderung – bitte erneut versuchen');
 }
@@ -37,17 +56,17 @@ export async function generatePrompt(d: Deps, a: { mpId: string; userId: string;
     prompt = (await d.ai(PROMPT_SYSTEM, promptInput(a.brief, a.extras, a.changeRequest ?? ''))).trim(); source = 'ai';
     if (prompt.length < 200) throw new JobError('ai_empty', 'Die KI hat keinen verwertbaren Prompt geliefert', 502);
   }
-  const version = await reserveVersion(d, a.mpId, a.userId);
+  const version = await reserveVersion(d, a.mpId, a.userId, prompt);
   const row: PromptVersion = { version, prompt, extras: a.extras, change_request: a.changeRequest ?? '', source, snapshot: a.brief };
   await d.store.insertPrompt(a.mpId, a.userId, row);
   return row;
 }
 
 export async function savePrompt(d: Deps, a: { mpId: string; userId: string; prompt: string; basedOn: number }) {
-  const base = (await d.store.prompts(a.mpId)).find((p) => p.version === a.basedOn);
+  const base = (await trustedPrompts(d, a.mpId)).find((p) => p.version === a.basedOn);
   if (!base) throw new JobError('not_found', 'Ausgangsversion nicht gefunden', 404);
   if (base.prompt === a.prompt) return base;
-  const version = await reserveVersion(d, a.mpId, a.userId);
+  const version = await reserveVersion(d, a.mpId, a.userId, a.prompt);
   const row: PromptVersion = { version, prompt: a.prompt, extras: base.extras, change_request: base.change_request, source: 'manual', snapshot: base.snapshot, based_on: base.version };
   await d.store.insertPrompt(a.mpId, a.userId, row);
   return row;
@@ -55,7 +74,7 @@ export async function savePrompt(d: Deps, a: { mpId: string; userId: string; pro
 
 export async function startBuild(d: Deps, a: { mpId: string; userId: string; company: string; version?: number; newProjectConfirmed?: boolean }): Promise<WebsiteState> {
   if (!d.mcp) throw new JobError('connection_required', 'Lovable-Verbindung ist nicht eingerichtet', 412);
-  const prompts = await d.store.prompts(a.mpId);
+  const prompts = await trustedPrompts(d, a.mpId);
   const prompt = a.version ? prompts.find((p) => p.version === a.version) : prompts.sort((x, y) => y.version - x.version)[0];
   if (!prompt) throw new JobError('no_prompt', 'Es ist noch kein Prompt gespeichert', 422);
   const loaded = await d.store.load(a.mpId);

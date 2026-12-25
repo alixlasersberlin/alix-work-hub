@@ -131,6 +131,8 @@ export function projectName(company: string, mpId: string): string {
 export type JobStatus = 'idle' | 'starting' | 'building' | 'awaiting_input' | 'built' | 'failed' | 'uncertain';
 export interface WebsiteState {
   v: 1; status: JobStatus; prompt_version: number;
+  /** Server-written proof per prompt version (hash + editor); history rows without a match are ignored. */
+  prompt_sigs?: Record<string, { h: string; by: string }>;
   lock?: { op_id: string; at: string } | null;
   project?: { id: string; name: string; editor_url?: string; preview_url?: string; created_at: string; manual?: boolean } | null;
   message?: { id: string; thread_id?: string; prompt_version: number; sent_at: string } | null;

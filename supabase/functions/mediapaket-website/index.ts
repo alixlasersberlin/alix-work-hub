@@ -8,7 +8,7 @@ import type {} from '../_shared/ai-gateway/models.d.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { buildBrief, completeness, emptyState, HISTORY_EVENT, HISTORY_PROMPT, LOVABLE_WORKSPACE_ID, LOVABLE_WORKSPACE_NAME, stateKey, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { createLovableMcp } from './lovable-mcp.ts';
-import { generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, BILLING_BLOCKERS, type Deps, type PromptVersion, type Store } from './service.ts';
+import { generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, BILLING_BLOCKERS, type Deps, type PromptVersion, type Store } from './service.ts';
 
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('state'), mp_id: z.string().uuid() }),
@@ -103,7 +103,7 @@ Deno.serve(async (req) => {
     const brief = buildBrief(src);
     const base = { mpId: body.mp_id, userId: access.user.id, company: String(brief.business.name ?? '') };
     const view = async (state?: WebsiteState) => ({
-      state: state ?? (await deps.store.load(body.mp_id)).state, brief, completeness: completeness(brief), versions: await deps.store.prompts(body.mp_id),
+      state: state ?? (await deps.store.load(body.mp_id)).state, brief, completeness: completeness(brief), versions: await trustedPrompts(deps, body.mp_id),
       config: { ai_available: !!deps.ai, lovable_connected: !!deps.mcp, workspace_id: LOVABLE_WORKSPACE_ID, workspace_name: LOVABLE_WORKSPACE_NAME, billing_active: false, billing_blockers: BILLING_BLOCKERS },
     });
     if (body.action === 'state') return json(await view());

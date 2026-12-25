@@ -1,7 +1,7 @@
 ## Mediapaket – Website-Automatisierung (25.12.2026, Entwurf)
-- [x] Bereich „Website“ im Mediapaket: Datenprüfung, Zusatzwünsche, versionierte Prompts, Lovable-Auftrag, Abrechnungsvorschau; 15 Oberflächen-/Regeltests, 13 Servertests, Build OK.
+- [x] Bereich „Website“ im Mediapaket: Datenprüfung, Zusatzwünsche, versionierte Prompts, Lovable-Auftrag, Abrechnungsvorschau; 16 Oberflächen-/Regeltests, 15 Servertests, Build OK; unabhängige Prüfung: 2 hohe Befunde behoben (untergeschobene Prompt-Versionen, Antwortformat der Projektanlage).
 - [ ] Wartet auf Nutzer: Serverfunktion mediapaket-website bereitstellen (wirkt sofort auf das gemeinsame Live-Backend) – Freigabe nötig.
-- [ ] Wartet auf Nutzer: Zugangsschlüssel des Workspace „Alix Kunden Projekte“ als LOVABLE_WORKSPACE_API_KEY hinterlegen; danach echte Verbindung prüfen (Werkzeugvertrag wird beim ersten Aufruf gegen Lovable abgeglichen).
+- [ ] Wartet auf Nutzer: Zugangsschlüssel des Workspace „Alix Kunden Projekte“ als LOVABLE_WORKSPACE_API_KEY hinterlegen; danach echte Verbindung prüfen (Werkzeugvertrag wird beim ersten Aufruf gegen Lovable abgeglichen; Antwortfelder von Baustatus und Projektliste an einer echten Antwort bestätigen, sonst kann ein Auftrag im Zustand „wird gebaut“ hängen bleiben).
 - [x] Steuerbasis festgelegt (25.12.2026): 29,95 € netto zzgl. anwendbarer MwSt., Erstellung 0,00 €; als Regel hinterlegt und in der Maske angezeigt.
 - [ ] Rechnung + jährliche Abrechnung: NICHT gebaut. Braucht Datenbankschritt im Hauptprojekt (geschützte Rechnungsanlage mit Nummernkreis, Eindeutigkeit je Mediapaket/Periode), täglichen Lauf und Abgrenzung zum Monatslauf; Anzeige in Finance folgt damit.
 - [ ] Automatischer Statusabgleich ohne geöffnete Maske (Zeitplan) und Übergabe der Originalbilder an Lovable noch offen; Status wird derzeit beim Öffnen/Klick abgeglichen.
