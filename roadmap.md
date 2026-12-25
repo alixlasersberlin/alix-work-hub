@@ -1,3 +1,7 @@
+## Restbilder nachliefern (25.12.2026)
+- [x] Alle Originalbilder erhalten, Start mit 10, restliche Pakete nach bestätigtem Abschluss ans gleiche Projekt; Rechnung erst nach letzter Bestätigung.
+- [x] 41 Serverprüfungen, 6 Ansichtstests, Browserprüfung bei 1280/390/320 px mit künstlichen Daten; Build OK, unabhängige Sicherheitsprüfung ohne kritische/hohe Befunde. Gezielte Bereitstellung von mediapaket-website; kein echter Kundenauftrag für Tests gestartet.
+
 ## Mediapaket – Website-Automatisierung (25.12.2026, aktiv; erster echter Auftrag steht aus)
 - [x] Bereich „Website“ im Mediapaket mit Datenprüfung, versionierten Prompts, Lovable-Auftrag, Originalbild-Übergabe; ungewisse Aufträge werden nie automatisch wiederholt.
 - [x] Rechnungsautomatik aktiv (Freigabe 25.12. 07:45 UTC): Tabellen mediapaket_website_contracts / mediapaket_website_oauth (nur Server), RPCs mpw_billing_*; Erstrechnung + Jahresvertrag genau einmal nach gespeichertem Erfolg, Jahresrechnung 10 Tage vor Jahrestag, Nachholen, Pause/Kündigung. Trockenlauf in der echten Datenbank mit 23 Prüfungen bestanden und vollständig zurückgerollt (0 Verträge, 0 Rechnungen, 0 Testkunden verblieben).

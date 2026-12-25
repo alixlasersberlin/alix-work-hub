@@ -6,8 +6,7 @@ export const MAX_ORIGINAL_FILES = 10;
 export async function prepareOriginalFiles(rows: Record<string, any>[], read: (path: string) => Promise<Uint8Array>, mcp: LovableMcp): Promise<string[]> {
   const images = rows.filter((r) => r.scope !== 'internal' && r.approval_status !== 'rejected' && ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(r.mime_type));
   const max = 20 * 1024 * 1024;
-  // Lovable accepts at most 10 files per message; checked before any upload so nothing is sent and nothing is dropped unnoticed.
-  if (images.length > MAX_ORIGINAL_FILES) throw new JobError('media_limit', `Lovable nimmt höchstens ${MAX_ORIGINAL_FILES} Originalbilder je Auftrag an, dieses Mediapaket enthält ${images.length}. Bitte ${images.length - MAX_ORIGINAL_FILES} Bild(er) im Mediapaket entfernen oder ablehnen und erneut starten. Es wurde kein Website-Auftrag gesendet.`, 422);
+  // Upload every authorized image once; the job sends the resulting IDs in batches of at most ten.
   if (images.reduce((n, r) => n + Number(r.file_size || 0), 0) > max) throw new JobError('media_limit', 'Die Originalbilder überschreiten zusammen 20 MB. Bitte die Website-Bilder im Mediapaket reduzieren.', 422);
   const files: { name: string; type: string; bytes: Uint8Array }[] = [];
   let total = 0;

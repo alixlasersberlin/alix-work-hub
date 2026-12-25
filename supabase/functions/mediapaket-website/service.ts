@@ -1,5 +1,6 @@
 // Website job rules with injected storage, AI and Lovable access, so every path is testable without a backend.
 import { berlinDate, emptyState, LOVABLE_WORKSPACE_ID, projectName, promptInput, PROMPT_SYSTEM, fallbackPrompt, remoteToStatus, startDecision, type WebsiteBrief, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { MAX_ORIGINAL_FILES } from './media.ts';
 import { McpError, type LovableMcp } from './lovable-mcp.ts';
 
 export interface PromptVersion { version: number; prompt: string; extras: string; change_request: string; source: 'ai' | 'manual' | 'fallback'; snapshot: WebsiteBrief | null; based_on?: number | null; created_at?: string; user_id?: string | null }
@@ -29,7 +30,7 @@ const BILLING_REASON: Record<string, string> = {
 /** Runs the protected billing step for a build already stored as successful. Failed or unverified builds never reach it. */
 export async function applyBilling(d: Deps, a: { mpId: string; userId: string | null }): Promise<WebsiteState> {
   let { state, rev } = await d.store.load(a.mpId);
-  if (state.status !== 'built' || !d.billing) return state;
+  if (state.status !== 'built' || state.media_pending?.length || !d.billing) return state;
   let billing: WebsiteState['billing']; let created = false; let result: Record<string, any> = {};
   try {
     result = await d.billing.activate(a.mpId, a.userId);
@@ -123,6 +124,16 @@ export async function startBuild(d: Deps, a: { mpId: string; userId: string; com
     await d.store.event(a.mpId, a.userId, event, data);
     return { ...next, lock: null };
   };
+  const prepareBatch = async () => {
+    const all = await d.prepareFiles?.() ?? [];
+    const pending: string[][] = [];
+    for (let i = MAX_ORIGINAL_FILES; i < all.length; i += MAX_ORIGINAL_FILES) pending.push(all.slice(i, i + MAX_ORIGINAL_FILES));
+    state = { ...state, media_pending: pending };
+    const saved = await d.store.save(a.mpId, rev, { ...state, status: 'starting', lock: { op_id: d.opId(), at } }, a.userId);
+    if (!saved) throw new JobError('state_conflict', 'Bildpakete konnten nicht gesichert werden', 500);
+    rev = saved;
+    return all.slice(0, MAX_ORIGINAL_FILES);
+  };
   let remoteWriteStarted = false;
   try {
     await d.mcp.checkConnection(LOVABLE_WORKSPACE_ID);
@@ -134,12 +145,12 @@ export async function startBuild(d: Deps, a: { mpId: string; userId: string; com
     }
     if (decision === 'send') {
       await d.mcp.checkProject(state.project!.id, LOVABLE_WORKSPACE_ID);
-      const files = await d.prepareFiles?.();
+      const files = await prepareBatch();
       remoteWriteStarted = true;
       const m = await d.mcp.sendMessage({ projectId: state.project!.id, message: prompt.prompt, files });
       return await finish({ ...state, status: 'building', built_at: state.built_at ?? null, message: { id: m.message_id, thread_id: m.thread_id, prompt_version: prompt.version, sent_at: at } }, 'message_sent', { project_id: state.project!.id, prompt_version: prompt.version });
     }
-    const files = await d.prepareFiles?.();
+    const files = await prepareBatch();
     remoteWriteStarted = true;
     const p = await d.mcp.createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name, prompt: prompt.prompt, files });
     return await finish({ ...state, status: p.message_id ? 'building' : 'awaiting_input', attempted_name: undefined,
@@ -182,6 +193,31 @@ export async function syncBuild(d: Deps, a: { mpId: string; userId: string | nul
   }
   const status = remoteToStatus(remote.status);
   const now = d.now().toISOString();
+  if (status === 'built' && state.media_pending?.length) {
+    // Claim before any remote write: concurrent status checks cannot send the same batch twice.
+    const claim = await d.store.save(a.mpId, rev, { ...state, status: 'starting', lock: { op_id: d.opId(), at: now }, last_sync: now }, a.userId);
+    if (!claim) return (await d.store.load(a.mpId)).state;
+    let next: WebsiteState;
+    try {
+      await d.mcp.checkConnection(LOVABLE_WORKSPACE_ID);
+      await d.mcp.checkProject(state.project.id, LOVABLE_WORKSPACE_ID);
+    } catch {
+      next = { ...state, last_sync: now, lock: null, last_error: 'Bildnachlieferung wartet auf eine bestätigte Lovable-Verbindung' };
+      await d.store.save(a.mpId, claim, next, a.userId); return next;
+    }
+    try {
+      const result = await d.mcp.sendMessage({ projectId: state.project.id, message: 'Weitere Originalbilder für diese Website. Bitte in das bestehende Design integrieren, die bisherigen Inhalte erhalten. Nicht veröffentlichen und keine Domain registrieren.', files: state.media_pending[0] });
+      next = { ...state, status: 'building', media_pending: state.media_pending.slice(1), lock: null, last_sync: now, last_error: null,
+        message: { id: result.message_id, thread_id: result.thread_id, prompt_version: state.message.prompt_version, sent_at: now } };
+    } catch (e) {
+      // An unknown send is NEVER retried automatically. The staff must inspect Lovable first.
+      next = { ...state, status: e instanceof McpError && e.kind !== 'uncertain' ? 'failed' : 'uncertain', lock: null, last_sync: now,
+        last_error: 'Bildnachlieferung nicht bestätigt – bitte in Lovable prüfen. Keine automatische Wiederholung.' };
+    }
+    if (!(await d.store.save(a.mpId, claim, next, a.userId))) return (await d.store.load(a.mpId)).state;
+    await d.store.event(a.mpId, a.userId, 'media_batch_' + next.status, { project_id: state.project.id, remaining_batches: next.media_pending?.length ?? 0 });
+    return next;
+  }
   const next: WebsiteState = { ...state, status, last_sync: now, last_error: status === 'failed' ? (remote.summary ?? `Lovable meldet „${remote.status}“`) : null };
   if (status === 'built') {
     next.built_at = state.built_at ?? now;

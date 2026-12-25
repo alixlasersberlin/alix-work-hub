@@ -195,8 +195,8 @@ Deno.test('Originalbilder: nur zugängliche Bilder, neutrale Dateinamen, kein st
   const image = { scope: null, approval_status: 'pending', mime_type: 'image/webp', storage_path: 'package/photo.webp', original_filename: 'private-id.webp' };
   const ids = await prepareOriginalFiles([image, { ...image, scope: 'internal' }, { ...image, approval_status: 'rejected' }, { ...image, mime_type: 'application/pdf' }], async (p) => { read.push(p); return new Uint8Array([1,2]); }, f.mcp);
   assertEquals(ids, ['file-1']); assertEquals(read, ['package/photo.webp']); assertEquals(uploaded[0].name, 'Originalbild-01.webp');
-  await assertRejects(() => prepareOriginalFiles(Array(11).fill(image), async () => new Uint8Array([1]), f.mcp), JobError, 'höchstens 10');
-  assertEquals(uploaded.length, 1); // limit is checked before any upload
+  assertEquals((await prepareOriginalFiles(Array(11).fill(image), async () => new Uint8Array([1]), fakeMcp().mcp)).length, 11);
+  assertEquals(uploaded.length, 1);
   assertEquals((await prepareOriginalFiles(Array(10).fill(image), async () => new Uint8Array([1]), fakeMcp().mcp)).length, 10);
   await assertRejects(() => prepareOriginalFiles([image], async () => new Uint8Array(), f.mcp), JobError);
   assertEquals(uploaded.length, 1);
@@ -260,4 +260,36 @@ Deno.test('Client übergibt Bilder als vom echten Werkzeug deklarierte file_id-O
   const p = await c.createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N', prompt: 'P', files: ['f1'] });
   assertEquals(p.message_id, 'm'); assertEquals(p.thread_id, 't'); assertEquals(s.seen[0].args.files, [{ file_id: 'f1' }]);
   await c.sendMessage({ projectId: 'p', message: 'P', files: ['f2'] }); assertEquals(s.seen[1].args.files, [{ file_id: 'f2' }]);
+});
+
+Deno.test('Restbilder: 21 Bilder in 10/10/1, gleiches Projekt, Rechnung erst nach letztem bestätigten Schritt', async () => {
+  const m = memory(); const sent: any[] = []; let invoices = 0;
+  const f = fakeMcp({ createProject: (a: any) => { sent.push(a); return { id: 'p', name: 'dummy', message_id: 'm0' }; }, sendMessage: (a: any) => { sent.push(a); return { message_id: 'm' + sent.length }; } });
+  const d = { ...deps(m, f.mcp), prepareFiles: async () => Array.from({ length: 21 }, (_, i) => 'file-' + i), billing: { activate: async () => { invoices++; return { contract_id: 'c' }; } } };
+  await generatePrompt(d, { ...base, brief, extras: '' });
+  const start = await startBuild(d, base); assertEquals(start.media_pending?.map(b => b.length), [10, 1]);
+  await Promise.all([syncBuild(d, base), syncBuild(d, base)]);
+  assertEquals(sent.length, 2); assertEquals(invoices, 0);
+  await syncBuild(d, base); assertEquals(sent.length, 3); assertEquals(invoices, 0);
+  assertEquals(sent.map(a => a.files.length), [10, 10, 1]);
+  assertEquals(sent.slice(1).map(a => a.projectId), ['p', 'p']);
+  assertEquals(sent.flatMap(a => a.files), Array.from({ length: 21 }, (_, i) => 'file-' + i));
+  assertEquals((await syncBuild(d, base)).status, 'built'); assertEquals(invoices, 1);
+  await syncBuild(d, base); assertEquals(sent.length, 3); assertEquals(invoices, 1);
+});
+Deno.test('Restbilder: ungewisse Nachlieferung wird weder wiederholt noch abgerechnet', async () => {
+  const m = memory(); let sends = 0; let invoices = 0;
+  const f = fakeMcp({ sendMessage: () => { sends++; throw new McpError('uncertain', 'timeout'); } });
+  const d = { ...deps(m, f.mcp), prepareFiles: async () => Array.from({ length: 11 }, (_, i) => 'f' + i), billing: { activate: async () => { invoices++; return {}; } } };
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base);
+  assertEquals((await syncBuild(d, base)).status, 'uncertain');
+  await syncBuild(d, base); assertEquals(sends, 1); assertEquals(invoices, 0);
+});
+Deno.test('Restbilder: laufender oder fehlgeschlagener Schritt löst keine Nachlieferung aus', async () => {
+  for (const status of ['in_progress', 'failed']) {
+    const m = memory(); const f = fakeMcp({ getMessage: () => ({ status }) });
+    const d = { ...deps(m, f.mcp), prepareFiles: async () => Array.from({ length: 11 }, (_, i) => 'f' + i) };
+    await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base); await syncBuild(d, base);
+    assertEquals(f.calls.filter(c => c === 'send').length, 0);
+  }
 });

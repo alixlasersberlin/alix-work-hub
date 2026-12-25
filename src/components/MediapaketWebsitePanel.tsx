@@ -168,6 +168,8 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
             <div><dt className="text-muted-foreground">Angelegt</dt><dd className="text-foreground">{date(state.project?.created_at)}</dd></div>
             <div><dt className="text-muted-foreground">Letzter Abgleich</dt><dd className="text-foreground">{date(state.last_sync)}</dd></div>
           </dl>
+          <p className="text-xs text-muted-foreground">Bis zu 10 Originalbilder werden beim Start übergeben. Weitere Bilder folgen automatisch am selben Projekt nach bestätigtem Abschluss des vorherigen Schritts. Die Rechnung entsteht erst nach Abschluss aller Bildpakete.</p>
+          {!!state.media_pending?.length && <p className="text-xs text-foreground">Noch {state.media_pending.reduce((n, batch) => n + batch.length, 0)} Originalbilder zur Nachlieferung vorgemerkt.</p>}
           {state.last_error && <p className="text-xs text-destructive">Letzte Meldung: {state.last_error}</p>}
           {state.status === 'uncertain' && state.project && <Button size="sm" variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={!!busy} onClick={() => {
             if (window.confirm('Haben Sie den ungewissen Änderungsauftrag direkt in Lovable geprüft? Diese Bestätigung hebt nur die Sperre auf und sendet nichts erneut.')) run('acknowledge', { action: 'acknowledge_uncertain', checked_in_lovable: true });
