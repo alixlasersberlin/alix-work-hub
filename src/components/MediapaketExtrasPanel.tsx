@@ -262,14 +262,14 @@ export default function MediapaketExtrasPanel({ mpId, status, onChanged }: Props
     drawing.current = true;
     const ctx = sigRef.current?.getContext('2d'); if (!ctx) return;
     const r = sigRef.current!.getBoundingClientRect();
-    ctx.beginPath(); ctx.moveTo(e.clientX - r.left, e.clientY - r.top);
+    ctx.beginPath(); ctx.moveTo((e.clientX - r.left) * sigRef.current!.width / r.width, (e.clientY - r.top) * sigRef.current!.height / r.height);
   };
   const canvasMove = (e: React.PointerEvent) => {
     if (!drawing.current) return;
     const ctx = sigRef.current?.getContext('2d'); if (!ctx) return;
     const r = sigRef.current!.getBoundingClientRect();
     ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#d4af37';
-    ctx.lineTo(e.clientX - r.left, e.clientY - r.top); ctx.stroke();
+    ctx.lineTo((e.clientX - r.left) * sigRef.current!.width / r.width, (e.clientY - r.top) * sigRef.current!.height / r.height); ctx.stroke();
   };
   const canvasEnd = () => { drawing.current = false; };
   const clearSig = () => {
@@ -383,7 +383,7 @@ export default function MediapaketExtrasPanel({ mpId, status, onChanged }: Props
         {/* SIGN-OFF / Phase 35 */}
         <TabsContent value="signoff" className="pt-3 space-y-3">
           <p className="text-xs text-muted-foreground">ISO-13485-konforme Freigabe-Signatur. Die Signatur wird im Audit-Trail gespeichert.</p>
-          <div className="space-y-2">
+          <div className="w-full max-w-[520px] space-y-2">
             <input
               value={signerName}
               onChange={e => setSignerName(e.target.value)}
@@ -394,7 +394,8 @@ export default function MediapaketExtrasPanel({ mpId, status, onChanged }: Props
               ref={sigRef}
               width={520}
               height={140}
-              className="w-full rounded-lg border border-border bg-background touch-none cursor-crosshair"
+              aria-label="Unterschriftsfeld"
+              className="block h-[140px] w-full rounded-lg border border-border bg-background touch-none cursor-crosshair"
               onPointerDown={canvasStart}
               onPointerMove={canvasMove}
               onPointerUp={canvasEnd}
