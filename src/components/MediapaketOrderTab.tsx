@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import MediapaketReviewPanel, { SECTION_LABEL } from './MediapaketReviewPanel';
 import MediapaketExtrasPanel from './MediapaketExtrasPanel';
+import MediapaketWebsitePanel from './MediapaketWebsitePanel';
 import { notifyBus } from '@/hooks/useNotifications';
 import { FileDownloadButton } from '@/components/FileDownloadButton';
 import type { DownloadSource } from '@/lib/file-download';
@@ -639,6 +640,9 @@ export default function MediapaketOrderTab({ orderId, customerId }: Props) {
           </div>
         </div>
       </div>
+
+      {/* Website: Datenprüfung, Lovable-Prompt, Projekt und Abrechnungsstand */}
+      <MediapaketWebsitePanel mpId={mp.id} customerId={mp.customer_id ?? customerId} sections={sections} root={mp} />
 
       {/* Extras: Workflow, Timeline, Versionen, Tools */}
       <MediapaketExtrasPanel mpId={mp.id} status={mp.status} onChanged={load} />

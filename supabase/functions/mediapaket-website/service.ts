@@ -1,0 +1,137 @@
+// Website job rules with injected storage, AI and Lovable access, so every path is testable without a backend.
+import { berlinDate, emptyState, LOVABLE_WORKSPACE_ID, projectName, promptInput, PROMPT_SYSTEM, fallbackPrompt, remoteToStatus, startDecision, type WebsiteBrief, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { McpError, type LovableMcp } from './lovable-mcp.ts';
+
+export interface PromptVersion { version: number; prompt: string; extras: string; change_request: string; source: 'ai' | 'manual' | 'fallback'; snapshot: WebsiteBrief | null; based_on?: number | null; created_at?: string; user_id?: string | null }
+export interface Store {
+  load(mpId: string): Promise<{ state: WebsiteState; rev: string | null }>;
+  /** Compare-and-swap on the revision; null means another request won. */
+  save(mpId: string, rev: string | null, state: WebsiteState, userId: string): Promise<string | null>;
+  prompts(mpId: string): Promise<PromptVersion[]>;
+  insertPrompt(mpId: string, userId: string, p: PromptVersion): Promise<void>;
+  event(mpId: string, userId: string, type: string, data: Record<string, unknown>): Promise<void>;
+}
+export interface Deps { store: Store; mcp: LovableMcp | null; ai: ((system: string, input: string) => Promise<string>) | null; now: () => Date; opId: () => string }
+export class JobError extends Error { constructor(public code: string, message: string, public status = 409) { super(message); } }
+
+export const BILLING_BLOCKERS = [
+  'Abrechnungsanbindung ist noch nicht freigeschaltet (Datenbankschritt im Hauptprojekt und Freigabe erforderlich)',
+  'Steuerbasis der Domaingebühr (29,95 € netto oder brutto) ist nicht festgelegt',
+];
+
+async function reserveVersion(d: Deps, mpId: string, userId: string): Promise<number> {
+  for (let i = 0; i < 4; i++) {
+    const { state, rev } = await d.store.load(mpId);
+    const existing = (await d.store.prompts(mpId)).reduce((m, p) => Math.max(m, p.version), 0);
+    const next = Math.max(state.prompt_version, existing) + 1;
+    if (await d.store.save(mpId, rev, { ...state, prompt_version: next }, userId)) return next;
+  }
+  throw new JobError('busy', 'Gleichzeitige Änderung – bitte erneut versuchen');
+}
+
+export async function generatePrompt(d: Deps, a: { mpId: string; userId: string; brief: WebsiteBrief; extras: string; changeRequest?: string; fallback?: boolean }) {
+  let prompt: string; let source: PromptVersion['source'];
+  if (a.fallback) { prompt = fallbackPrompt(a.brief, a.extras); source = 'fallback'; }
+  else {
+    if (!d.ai) throw new JobError('ai_unavailable', 'KI-Anbindung ist nicht verfügbar', 503);
+    prompt = (await d.ai(PROMPT_SYSTEM, promptInput(a.brief, a.extras, a.changeRequest ?? ''))).trim(); source = 'ai';
+    if (prompt.length < 200) throw new JobError('ai_empty', 'Die KI hat keinen verwertbaren Prompt geliefert', 502);
+  }
+  const version = await reserveVersion(d, a.mpId, a.userId);
+  const row: PromptVersion = { version, prompt, extras: a.extras, change_request: a.changeRequest ?? '', source, snapshot: a.brief };
+  await d.store.insertPrompt(a.mpId, a.userId, row);
+  return row;
+}
+
+export async function savePrompt(d: Deps, a: { mpId: string; userId: string; prompt: string; basedOn: number }) {
+  const base = (await d.store.prompts(a.mpId)).find((p) => p.version === a.basedOn);
+  if (!base) throw new JobError('not_found', 'Ausgangsversion nicht gefunden', 404);
+  if (base.prompt === a.prompt) return base;
+  const version = await reserveVersion(d, a.mpId, a.userId);
+  const row: PromptVersion = { version, prompt: a.prompt, extras: base.extras, change_request: base.change_request, source: 'manual', snapshot: base.snapshot, based_on: base.version };
+  await d.store.insertPrompt(a.mpId, a.userId, row);
+  return row;
+}
+
+export async function startBuild(d: Deps, a: { mpId: string; userId: string; company: string; version?: number; newProjectConfirmed?: boolean }): Promise<WebsiteState> {
+  if (!d.mcp) throw new JobError('connection_required', 'Lovable-Verbindung ist nicht eingerichtet', 412);
+  const prompts = await d.store.prompts(a.mpId);
+  const prompt = a.version ? prompts.find((p) => p.version === a.version) : prompts.sort((x, y) => y.version - x.version)[0];
+  if (!prompt) throw new JobError('no_prompt', 'Es ist noch kein Prompt gespeichert', 422);
+  const loaded = await d.store.load(a.mpId);
+  let state = loaded.state;
+  if (a.newProjectConfirmed && state.project && startDecision(state, d.now().getTime()) !== 'busy') {
+    await d.store.event(a.mpId, a.userId, 'project_replaced_confirmed', { previous: state.project });
+    state = { ...state, project: null, message: null, status: 'idle', attempted_name: undefined };
+  }
+  const decision = startDecision(state, d.now().getTime());
+  if (decision === 'busy') throw new JobError('busy', 'Es läuft bereits ein Auftrag für diese Website');
+  const name = state.attempted_name ?? projectName(a.company, a.mpId) + (a.newProjectConfirmed ? ` ${berlinDate(d.now())}` : '');
+  const at = d.now().toISOString();
+  let rev = await d.store.save(a.mpId, loaded.rev, { ...state, status: 'starting', lock: { op_id: d.opId(), at }, attempted_name: state.project ? undefined : name, last_error: null }, a.userId);
+  if (!rev) throw new JobError('busy', 'Es läuft bereits ein Auftrag für diese Website');
+  const finish = async (next: WebsiteState, event: string, data: Record<string, unknown>) => {
+    rev = await d.store.save(a.mpId, rev, { ...next, lock: null, last_sync: d.now().toISOString() }, a.userId);
+    if (!rev) throw new JobError('state_conflict', 'Auftragsstand konnte nicht gespeichert werden', 500);
+    await d.store.event(a.mpId, a.userId, event, data);
+    return { ...next, lock: null };
+  };
+  try {
+    if (decision === 'reconcile') {
+      // A create request may have succeeded remotely: look first, create only when Lovable confirms absence.
+      const found = await d.mcp.findProject({ workspaceId: LOVABLE_WORKSPACE_ID, name });
+      if (found) return await finish({ ...state, status: 'awaiting_input', attempted_name: undefined, project: { ...found, created_at: at }, message: null,
+        last_error: 'Projekt nach unterbrochener Anlage wiedergefunden. Baustand in Lovable prüfen oder Änderung senden.' }, 'project_adopted', { project_id: found.id });
+    }
+    if (decision === 'send') {
+      const m = await d.mcp.sendMessage({ projectId: state.project!.id, message: prompt.prompt });
+      return await finish({ ...state, status: 'building', built_at: state.built_at ?? null, message: { id: m.message_id, thread_id: m.thread_id, prompt_version: prompt.version, sent_at: at } }, 'message_sent', { project_id: state.project!.id, prompt_version: prompt.version });
+    }
+    const p = await d.mcp.createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name, prompt: prompt.prompt });
+    return await finish({ ...state, status: p.message_id ? 'building' : 'awaiting_input', attempted_name: undefined,
+      project: { id: p.id, name: p.name, editor_url: p.editor_url, preview_url: p.preview_url, created_at: at },
+      message: p.message_id ? { id: p.message_id, thread_id: p.thread_id, prompt_version: prompt.version, sent_at: at } : null,
+      last_error: p.message_id ? null : 'Projekt angelegt, aber ohne Baukennung. Baustand in Lovable prüfen.' }, 'project_created', { project_id: p.id, prompt_version: prompt.version });
+  } catch (e) {
+    if (e instanceof JobError) throw e;
+    const kind = e instanceof McpError ? e.kind : 'uncertain';
+    const message = e instanceof Error ? e.message : 'Unbekannter Fehler';
+    // Unknown outcome of a create call stays "uncertain": the next start reconciles instead of creating again.
+    const uncertainCreate = kind === 'uncertain' && !state.project;
+    await finish({ ...state, status: uncertainCreate ? 'uncertain' : 'failed', attempted_name: uncertainCreate ? name : state.project ? undefined : name, last_error: message }, 'start_failed', { kind, message, decision });
+    throw new JobError(kind === 'auth' ? 'connection_required' : uncertainCreate ? 'uncertain' : 'remote_failed', message, kind === 'auth' ? 412 : 502);
+  }
+}
+
+export async function syncBuild(d: Deps, a: { mpId: string; userId: string }): Promise<WebsiteState> {
+  const { state, rev } = await d.store.load(a.mpId);
+  if (!d.mcp || !state.project || !state.message || !['building', 'awaiting_input'].includes(state.status)) return state;
+  let remote: { status: string; summary?: string };
+  try { remote = await d.mcp.getMessage({ projectId: state.project.id, messageId: state.message.id, threadId: state.message.thread_id }); }
+  catch (e) { // status unknown: keep the job as it is, never mark built or failed on a missing answer
+    const next = { ...state, last_error: e instanceof Error ? e.message : 'Statusabfrage fehlgeschlagen', last_sync: d.now().toISOString() };
+    await d.store.save(a.mpId, rev, next, a.userId); return next;
+  }
+  const status = remoteToStatus(remote.status);
+  const now = d.now().toISOString();
+  const next: WebsiteState = { ...state, status, last_sync: now, last_error: status === 'failed' ? (remote.summary ?? `Lovable meldet „${remote.status}“`) : null };
+  if (status === 'built') {
+    next.built_at = state.built_at ?? now;
+    // Billing is only prepared here; no invoice exists until the protected billing step is activated.
+    next.billing = { status: 'blocked', blockers: BILLING_BLOCKERS, service_start: state.billing.service_start ?? berlinDate(new Date(next.built_at)) };
+  }
+  if (!(await d.store.save(a.mpId, rev, next, a.userId))) return (await d.store.load(a.mpId)).state;
+  if (status !== state.status) await d.store.event(a.mpId, a.userId, `build_${status}`, { project_id: state.project.id, remote: remote.status });
+  return next;
+}
+
+export async function linkProject(d: Deps, a: { mpId: string; userId: string; projectId: string; editorUrl?: string; previewUrl?: string; company: string }) {
+  const { state, rev } = await d.store.load(a.mpId);
+  if (state.project) throw new JobError('project_exists', 'Diesem Mediapaket ist bereits ein Lovable-Projekt zugeordnet');
+  if (startDecision(state, d.now().getTime()) === 'busy') throw new JobError('busy', 'Es läuft bereits ein Auftrag für diese Website');
+  const next: WebsiteState = { ...state, status: 'awaiting_input', attempted_name: undefined, last_error: null, project: { id: a.projectId, name: projectName(a.company, a.mpId), editor_url: a.editorUrl, preview_url: a.previewUrl, created_at: d.now().toISOString(), manual: true } };
+  if (!(await d.store.save(a.mpId, rev, next, a.userId))) throw new JobError('busy', 'Gleichzeitige Änderung – bitte erneut versuchen');
+  await d.store.event(a.mpId, a.userId, 'project_linked_manually', { project_id: a.projectId });
+  return next;
+}
+export { emptyState };

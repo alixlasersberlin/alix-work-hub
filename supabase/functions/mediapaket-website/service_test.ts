@@ -1,0 +1,164 @@
+import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts';
+import { buildBrief, emptyState, LOVABLE_WORKSPACE_ID, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
+import { generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
+
+// Synthetic fixtures only: in-memory store, fake Lovable, fake AI. Nothing here reaches a real service.
+function memory() {
+  const states = new Map<string, { state: WebsiteState; rev: number }>(); const prompts = new Map<string, PromptVersion[]>(); const events: { mp: string; type: string }[] = [];
+  const store: Store = {
+    load: async (mp) => { const s = states.get(mp); return s ? { state: structuredClone(s.state), rev: String(s.rev) } : { state: emptyState(), rev: null }; },
+    save: async (mp, rev, state) => { const cur = states.get(mp); if ((cur ? String(cur.rev) : null) !== rev) return null; const n = (cur?.rev ?? 0) + 1; states.set(mp, { state: structuredClone(state), rev: n }); return String(n); },
+    prompts: async (mp) => [...(prompts.get(mp) ?? [])],
+    insertPrompt: async (mp, _u, p) => { prompts.set(mp, [...(prompts.get(mp) ?? []), p]); },
+    event: async (mp, _u, type) => { events.push({ mp, type }); },
+  };
+  return { store, states, prompts, events };
+}
+function fakeMcp(o: Partial<Record<keyof LovableMcp, any>> = {}) {
+  const calls: string[] = []; const created: string[] = [];
+  const mcp: LovableMcp = {
+    createProject: async (a) => { calls.push('create'); if (o.createProject) return o.createProject(a); assertEquals(a.workspaceId, LOVABLE_WORKSPACE_ID); created.push(a.name); return { id: `proj-${created.length}`, name: a.name, editor_url: 'https://lovable.dev/projects/x', preview_url: 'https://preview.example', message_id: 'msg-1' }; },
+    sendMessage: async (a) => { calls.push('send'); if (o.sendMessage) return o.sendMessage(a); return { message_id: 'msg-2' }; },
+    getMessage: async (a) => { calls.push('get'); return o.getMessage ? o.getMessage(a) : { status: 'completed' }; },
+    findProject: async (a) => { calls.push('find'); return o.findProject ? o.findProject(a) : null; },
+  };
+  return { mcp, calls, created };
+}
+const brief = buildBrief({ root: { studio_name: 'Dummy Studio' } });
+const LONG = 'Individueller Build-Prompt '.repeat(12);
+const deps = (m: ReturnType<typeof memory>, mcp: LovableMcp | null, ai: Deps['ai'] = async () => LONG): Deps => ({ store: m.store, mcp, ai, now: () => new Date('2026-12-25T10:00:00Z'), opId: () => 'op' });
+const base = { mpId: 'aaaaaaaa-0000', userId: 'u1', company: 'Dummy Studio' };
+
+Deno.test('Prompt wird vor der Übergabe gespeichert; Zusätze und Bearbeitung erzeugen neue Versionen', async () => {
+  const m = memory(); const d = deps(m, null);
+  const v1 = await generatePrompt(d, { ...base, brief, extras: 'ruhig' });
+  const v2 = await savePrompt(d, { ...base, prompt: LONG + ' bearbeitet', basedOn: 1 });
+  const same = await savePrompt(d, { ...base, prompt: v2.prompt, basedOn: 2 });
+  const v3 = await generatePrompt(d, { ...base, brief, extras: 'ruhig', fallback: true });
+  assertEquals([v1.version, v2.version, same.version, v3.version], [1, 2, 2, 3]);
+  assertEquals([v1.source, v2.source, v3.source], ['ai', 'manual', 'fallback']);
+  assertEquals(v2.based_on, 1); assertEquals(v1.snapshot, brief); assertEquals(m.prompts.get(base.mpId)!.length, 3);
+});
+Deno.test('KI nicht verfügbar oder leere Antwort speichert nichts', async () => {
+  const m = memory();
+  await assertRejects(() => generatePrompt(deps(m, null, null), { ...base, brief, extras: '' }), JobError, 'nicht verfügbar');
+  await assertRejects(() => generatePrompt(deps(m, null, async () => 'kurz'), { ...base, brief, extras: '' }), JobError);
+  assertEquals(m.prompts.size, 0);
+});
+Deno.test('Fehlende Lovable-Autorisierung: Verbindung erforderlich, kein Zustand, kein falscher Erfolg', async () => {
+  const m = memory(); await generatePrompt(deps(m, null), { ...base, brief, extras: '' });
+  const e = await assertRejects(() => startBuild(deps(m, null), base), JobError);
+  assertEquals((e as JobError).code, 'connection_required'); assertEquals(m.states.get(base.mpId)!.state.status, 'idle');
+  const f = fakeMcp({ createProject: () => { throw new McpError('auth', '401'); } });
+  const e2 = await assertRejects(() => startBuild(deps(m, f.mcp), base), JobError);
+  assertEquals((e2 as JobError).code, 'connection_required'); assertEquals(m.states.get(base.mpId)!.state.project ?? null, null);
+});
+Deno.test('Ohne gespeicherten Prompt wird nichts übergeben', async () => {
+  const m = memory(); const f = fakeMcp();
+  assertEquals(((await assertRejects(() => startBuild(deps(m, f.mcp), base), JobError)) as JobError).code, 'no_prompt'); assertEquals(f.calls, []);
+});
+Deno.test('Getrennte Projekte je Kunde; Änderung geht an dasselbe Projekt', async () => {
+  const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp);
+  await generatePrompt(d, { ...base, brief, extras: '' }); await generatePrompt(d, { ...base, mpId: 'bbbbbbbb-0000', brief, extras: '' });
+  const a = await startBuild(d, base); const b = await startBuild(d, { ...base, mpId: 'bbbbbbbb-0000' });
+  assert(a.project!.id !== b.project!.id); assert(f.created[0] !== f.created[1]);
+  await assertRejects(() => startBuild(d, base), JobError, 'läuft bereits'); // Doppelklick während des Baus
+  assertEquals((await syncBuild(d, base)).status, 'built');
+  await generatePrompt(d, { ...base, brief, extras: '', changeRequest: 'Preise ändern' });
+  const again = await startBuild(d, base);
+  assertEquals(again.project!.id, a.project!.id); assertEquals(again.message!.prompt_version, 2);
+  assertEquals(f.calls.filter((c) => c === 'create').length, 2); assertEquals(f.calls.filter((c) => c === 'send').length, 1);
+});
+Deno.test('Timeout bei der Anlage: ungewiss, danach Abgleich statt blinder Neuanlage', async () => {
+  const m = memory(); let n = 0;
+  const f = fakeMcp({ createProject: () => { n++; throw new McpError('uncertain', 'Timeout'); }, findProject: () => ({ id: 'proj-remote', name: 'x' }) });
+  const d = deps(m, f.mcp); await generatePrompt(d, { ...base, brief, extras: '' });
+  assertEquals(((await assertRejects(() => startBuild(d, base), JobError)) as JobError).code, 'uncertain');
+  assertEquals(m.states.get(base.mpId)!.state.status, 'uncertain');
+  const s = await startBuild(d, base);
+  assertEquals(s.project!.id, 'proj-remote'); assertEquals(n, 1); assertEquals(s.status, 'awaiting_input');
+});
+Deno.test('Abgleich selbst fehlgeschlagen: weiterhin kein neues Projekt; bestätigt nicht vorhanden: genau eine Neuanlage', async () => {
+  const m = memory(); let fail = true; let creates = 0;
+  const f = fakeMcp({ createProject: (a: any) => { creates++; if (creates === 1) throw new McpError('uncertain', 'Timeout'); return { id: 'p2', name: a.name, message_id: 'm' }; }, findProject: () => { if (fail) throw new McpError('uncertain', 'Liste nicht lesbar'); return null; } });
+  const d = deps(m, f.mcp); await generatePrompt(d, { ...base, brief, extras: '' });
+  await assertRejects(() => startBuild(d, base), JobError); await assertRejects(() => startBuild(d, base), JobError);
+  assertEquals(creates, 1); assertEquals(m.states.get(base.mpId)!.state.status, 'uncertain');
+  fail = false; assertEquals((await startBuild(d, base)).project!.id, 'p2'); assertEquals(creates, 2);
+});
+Deno.test('Buildfehler: fehlgeschlagen, keine Abrechnung; unbekannter Status ändert nichts', async () => {
+  const m = memory(); let reply: any = { status: 'error', summary: 'Build kaputt' };
+  const f = fakeMcp({ getMessage: () => { if (reply instanceof Error) throw reply; return reply; } }); const d = deps(m, f.mcp);
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base);
+  const failed = await syncBuild(d, base);
+  assertEquals(failed.status, 'failed'); assertEquals(failed.billing.status, 'not_started'); assertEquals(failed.built_at ?? null, null); assertEquals(failed.last_error, 'Build kaputt');
+  await startBuild(d, base); reply = new McpError('uncertain', 'Timeout');
+  const unknown = await syncBuild(d, base); assertEquals(unknown.status, 'building'); assertEquals(unknown.billing.status, 'not_started');
+  reply = { status: 'running' }; assertEquals((await syncBuild(d, base)).status, 'building');
+});
+Deno.test('Erfolgsmeldung mehrfach: ein Ereignis, ein Fertigstellungsdatum, Abrechnung nur vorbereitet und gesperrt', async () => {
+  const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp);
+  await generatePrompt(d, { ...base, brief, extras: '' }); await startBuild(d, base);
+  const a = await syncBuild(d, base); const b = await syncBuild({ ...d, now: () => new Date('2027-01-05T10:00:00Z') }, base); await syncBuild(d, base);
+  assertEquals(a.status, 'built'); assertEquals(b.built_at, a.built_at); assertEquals(a.billing.service_start, '2026-12-25');
+  assertEquals(a.billing.status, 'blocked'); assert(a.billing.blockers.length >= 2);
+  assertEquals(m.events.filter((e) => e.type === 'build_built').length, 1); assertEquals(f.calls.filter((c) => c === 'get').length, 1);
+});
+Deno.test('Neuanlage nur mit ausdrücklicher Bestätigung; manuelles Verknüpfen verhindert Doppelanlage', async () => {
+  const m = memory(); const f = fakeMcp(); const d = deps(m, f.mcp);
+  await generatePrompt(d, { ...base, brief, extras: '' });
+  const linked = await linkProject(d, { ...base, projectId: 'manual-1' }); assert(linked.project!.manual);
+  await assertRejects(() => linkProject(d, { ...base, projectId: 'manual-2' }), JobError, 'bereits');
+  assertEquals((await startBuild(d, base)).project!.id, 'manual-1'); assertEquals(f.calls, ['send']);
+  await syncBuild(d, base);
+  const fresh = await startBuild(d, { ...base, newProjectConfirmed: true });
+  assertEquals(fresh.project!.id, 'proj-1'); assert(m.events.some((e) => e.type === 'project_replaced_confirmed'));
+});
+
+// ---- Lovable-Client gegen einen nachgestellten MCP-Server ----
+function server(tools: any[], onCall: (name: string, args: any) => any, status = 200) {
+  const seen: { name: string; args: any; key: string | null }[] = [];
+  const f = (async (_u: any, init: any) => {
+    const body = JSON.parse(init.body); const key = new Headers(init.headers).get('Lovable-API-Key');
+    if (status !== 200) return new Response('{}', { status });
+    const reply = (result: any, sse = false) => sse ? new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      : new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }), { headers: { 'content-type': 'application/json', 'mcp-session-id': 's1' } });
+    if (body.method === 'initialize') return reply({});
+    if (body.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    if (body.method === 'tools/list') return reply({ tools }, true);
+    seen.push({ name: body.params.name, args: body.params.arguments, key });
+    return reply(onCall(body.params.name, body.params.arguments));
+  }) as typeof fetch;
+  return { f, seen };
+}
+const tool = (name: string, ...props: string[]) => ({ name, inputSchema: { properties: Object.fromEntries(props.map((p) => [p, {}])) } });
+const ok = (o: any) => ({ content: [{ type: 'text', text: JSON.stringify(o) }] });
+
+Deno.test('Client: Schlüssel im Header, fester Workspace, nur deklarierte Felder', async () => {
+  const s = server([tool('create_project', 'workspace_id', 'initial_message', 'name')], () => ok({ project_id: 'p1', message_id: 'm1', url: 'https://lovable.dev/projects/p1' }));
+  const r = await createLovableMcp('test-key', s.f).createProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N', prompt: 'P' });
+  assertEquals(r.id, 'p1'); assertEquals(r.editor_url, 'https://lovable.dev/projects/p1');
+  assertEquals(s.seen[0].args, { workspace_id: LOVABLE_WORKSPACE_ID, initial_message: 'P', name: 'N' }); assertEquals(s.seen[0].key, 'test-key');
+});
+Deno.test('Client: abweichender Vertrag, fremder Workspace, Ablehnung und Timeout schlagen geschlossen fehl', async () => {
+  const kind = async (p: Promise<unknown>) => ((await assertRejects(() => p, McpError)) as McpError).kind;
+  const args = { workspaceId: LOVABLE_WORKSPACE_ID, name: 'N', prompt: 'P' };
+  assertEquals(await kind(createLovableMcp('k', server([tool('create_project', 'initial_message')], () => ok({ project_id: 'p' })).f).createProject(args)), 'contract');
+  assertEquals(await kind(createLovableMcp('k', server([], () => ok({})).f).createProject(args)), 'contract');
+  assertEquals(await kind(createLovableMcp('k', server([tool('create_project', 'workspace_id', 'initial_message')], () => ok({ project_id: 'p', workspace_id: 'other' })).f).createProject(args)), 'contract');
+  assertEquals(await kind(createLovableMcp('k', server([tool('create_project', 'workspace_id', 'initial_message')], () => ok({ status: 'WAITING' })).f).createProject(args)), 'contract');
+  assertEquals(await kind(createLovableMcp('k', server([tool('create_project', 'workspace_id', 'initial_message')], () => ok({ note: 'ohne Kennung' })).f).createProject(args)), 'uncertain');
+  assertEquals(await kind(createLovableMcp('k', server([tool('create_project', 'workspace_id', 'initial_message')], () => ({ isError: true, content: [{ type: 'text', text: 'nein' }] })).f).createProject(args)), 'remote');
+  assertEquals(await kind(createLovableMcp('k', server([], () => ok({}), 401).f).createProject(args)), 'auth');
+  assertEquals(await kind(createLovableMcp('k', (async () => { throw new DOMException('t', 'TimeoutError'); }) as typeof fetch).createProject(args)), 'uncertain');
+});
+Deno.test('Client: Baustatus und Projektsuche', async () => {
+  const s = server([tool('get_message', 'message_id', 'thread_id', 'wait_seconds'), tool('list_projects', 'workspace_id', 'query', 'limit'), tool('send_message', 'project_id', 'message', 'wait')],
+    (n) => n === 'get_message' ? ok({ response: { status: 'completed', summary: 'fertig' } }) : n === 'send_message' ? ok({ message_id: 'm9' }) : ok({ projects: [{ id: 'a', name: 'N alt' }, { id: 'b', name: 'N' }] }));
+  const c = createLovableMcp('k', s.f);
+  assertEquals(await c.getMessage({ projectId: 'p', messageId: 'm' }), { status: 'completed', summary: 'fertig' });
+  assertEquals((await c.findProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'N' }))!.id, 'b');
+  assertEquals(await c.findProject({ workspaceId: LOVABLE_WORKSPACE_ID, name: 'gibt es nicht' }), null);
+  assertEquals((await c.sendMessage({ projectId: 'p', message: 'x' })).message_id, 'm9'); assertEquals(s.seen.at(-1)!.args.wait, false);
+});

@@ -25,6 +25,8 @@ const NEXT_STATUS: Record<string, { label: string; next: string; icon: any; colo
 };
 
 const ACTION_LABEL: Record<string, { label: string; icon: any; color: string }> = {
+  website_prompt: { label: 'Website-Prompt gespeichert', icon: HistoryIcon, color: 'text-primary' },
+  website_job_event: { label: 'Website-Auftrag', icon: HistoryIcon, color: 'text-muted-foreground' },
   submitted: { label: 'Kunde eingereicht', icon: Send, color: 'text-emerald-500' },
   customer_link_sent: { label: 'Kundenlink gesendet', icon: Mail, color: 'text-blue-500' },
   customer_answered: { label: 'Kunde geantwortet', icon: MessageCircle, color: 'text-amber-500' },

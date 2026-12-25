@@ -1,0 +1,106 @@
+// Server-only client for the official Lovable MCP server (https://mcp.lovable.dev) with a workspace API key
+// (`Lovable-API-Key` header, documented for Business/Enterprise workspaces). No invented endpoints: every tool
+// and argument is checked against the server's own tools/list before a call, and unknown replies fail closed.
+export type McpKind = 'auth' | 'contract' | 'remote' | 'uncertain';
+export class McpError extends Error {
+  constructor(public kind: McpKind, message: string) { super(message); }
+}
+type Json = Record<string, any>;
+type Fetch = typeof fetch;
+export interface LovableMcp {
+  createProject(a: { workspaceId: string; name: string; prompt: string }): Promise<{ id: string; name: string; editor_url?: string; preview_url?: string; message_id?: string; thread_id?: string }>;
+  sendMessage(a: { projectId: string; message: string }): Promise<{ message_id: string; thread_id?: string }>;
+  getMessage(a: { projectId: string; messageId: string; threadId?: string }): Promise<{ status: string; summary?: string }>;
+  findProject(a: { workspaceId: string; name: string }): Promise<{ id: string; name: string; editor_url?: string; preview_url?: string } | null>;
+}
+
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+export function createLovableMcp(apiKey: string, fetchFn: Fetch = fetch, url = 'https://mcp.lovable.dev', timeoutMs = 55_000): LovableMcp {
+  let session: string | null = null; let ready = false; let tools: Map<string, Json> | null = null; let seq = 0;
+
+  async function rpc(method: string, params: Json | undefined, notify = false): Promise<Json> {
+    const id = notify ? undefined : ++seq;
+    let res: Response;
+    try {
+      res = await fetchFn(url, {
+        method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'Lovable-API-Key': apiKey, ...(session ? { 'Mcp-Session-Id': session } : {}) },
+        body: JSON.stringify({ jsonrpc: '2.0', ...(id ? { id } : {}), method, ...(params ? { params } : {}) }),
+      });
+    } catch (e) { throw new McpError('uncertain', `Keine Antwort von Lovable (${method}): ${e instanceof Error ? e.name : 'Fehler'}`); }
+    if (res.status === 401 || res.status === 403) { await res.body?.cancel(); throw new McpError('auth', `Lovable hat den Zugang abgelehnt (${res.status})`); }
+    if (res.status >= 500) { await res.body?.cancel(); throw new McpError('uncertain', `Lovable-Serverfehler ${res.status} (${method})`); }
+    if (!res.ok) { const t = (await res.text()).slice(0, 300); throw new McpError('remote', `Lovable ${res.status}: ${t}`); }
+    session = res.headers.get('mcp-session-id') ?? session;
+    if (notify) { await res.body?.cancel(); return {}; }
+    const body = await res.text();
+    let msg: Json | undefined;
+    if ((res.headers.get('content-type') ?? '').includes('text/event-stream')) {
+      for (const line of body.split(/\r?\n/)) {
+        if (!line.startsWith('data:')) continue;
+        try { const j = JSON.parse(line.slice(5).trim()); if (j.id === id) msg = j; } catch { /* keep scanning */ }
+      }
+    } else { try { msg = JSON.parse(body); } catch { /* handled below */ } }
+    if (!msg) throw new McpError('uncertain', `Unlesbare Antwort von Lovable (${method})`);
+    if (msg.error) throw new McpError('remote', `Lovable: ${str(msg.error.message) ?? 'Fehler'}`);
+    return msg.result ?? {};
+  }
+
+  async function init() {
+    if (ready) return;
+    await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'alixwork-mediapaket-website', version: '1' } });
+    await rpc('notifications/initialized', undefined, true);
+    const list = await rpc('tools/list', {});
+    tools = new Map((Array.isArray(list.tools) ? list.tools : []).map((t: Json) => [t.name, t.inputSchema?.properties ?? {}]));
+    ready = true;
+  }
+  /** Keeps only arguments the server declares; a missing required argument is a contract mismatch, never a guess. */
+  async function call(name: string, wanted: Json, required: string[]): Promise<Json> {
+    await init();
+    const props = tools!.get(name);
+    if (!props) throw new McpError('contract', `Lovable stellt „${name}“ für diesen Zugang nicht bereit`);
+    for (const r of required) if (!(r in props)) throw new McpError('contract', `„${name}“ kennt das erwartete Feld „${r}“ nicht`);
+    const args = Object.fromEntries(Object.entries(wanted).filter(([k, v]) => k in props && v !== undefined));
+    const result = await rpc('tools/call', { name, arguments: args });
+    const text = Array.isArray(result.content) ? result.content.filter((c: Json) => c.type === 'text').map((c: Json) => c.text).join('\n') : '';
+    if (result.isError) throw new McpError('remote', `Lovable (${name}): ${text.slice(0, 400) || 'Fehler'}`);
+    if (result.structuredContent && typeof result.structuredContent === 'object') return result.structuredContent;
+    try { const j = JSON.parse(text); if (j && typeof j === 'object') return j; } catch { /* not JSON */ }
+    throw new McpError('uncertain', `Antwort von „${name}“ nicht auswertbar`);
+  }
+  const project = (r: Json) => {
+    const p = r.project && typeof r.project === 'object' ? r.project : r;
+    return { id: str(p.project_id) ?? str(p.id), name: str(p.name) ?? str(p.display_name), editor_url: str(p.editor_url) ?? str(p.url), preview_url: str(p.preview_url), workspace_id: str(p.workspace_id) };
+  };
+
+  return {
+    async createProject({ workspaceId, name, prompt }) {
+      const r = await call('create_project', { workspace_id: workspaceId, initial_message: prompt, name, project_name: name }, ['workspace_id', 'initial_message']);
+      if (str(r.status) === 'WAITING') throw new McpError('contract', 'Lovable verlangt eine Workspace-Auswahl; es wurde kein Projekt angelegt');
+      const p = project(r);
+      if (!p.id) throw new McpError('uncertain', 'Lovable hat keine Projektkennung zurückgegeben');
+      if (p.workspace_id && p.workspace_id !== workspaceId) throw new McpError('contract', 'Projekt liegt nicht im vorgesehenen Workspace');
+      return { id: p.id, name: p.name ?? name, editor_url: p.editor_url, preview_url: p.preview_url, message_id: str(r.message_id) ?? str(r.message?.id), thread_id: str(r.thread_id) };
+    },
+    async sendMessage({ projectId, message }) {
+      const r = await call('send_message', { project_id: projectId, message, wait: false }, ['project_id', 'message']);
+      const id = str(r.message_id) ?? str(r.message?.id) ?? str(r.id);
+      if (!id) throw new McpError('uncertain', 'Lovable hat keine Nachrichtenkennung zurückgegeben');
+      return { message_id: id, thread_id: str(r.thread_id) };
+    },
+    async getMessage({ projectId, messageId, threadId }) {
+      const r = await call('get_message', { project_id: projectId, message_id: messageId, thread_id: threadId, wait_seconds: 5 }, ['message_id']);
+      const status = str(r.response?.status);
+      if (!status) throw new McpError('uncertain', 'Lovable hat keinen Baustatus zurückgegeben');
+      return { status, summary: str(r.response?.summary) };
+    },
+    async findProject({ workspaceId, name }) {
+      const r = await call('list_projects', { workspace_id: workspaceId, query: name, limit: 10 }, ['workspace_id']);
+      if (!Array.isArray(r.projects)) throw new McpError('uncertain', 'Projektliste von Lovable nicht auswertbar');
+      const hits = r.projects.map(project).filter((p: Json) => p.id && p.name === name);
+      if (hits.length > 1) throw new McpError('contract', 'Mehrere Lovable-Projekte mit diesem Namen – bitte manuell verknüpfen');
+      return hits[0] ? { id: hits[0].id as string, name, editor_url: hits[0].editor_url, preview_url: hits[0].preview_url } : null;
+    },
+  };
+}

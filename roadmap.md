@@ -1,3 +1,11 @@
+## Mediapaket – Website-Automatisierung (25.12.2026, Entwurf)
+- [x] Bereich „Website“ im Mediapaket: Datenprüfung, Zusatzwünsche, versionierte Prompts, Lovable-Auftrag, Abrechnungsvorschau; 15 Oberflächen-/Regeltests, 13 Servertests, Build OK.
+- [ ] Wartet auf Nutzer: Serverfunktion mediapaket-website bereitstellen (wirkt sofort auf das gemeinsame Live-Backend) – Freigabe nötig.
+- [ ] Wartet auf Nutzer: Zugangsschlüssel des Workspace „Alix Kunden Projekte“ als LOVABLE_WORKSPACE_API_KEY hinterlegen; danach echte Verbindung prüfen (Werkzeugvertrag wird beim ersten Aufruf gegen Lovable abgeglichen).
+- [ ] Wartet auf Nutzer: Steuerbasis der 29,95 € (netto/brutto) festlegen.
+- [ ] Rechnung + jährliche Abrechnung: NICHT gebaut. Braucht Datenbankschritt im Hauptprojekt (geschützte Rechnungsanlage mit Nummernkreis, Eindeutigkeit je Mediapaket/Periode), täglichen Lauf und Abgrenzung zum Monatslauf; Anzeige in Finance folgt damit.
+- [ ] Automatischer Statusabgleich ohne geöffnete Maske (Zeitplan) und Übergabe der Originalbilder an Lovable noch offen; Status wird derzeit beim Öffnen/Klick abgeglichen.
+
 ## Premium-Beratung Gesamtintegration (25.12.2026)
 - [x] Sechs Kategorien in 2×3, ursprüngliche Bilder unverändert; ALIX Beauty / Luxme Germany mit ausdrücklich neutralen Markenflächen und ohne erfundene Empfehlungen.
 - [x] Bedarf und Kontaktdaten jeweils eine Seite; Nachrichtenkapitel ID 5 nach Profil, Abschluss ID 4 stets zuletzt; bestehendes Layout [2,3,1,4] ohne DB-Schreiben ergänzt, Studio Beratung bleibt ausgeblendet.
