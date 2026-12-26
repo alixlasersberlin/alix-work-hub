@@ -534,3 +534,8 @@
 - [x] Signierter Live-Selbsttest: HTTP 200, configured/ok true, 23 von 23 Prüfungen bestanden; 27 isolierte Tests und Funktionstypprüfung erneut bestanden
 - [x] Abschluss 26.12.2026: Selbsttest in zwei Läufe geteilt (Grundprüfungen 23/23, Vertragsverlauf mit Preisversion/Pause/Fortsetzung/Kündigung 7/7), 28 isolierte Tests; Kunden-, Vermerk-, Rechnungs- und Mailzähler vorher/nachher unverändert
 - [ ] Aufruf aus eAnamnese – wartet auf Schlüssel in eAnamnese
+
+## Jahresrückblick 2026 (Instagram Stories)
+- [x] Format gewählt: Instagram Stories 1080 × 1920
+- [ ] Highlights aus belegbaren anonymen Summen: wartet auf Freigabe durch den Nutzer
+- [ ] Stories gestalten, prüfen, unter Dateien ablegen (nach Freigabe)
