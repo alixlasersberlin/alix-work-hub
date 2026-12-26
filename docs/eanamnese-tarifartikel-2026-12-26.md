@@ -60,7 +60,7 @@ In der Produktion steht bei gesperrtem Paket zusätzlich `billing.status = "bloc
 
 ## 6. Nachweise vom 26.12.2026
 
-- Automatische Tests der Schnittstelle: 76 von 76 bestanden (darunter alle drei Preise, Artikelzuordnung, PRO einmalig, Teilmonat, Wiederholung, Tarifwechsel, Altvertrag unverändert, unbekanntes Paket, Manipulationsversuche).
+- Automatische Tests der Schnittstelle: 77 von 77 bestanden (darunter alle drei Preise, Artikelzuordnung, PRO einmalig, Teilmonat, Wiederholung, Tarifwechsel, Altvertrag unverändert, unbekanntes Paket, Manipulationsversuche).
 - Signierter Sandbox-Lauf (nur künstlicher Kunde TEST-ALIX-0001): 8 von 8 Prüfungen bestanden.
 - Vollständig zurückgerollter Prüflauf der echten Rechnungserzeugung mit künstlichem Kunden: 19,95 + 3,79 = 23,74; 19,95 + 3,79 = 23,74; 29,95 + 5,69 = 35,64; Teilmonat 7,72 + 1,47 = 9,19; Altvertrag 49,00 + 9,31 = 58,31 ohne Artikel; Wiederholung jeweils ohne zweite Rechnung; sechs Manipulations- und Sperrfälle abgewiesen. Nichts davon blieb gespeichert.
 - Bestand nach den Tests: 0 produktive eAnamnese-Verträge, 0 eAnamnese-Rechnungen, 0 eAnamnese-E-Mails, 0 eAnamnese-Kundenvermerke; Kunden 3266 und Rechnungen 8414 unverändert; Schalter unverändert.

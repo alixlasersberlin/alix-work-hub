@@ -4,9 +4,20 @@ import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
 export type InvoicePdf = {
   number: string; invoice_date: string; due_date: string; customer_name: string; customer_number: string;
   billing_address: Record<string, unknown> | null;
-  line: { name: string; description: string };
+  line: { name: string; description: string; quantity?: number; unit?: string; rate?: number; sku?: string };
   net: number; tax: number; gross: number;
 };
+
+/** Spalten der einen Position: gespeicherte Menge, Einheit und Monatspreis; ohne diese Angaben wie bisher 1 × Nettobetrag. */
+export function lineColumns(line: InvoicePdf['line'], net: number) {
+  const quantity = typeof line.quantity === 'number' && line.quantity > 0 ? line.quantity : 1;
+  const qty = quantity.toLocaleString('de-DE', { maximumFractionDigits: 4 });
+  return {
+    name: line.sku ? `${line.name} (Art.-Nr. ${line.sku})` : line.name,
+    quantity: line.unit ? `${qty} ${line.unit}` : qty,
+    rate: typeof line.rate === 'number' && line.rate > 0 ? line.rate : net,
+  };
+}
 
 // Aufbau wie der reguläre Alix-Rechnungsbrief (gleiche Vorlage wie die Shopify-Rechnung); Beträge sind gespeicherte Werte.
 export async function createInvoicePdf(d: InvoicePdf): Promise<Uint8Array> {
@@ -70,11 +81,12 @@ export async function createInvoicePdf(d: InvoicePdf): Promise<Uint8Array> {
   text('Einzelpreis', left + mm(122), y, 9, true, true);
   text('Betrag', right - mm(2), y, 9, true, true);
   y += 8;
-  text('1', left + mm(96), y, 9, false, true);
-  text(money(d.net), left + mm(122), y, 9, false, true);
+  const cols = lineColumns(d.line, d.net);
+  text(cols.quantity, left + mm(96), y, 9, false, true);
+  text(money(cols.rate), left + mm(122), y, 9, false, true);
   text(money(d.net), right - mm(2), y, 9, false, true);
-  text(fit(d.line.name, mm(86), 9), left + mm(2), y); y += 4.6;
-  text(fit(d.line.description, mm(86), 9), left + mm(2), y, 9, false, false, muted); y += 7.6;
+  text(fit(cols.name, mm(78), 9), left + mm(2), y); y += 4.6;
+  text(fit(d.line.description, mm(78), 9), left + mm(2), y, 9, false, false, muted); y += 7.6;
   rule(y - 1.5); y += 6;
   const total = (label: string, amount: number, strong = false) => {
     text(label, right - mm(55), y, strong ? 11 : 9.5, strong, true);

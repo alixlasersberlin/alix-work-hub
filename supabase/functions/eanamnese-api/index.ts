@@ -142,7 +142,7 @@ async function deliver(client: any, invoiceId: string): Promise<Delivery> {
     if (!pdf) {
       const bytes = await createInvoicePdf({
         number: inv.invoice_number, invoice_date: inv.invoice_date, due_date: inv.due_date, customer_name: inv.customer_name ?? '', customer_number: inv.customer_id ?? '',
-        billing_address: inv.billing_address, line: { name: line.name ?? 'eAnamnese', description: line.description ?? '' },
+        billing_address: inv.billing_address, line: { name: line.name ?? 'eAnamnese', description: line.description ?? '', quantity: Number(line.quantity) || undefined, unit: line.unit, rate: Number(line.rate) || undefined, sku: line.sku },
         net: Number(raw.subtotal), tax: Number(raw.tax_amount), gross: Number(inv.total),
       });
       pdf = await preserveInvoicePdf(client, 'zoho_invoices', inv.id, pdfBase64(bytes));

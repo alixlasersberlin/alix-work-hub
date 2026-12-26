@@ -563,4 +563,4 @@
 ## eAnamnese: Tarifartikel (26.12.2026)
 - [x] Drei Artikel EA-TERM-PLUS, EA-ANAM-PLUS, EA-PRO in der Artikelliste angelegt (einmalig, ohne Dubletten)
 - [x] Paketcode fest mit Artikel verknüpft; eine Position je Rechnung, PRO nie doppelt; Altverträge behalten ihren Preis; unbekanntes Paket gesperrt
-- [x] 76 Tests, signierter Sandbox-Lauf 8/8, zurückgerollter Prüflauf der Rechnungserzeugung; Schalter, Kunden, Rechnungen, E-Mails unverändert
+- [x] 77 Tests, signierter Sandbox-Lauf 8/8, zurückgerollter Prüflauf der Rechnungserzeugung; Schalter, Kunden, Rechnungen, E-Mails unverändert

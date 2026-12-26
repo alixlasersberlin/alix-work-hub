@@ -1,5 +1,5 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
-import { createInvoicePdf } from './pdf.ts';
+import { createInvoicePdf, lineColumns } from './pdf.ts';
 import { PDFDocument } from 'npm:pdf-lib@1.17.1';
 
 Deno.test('Rechnungs-PDF mit künstlichen Daten: genau eine lesbare A4-Seite, keine Speicherung/Versand', async () => {
@@ -12,4 +12,11 @@ Deno.test('Rechnungs-PDF mit künstlichen Daten: genau eine lesbare A4-Seite, ke
   assert(doc.getPages()[0].getWidth() > 590 && doc.getPages()[0].getWidth() < 600);
   // Der Test schreibt ausschließlich unter /tmp, niemals in einen echten Rechnungs- oder Kundenspeicher.
   if (Deno.env.get('EANAMNESE_PDF_TEST_OUTPUT')) await Deno.writeFile(Deno.env.get('EANAMNESE_PDF_TEST_OUTPUT')!,pdf);
+});
+
+Deno.test('Rechnungsposition: Artikelnummer, Einheit Monat und anteilige Menge; Altposition bleibt 1 × Nettobetrag', () => {
+  assertEquals(lineColumns({ name: 'eAnamnese Plus', description: '', quantity: 0.3871, unit: 'Monat', rate: 19.95, sku: 'EA-ANAM-PLUS' }, 7.72),
+    { name: 'eAnamnese Plus (Art.-Nr. EA-ANAM-PLUS)', quantity: '0,3871 Monat', rate: 19.95 });
+  assertEquals(lineColumns({ name: 'PRO', description: '', quantity: 1, unit: 'Monat', rate: 29.95, sku: 'EA-PRO' }, 29.95).quantity, '1 Monat');
+  assertEquals(lineColumns({ name: 'eAnamnese - Alt', description: '' }, 49), { name: 'eAnamnese - Alt', quantity: '1', rate: 49 });
 });
