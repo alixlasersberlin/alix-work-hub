@@ -581,3 +581,5 @@
 - [ ] Wartet auf den Nutzer: freigegebene AGB-/Mandatstexte; Live-Schalter bleibt bis bestandenem gemeinsamen Test und diesen Texten geschlossen
 - [ ] Wartet auf Nutzerentscheidung: E1–E4, E6–E8 und die in der Übersicht genannten Risiken (u. a. Abgabesperre „karteneinzug“, Folgerechnung trotz offener Vorrate, Firmennachweis ohne USt-IdNr.)
 - [ ] Wartet auf Freigabe: Migration, Übernahme in die Schnittstelle, Schalter, eigener Zeitplan in der echten Umgebung
+- [x] Nachtrag 26.12.2026 (20:07 UTC): Befunde der unabhängigen Prüfung behoben; angenommene Fassungen (EA-B2B-/EA-KARTE-2026-12-26-V1.0) und selbst berechnete Vertragsdaten je Vertrag; Widerruf der Zahlungsermächtigung als Einzugssperre mit Prüffall – nur im Entwurf.
+- [ ] Wartet auf eAnamnese/Betreiber: `documents` und Widerrufsmeldung senden, gemeinsamer Stripe-TEST- und Abrechnungstest im Testbranch, rechtliche Prüfung der Fassungen; erst danach `documents_required` und Live-Schalter.

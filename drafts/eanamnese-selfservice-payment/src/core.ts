@@ -1,22 +1,31 @@
 // NICHT BEREITGESTELLT (gesperrter Entwurfsordner). Selfservice-Verträge: eigener Servicekanal neben dem bestehenden Kalendermonatslauf.
 // Der bestehende Lauf (prod.ts/billingRun, ea_prod_issue_at) wird weder aufgerufen noch verändert.
 import { dueIndex, noticeDeadline, paidIndexOf, paidPeriod, contractTerms, berlinDate, type Mode } from './schedule.ts';
-import { periodPrice, tariffOf, type PeriodPrice } from './pricing.ts';
-import { ApiError, canonicalJson, collectionId, sha256Hex, VERSION, type BillingParty, type CancellationEvent, type CollectionRequest, type ContractEvent, type PaymentEvent, type PaymentResult, type PreflightRequest, type Verification } from './wire.ts';
+import { periodPrice, tariffOf, VAT_BASIS_POINTS, type PeriodPrice } from './pricing.ts';
+import { SELF_SERVICE_ISSUER } from './issuer.ts';
+import { ApiError, canonicalJson, collectionId, sha256Hex, VERSION, type BillingParty, DOCUMENTS, type AcceptedDocuments, type RevocationEvent, type CancellationEvent, type CollectionRequest, type ContractEvent, type PaymentEvent, type PaymentResult, type PreflightRequest, type Verification } from './wire.ts';
 
 export const SELFSERVICE_SOURCE = 'eanamnese:selfservice';
 /** Rechnungsschlüssel: genau eine Rechnung je Bestellung und Vertragsmonat; kann nie mit dem Bestandsschlüssel ea-<Vertrag>-<JJJJ-MM> zusammenfallen. */
 export const invoiceKey = (orderId: string, periodStart: string) => `ea-ss-${orderId}-${periodStart}`;
 
-export type Settings = { enabled: boolean; collection_enabled: boolean; earliest_contract_start: string | null };
+export type Settings = { enabled: boolean; collection_enabled: boolean; earliest_contract_start: string | null; /** ohne angenommene Fassungen kein Vertrag (vor Live-Betrieb Pflicht) */ documents_required?: boolean };
 export const DEFAULT_SETTINGS: Settings = { enabled: false, collection_enabled: false, earliest_contract_start: null };
 
 export type CustomerState = { state: 'matched'; customer_id: string; customer_number?: string } | { state: 'review_required'; reason: string };
 export type ContractInput = {
   order_id: string; studio_id: string; tariff_code: string; checkout_mode: Mode;
   contract_start: string; first_paid_day: string; min_term_end: string; cancel_by: string; billing_party: BillingParty;
+  /** angenommene Fassungen laut Meldung (null = nicht gemeldet) und die von AlixWork selbst berechneten Vertragsdaten zum Abschluss */
+  documents?: AcceptedDocuments | null; terms?: ContractTermsRecord;
 };
-export type Contract = ContractInput & { env: 'sandbox' | 'production'; customer: CustomerState; status: 'active' | 'cancelled'; end_date: string | null; /** manuelle Sperre weiterer Einzüge (Super Admin) */ collection_hold?: boolean };
+export type ContractTermsRecord = {
+  contracting_party: string; invoice_issuer: string; currency: 'EUR'; vat_basis_points: number;
+  list_net_minor: number; regular_net_minor: number; regular_gross_minor: number;
+  discounted_net_minor: number | null; discounted_gross_minor: number | null; discounted_paid_periods: number; free_months: number;
+  initial_term_end: string; renewal_months: 12; notice_months: 3; card_data_stored: false;
+};
+export type Contract = ContractInput & { env: 'sandbox' | 'production'; customer: CustomerState; status: 'active' | 'cancelled'; end_date: string | null; /** Sperre weiterer Einzüge (Super Admin oder Widerruf der Zahlungsermächtigung) */ collection_hold?: boolean; authorization_revoked?: boolean };
 export type PaymentState = 'open' | 'paid' | 'failed' | 'requires_action' | 'hold' | 'refund_review' | 'dispute_open' | 'dispute_lost';
 export type CollectionState = 'not_requested' | 'requested' | 'accepted' | 'rejected' | 'uncertain' | 'hold';
 export type DeliveryState = 'not_sent' | 'sending' | 'sent' | 'failed' | 'uncertain';
@@ -62,6 +71,7 @@ export type ActionReservation =
   | { outcome: 'reserved'; recipient: string; customer_name: string; number: string; gross_minor: number; expires_at: string }
   | { outcome: 'already' | 'blocked'; reason?: string };
 export type ContractFlag = 'BACKLOG_REVIEW';
+export type RevokeOutcome = AcceptOutcome | { outcome: 'contract_not_found' };
 
 /** Jede Methode entspricht einem atomaren, nur dem Dienstkonto zugänglichen Datenbankaufruf (sql/001_ea_selfservice.sql.txt, src/rpc_store.ts). */
 export interface Store {
@@ -87,6 +97,8 @@ export interface Store {
   reserveAction(orderId: string, periodStart: string, hash: string): Promise<ActionReservation>;
   finishAction(orderId: string, periodStart: string, hash: string, state: DeliveryState, providerId?: string): Promise<void>;
   cancel(a: { event_id: string; event_hash: string; order_id: string; end_date: string; result: Record<string, unknown> }): Promise<AcceptOutcome | { outcome: 'contract_not_found' }>;
+  /** Widerruf der Zahlungsermächtigung: Einzugssperre + Prüffall + Protokoll in einem Schritt; ändert weder Vertragsstatus noch Rechnungen noch Kunden. */
+  revoke(a: { event_id: string; event_hash: string; order_id: string; revoked_at: string; result: Record<string, unknown> }): Promise<RevokeOutcome>;
 }
 export type ActionMail = { recipient: string; customer_name: string; number: string; gross_minor: number; expires_at: string; url: string };
 export interface Outbound {
@@ -141,6 +153,8 @@ export function contractProblems(p: ContractEvent): string[] {
   if (p.cancel_by !== terms.cancel_by) f.push('cancel_by');
   if (p.discounted_paid_periods !== terms.discounted_paid_periods) f.push('discounted_paid_periods');
   if (p.list_net_minor !== tariff.net_minor) f.push('list_net_minor');
+  // Angenommene Fassungen: nur die vom Betreiber freigegebenen Kennungen; Annahme nicht nach dem Vertragsschluss.
+  if (p.documents && (p.documents.terms_version !== DOCUMENTS.terms_version || p.documents.payment_authorization_version !== DOCUMENTS.payment_authorization_version || Date.parse(p.documents.accepted_at) > Date.parse(p.accepted_at))) f.push('documents');
   const regular = periodPrice(p.tariff_code, 'free_start', 0)!;
   if (p.regular.net_minor !== regular.net_minor || p.regular.tax_minor !== regular.tax_minor || p.regular.gross_minor !== regular.gross_minor) f.push('regular');
   const first = periodPrice(p.tariff_code, p.checkout_mode, 0)!, period = paidPeriod(p.checkout_mode, p.contract_start, 0);
@@ -322,6 +336,7 @@ export async function receiveContract(deps: Deps, p: ContractEvent, _env: 'sandb
     return { status: 200, body: { ...seen.result, replayed: true } };
   }
   const problems = contractProblems(p);
+  if (s.documents_required && !p.documents) problems.push('documents');
   if (problems.length) fail(422, 'CONTRACT_TERMS_MISMATCH', problems);
   if (p.contract_start > today) fail(422, 'CONTRACT_TERMS_MISMATCH', ['contract_start']);
   if (s.earliest_contract_start && p.contract_start < s.earliest_contract_start) fail(422, 'BEFORE_GO_LIVE', ['contract_start']);
@@ -329,6 +344,7 @@ export async function receiveContract(deps: Deps, p: ContractEvent, _env: 'sandb
   const contract: ContractInput = {
     order_id: p.order_id, studio_id: p.studio_id, tariff_code: p.tariff_code, checkout_mode: p.checkout_mode, contract_start: p.contract_start,
     first_paid_day: p.first_paid_day, min_term_end: p.min_term_end, cancel_by: p.cancel_by, billing_party: p.billing_party,
+    documents: p.documents ?? null, terms: termsRecord(p),
   };
   const skeleton = {
     ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, service_channel: 'selfservice',
@@ -415,6 +431,31 @@ export async function receivePayment(deps: Deps, p: PaymentEvent, today: string)
     // customer_action: gleichbedeutender Feldname für die eAnamnese-Seite (identischer Inhalt wie action).
     body: { ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, period_start: p.period_start, outcome, reason: done.reason ?? null, invoice, action, customer_action: action },
   };
+}
+
+/** Vertragsdaten zum Abschluss – von AlixWork selbst berechnet (nie aus der Meldung übernommen), unveränderlich am Vertrag abgelegt. */
+export function termsRecord(p: { tariff_code: string; checkout_mode: Mode; contract_start: string }): ContractTermsRecord {
+  const t = contractTerms(p.checkout_mode, p.contract_start), regular = periodPrice(p.tariff_code, 'free_start', 0)!, first = periodPrice(p.tariff_code, p.checkout_mode, 0)!;
+  return {
+    contracting_party: SELF_SERVICE_ISSUER.name, invoice_issuer: SELF_SERVICE_ISSUER.name, currency: 'EUR', vat_basis_points: VAT_BASIS_POINTS,
+    list_net_minor: regular.list_net_minor, regular_net_minor: regular.net_minor, regular_gross_minor: regular.gross_minor,
+    discounted_net_minor: first.discounted ? first.net_minor : null, discounted_gross_minor: first.discounted ? first.gross_minor : null,
+    discounted_paid_periods: t.discounted_paid_periods, free_months: t.free_months, initial_term_end: t.min_term_end, renewal_months: 12, notice_months: 3, card_data_stored: false,
+  };
+}
+
+/**
+ * payment_authorization.revoked: stoppt künftige automatische Einzüge (Einzugssperre) und öffnet einen Prüffall. Der Vertrag bleibt aktiv, die
+ * vertragliche Zahlung offen; nichts wird erstattet, storniert, gemahnt oder gesperrt. Eine bereits laufende Zahlung wird bei Eingang weiter ihrer Rechnung zugeordnet.
+ */
+export async function receiveRevocation(deps: Deps, p: RevocationEvent) {
+  if (!(await deps.store.settings()).enabled) fail(403, 'ENVIRONMENT_DISABLED');
+  const result = { ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, payment_authorization: 'revoked', collection_hold: true, review_id: `ctr:${p.order_id}` };
+  const done = await deps.store.revoke({ event_id: p.event_id, event_hash: await sha256Hex(canonicalJson(p)), order_id: p.order_id, revoked_at: p.revoked_at, result });
+  if (done.outcome === 'idempotency_conflict') fail(409, 'IDEMPOTENCY_CONFLICT', ['event_id']);
+  if (done.outcome === 'contract_not_found') fail(404, 'CONTRACT_NOT_FOUND', ['order_id']);
+  if (done.outcome === 'disabled') fail(403, 'ENVIRONMENT_DISABLED');
+  return { status: 200, body: done.outcome === 'replayed' ? { ...(done as AcceptOutcome).result!, replayed: true } : result };
 }
 
 /** contract.cancelled: nur zu einer Laufzeitgrenze (Ende der Erstlaufzeit oder einer Verlängerung); alles andere geht in die Prüfung. */

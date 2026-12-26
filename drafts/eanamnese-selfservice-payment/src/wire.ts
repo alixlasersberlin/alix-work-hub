@@ -10,6 +10,7 @@ export const BASE = '/functions/v1/eanamnese-api/v1/selfservice';
 export const EA_BASE = '/functions/v1/selfservice-alixwork-collect';
 export const PATHS = {
   contracts: `${BASE}/contracts`, payments: `${BASE}/payments`, cancellations: `${BASE}/cancellations`, preflights: `${BASE}/preflights`,
+  authorizations: `${BASE}/payment-authorizations`,
   collections: `${EA_BASE}/payment-collections`,
 };
 /** Signiert wird der Pfad genau so, wie er gesendet wird: collection_id mit encodeURIComponent kodiert (':' → '%3A'). */
@@ -144,7 +145,12 @@ export type ContractEvent = {
   first_paid_period: Amounts & { period_start: string; period_end: string };
   payment: { payment_intent_id: string; status: 'succeeded'; amount_minor: number; paid_at: string } | null;
   billing_party: BillingParty; accepted_at: string;
+  /** Additiv: die beim Abschluss tatsächlich angenommenen Fassungen (nur Kennungen und Zeitpunkt – keine Texte, keine Kartendaten). */
+  documents?: AcceptedDocuments;
 };
+/** Vom Betreiber am 26.12.2026 freigegebene Fassungen (Betreiberfreigabe, nicht rechtlich geprüft). Andere Kennungen werden abgelehnt. */
+export const DOCUMENTS = { terms_version: 'EA-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-KARTE-2026-12-26-V1.0' } as const;
+export type AcceptedDocuments = { terms_version: string; payment_authorization_version: string; accepted_at: string };
 const billingParty: Shape = {
   company_name: text(200), street: text(200), postal_code: text(12), city: text(100), country: (v) => typeof v === 'string' && /^[A-Z]{2}$/.test(v),
   vat_id: nullable(text(20)), invoice_email: (v) => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
@@ -161,6 +167,7 @@ export function parseContractEvent(raw: unknown): Parsed<ContractEvent> {
     payment: { nullable: { payment_intent_id: (v) => typeof v === 'string' && PAYMENT_INTENT.test(v), status: oneOf('succeeded'), amount_minor: cents, paid_at: instant } },
     billing_party: billingParty,
     accepted_at: instant,
+    documents: { optional: { terms_version: text(64), payment_authorization_version: text(64), accepted_at: instant } },
   });
 }
 
@@ -229,6 +236,11 @@ export function parsePreflightRequest(raw: unknown): Parsed<PreflightRequest> {
   });
 }
 
+/** Widerruf der Zahlungsermächtigung (eAnamnese → AlixWork): stoppt künftige automatische Einzüge; der Vertrag und die Zahlungspflicht bleiben. */
+export type RevocationEvent = { version: typeof VERSION; event_type: 'payment_authorization.revoked'; event_id: string; order_id: string; revoked_at: string };
+export function parseRevocationEvent(raw: unknown): Parsed<RevocationEvent> {
+  return parse<RevocationEvent>(raw, { version: oneOf(VERSION), event_type: oneOf('payment_authorization.revoked'), event_id: id, order_id: orderId, revoked_at: instant });
+}
 export type CancellationEvent = { version: typeof VERSION; event_type: 'contract.cancelled'; event_id: string; order_id: string; end_date: string; received_on: string };
 export function parseCancellationEvent(raw: unknown): Parsed<CancellationEvent> {
   return parse<CancellationEvent>(raw, { version: oneOf(VERSION), event_type: oneOf('contract.cancelled'), event_id: id, order_id: orderId, end_date: validDate, received_on: validDate });

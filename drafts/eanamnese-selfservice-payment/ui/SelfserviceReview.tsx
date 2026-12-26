@@ -23,7 +23,7 @@ const REASONS: Record<string, string> = {
   CUSTOMER_NONE: 'Kundennummer unbekannt', CUSTOMER_NOT_CONFIRMED: 'Vertrag ohne bestätigten Kunden', CUSTOMER_LINKED_TO_OTHER_STUDIO: 'Kunde gehört zu anderem Studio', LEGACY_CONTRACT_EXISTS: 'Wird im Monatslauf abgerechnet',
   PAYMENT_OUTCOME_UNCERTAIN: 'Zahlungsausgang unklar', COLLECTION_OUTCOME_UNCERTAIN: 'Zahlungsanforderung unklar', AMOUNT_MISMATCH: 'Betrag weicht ab', DUPLICATE_PAYMENT: 'Zweite Zahlung zum selben Monat',
   INVOICE_BALANCE_MISMATCH: 'Rechnung bereits anders ausgeglichen', REFUNDED: 'Erstattung', DISPUTED: 'Rückbelastung offen', DISPUTE_LOST: 'Rückbelastung verloren',
-  PREDECESSOR_UNRESOLVED: 'Vormonat nicht bezahlt – kein Folgeeinzug', BACKLOG_REVIEW: 'Rückstau mehrerer Vertragsmonate', ACTION_LINK_REPEATED: 'Weiterer Zahlungslink zur selben Zahlung',
+  PREDECESSOR_UNRESOLVED: 'Vormonat nicht bezahlt – kein Folgeeinzug', BACKLOG_REVIEW: 'Rückstau mehrerer Vertragsmonate', AUTHORIZATION_REVOKED: 'Zahlungsermächtigung widerrufen – kein automatischer Einzug, Zahlung manuell klären', ACTION_LINK_REPEATED: 'Weiterer Zahlungslink zur selben Zahlung',
 };
 
 export default function SelfserviceReview() {

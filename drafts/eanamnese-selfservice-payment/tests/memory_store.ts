@@ -194,7 +194,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
     reserveCollection: async (id, start) => {
       const p = state.periods.get(invoiceKey(id, start));
       if (!p || !settings.collection_enabled || p.payment !== 'open') return 'blocked';
-      if (state.contracts.get(id)?.collection_hold || [...state.periods.values()].some((x) => x.order_id === id && x.period_start < start && x.payment !== 'paid')) return 'blocked';
+      if (state.contracts.get(id)?.collection_hold || state.contracts.get(id)?.authorization_revoked || [...state.periods.values()].some((x) => x.order_id === id && x.period_start < start && x.payment !== 'paid')) return 'blocked';
       if (p.collection !== 'not_requested') return 'already';
       p.collection = 'requested'; return 'reserved';
     },
@@ -209,6 +209,16 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       p.delivery = 'sending'; return true;
     },
     finishMail: async (invoiceId, s) => { const p = [...state.periods.values()].find((x) => x.invoice_id === invoiceId); if (p && p.delivery === 'sending') p.delivery = s; },
+    revoke: async (a) => {
+      if (!settings.enabled) return { outcome: 'disabled' };
+      const seen = state.events.get(a.event_id);
+      if (seen) return seen.hash === a.event_hash ? { outcome: 'replayed', result: seen.result } : { outcome: 'idempotency_conflict' };
+      const c = state.contracts.get(a.order_id);
+      if (!c) return { outcome: 'contract_not_found' };
+      c.collection_hold = true; c.authorization_revoked = true; state.reviews.push({ order_id: a.order_id, period_start: '', reason: 'AUTHORIZATION_REVOKED' });
+      remember(a.event_id, a.event_hash, a.result);
+      return { outcome: 'committed' };
+    },
     cancel: async (a) => {
       if (!settings.enabled) return { outcome: 'disabled' };
       const seen = state.events.get(a.event_id);

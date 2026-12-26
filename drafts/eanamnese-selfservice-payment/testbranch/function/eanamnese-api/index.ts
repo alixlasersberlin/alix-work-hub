@@ -145,6 +145,36 @@ function periodPrice(code, mode, k) {
   };
 }
 
+// ../../supabase/functions/_shared/invoice-document-rules.ts
+var CONFIRMED_INVOICE_COMPANY = {
+  name: "Alix Lasers GmbH",
+  street: "Zeppelinstra\xDFe 3",
+  city: "12529 Sch\xF6nefeld",
+  country: "Deutschland",
+  registeredOffice: "Sch\xF6nefeld",
+  court: "Amtsgericht Charlottenburg",
+  register: "HRB 245388",
+  director: "Tran Thi Thuy Huong"
+};
+
+// src/issuer.ts
+var SELF_SERVICE_ISSUER = {
+  ...CONFIRMED_INVOICE_COMPANY,
+  street: "Zeppelinstra\xDFe 3",
+  city: "12529 Sch\xF6nefeld-Waltersdorf",
+  country: "Deutschland",
+  court: "Amtsgericht Berlin-Charlottenburg",
+  register: "HRB 245388",
+  vatId: "DE321691012",
+  phone: "+49 30 577 127 45",
+  fax: "+49 30 577 127 46",
+  email: "help@alix-operation.de"
+};
+var SELF_SERVICE_MAIL_SENDER = {
+  from: `${SELF_SERVICE_ISSUER.name} <${SELF_SERVICE_ISSUER.email}>`,
+  reply_to: SELF_SERVICE_ISSUER.email
+};
+
 // src/wire.ts
 var VERSION = "ea-selfservice-v1";
 var WINDOW_SECONDS = 300;
@@ -156,6 +186,7 @@ var PATHS = {
   payments: `${BASE}/payments`,
   cancellations: `${BASE}/cancellations`,
   preflights: `${BASE}/preflights`,
+  authorizations: `${BASE}/payment-authorizations`,
   collections: `${EA_BASE}/payment-collections`
 };
 var collectionStatusPath = (collectionId2) => `${PATHS.collections}/${encodeURIComponent(collectionId2)}`;
@@ -342,6 +373,10 @@ var amounts = {
   tax_minor: cents,
   gross_minor: cents
 };
+var DOCUMENTS = {
+  terms_version: "EA-B2B-2026-12-26-V1.0",
+  payment_authorization_version: "EA-KARTE-2026-12-26-V1.0"
+};
 var billingParty = {
   company_name: text(200),
   street: text(200),
@@ -386,7 +421,14 @@ function parseContractEvent(raw) {
       }
     },
     billing_party: billingParty,
-    accepted_at: instant
+    accepted_at: instant,
+    documents: {
+      optional: {
+        terms_version: text(64),
+        payment_authorization_version: text(64),
+        accepted_at: instant
+      }
+    }
   });
 }
 var PAYMENT_RESULTS = [
@@ -491,6 +533,15 @@ function parsePreflightRequest(raw) {
     }
   });
 }
+function parseRevocationEvent(raw) {
+  return parse(raw, {
+    version: oneOf(VERSION),
+    event_type: oneOf("payment_authorization.revoked"),
+    event_id: id,
+    order_id: orderId,
+    revoked_at: instant
+  });
+}
 function parseCancellationEvent(raw) {
   return parse(raw, {
     version: oneOf(VERSION),
@@ -556,6 +607,7 @@ function contractProblems(p) {
   if (p.cancel_by !== terms.cancel_by) f.push("cancel_by");
   if (p.discounted_paid_periods !== terms.discounted_paid_periods) f.push("discounted_paid_periods");
   if (p.list_net_minor !== tariff.net_minor) f.push("list_net_minor");
+  if (p.documents && (p.documents.terms_version !== DOCUMENTS.terms_version || p.documents.payment_authorization_version !== DOCUMENTS.payment_authorization_version || Date.parse(p.documents.accepted_at) > Date.parse(p.accepted_at))) f.push("documents");
   const regular = periodPrice(p.tariff_code, "free_start", 0);
   if (p.regular.net_minor !== regular.net_minor || p.regular.tax_minor !== regular.tax_minor || p.regular.gross_minor !== regular.gross_minor) f.push("regular");
   const first = periodPrice(p.tariff_code, p.checkout_mode, 0), period = paidPeriod(p.checkout_mode, p.contract_start, 0);
@@ -870,6 +922,7 @@ async function receiveContract(deps, p, _env, today) {
     };
   }
   const problems = contractProblems(p);
+  if (s.documents_required && !p.documents) problems.push("documents");
   if (problems.length) fail(422, "CONTRACT_TERMS_MISMATCH", problems);
   if (p.contract_start > today) fail(422, "CONTRACT_TERMS_MISMATCH", [
     "contract_start"
@@ -886,7 +939,9 @@ async function receiveContract(deps, p, _env, today) {
     first_paid_day: p.first_paid_day,
     min_term_end: p.min_term_end,
     cancel_by: p.cancel_by,
-    billing_party: p.billing_party
+    billing_party: p.billing_party,
+    documents: p.documents ?? null,
+    terms: termsRecord(p)
   };
   const skeleton = {
     ok: true,
@@ -1078,6 +1133,60 @@ async function receivePayment(deps, p, today) {
     }
   };
 }
+function termsRecord(p) {
+  const t = contractTerms(p.checkout_mode, p.contract_start), regular = periodPrice(p.tariff_code, "free_start", 0), first = periodPrice(p.tariff_code, p.checkout_mode, 0);
+  return {
+    contracting_party: SELF_SERVICE_ISSUER.name,
+    invoice_issuer: SELF_SERVICE_ISSUER.name,
+    currency: "EUR",
+    vat_basis_points: VAT_BASIS_POINTS,
+    list_net_minor: regular.list_net_minor,
+    regular_net_minor: regular.net_minor,
+    regular_gross_minor: regular.gross_minor,
+    discounted_net_minor: first.discounted ? first.net_minor : null,
+    discounted_gross_minor: first.discounted ? first.gross_minor : null,
+    discounted_paid_periods: t.discounted_paid_periods,
+    free_months: t.free_months,
+    initial_term_end: t.min_term_end,
+    renewal_months: 12,
+    notice_months: 3,
+    card_data_stored: false
+  };
+}
+async function receiveRevocation(deps, p) {
+  if (!(await deps.store.settings()).enabled) fail(403, "ENVIRONMENT_DISABLED");
+  const result = {
+    ok: true,
+    version: VERSION,
+    event_id: p.event_id,
+    replayed: false,
+    order_id: p.order_id,
+    payment_authorization: "revoked",
+    collection_hold: true,
+    review_id: `ctr:${p.order_id}`
+  };
+  const done = await deps.store.revoke({
+    event_id: p.event_id,
+    event_hash: await sha256Hex(canonicalJson(p)),
+    order_id: p.order_id,
+    revoked_at: p.revoked_at,
+    result
+  });
+  if (done.outcome === "idempotency_conflict") fail(409, "IDEMPOTENCY_CONFLICT", [
+    "event_id"
+  ]);
+  if (done.outcome === "contract_not_found") fail(404, "CONTRACT_NOT_FOUND", [
+    "order_id"
+  ]);
+  if (done.outcome === "disabled") fail(403, "ENVIRONMENT_DISABLED");
+  return {
+    status: 200,
+    body: done.outcome === "replayed" ? {
+      ...done.result,
+      replayed: true
+    } : result
+  };
+}
 async function receiveCancellation(deps, p) {
   if (!(await deps.store.settings()).enabled) fail(403, "ENVIRONMENT_DISABLED");
   const c = await deps.store.getContract(p.order_id);
@@ -1146,7 +1255,7 @@ async function handle(req, deps) {
   const url = new URL(req.url);
   const at = url.pathname.indexOf("/eanamnese-api/");
   const path = at >= 0 ? `/functions/v1${url.pathname.slice(at)}` : url.pathname;
-  const route = req.method === "POST" && path === PATHS.contracts ? "contract" : req.method === "POST" && path === PATHS.payments ? "payment" : req.method === "POST" && path === PATHS.cancellations ? "cancellation" : req.method === "POST" && path === PATHS.preflights ? "preflight" : req.method === "GET" && path.startsWith(`${PATHS.contracts}/`) ? "status" : req.method === "GET" && path.startsWith(`${PATHS.preflights}/`) ? "preflight_status" : null;
+  const route = req.method === "POST" && path === PATHS.contracts ? "contract" : req.method === "POST" && path === PATHS.payments ? "payment" : req.method === "POST" && path === PATHS.cancellations ? "cancellation" : req.method === "POST" && path === PATHS.preflights ? "preflight" : req.method === "POST" && path === PATHS.authorizations ? "revocation" : req.method === "GET" && path.startsWith(`${PATHS.contracts}/`) ? "status" : req.method === "GET" && path.startsWith(`${PATHS.preflights}/`) ? "preflight_status" : null;
   if (!route) return error(404, "NOT_FOUND");
   const body = new Uint8Array(await req.arrayBuffer());
   if (body.byteLength > MAX_BODY_BYTES) return error(413, "BODY_TOO_LARGE");
@@ -1209,6 +1318,9 @@ async function handle(req, deps) {
           status: c.status,
           end_date: c.end_date,
           collection_hold: c.collection_hold === true,
+          payment_authorization: c.authorization_revoked ? "revoked" : "active",
+          documents: c.documents ?? null,
+          terms: c.terms ?? null,
           customer_match: c.customer.state,
           alixwork_customer_number: c.customer.state === "matched" ? c.customer.customer_number ?? null : null
         },
@@ -1221,12 +1333,12 @@ async function handle(req, deps) {
     } catch {
       throw new ApiError(400, "INVALID_INPUT");
     }
-    const parsed = route === "contract" ? parseContractEvent(raw) : route === "payment" ? parsePaymentEvent(raw) : route === "preflight" ? parsePreflightRequest(raw) : parseCancellationEvent(raw);
+    const parsed = route === "contract" ? parseContractEvent(raw) : route === "payment" ? parsePaymentEvent(raw) : route === "preflight" ? parsePreflightRequest(raw) : route === "revocation" ? parseRevocationEvent(raw) : parseCancellationEvent(raw);
     if (!parsed.ok) throw new ApiError(400, parsed.code, parsed.fields);
     if (parsed.data.event_id !== auth.eventId) throw new ApiError(400, "INVALID_INPUT", [
       "event_id"
     ]);
-    const out = route === "contract" ? await receiveContract(d, parsed.data, auth.env, deps.today()) : route === "payment" ? await receivePayment(d, parsed.data, deps.today()) : route === "preflight" ? await preflight(d, parsed.data) : await receiveCancellation(d, parsed.data);
+    const out = route === "contract" ? await receiveContract(d, parsed.data, auth.env, deps.today()) : route === "payment" ? await receivePayment(d, parsed.data, deps.today()) : route === "preflight" ? await preflight(d, parsed.data) : route === "revocation" ? await receiveRevocation(d, parsed.data) : await receiveCancellation(d, parsed.data);
     return json(out.status, out.body);
   } catch (e) {
     if (e instanceof ApiError) return error(e.status, e.code, e.fields, e.retryable);
@@ -1236,36 +1348,6 @@ async function handle(req, deps) {
 
 // src/pdf_card.ts
 import { PDFDocument as PDFDocument2, StandardFonts as StandardFonts2, degrees as degrees2, rgb as rgb2 } from "npm:pdf-lib@1.17.1";
-
-// ../../supabase/functions/_shared/invoice-document-rules.ts
-var CONFIRMED_INVOICE_COMPANY = {
-  name: "Alix Lasers GmbH",
-  street: "Zeppelinstra\xDFe 3",
-  city: "12529 Sch\xF6nefeld",
-  country: "Deutschland",
-  registeredOffice: "Sch\xF6nefeld",
-  court: "Amtsgericht Charlottenburg",
-  register: "HRB 245388",
-  director: "Tran Thi Thuy Huong"
-};
-
-// src/issuer.ts
-var SELF_SERVICE_ISSUER = {
-  ...CONFIRMED_INVOICE_COMPANY,
-  street: "Zeppelinstra\xDFe 3",
-  city: "12529 Sch\xF6nefeld-Waltersdorf",
-  country: "Deutschland",
-  court: "Amtsgericht Berlin-Charlottenburg",
-  register: "HRB 245388",
-  vatId: "DE321691012",
-  phone: "+49 30 577 127 45",
-  fax: "+49 30 577 127 46",
-  email: "help@alix-operation.de"
-};
-var SELF_SERVICE_MAIL_SENDER = {
-  from: `${SELF_SERVICE_ISSUER.name} <${SELF_SERVICE_ISSUER.email}>`,
-  reply_to: SELF_SERVICE_ISSUER.email
-};
 
 // ../../supabase/functions/eanamnese-api/pdf.ts
 import { PDFDocument, StandardFonts, degrees, rgb } from "npm:pdf-lib@1.17.1";
@@ -1723,7 +1805,10 @@ function rpcStore(rpc, sandbox) {
     customer: c.customer,
     status: c.status,
     end_date: c.end_date ?? null,
-    collection_hold: c.collection_hold !== null && typeof c.collection_hold === "object"
+    collection_hold: c.collection_hold !== null && typeof c.collection_hold === "object",
+    documents: c.documents ?? null,
+    terms: c.terms,
+    authorization_revoked: c.payment_authorization?.status === "revoked"
   });
   return {
     settings: async () => await call("ea_ss_settings"),
@@ -1928,6 +2013,14 @@ function rpcStore(rpc, sandbox) {
         p_sandbox: sandbox
       });
     },
+    revoke: async (a) => await call("ea_ss_revoke", {
+      p_event_id: a.event_id,
+      p_event_hash: a.event_hash,
+      p_order_id: a.order_id,
+      p_revoked_at: a.revoked_at,
+      p_result: a.result,
+      p_sandbox: sandbox
+    }),
     cancel: async (a) => await call("ea_ss_cancel", {
       p_event_id: a.event_id,
       p_event_hash: a.event_hash,

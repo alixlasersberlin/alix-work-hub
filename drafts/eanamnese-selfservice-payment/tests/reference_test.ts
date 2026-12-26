@@ -13,7 +13,7 @@ const ON = { enabled: true, collection_enabled: true };
 Deno.test('Referenz: neun Signaturzeilen, vier Schlüssel und beide realen Basispfade ergeben genau die festgehaltenen Signaturen', async () => {
   assertEquals(Object.keys(ref.fake_secrets).sort(), Object.keys(wire.KEYS).sort());
   assertEquals([wire.BASE, wire.EA_BASE], ['/functions/v1/eanamnese-api/v1/selfservice', '/functions/v1/selfservice-alixwork-collect']);
-  assertEquals(ref.vectors.length, 12);
+  assertEquals(ref.vectors.length, 14);
   for (const v of ref.vectors) {
     const h = v.headers, body = new TextEncoder().encode(v.body);
     assertEquals(v.signing_lines.length, 9, v.name);

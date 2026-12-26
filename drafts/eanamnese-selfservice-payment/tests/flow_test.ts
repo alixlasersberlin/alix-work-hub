@@ -1,9 +1,9 @@
 // GEMOCKT: Diese Tests führen die Entwurfslogik (src/) gegen einen Arbeitsspeicher und Attrappen aus.
 // Keine Datenbank, kein Stripe, kein Mailanbieter, keine echte Rechnungsnummer (RE-MOCK-…), keine echten Kunden.
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1';
-import { processContract, receiveCancellation, receiveContract, receivePayment, selfserviceRun } from '../src/core.ts';
+import { processContract, receiveCancellation, receiveContract, receivePayment, receiveRevocation, selfserviceRun } from '../src/core.ts';
 import { paidPeriod } from '../src/schedule.ts';
-import { ApiError, collectionId, VERSION } from '../src/wire.ts';
+import { ApiError, collectionId, DOCUMENTS, VERSION } from '../src/wire.ts';
 import { world, type World } from './memory_store.ts';
 import { contractEvent, CUSTOMERS, EXPECTED, noon, paymentEvent, pi, TARIFF_CODES } from './helpers.ts';
 
@@ -396,4 +396,57 @@ Deno.test('Manuelle Einzugssperre und Rückstau: gesperrter Vertrag erhält kein
   const late = await selfserviceRun(w.deps, '2027-04-15', false);
   assertEquals([late.created, late.items[0].reason, w.invoices().length, w.sent.collections.length], [0, 'BACKLOG_REVIEW', 1, 0]);
   assert(w.state.reviews.some((r) => r.order_id === order && r.reason === 'BACKLOG_REVIEW'));
+});
+
+Deno.test('Fassungen und Vertragsdaten: nur die freigegebenen Kennungen; AlixWork legt die selbst berechneten Vertragsdaten am Vertrag ab (Alix Lasers GmbH, 19,95/29,95 regulär, 18,95/28,45 für 12 Monate, Gratisstart 3 + 12)', async () => {
+  const start = '2027-01-15', docs = { ...DOCUMENTS, accepted_at: noon(start) };
+  const strict = world({ ...ON, documents_required: true }, CUSTOMERS);
+  // Pflicht eingeschaltet: ohne angenommene Fassungen entsteht kein Vertrag.
+  assertEquals(await code(receiveContract(strict.deps, contractEvent('doc-0', 'booking', 'direct', start), 'production', start)), 'CONTRACT_TERMS_MISMATCH');
+  for (const bad of [{ ...docs, terms_version: 'EA-B2B-2026-01-01-V0.9' }, { ...docs, payment_authorization_version: 'EA-KARTE-ALT' }, { ...docs, accepted_at: '2027-01-15T11:00:01Z' }]) {
+    const e = await assertRejects(() => receiveContract(strict.deps, contractEvent('doc-0', 'booking', 'direct', start, { documents: bad }), 'production', start), ApiError);
+    assertEquals([(e as ApiError).code, (e as ApiError).fields], ['CONTRACT_TERMS_MISMATCH', ['documents']]);
+  }
+  assertEquals([strict.invoices().length, await strict.deps.store.getContract('doc-0')], [0, null]);
+  await receiveContract(strict.deps, contractEvent('doc-1', 'booking', 'direct', start, { documents: docs }), 'production', start);
+  const c1 = (await strict.deps.store.getContract('doc-1'))!;
+  assertEquals(c1.documents, { terms_version: 'EA-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-KARTE-2026-12-26-V1.0', accepted_at: noon(start) });
+  assertEquals(c1.terms, { contracting_party: 'Alix Lasers GmbH', invoice_issuer: 'Alix Lasers GmbH', currency: 'EUR', vat_basis_points: 1900, list_net_minor: 1995, regular_net_minor: 1995, regular_gross_minor: 2374,
+    discounted_net_minor: 1895, discounted_gross_minor: 2255, discounted_paid_periods: 12, free_months: 0, initial_term_end: '2028-01-15', renewal_months: 12, notice_months: 3, card_data_stored: false });
+  const w2 = world(ON, CUSTOMERS);
+  await receiveContract(w2.deps, contractEvent('doc-2', 'booking-anamnesis', 'direct', start), 'production', start);
+  const t2 = (await w2.deps.store.getContract('doc-2'))!;
+  assertEquals([t2.documents, t2.terms!.regular_net_minor, t2.terms!.discounted_net_minor, t2.terms!.discounted_paid_periods], [null, 2995, 2845, 12]);
+  const w3 = world(ON, CUSTOMERS);
+  await receiveContract(w3.deps, contractEvent('doc-3', 'booking-anamnesis', 'free_start', start), 'production', start);
+  const t3 = (await w3.deps.store.getContract('doc-3'))!.terms!;
+  assertEquals([t3.regular_net_minor, t3.regular_gross_minor, t3.discounted_net_minor, t3.discounted_paid_periods, t3.free_months, t3.initial_term_end], [2995, 3564, null, 0, 3, '2028-04-15']);
+  // Keine Kartendaten: der gespeicherte Vertrag enthält nur die Zahlungskennung des Zahlungsdienstes, nie Kartenfelder.
+  assert(!/card_number|"pan"|cvc|cvv|iban|exp_month|exp_year|last4|fingerprint/i.test(JSON.stringify(c1)));
+});
+
+Deno.test('Widerruf der Zahlungsermächtigung: stoppt künftige Einzüge, Vertrag bleibt aktiv und Zahlung offen, Prüffall; Wiederholung ändert nichts', async () => {
+  const w = world(ON, CUSTOMERS), order = 'rev', start = '2027-01-15';
+  await receiveContract(w.deps, contractEvent(order, 'booking', 'direct', start), 'production', start);
+  await selfserviceRun(w.deps, '2027-02-15', false);
+  assertEquals([w.invoices().length, w.sent.collections.length, w.state.ledger.length], [2, 1, 1]);
+  const ev = { version: VERSION as typeof VERSION, event_type: 'payment_authorization.revoked' as const, event_id: 'evt-rev', order_id: order, revoked_at: noon('2027-02-20') };
+  assertEquals(await code(receiveRevocation(w.deps, { ...ev, event_id: 'evt-rev-x', order_id: 'unbekannt' })), 'CONTRACT_NOT_FOUND');
+  const r = await receiveRevocation(w.deps, ev);
+  assertEquals([r.status, (r.body as any).payment_authorization, (r.body as any).collection_hold, (r.body as any).review_id], [200, 'revoked', true, 'ctr:rev']);
+  assertEquals(((await receiveRevocation(w.deps, ev)).body as any).replayed, true);
+  assertEquals(await code(receiveRevocation(w.deps, { ...ev, revoked_at: noon('2027-02-21') })), 'IDEMPOTENCY_CONFLICT');
+  const c = (await w.deps.store.getContract(order))!;
+  assertEquals([c.status, c.end_date, c.collection_hold, c.authorization_revoked, w.state.reviews.filter((x) => x.reason === 'AUTHORIZATION_REVOKED').length], ['active', null, true, true, 1]);
+  // Offene Februar-Rate bleibt offen (vertragliche Zahlung); eine noch eingehende Zahlung wird genau einmal gebucht.
+  assertEquals(w.period(order, '2027-02-15')!.payment, 'open');
+  await receivePayment(w.deps, paymentEvent(order, 'booking', 'direct', start, 1, 'succeeded'), '2027-02-22');
+  assertEquals([w.period(order, '2027-02-15')!.payment, w.state.ledger.length], ['paid', 2]);
+  // Folgemonate: keine neue Rechnung, keine neue Zahlungsanforderung.
+  const mar = await selfserviceRun(w.deps, '2027-03-15', false);
+  assertEquals([mar.created, mar.items[0].reason, w.invoices().length, w.sent.collections.length], [0, 'CONTRACT_HOLD', 2, 1]);
+  // Auch nach gelöster Sperre (Attrappe) gibt es zu einer widerrufenen Ermächtigung nie wieder eine automatische Zahlungsanforderung.
+  w.hold(order, false);
+  await selfserviceRun(w.deps, '2027-03-15', false);
+  assertEquals([w.invoices().length, w.sent.collections.length, w.period(order, '2027-03-15')!.payment], [3, 1, 'open']);
 });

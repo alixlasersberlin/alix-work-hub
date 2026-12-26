@@ -13,6 +13,7 @@ export function rpcStore(rpc: Rpc, sandbox: boolean): Store {
     order_id: c.order_id, studio_id: c.studio_id, env: c.env, tariff_code: c.tariff_code, checkout_mode: c.checkout_mode, contract_start: c.contract_start,
     first_paid_day: c.first_paid_day, min_term_end: c.min_term_end, cancel_by: c.cancel_by, billing_party: c.billing_party, customer: c.customer, status: c.status, end_date: c.end_date ?? null,
     collection_hold: c.collection_hold !== null && typeof c.collection_hold === 'object',
+    documents: c.documents ?? null, terms: c.terms, authorization_revoked: c.payment_authorization?.status === 'revoked',
   });
   return {
     settings: async () => (await call('ea_ss_settings')) as Settings,
@@ -62,6 +63,7 @@ export function rpcStore(rpc: Rpc, sandbox: boolean): Store {
     },
     reserveAction: async (id, start, hash) => (await call('ea_ss_action', { p_order_id: id, p_period_start: start, p_hash: hash, p_action: 'reserve', p_state: null, p_provider_id: null, p_sandbox: sandbox })) as ActionReservation,
     finishAction: async (id, start, hash, s, providerId) => { await rpc('ea_ss_action', { p_order_id: id, p_period_start: start, p_hash: hash, p_action: 'finish', p_state: s, p_provider_id: providerId ?? null, p_sandbox: sandbox }); },
+    revoke: async (a) => (await call('ea_ss_revoke', { p_event_id: a.event_id, p_event_hash: a.event_hash, p_order_id: a.order_id, p_revoked_at: a.revoked_at, p_result: a.result, p_sandbox: sandbox })) as never,
     cancel: async (a) => (await call('ea_ss_cancel', { p_event_id: a.event_id, p_event_hash: a.event_hash, p_order_id: a.order_id, p_end_date: a.end_date, p_result: a.result, p_sandbox: sandbox })) as AcceptOutcome,
   };
 }

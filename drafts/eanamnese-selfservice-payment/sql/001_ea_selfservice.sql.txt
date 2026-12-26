@@ -81,7 +81,8 @@ BEGIN
   RETURN jsonb_build_object(
     'enabled', coalesce(v->'enabled' = 'true'::jsonb, false),
     'collection_enabled', coalesce(v->'collection_enabled' = 'true'::jsonb, false),
-    'earliest_contract_start', v->>'earliest_contract_start');
+    'earliest_contract_start', v->>'earliest_contract_start',
+    'documents_required', coalesce(v->'documents_required' = 'true'::jsonb, false));
 END $$;
 
 -- Preis eines bezahlten Vertragsmonats – einzige Preisquelle der Datenbank (identisch zu src/pricing.ts)
@@ -768,6 +769,8 @@ BEGIN
     IF NOT (public.ea_ss_settings()->'collection_enabled')::boolean OR m->>'payment' <> 'open' THEN RETURN 'blocked'; END IF;
     -- Kein Einzug bei manueller Sperre des Vertrags oder ungeklärtem früheren Vertragsmonat.
     IF EXISTS (SELECT 1 FROM public.integration_logs c WHERE c.source = v_src AND c.event = 'contract' AND c.external_id = p_order_id AND jsonb_typeof(c.payload->'collection_hold') = 'object')
+       -- Widerrufene Zahlungsermächtigung: nie wieder ein automatischer Einzug zu diesem Vertrag, auch nicht nach Lösen der Sperre.
+       OR EXISTS (SELECT 1 FROM public.integration_logs c WHERE c.source = v_src AND c.event = 'contract' AND c.external_id = p_order_id AND c.payload->'payment_authorization'->>'status' = 'revoked')
        OR EXISTS (SELECT 1 FROM public.integration_logs l WHERE l.source = v_src AND l.event = 'period' AND l.payload->>'order_id' = p_order_id
             AND l.payload->>'period_start' < to_char(p_period_start, 'YYYY-MM-DD') AND l.payload->>'payment' <> 'paid') THEN RETURN 'blocked'; END IF;
     IF m->>'collection' <> 'not_requested' THEN RETURN 'already'; END IF;
@@ -910,6 +913,39 @@ BEGIN
   IF NOT FOUND THEN RETURN jsonb_build_object('outcome', 'contract_not_found'); END IF;
   INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
   VALUES (v_src, 'event', p_event_id, 'ok', 'contract.cancelled', jsonb_build_object('hash', p_event_hash, 'result', p_result));
+  RETURN jsonb_build_object('outcome', 'committed');
+END $$;
+
+-- Widerruf der Zahlungsermächtigung (payment_authorization.revoked): setzt die Einzugssperre des Vertrags, öffnet einen Prüffall und protokolliert.
+-- Der Vertrag bleibt aktiv und die vertragliche Zahlung offen; es wird nichts erstattet, storniert, gemahnt oder gesperrt, kein Kunde und keine
+-- Rechnung verändert. Wiederholung derselben Meldung ändert nichts.
+CREATE OR REPLACE FUNCTION public.ea_ss_revoke(p_event_id text, p_event_hash text, p_order_id text, p_revoked_at timestamptz, p_result jsonb, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); e jsonb; r public.integration_logs%ROWTYPE; v_entry jsonb;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_event_id IS NULL OR length(p_event_id) > 100 OR p_event_hash IS NULL OR length(p_event_hash) <> 64 OR p_order_id IS NULL OR length(p_order_id) > 64
+     OR p_revoked_at IS NULL OR p_result IS NULL THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  IF NOT (public.ea_ss_settings()->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', 'disabled'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT payload INTO e FROM public.integration_logs WHERE source = v_src AND event = 'event' AND external_id = p_event_id;
+  IF FOUND THEN
+    RETURN CASE WHEN e->>'hash' = p_event_hash THEN jsonb_build_object('outcome', 'replayed', 'result', e->'result') ELSE jsonb_build_object('outcome', 'idempotency_conflict') END;
+  END IF;
+  SELECT * INTO r FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('outcome', 'contract_not_found'); END IF;
+  v_entry := jsonb_build_object('at', now(), 'by', 'authorization_revoked', 'note', 'Zahlungsermächtigung widerrufen', 'event_id', p_event_id);
+  UPDATE public.integration_logs SET payload = payload
+      || jsonb_build_object('payment_authorization', jsonb_build_object('status', 'revoked', 'revoked_at', p_revoked_at, 'received_at', now(), 'event_id', p_event_id))
+      || CASE WHEN jsonb_typeof(payload->'collection_hold') = 'object' THEN '{}'::jsonb ELSE jsonb_build_object('collection_hold', v_entry) END
+      || jsonb_build_object('hold_history', coalesce(payload->'hold_history', '[]'::jsonb) || (v_entry || jsonb_build_object('action', 'authorization_revoked')))
+   WHERE id = r.id;
+  INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
+  VALUES (v_src, 'event', p_event_id, 'ok', 'payment_authorization.revoked', jsonb_build_object('hash', p_event_hash, 'result', p_result));
+  PERFORM public.ea_ss_review_open(v_src, 'ctr:' || p_order_id, 'contract', 'AUTHORIZATION_REVOKED',
+    jsonb_build_object('order_id', p_order_id, 'studio_id', r.payload->>'studio_id', 'revoked_at', p_revoked_at));
+  INSERT INTO public.finance_audit_trail (module, entity_table, entity_id, action, new_data, user_id, accounting_region)
+  VALUES ('eanamnese_selfservice', 'integration_logs', r.id, 'payment_authorization_revoked', jsonb_build_object('order_id', p_order_id, 'revoked_at', p_revoked_at, 'event_id', p_event_id), NULL, 'EU');
   RETURN jsonb_build_object('outcome', 'committed');
 END $$;
 

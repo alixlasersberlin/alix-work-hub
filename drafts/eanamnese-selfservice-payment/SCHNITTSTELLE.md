@@ -329,3 +329,37 @@ Gerechnet wird immer vom ursprünglichen `contract_start`. Gratisstart 30.11.202
 
 `GET …/testbranch/health`, `POST …/internal/run` mit `today`, `POST …/internal/pdf` – siehe `TESTBRANCH_RUNBOOK.md`.
 
+
+## 8. Nachtrag 4 (26.12.2026, Betreiberfreigabe der Fassungen) – additive Ergänzungen zu v1
+
+Version, Kopfzeilen, Signatur, Pfade und alle bisherigen Felder bleiben unverändert. Beispiele samt Signatur: `reference/vectors.json`
+(`contract_direct_with_documents`, `payment_authorization_revoked`).
+
+### 8.1 `contract.accepted`: angenommene Fassungen (`documents`, optional)
+
+```json
+"documents": { "terms_version": "EA-B2B-2026-12-26-V1.0", "payment_authorization_version": "EA-KARTE-2026-12-26-V1.0", "accepted_at": "2027-01-15T08:00:00Z" }
+```
+
+- Angenommen werden **nur** diese beiden vom Betreiber am 26.12.2026 freigegebenen Kennungen (Betreiberfreigabe, nicht rechtlich geprüft);
+  jede andere Kennung oder ein `accepted_at` nach dem `accepted_at` des Vertrags → `422 CONTRACT_TERMS_MISMATCH [documents]`.
+- Übertragen werden nur Kennungen und Zeitpunkt – keine Texte und **keine Kartendaten** (unbekannte Felder werden wie bisher mit `400` abgelehnt).
+- Schalter `documents_required` (Standard aus): eingeschaltet wird ein Vertrag **ohne** `documents` mit `422 CONTRACT_TERMS_MISMATCH [documents]`
+  abgelehnt. **Vor dem Live-Betrieb muss dieser Schalter eingeschaltet sein.**
+- AlixWork legt am Vertrag unveränderlich ab: `documents` (wie gemeldet oder `null`) und `terms` – die von AlixWork **selbst berechneten**
+  Vertragsdaten: Vertragspartner und Rechnungsaussteller `Alix Lasers GmbH`, Listen-/regulärer Nettopreis (19,95 € bzw. 29,95 €), regulärer
+  Bruttopreis, rabattierter Netto-/Bruttopreis (Direktstart 18,95 € bzw. 28,45 € netto) samt Anzahl rabattierter Raten (12 bzw. 0), Gratismonate
+  (0 bzw. 3), Ende der Erstlaufzeit, Verlängerung 12 Monate, Kündigungsfrist 3 Monate, `card_data_stored: false`.
+- `GET /contracts/{order_id}` trägt zusätzlich `contract.documents`, `contract.terms` und `contract.payment_authorization` (`active` | `revoked`).
+
+### 8.2 `POST /payment-authorizations` – `payment_authorization.revoked` (neu)
+
+`{ version, event_type, event_id, order_id, revoked_at }` – Antwort `200 { ok, event_id, replayed, order_id, payment_authorization: "revoked",
+collection_hold: true, review_id: "ctr:<order_id>" }`. Fehler: `404 CONTRACT_NOT_FOUND`, `409 IDEMPOTENCY_CONFLICT`.
+
+- AlixWork sendet für diesen Vertrag **keine** Zahlungsanforderung mehr – auch dann nicht, wenn ein Super Admin die Sperre später löst.
+- Solange die Sperre besteht, entsteht auch keine neue Rechnung (Lauf-Ergebnis `blocked` / `CONTRACT_HOLD`); die vertragliche Zahlung bleibt
+  geschuldet und wird über den Prüffall `ctr:<order_id>` (`AUTHORIZATION_REVOKED`) manuell geklärt.
+- Der Vertrag bleibt `active`; bestehende Rechnungen, Buchungen und der Kunde werden nicht verändert. Keine Erstattung, Gutschrift, Mahnung oder
+  Kontosperre. Eine bereits angestoßene Zahlung wird bei Eingang weiterhin genau einmal ihrer Rechnung zugeordnet.
+- Wiederholung derselben Meldung ändert nichts. Eine **erneute** Ermächtigung ist in v1 nicht abgebildet (manuelle Klärung).

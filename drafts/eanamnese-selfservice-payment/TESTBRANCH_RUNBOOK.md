@@ -152,6 +152,14 @@ Alle Kennungen und Firmen sind künstlich; Stripe läuft nur im TESTmodus der eA
 Bestanden ist der Test, wenn alle Fälle wie erwartet enden, Abfragen 2/3/5 der Datei 06 durchgehend 0 Zeilen liefern, `mails_not_fake = 0`
 bleibt und eAnamnese für jede Zahlung genau einen Stripe-TEST-PaymentIntent je `collection_id` bzw. je Checkout nachweist.
 
+### Nachtrag: Fassungen und Widerruf (Betreiberfreigabe 26.12.2026, nicht rechtlich geprüft)
+
+| Nr. | Fall | Erwartung |
+|---|---|---|
+| T23 | `contract.accepted` mit `documents` (`EA-B2B-2026-12-26-V1.0`, `EA-KARTE-2026-12-26-V1.0`); danach `GET /contracts/{order_id}` | `201`; `contract.documents` wie gemeldet; `contract.terms.invoice_issuer` = `Alix Lasers GmbH`, Preise 1995/1895 bzw. 2995/2845 (netto, Cent), Gratisstart `free_months` 3 |
+| T24 | wie T23 mit anderer Kennung; zusätzlich mit `documents_required = true` (Datei 04, Schalterzeile) ohne `documents` | jeweils `422 CONTRACT_TERMS_MISMATCH [documents]`; kein Vertrag, keine Rechnung |
+| T25 | `POST /payment-authorizations` zu einem Vertrag mit offener Folgerate; zweimal senden; danach `internal/run` für den Folgemonat | `200`, zweites Mal `replayed: true`; Stand `payment_authorization: revoked`, `collection_hold: true`, Vertrag `active`; Lauf `blocked` / `CONTRACT_HOLD`; keine neue Zahlungsanforderung; Prüffall `ctr:<order_id>` mit `AUTHORIZATION_REVOKED`; offene Rechnung unverändert |
+
 ## 6. Rückbau
 
 `99_teardown.sql.txt` (Kanal aus, Markierung weg → Funktion antwortet `503`), Funktion `eanamnese-api` im Testbranch löschen, Geheimnisse löschen.

@@ -501,6 +501,96 @@
           "customer_action": null
         }
       }
+    },
+    {
+      "name": "contract_direct_with_documents",
+      "note": "Additiv (Nachtrag 4): contract.accepted mit den angenommenen Fassungen. Nur die freigegebenen Kennungen werden angenommen; accepted_at der Fassungen nicht nach accepted_at des Vertrags. Keine Texte, keine Kartendaten.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000016",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000101-doc",
+        "X-EA-SS-Signature": "v1=ea05708c1acd27c11349dbaff6a0abf4b0193ead827e83a77bd71e8750f1e326"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"contract.accepted\",\"event_id\":\"00000000-0000-4000-8000-000000000101-doc\",\"order_id\":\"ord-ref-direct-0002\",\"studio_id\":\"studio-ref-0008\",\"service_channel\":\"selfservice\",\"tariff_code\":\"booking-anamnesis\",\"checkout_mode\":\"direct\",\"status\":\"active\",\"contract_start\":\"2027-01-31\",\"first_paid_day\":\"2027-01-31\",\"min_term_end\":\"2028-01-31\",\"cancel_by\":\"2027-10-30\",\"discounted_paid_periods\":12,\"currency\":\"EUR\",\"list_net_minor\":2995,\"regular\":{\"net_minor\":2995,\"tax_minor\":569,\"gross_minor\":3564},\"first_paid_period\":{\"period_start\":\"2027-01-31\",\"period_end\":\"2027-02-28\",\"net_minor\":2845,\"tax_minor\":541,\"gross_minor\":3386},\"payment\":{\"payment_intent_id\":\"pi_test_REFERENCE0001\",\"status\":\"succeeded\",\"amount_minor\":3386,\"paid_at\":\"2027-01-31T11:00:00Z\"},\"billing_party\":{\"company_name\":\"Musterstudio (Test) GmbH\",\"street\":\"Teststraße 1\",\"postal_code\":\"00001\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@musterstudio.example.invalid\",\"alixwork_customer_number\":\"KD-TEST-2001\",\"company_verified\":true},\"accepted_at\":\"2027-01-31T11:00:00Z\",\"documents\":{\"terms_version\":\"EA-B2B-2026-12-26-V1.0\",\"payment_authorization_version\":\"EA-KARTE-2026-12-26-V1.0\",\"accepted_at\":\"2027-01-31T11:00:00Z\"}}",
+      "body_sha256": "c9910fb9189a814b4f1ba200753afe0cb94b18f35970fc2e55b770bb2b9ed537",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000016",
+        "00000000-0000-4000-8000-000000000101-doc",
+        "c9910fb9189a814b4f1ba200753afe0cb94b18f35970fc2e55b770bb2b9ed537"
+      ],
+      "expect": {
+        "parser": "parseContractEvent",
+        "ok": true
+      },
+      "example_response": {
+        "status": 201,
+        "note": "übrige Felder wie bei contract_direct_month_end; GET /contracts/{order_id} trägt danach contract.documents und contract.terms",
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "replayed": false,
+          "order_id": "ord-ref-direct-0002",
+          "service_channel": "selfservice"
+        }
+      }
+    },
+    {
+      "name": "payment_authorization_revoked",
+      "note": "Additiv (Nachtrag 4): Widerruf der Zahlungsermächtigung. AlixWork sperrt künftige automatische Einzüge dieses Vertrags und legt einen Prüffall an; Vertrag bleibt aktiv, offene Rechnungen bleiben offen, keine Erstattung, Mahnung oder Kontosperre.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/payment-authorizations",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000017",
+        "Idempotency-Key": "evt-ref-revoked-0001",
+        "X-EA-SS-Signature": "v1=e3293ef0fa0b8c2d1098ca12a6b01b88c9adb6d419c3d9d342a0b724bc5b2ca3"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"payment_authorization.revoked\",\"event_id\":\"evt-ref-revoked-0001\",\"order_id\":\"ord-ref-direct-0001\",\"revoked_at\":\"2027-03-05T10:00:00Z\"}",
+      "body_sha256": "ed4b28cf5e9ddd5c436368cfce8cccbe4c4bff4e8c811aceeba40762246fdda5",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/payment-authorizations",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000017",
+        "evt-ref-revoked-0001",
+        "ed4b28cf5e9ddd5c436368cfce8cccbe4c4bff4e8c811aceeba40762246fdda5"
+      ],
+      "expect": {
+        "parser": "parseRevocationEvent",
+        "ok": true
+      },
+      "example_response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "event_id": "evt-ref-revoked-0001",
+          "replayed": false,
+          "order_id": "ord-ref-direct-0001",
+          "payment_authorization": "revoked",
+          "collection_hold": true,
+          "review_id": "ctr:ord-ref-direct-0001"
+        }
+      }
     }
   ],
   "invalid_payment_results": [
@@ -717,5 +807,10 @@
     "PREDECESSOR_UNRESOLVED",
     "CONTRACT_HOLD",
     "BACKLOG_REVIEW"
-  ]
+  ],
+  "documents": {
+    "terms_version": "EA-B2B-2026-12-26-V1.0",
+    "payment_authorization_version": "EA-KARTE-2026-12-26-V1.0",
+    "approval": "Betreiberfreigabe 26.12.2026 – nicht rechtlich geprüft"
+  }
 }

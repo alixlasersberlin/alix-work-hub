@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1';
 import { selfserviceRun } from '../../src/core.ts';
 import { addDays, addMonths, type Mode } from '../../src/schedule.ts';
-import type { BillingParty } from '../../src/wire.ts';
+import { VERSION, type BillingParty } from '../../src/wire.ts';
 import { contractEvent, noon, paymentEvent } from '../helpers.ts';
 import { ADMIN, EA_ORIGIN, party, pgWorld, preflightBody, proof, STAFF, SUPER, type PgWorld } from './pg_world.ts';
 
@@ -196,4 +196,38 @@ T('Ein Zahlungslink je Zahlung: zweiter, anderer Link zur selben Zahlung → kei
   // Zahlung nach Bestätigung: genau ein Buchungssatz.
   assertEquals((await pay(w, order, tariff, 'direct', start, 1, 'succeeded', { occurred_at: iso(w.clock.now) })).body.outcome, 'booked');
   assertEquals(await w.count('finance_transactions'), 2);
+});
+
+T('Widerruf der Zahlungsermächtigung (über die signierte Schnittstelle): Einzugssperre, Prüffall und Protokoll; Vertrag aktiv, Rechnungen/Buchungen/Kunden unverändert; kein weiterer Einzug – auch nach gelöster Sperre', async (w) => {
+  const order = 'wr', tariff = 'booking', start = '2027-01-15';
+  await onboard(w, order, tariff, 'direct', start);
+  // Am Vertrag liegen die von AlixWork berechneten Vertragsdaten; ohne gemeldete Fassungen bleibt documents leer (null).
+  const stored = await w.one(`select payload->'terms' as t, payload->'documents' as d from integration_logs where ${SS} and event = 'contract' and external_id = 'wr'`);
+  assertEquals([stored.t.invoice_issuer, stored.t.contracting_party, stored.t.regular_net_minor, stored.t.discounted_net_minor, stored.t.discounted_paid_periods, stored.t.card_data_stored, stored.d], ['Alix Lasers GmbH', 'Alix Lasers GmbH', 1995, 1895, 12, false, null]);
+  assertEquals((await w.rpc('ea_ss_settings', {}) as any).documents_required, false);
+  await run(w, '2027-02-15');
+  assertEquals([await w.count('zoho_invoices'), w.sent.collections.length], [2, 1]);
+  const snap = async () => [(await w.one(`select md5(string_agg(i::text, '|' order by i.id)) as h from zoho_invoices i`)).h, (await w.one(`select md5(string_agg(t::text, '|' order by t.id)) as h from finance_transactions t`)).h, (await w.one(`select md5(string_agg(c::text, '|' order by c.id)) as h from customers c`)).h];
+  const before = await snap();
+  const ev = { version: VERSION, event_type: 'payment_authorization.revoked', event_id: 'evt-wr-1', order_id: order, revoked_at: '2027-02-20T10:00:00Z' };
+  assertEquals((await w.send('/payment-authorizations', { ...ev, event_id: 'evt-wr-0', order_id: 'gibt-es-nicht' })).body.error.code, 'CONTRACT_NOT_FOUND');
+  assertEquals((await w.send('/payment-authorizations', { ...ev, card_number: '4242' } as never)).status, 400);
+  const r = await w.send('/payment-authorizations', ev);
+  assertEquals([r.status, r.body.payment_authorization, r.body.collection_hold, r.body.review_id], [200, 'revoked', true, 'ctr:wr']);
+  assertEquals([(await w.send('/payment-authorizations', ev)).body.replayed, (await w.send('/payment-authorizations', { ...ev, revoked_at: '2027-02-21T10:00:00Z' })).body.error.code], [true, 'IDEMPOTENCY_CONFLICT']);
+  const st = (await w.send(`/contracts/${order}`, null)).body;
+  assertEquals([st.contract.status, st.contract.end_date, st.contract.collection_hold, st.contract.payment_authorization, st.contract.terms.invoice_issuer, st.periods[1].payment], ['active', null, true, 'revoked', 'Alix Lasers GmbH', 'open']);
+  assertEquals(await snap(), before);
+  assertEquals([await w.count('finance_audit_trail', `module = 'eanamnese_selfservice' and action = 'payment_authorization_revoked'`), await w.count('zoho_invoices', `status in ('void', 'cancelled')`)], [1, 0]);
+  const list = await w.user(ADMIN).rpc('ea_ss_review_list', { p_status: 'open' });
+  assert(list.some((x: any) => x.id === `ctr:${order}` && x.kind === 'contract' && x.reason === 'AUTHORIZATION_REVOKED'));
+  // Eine noch eingehende Zahlung der offenen Februar-Rate wird genau einmal gebucht (kein doppelter Einzug).
+  assertEquals((await pay(w, order, tariff, 'direct', start, 1, 'succeeded')).body.outcome, 'booked');
+  assertEquals(await w.count('finance_transactions'), 2);
+  const mar = await run(w, '2027-03-15');
+  assertEquals([mar.created, mar.items[0].reason, await w.count('zoho_invoices'), w.sent.collections.length], [0, 'CONTRACT_HOLD', 2, 1]);
+  await w.user(SUPER).rpc('ea_ss_hold', { p_order_id: order, p_action: 'release', p_note: 'Zahlung manuell geklärt (QA)' });
+  const again = await run(w, '2027-03-15');
+  assertEquals([again.created, await w.count('zoho_invoices'), w.sent.collections.length, await w.rpc('ea_ss_collection', { p_order_id: order, p_period_start: '2027-03-15', p_action: 'reserve', p_state: null, p_sandbox: false }),
+    (await w.send(`/contracts/${order}`, null)).body.contract.payment_authorization], [1, 3, 1, 'blocked', 'revoked']);
 });

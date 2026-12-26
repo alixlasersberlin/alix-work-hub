@@ -16,6 +16,7 @@ Vor Aktivierung Absenderfreigabe prüfen. Bis dahin ausschließlich lokale MUSTE
 und Fake-Mailadapter; keine tatsächlichen Mails an diese Adresse oder Kunden. Bestehende technische Sperren bleiben unverändert.
 
 1. Go-Live-Blocker B1–B6 und Entscheidungen E1–E8 aus `README.md` schriftlich entschieden.
+   - Fassungen `EA-B2B-2026-12-26-V1.0` und `EA-KARTE-2026-12-26-V1.0`: vom Betreiber am 26.12.2026 freigegeben, **nicht rechtlich geprüft**. Vor dem Live-Betrieb `documents_required = true` setzen (ohne angenommene Fassungen kein Vertrag); eAnamnese muss `documents` senden und `payment_authorization.revoked` melden (SCHNITTSTELLE.md, Abschnitt 8).
 2. Gegenstück bei eAnamnese nach `SCHNITTSTELLE.md` umgesetzt; beide festen Origins gegenseitig bestätigt.
 3. Vier neue Schlüssel erzeugt und auf beiden Seiten als Geheimnis hinterlegt (nie im Chat, nie im Code). Die Werte in `reference/vectors.json` sind künstlich und dürfen nie als echte Schlüssel verwendet werden.
 4. Beide Seiten rechnen alle Beispiele aus `reference/vectors.json` lokal nach (AlixWork: `tests/reference_test.ts`) – ohne Netz, vor jedem Sandbox-Schritt.

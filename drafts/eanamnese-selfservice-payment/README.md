@@ -121,3 +121,15 @@ Ergebnis 26.12.2026, Stand gemeinsame QA: **30 von 30** Datenbanktests (gegen di
 Offene Entscheidungen: **E1** Rabattausweis (1,00 / 1,50 € = rechnerisch 5,01 %). **E2** Stichtag am Monatsende (Anker Vertragsbeginn). **E3** `cancel_by` = Tag vor (Laufzeitende − 3 Monate).
 **E4** Rechnung am Stichtag, sofort fällig. **E6** Zuständigkeit und Fristen bei gescheiterter Zahlung, Erstattung, Rückbelastung. **E7** `earliest_contract_start`. **E8** Tarifwechsel/Pause/Preisänderung.
 **B4** „3 Kalendermonate gratis“ ist als 3 Vertragsmonate ab Vertragsbeginn umgesetzt.
+
+## Nachtrag 26.12.2026, 20:07 UTC – Betreiberfreigabe der Fassungen, Vertragsnachweis, Widerruf der Zahlungsermächtigung
+
+- Fassungen `EA-B2B-2026-12-26-V1.0` (B2B-Bedingungen) und `EA-KARTE-2026-12-26-V1.0` (Kartenzahlungsermächtigung): vom Betreiber freigegeben,
+  **nicht rechtlich geprüft**. Die Texte selbst liegen nicht in AlixWork; AlixWork kennt und prüft nur die Kennungen.
+- Je Vertrag legt AlixWork die gemeldeten Fassungen (`documents`) und die selbst berechneten Vertragsdaten (`terms`) ab: Alix Lasers GmbH als
+  Vertragspartner und alleiniger Rechnungsaussteller, 19,95 / 29,95 € netto regulär, Direktstart 18,95 / 28,45 € netto für 12 Raten, Gratisstart
+  3 + 12, Laufzeitende, `card_data_stored: false`. Bestehende und historische Verträge werden nicht angefasst.
+- Widerruf der Zahlungsermächtigung (`POST /payment-authorizations`): Einzugssperre, Prüffall, Protokoll; Vertrag bleibt aktiv, Zahlung bleibt
+  offen; keine Erstattung, Mahnung, Kontosperre; kein weiterer automatischer Einzug – auch nach gelöster Sperre nicht.
+- Offen: eAnamnese muss `documents` senden und den Widerruf melden (bis dahin `documents_required` aus und im Test T23–T25 nicht belegbar);
+  erneute Ermächtigung nach Widerruf ist nicht abgebildet; rechtliche Prüfung der Fassungen liegt nicht vor.

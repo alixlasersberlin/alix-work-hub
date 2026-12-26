@@ -39,6 +39,15 @@ const add = [
     body: { ...pay, event_id: 'evt-ref-uncertain-0001', payment_intent_id: null, result: 'uncertain', occurred_at: '2027-02-28T09:05:00Z', failure_code: null },
     response: { status: 200, body: { ok: true, version: 'ea-selfservice-v1', event_id: 'evt-ref-uncertain-0001', replayed: false, order_id: 'ord-ref-direct-0001', period_start: '2027-02-28',
       outcome: 'recorded', reason: 'hold', invoice: null, action: null, customer_action: null } } },
+  { name: 'contract_direct_with_documents', note: 'Additiv (Nachtrag 4): contract.accepted mit den angenommenen Fassungen. Nur die freigegebenen Kennungen werden angenommen; accepted_at der Fassungen nicht nach accepted_at des Vertrags. Keine Texte, keine Kartendaten.',
+    path: wire.PATHS.contracts, nonce: '00000000-0000-4000-8000-000000000016', parser: 'parseContractEvent',
+    body: (() => { const b = JSON.parse(ref.vectors.find((v: { name: string }) => v.name === 'contract_direct_month_end').body);
+      return { ...b, event_id: `${b.event_id}-doc`, order_id: 'ord-ref-direct-0002', studio_id: 'studio-ref-0008', documents: { ...wire.DOCUMENTS, accepted_at: b.accepted_at } }; })(),
+    response: { status: 201, note: 'übrige Felder wie bei contract_direct_month_end; GET /contracts/{order_id} trägt danach contract.documents und contract.terms', body: { ok: true, version: 'ea-selfservice-v1', replayed: false, order_id: 'ord-ref-direct-0002', service_channel: 'selfservice' } } },
+  { name: 'payment_authorization_revoked', note: 'Additiv (Nachtrag 4): Widerruf der Zahlungsermächtigung. AlixWork sperrt künftige automatische Einzüge dieses Vertrags und legt einen Prüffall an; Vertrag bleibt aktiv, offene Rechnungen bleiben offen, keine Erstattung, Mahnung oder Kontosperre.',
+    path: wire.PATHS.authorizations, nonce: '00000000-0000-4000-8000-000000000017', parser: 'parseRevocationEvent',
+    body: { version: 'ea-selfservice-v1', event_type: 'payment_authorization.revoked', event_id: 'evt-ref-revoked-0001', order_id: 'ord-ref-direct-0001', revoked_at: '2027-03-05T10:00:00Z' },
+    response: { status: 200, body: { ok: true, version: 'ea-selfservice-v1', event_id: 'evt-ref-revoked-0001', replayed: false, order_id: 'ord-ref-direct-0001', payment_authorization: 'revoked', collection_hold: true, review_id: 'ctr:ord-ref-direct-0001' } } },
 ];
 ref.vectors = ref.vectors.filter((v: { name: string }) => !add.some((a) => a.name === v.name));
 for (const a of add as { name: string; note: string; method?: string; path: string; nonce: string; parser: string | null; body: Record<string, unknown> | null; response: unknown }[]) {
@@ -56,6 +65,7 @@ ref.preflight_blocked_example = { status: 200, body: { ok: true, version: 'ea-se
 ref.preflight_reasons = ['EMAIL_NOT_VERIFIED', 'COMPANY_NOT_VERIFIED', 'TAX_REVIEW_REQUIRED', 'LEGACY_CONTRACT_EXISTS', 'CUSTOMER_NONE', 'CUSTOMER_AMBIGUOUS', 'DUPLICATE_SUSPECTED', 'EMAIL_CONFLICT', 'VAT_CONFLICT',
   'CUSTOMER_DATA_CONFLICT', 'CUSTOMER_LINKED_TO_OTHER_STUDIO', 'CUSTOMER_TENANT_BLOCKED', 'NO_RECIPIENT', 'NUMBER_RANGE_CONFLICT', 'REVIEW_REJECTED', 'PREFLIGHT_EXPIRED', 'CUSTOMER_NOT_CONFIRMED'];
 ref.verification_values = { email: ['verified', 'missing', 'mismatch', 'stale'], company: ['verified', 'missing', 'stale', 'unconfirmed', 'invalid', 'unavailable'] };
+ref.documents = { ...wire.DOCUMENTS, approval: 'Betreiberfreigabe 26.12.2026 – nicht rechtlich geprüft' };
 ref.run_block_reasons = ['PREDECESSOR_UNRESOLVED', 'CONTRACT_HOLD', 'BACKLOG_REVIEW'];
 ref.invalid_actions = [
   { name: 'fremde_origin', url: 'https://example.invalid/pay/confirm/Zk3vQ9xT2mN8pL5rW1yB7cD4fH6jK0aS', expect: '400 INVALID_INPUT [action]' },
