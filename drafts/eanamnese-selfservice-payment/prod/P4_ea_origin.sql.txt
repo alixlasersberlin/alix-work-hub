@@ -1,0 +1,16 @@
+-- P4 – Adresse der eAnamnese-Gegenstelle eintragen (AlixWork → eAnamnese, Zahlungsanforderungen). NICHT AUSGEFÜHRT.
+-- Vor dem Ausführen <<EA_ORIGIN>> durch die von eAnamnese schriftlich bestätigte Produktiv-Origin ersetzen:
+-- genau "https://<host>" ohne Pfad und ohne Schrägstrich am Ende. Ändert keinen Schalter.
+DO $$
+DECLARE v jsonb; o text := '<<EA_ORIGIN>>';
+BEGIN
+  IF o !~ '^https://[a-z0-9.-]+\.[a-z]{2,}$' OR o LIKE '%xmrmkgfgpoundfwhnxfs%' OR o LIKE '%uyxxbimnwujctqdjjneg%' THEN
+    RAISE EXCEPTION 'EA-Origin fehlt oder ist ungültig – Abbruch ohne Änderung'; END IF;
+  SELECT value::jsonb INTO v FROM public.app_settings WHERE key = 'eanamnese_selfservice' FOR UPDATE;
+  IF v IS NULL OR jsonb_typeof(v) <> 'object' THEN RAISE EXCEPTION 'Einstellung eanamnese_selfservice fehlt'; END IF;
+  IF v->'enabled' IS DISTINCT FROM 'false'::jsonb OR v->'collection_enabled' IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'Die Gegenstelle wird nur bei ausgeschaltetem Kanal geändert – Abbruch ohne Änderung'; END IF;
+  UPDATE public.app_settings SET value = (v || jsonb_build_object('ea_origin', o))::text WHERE key = 'eanamnese_selfservice';
+END $$;
+SELECT value::jsonb ? 'ea_origin' AS ea_origin_gesetzt, value::jsonb->'enabled' AS enabled, value::jsonb->'collection_enabled' AS collection_enabled
+FROM public.app_settings WHERE key = 'eanamnese_selfservice';

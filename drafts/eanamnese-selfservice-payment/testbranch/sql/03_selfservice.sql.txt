@@ -98,7 +98,7 @@ BEGIN
   END IF;
   IF p_code <> 'MM' THEN RETURN jsonb_build_object('code', p_code, 'configured', false, 'reason', 'ISSUER_UNKNOWN'); END IF;
   b := jsonb_build_object('code', 'MM', 'name', 'Medi Metropole GmbH', 'street', 'Lilienthalstraße 4', 'postal_code', '12529', 'city', 'Schönefeld-Waltersdorf',
-    'country', 'DE', 'vat_id', 'DE353962891', 'court', 'Amtsgericht Charlottenburg', 'register', 'HRB 239565 B', 'tenant_code', 'MM',
+    'country', 'DE', 'vat_id', 'DE353962891', 'court', 'Amtsgericht Charlottenburg', 'register', 'HRB 239565 B', 'director', 'Huong Tran', 'tenant_code', 'MM',
     'invoice_source', 'mm_internal', 'customer_source', 'mm_internal', 'customer_range', 'mm_customer',
     'terms_version', 'EA-MM-B2B-2026-12-26-V1.0', 'payment_authorization_version', 'EA-MM-KARTE-2026-12-26-V1.0');
   -- Simulation (Sandbox-Schlüssel): schreibt nie in Kunden, Rechnungen oder Nummernkreise und braucht daher keinen Mandanten.
@@ -536,7 +536,7 @@ BEGIN
   END IF;
   -- Aussteller und Mandant werden beim Abschluss am Vertrag festgeschrieben und sind danach unveränderlich (ea_ss_contract_guard).
   v_contract := (p_contract - 'issuer_code') || jsonb_build_object('customer', v_customer, 'status', 'active', 'end_date', NULL, 'env', CASE WHEN p_sandbox THEN 'sandbox' ELSE 'production' END,
-    'issuer', jsonb_build_object('code', v_issuer, 'name', v_ic->>'name', 'vat_id', v_ic->>'vat_id', 'court', v_ic->>'court', 'register', v_ic->>'register',
+    'issuer', jsonb_build_object('code', v_issuer, 'name', v_ic->>'name', 'vat_id', v_ic->>'vat_id', 'court', v_ic->>'court', 'register', v_ic->>'register', 'director', v_ic->>'director',
       'tenant_code', v_ic->>'tenant_code', 'tenant_id', v_ic->>'tenant_id', 'invoice_source', v_ic->>'invoice_source',
       'terms_version', v_ic->>'terms_version', 'payment_authorization_version', v_ic->>'payment_authorization_version', 'bound_at', now()));
   v_result := p_result || jsonb_build_object(

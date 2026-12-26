@@ -66,7 +66,7 @@ export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfO
     text('Kartenzahlung über eAnamnese', right, 273, 7, false, true, muted);
     text('Keine Überweisung erforderlich', right, 278, 7, false, true, muted);
     // Vertretungsangabe nur, wenn sie für diesen Aussteller bestätigt vorliegt (nie erfunden).
-    text(`${ISSUER.director ? `Geschäftsführerin: ${ISSUER.director} · ` : ''}${ISSUER.court} · ${ISSUER.register}`, left, 287, 6, false, false, muted);
+    text(`${ISSUER.director ? `${ISSUER.directorTitle ?? 'Geschäftsführerin'}: ${ISSUER.director} · ` : ''}${ISSUER.court} · ${ISSUER.register}`, left, 287, 6, false, false, muted);
     text(`${label} ${d.number} · Seite ${pageNo}`, right, 293, 7, false, true, muted);
   };
   const ensure = (need: number) => { if (y + need > BOTTOM) { startPage(); y = 30; } };

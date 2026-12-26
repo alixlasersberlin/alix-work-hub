@@ -197,7 +197,8 @@ var ISSUERS = {
     phone: "+49 30 577 127 42",
     fax: null,
     email: "support@medi-metropole.de",
-    director: null,
+    director: "Huong Tran",
+    directorTitle: "Gesch\xE4ftsf\xFChrung",
     signoff: "Medi Metropole GmbH",
     tenantCode: "MM",
     invoiceSource: "mm_internal",
@@ -1557,7 +1558,7 @@ async function createCardInvoicePdf(d, options = {}) {
     text2(sample ? "Muster \xB7 keine Zahlung" : "Zahlungsart", right, 268, 7.5, true, true);
     text2("Kartenzahlung \xFCber eAnamnese", right, 273, 7, false, true, muted);
     text2("Keine \xDCberweisung erforderlich", right, 278, 7, false, true, muted);
-    text2(`${ISSUER.director ? `Gesch\xE4ftsf\xFChrerin: ${ISSUER.director} \xB7 ` : ""}${ISSUER.court} \xB7 ${ISSUER.register}`, left, 287, 6, false, false, muted);
+    text2(`${ISSUER.director ? `${ISSUER.directorTitle ?? "Gesch\xE4ftsf\xFChrerin"}: ${ISSUER.director} \xB7 ` : ""}${ISSUER.court} \xB7 ${ISSUER.register}`, left, 287, 6, false, false, muted);
     text2(`${label} ${d.number} \xB7 Seite ${pageNo}`, right, 293, 7, false, true, muted);
   };
   const ensure = (need) => {

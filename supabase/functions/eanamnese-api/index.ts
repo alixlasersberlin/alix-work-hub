@@ -10,6 +10,7 @@ import { allContractIds, berlinDate, billingRun, prodSimulation, type BillingDep
 import { createInvoicePdf } from './pdf.ts';
 import { KEYS, signRequest } from './auth.ts';
 import { handle, type Deps } from './handler.ts';
+import { createSelfservice, SELF as SELFSERVICE_PATH } from './selfservice/entry.ts';
 import type { ContractState, Store } from './service.ts';
 
 const db = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -482,9 +483,20 @@ async function productionSelfTest(): Promise<{ ok: boolean; configured: boolean;
   return { ok, configured: true, checks: c };
 }
 
+// Selfservice-Kanal (ea-selfservice-v1): eigener, signierter Pfad …/v1/selfservice/*; alle anderen Routen laufen unverändert weiter unten.
+let selfserviceHandler: ((req: Request) => Promise<Response>) | null = null;
+async function selfservice(req: Request): Promise<Response> {
+  try { return await (selfserviceHandler ??= createSelfservice())(req); }
+  catch {
+    console.error('eAnamnese selfservice request failed');
+    return new Response(JSON.stringify({ ok: false, error: { code: 'TEMPORARILY_UNAVAILABLE', fields: [], retryable: true } }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const path = new URL(req.url).pathname;
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (path.includes(SELFSERVICE_PATH)) return selfservice(req);
   if (path.endsWith('/eanamnese-api/v1/admin')) {
     const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
     if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'method_not_allowed' }), { status: 405, headers });

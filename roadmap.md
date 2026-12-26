@@ -589,3 +589,7 @@
 - [ ] Wartet auf Freigabe: Migration, Übernahme in die Schnittstelle, Schalter, eigener Zeitplan in der echten Umgebung
 - [x] Nachtrag 26.12.2026 (20:07 UTC): Befunde der unabhängigen Prüfung behoben; angenommene Fassungen (EA-B2B-/EA-KARTE-2026-12-26-V1.0) und selbst berechnete Vertragsdaten je Vertrag; Widerruf der Zahlungsermächtigung als Einzugssperre mit Prüffall – nur im Entwurf.
 - [ ] Wartet auf eAnamnese/Betreiber: `documents` und Widerrufsmeldung senden, gemeinsamer Stripe-TEST- und Abrechnungstest im Testbranch, rechtliche Prüfung der Fassungen; erst danach `documents_required` und Live-Schalter.
+- [x] 26.12.2026, 21:40 UTC: Kanal additiv an `eanamnese-api` angeschlossen und bereitgestellt (`…/v1/selfservice/*`), Dokumentpflicht EIN, Geschäftsführung Huong Tran in den Ausstellerangaben; Kanal- und Einzugsschalter AUS, kein Zeitplan.
+- [ ] Wartet auf Betreiber/eAnamnese: Geheimnisse `EANAMNESE_SS_IN_PRODUCTION_HMAC_SECRET` und `EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET` auf beiden Seiten, bestätigte eAnamnese-Origin (P4), Bestätigung SCA/Stripe-Live-Webhook; danach P5.
+- [ ] Wartet auf Freigabe: Prüflisten-Seite in die Anwendung übernehmen, Zeitplan des täglichen Laufs, PDF-Ablage im Belegarchiv, Kontierung/DATEV.
+

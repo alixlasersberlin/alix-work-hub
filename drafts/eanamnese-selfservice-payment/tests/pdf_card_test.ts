@@ -56,9 +56,9 @@ Deno.test('Kartenrechnung der Medi Metropole GmbH (neue Verträge): eigene Firme
   // Auch ohne Angabe zum Briefbogen wird für Medi Metropole nie der Alix-Briefbogen abgerufen (der Test hat kein Netz).
   const { pages, flat } = await text(await createCardInvoicePdf(d));
   assertEquals(pages, 1);
-  for (const needle of ['Rechnung Nr. RE-MMTEST-2027-01-900001', 'Kundennummer: MMTEST-KD-2027-00001', 'Medi Metropole GmbH', 'Lilienthalstraße 4', '12529 Schönefeld-Waltersdorf', 'Deutschland', '+49 30 577 127 42',
+  for (const needle of ['Rechnung Nr. RE-MMTEST-2027-01-900001', 'Kundennummer: MMTEST-KD-2027-00001', 'Medi Metropole GmbH', 'Geschäftsführung: Huong Tran', 'Lilienthalstraße 4', '12529 Schönefeld-Waltersdorf', 'Deutschland', '+49 30 577 127 42',
     'support@medi-metropole.de', 'USt-IdNr. DE353962891', 'Amtsgericht Charlottenburg', 'HRB 239565 B', '29,95', '-1,50', '28,45', 'Umsatzsteuer 19 %', '5,41', '33,86', 'BEZAHLT per Karte am 15.01.2027']) assert(flat.includes(needle), `fehlt: ${needle}`);
-  assert(!/Alix|Zeppelinstraße|DE321691012|HRB 245388|help@alix-operation\.de|Geschäftsführer|Fax|Tran Thi/.test(flat), 'kein Bezug zur Alix Lasers GmbH, keine nicht gelieferten Angaben');
+  assert(!/Alix|Zeppelinstraße|DE321691012|HRB 245388|help@alix-operation\.de|Geschäftsführerin|Fax|Tran Thi/.test(flat), 'kein Bezug zur Alix Lasers GmbH, keine nicht gelieferten Angaben');
   assert(!FORBIDDEN.test(flat));
   assertEquals(mailSender(ISSUERS.MM), { from: 'Medi Metropole GmbH <support@medi-metropole.de>', reply_to: 'support@medi-metropole.de' });
   const mail = invoiceMailText(d);

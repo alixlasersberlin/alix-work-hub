@@ -1,6 +1,7 @@
 # Produktiv-Runbook – Medi Metropole GmbH als Aussteller neuer Selfservice-Verträge (Stand 26.12.2026, 21:30 UTC)
 
-**Nichts in diesem Dokument ist ausgeführt.** Im echten Projekt `xmrmkgfgpoundfwhnxfs` wurde ausschließlich gelesen (Schemaabgleich, keine
+**Stand 21:40 UTC: Abschnitte 1–5 beschreiben den Stand VOR der Ausführung; ausgeführt sind inzwischen Migration 001, P1, P2 (Betreiber) und P3 samt Bereitstellung (Abschnitt 6).**
+Ursprünglicher Vermerk: Nichts in diesem Dokument ist ausgeführt. Im echten Projekt `xmrmkgfgpoundfwhnxfs` wurde ausschließlich gelesen (Schemaabgleich, keine
 Testvorgänge, keine Zahlung, keine Rechnung, keine Mail). Alle Dateien liegen als `.sql.txt` im gesperrten Entwurfsordner.
 Grundsatz: jede Route und jede Datenbankfunktion ist geschlossen, solange der Aussteller nicht vollständig und eindeutig zugeordnet ist –
 es gibt keinen Rückfall auf Alix Deutschland.
@@ -73,3 +74,45 @@ deren Nummernkreise byteweise unverändert, nach P2 Kanal weiterhin aus.
 - Aussteller schließen: im Schalter-Eintrag `issuers.MM.released` auf `false` → neue Vorgänge `403 ISSUER_NOT_CONFIGURED`.
 - Mandant wieder inaktiv setzen → `ISSUER_TENANT_MISSING`. Vergebene Nummern und Belege bleiben (GoBD); Kreise werden nie gelöscht.
 - Bestandsverträge der Alix Lasers GmbH sind von keinem Schritt betroffen.
+
+
+## 6. Produktiver Anschluss (26.12.2026, 21:26–21:40 UTC) – ausgeführt, Kanal weiterhin AUS
+
+Vom Betreiber bestätigt ausgeführt: Migration 001 (46 Funktionen), P1 (Präfix `MMEA`, Start 1, 5 Stellen, ab 2026-12-01, 24 Monate), P2.
+Lesend nachgeprüft: Mandant `MM` aktiv mit Quelle `mm_internal`; `ea_ss_issuer`/`ea_ss_accept` in der Datenbank byteweise gleich dem Stand `9cec80bd`
+(md5 der Funktionsrümpfe verglichen); 0 Selfservice-Einträge, 0 Kunden/Rechnungen `mm_internal`, kein Zeitplan des Kanals.
+
+### 6.1 Was jetzt im echten Projekt liegt
+
+| Teil | Stand |
+|---|---|
+| Route | `…/functions/v1/eanamnese-api/v1/selfservice/*` in der bestehenden Funktion `eanamnese-api` (Ordner `selfservice/`, Einstieg `entry.ts`); alle anderen Routen unverändert (unsignierter Aufruf `v1/production/health` → 401 wie zuvor) |
+| P3 (`prod/P3_connect.sql.txt`, als Migration ausgeführt) | Geschäftsführung „Huong Tran“ im Aussteller-Snapshot (`ea_ss_issuer`, `ea_ss_accept`); `documents_required = true`; Versandvermerk `mail.MM` (Absender `support@medi-metropole.de`); bricht ab, wenn ein Schalter nicht AUS ist |
+| Schalter | `enabled = false`, `collection_enabled = false` – unverändert |
+| Antwort ohne vollständige Einrichtung | jede Selfservice-Route `503 NOT_CONFIGURED` (geprüft: unsignierter Aufruf → 503) |
+| Sandbox-Schlüssel | im echten Projekt nicht hinterlegbar (keine Simulation in der echten Datenbank) |
+| Mail | nur Absender `Medi Metropole GmbH <support@medi-metropole.de>`; Domain `medi-metropole.de` ist beim Mailanbieter bestätigt (gelesen 21:35 UTC); ohne Archivkopie an eine Alix-Adresse; jeder andere Absender wird endgültig abgelehnt |
+| Ausgehend | nur an die eingetragene eAnamnese-Origin und VIES |
+| Zeitplan | keiner angelegt; `internal/run` rechnet standardmäßig nur vor |
+
+### 6.2 Schlüssel – Namen und Zuordnung (keine Werte)
+
+| Richtung | Name in AlixWork (Project Settings → Secrets) | Key-Id im Kopf `X-EA-SS-Key-Id` | Rolle bei eAnamnese |
+|---|---|---|---|
+| Eingang eAnamnese → AlixWork | `EANAMNESE_SS_IN_PRODUCTION_HMAC_SECRET` | `ss-in-production-v1` | Signierschlüssel für alle Aufrufe an `…/eanamnese-api/v1/selfservice/*` |
+| Ausgang AlixWork → eAnamnese | `EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET` | `ss-out-production-v1` | Prüfschlüssel der eAnamnese-Funktion `selfservice-alixwork-collect` (`/payment-collections`) |
+
+Je mindestens 32 Zeichen, verschieden voneinander und von `EANAMNESE_PRODUCTION_HMAC_SECRET`, `EANAMNESE_SANDBOX_HMAC_SECRET`, `CRON_SECRET`
+(sonst bleibt die Route geschlossen). Feste Origin, mit der eAnamnese signieren muss: `https://xmrmkgfgpoundfwhnxfs.supabase.co`.
+Hinweis: 98 von 100 Geheimnisplätzen sind belegt – genau diese zwei passen noch.
+
+### 6.3 Reihenfolge bis zum Einschalten
+
+1. Beide Schlüssel auf beiden Seiten hinterlegen (6.2).
+2. `prod/P4_ea_origin.sql.txt` mit der von eAnamnese bestätigten Produktiv-Origin ausführen.
+3. Bereitschaft lesen: `POST …/eanamnese-api/v1/selfservice/internal/readiness` mit dem Zeitplan-Geheimnis → `ready: true`, `missing: []` (liefert nur Namen und Ja/Nein).
+4. eAnamnese: SCA/SetupIntent, Stripe-Live-Webhook und Versand der Felder `issuer_code = "MM"` und `documents` bestätigt.
+5. Prüfliste: Seite `ui/SelfserviceReview.tsx` ist noch nicht in die Anwendung übernommen – ohne sie können Prüffälle nur über die Datenbankfunktionen entschieden werden.
+6. Erst dann `prod/P5_switch_on.sql.txt` (Kanal und Einzug getrennt bestätigt). Der tägliche Lauf braucht danach einen eigenen, ausdrücklich freigegebenen Zeitplan.
+
+Offen: Kontierung/DATEV (Buchhaltung), Steuernummer, Archivierung des Rechnungs-PDF im Belegarchiv (der Versand hängt das PDF an, legt es aber noch nicht ab).

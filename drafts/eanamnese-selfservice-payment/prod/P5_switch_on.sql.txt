@@ -1,0 +1,17 @@
+-- P5 – Kanal einschalten (und getrennt davon den Einzug). NICHT AUSGEFÜHRT. Erst nach allen Punkten aus PROD_MM_RUNBOOK.md Abschnitt 6.
+-- Zwei getrennte Bestätigungen: <<KANAL>> = SELFSERVICE-KANAL-EIN schaltet nur die Annahme (Vorabprüfung, Vertrag, bezahlte Erstrate);
+-- <<EINZUG>> = SELFSERVICE-EINZUG-EIN schaltet zusätzlich Zahlungsanforderungen für Folgemonate. Leer lassen = unverändert.
+DO $$
+DECLARE v jsonb; k text := '<<KANAL>>'; e text := '<<EINZUG>>';
+BEGIN
+  SELECT value::jsonb INTO v FROM public.app_settings WHERE key = 'eanamnese_selfservice' FOR UPDATE;
+  IF v IS NULL OR v->'documents_required' IS DISTINCT FROM 'true'::jsonb OR NOT (v ? 'ea_origin')
+     OR NOT (public.ea_ss_issuer('MM', false)->'configured')::boolean THEN RAISE EXCEPTION 'Voraussetzungen fehlen – Abbruch ohne Änderung'; END IF;
+  IF k = 'SELFSERVICE-KANAL-EIN' THEN v := v || '{"enabled": true}'::jsonb; ELSIF k NOT IN ('', '<<' || 'KANAL>>') THEN RAISE EXCEPTION 'Bestätigung Kanal falsch'; END IF;
+  IF e = 'SELFSERVICE-EINZUG-EIN' THEN
+    IF v->'enabled' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'Einzug nur bei eingeschaltetem Kanal'; END IF;
+    v := v || '{"collection_enabled": true}'::jsonb;
+  ELSIF e NOT IN ('', '<<' || 'EINZUG>>') THEN RAISE EXCEPTION 'Bestätigung Einzug falsch'; END IF;
+  UPDATE public.app_settings SET value = v::text WHERE key = 'eanamnese_selfservice';
+END $$;
+SELECT public.ea_ss_settings();
