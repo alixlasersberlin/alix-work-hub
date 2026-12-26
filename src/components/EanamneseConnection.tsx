@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 
-type Overview = { notes_enabled: boolean; invoices_enabled: boolean; customers: { number: string; notes: boolean; invoices: boolean }[]; production_key_configured: boolean; production_key_id: string; activation_locked: boolean; schedule_active: boolean };
+type Overview = { notes_enabled: boolean; invoices_enabled: boolean; customers: { number: string; notes: boolean; invoices: boolean }[]; all_customers?: { notes: boolean; invoices: boolean }; production_key_configured: boolean; production_key_id: string; activation_locked: boolean; schedule_active: boolean };
 type Result = { ok: boolean; configured: boolean; checks: Record<string, boolean>; refused?: string };
 async function request(action: 'overview' | 'production_test') {
   const { data, error } = await supabase.functions.invoke('eanamnese-api/v1/admin', { body: { action } });
@@ -33,11 +33,11 @@ export function EanamneseConnection() {
       </div>
       <dl className="grid gap-4 sm:grid-cols-3 text-sm">
         <div><dt className="text-muted-foreground">Produktionsschlüssel</dt><dd className="mt-1 font-medium">{info.production_key_configured ? 'Geschützt eingerichtet' : 'Noch nicht eingerichtet'}</dd><dd className="text-xs text-muted-foreground">Kennung: {info.production_key_id}</dd></div>
-        <div><dt className="text-muted-foreground">Einzelne Kundenfreigaben</dt><dd className="mt-1 font-medium">{info.customers.length} Kunden</dd></div>
+        <div><dt className="text-muted-foreground">Kundenfreigabe</dt><dd className="mt-1 font-medium">{info.all_customers?.notes || info.all_customers?.invoices ? 'Alle Studios freigegeben' : `${info.customers.length} Kunden einzeln`}</dd>{(info.all_customers?.notes || info.all_customers?.invoices) && <dd className="text-xs text-muted-foreground">Die Buchung in eAnamnese entscheidet. Wirksam erst mit eingeschaltetem Schalter.</dd>}</div>
         <div><dt className="text-muted-foreground">Automatische Monatsrechnung</dt><dd className="mt-1 font-medium">{info.schedule_active ? 'Zeitplan eingeschaltet' : 'Kein Zeitplan eingeschaltet'}</dd></div>
       </dl>
       {info.customers.length > 0 && <ul className="text-sm space-y-1">{info.customers.map((c) => <li key={c.number}>{c.number} · Vermerke: {c.notes ? 'freigegeben' : 'gesperrt'} · Rechnungen: {c.invoices ? 'freigegeben' : 'gesperrt'}</li>)}</ul>}
-      <p className="text-sm text-muted-foreground">Die Produktion bleibt bis zu Ihrer ausdrücklichen Freigabe gesperrt. Ein Pilot braucht zusätzlich die exakte „Ext. Kunden-ID“ des einen Studios. Die Sandbox bleibt getrennt; Patienten- und Gesundheitsdaten werden nicht angenommen.</p>
+      <p className="text-sm text-muted-foreground">Die Produktion bleibt bis zu Ihrer ausdrücklichen Freigabe gesperrt. Zugeordnet wird ausschließlich über die exakte „Ext. Kunden-ID“ des Studios. Die Sandbox bleibt getrennt; Patienten- und Gesundheitsdaten werden nicht angenommen.</p>
       <Button variant="outline" disabled={!info.production_key_configured || info.notes_enabled || info.invoices_enabled || test.isPending} onClick={() => test.mutate()}><ShieldCheck className="mr-2 h-4 w-4" />{test.isPending ? 'Produktionssperren werden geprüft …' : 'Produktionssperren prüfen'}</Button>
     </>}
     {test.isError && <p role="alert" className="text-sm text-destructive">{test.error.message}</p>}

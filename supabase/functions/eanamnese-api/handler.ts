@@ -9,7 +9,7 @@ export type Deps = {
   claimNonce: (keyId: string, nonce: string) => Promise<boolean>;
   store: Store;
   /** Produktiver Speicher; fehlt er, bleibt Produktion vollständig gesperrt. */
-  production?: { store: ProdStore; switches: () => Promise<{ notes_enabled: boolean; invoices_enabled: boolean }> };
+  production?: { store: ProdStore; switches: () => Promise<{ notes_enabled: boolean; invoices_enabled: boolean; all_customers?: { notes: boolean; invoices: boolean } }> };
   log?: (entry: { event: string; status: 'ok' | 'error'; message: string; request_id: string }) => Promise<void>;
 };
 
@@ -81,8 +81,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         const sw = await deps.production!.switches();
         return done(json({
           ok: true, request_id: requestId, mode: 'production', protocol_version: PROTOCOL_VERSION, key_id: auth.keyId, scopes: auth.key.scopes,
-          // Beide Schalter sind getrennt; zusätzlich braucht jeder Kunde eine eigene Freigabe.
-          locks: { customer_notes_enabled: sw.notes_enabled, invoices_enabled: sw.invoices_enabled, customer_release_required: true },
+          // Beide Schalter sind getrennt; ohne gemeinsame Freigabe braucht jeder Kunde eine eigene.
+          locks: { customer_notes_enabled: sw.notes_enabled, invoices_enabled: sw.invoices_enabled, customer_release_required: !(sw.all_customers?.notes || sw.all_customers?.invoices) },
           effects: EFFECTS,
         }, 200), 'production');
       }

@@ -11,7 +11,7 @@ const NOW = 1_800_000_000;
 type Customer = { id: string; email: string; country: string; locked?: boolean };
 
 function world() {
-  const settings = { notes_enabled: false, invoices_enabled: false, customers: {} as Record<string, { notes?: boolean; invoices?: boolean; domestic_confirmed?: boolean }> };
+  const settings = { notes_enabled: false, invoices_enabled: false, all_customers: null as null | { notes?: boolean; invoices?: boolean }, customers: {} as Record<string, { notes?: boolean; invoices?: boolean; domestic_confirmed?: boolean }> };
   const customers: Record<string, Customer[]> = {
     'KD-TEST-1001': [{ id: 'c-1001', email: 'rechnung@teststudio.example', country: 'Deutschland' }],
     'KD-TEST-1002': [{ id: 'c-1002', email: '', country: 'DE' }],
@@ -34,7 +34,8 @@ function world() {
   const facts = async (n: string): Promise<Facts> => {
     if (!settings.notes_enabled && !settings.invoices_enabled) return { status: 'disabled' };
     const a = settings.customers[n];
-    const write_note = settings.notes_enabled && a?.notes === true, inv = settings.invoices_enabled && a?.invoices === true;
+    const g = settings.all_customers;
+    const write_note = settings.notes_enabled && (a?.notes ?? g?.notes) === true, inv = settings.invoices_enabled && (a?.invoices ?? g?.invoices) === true;
     if (!write_note && !inv) return { status: 'not_authorized' };
     const hit = customers[n] ?? [];
     if (!hit.length) return { status: 'unknown' };
@@ -103,7 +104,7 @@ function world() {
     secret: (n) => (n === 'EANAMNESE_SANDBOX_HMAC_SECRET' ? SANDBOX : n === 'EANAMNESE_PRODUCTION_HMAC_SECRET' ? PROD : undefined),
     async claimNonce(k, n) { const id = `${k}:${n}`; if (nonces.has(id)) return false; nonces.add(id); return true; },
     store: { getEvent: async () => null, getBinding: async () => null, getContract: async () => null, commit: async () => { throw new Error('sandbox store must not be used'); } },
-    production: { store, switches: async () => ({ notes_enabled: settings.notes_enabled, invoices_enabled: settings.invoices_enabled }) },
+    production: { store, switches: async () => ({ notes_enabled: settings.notes_enabled, invoices_enabled: settings.invoices_enabled, all_customers: { notes: settings.all_customers?.notes === true, invoices: settings.all_customers?.invoices === true } }) },
   };
   const release = (n: string, r: { notes?: boolean; invoices?: boolean; domestic_confirmed?: boolean } = { notes: true, invoices: true }) => { settings.customers[n] = r; };
   return { deps, billing, settings, release, events, bindings, contracts, notes, invoices, mails, sendLog, setToday: (d: string) => { today = d; }, failNext: (d: Delivery) => { nextDelivery = d; }, run: (dry = false) => billingRun(billing, today, dry) };
@@ -462,4 +463,29 @@ Deno.test('isolierte Rechnungserzeugung überspringt ganze Pause nach Fortsetzun
  w.setToday('2027-02-01');const r=await w.run();
  assertEquals([r.created,r.sent,w.invoices.size,w.mails.length],[0,0,0,0]);
  assertEquals([r.items[0].result,r.items[0].reason],['not_due','PAUSED']);
+});
+
+Deno.test('Freigabe für alle Studios: Schalter AUS bleibt gesperrt, Schalter EIN lässt jedes bekannte Studio zu', async () => {
+  const w = world();
+  w.settings.all_customers = { notes: true, invoices: true };
+  const off = await sync(w);
+  assertEquals([off.status, w.events.size, w.contracts.size, w.notes.size], [403, 0, 0, 0]);
+  const health = await call(w.deps, 'GET', '/v1/production/health');
+  assertEquals(health.data.locks, { customer_notes_enabled: false, invoices_enabled: false, customer_release_required: false });
+  w.settings.notes_enabled = true;
+  const ok = await sync(w, { event_id: 'evt-all-1' });
+  assertEquals([ok.status, w.notes.size], [201, 1]);
+  const unknown = await sync(w, { alixwork_customer_number: 'KD-UNBEKANNT', event_id: 'evt-all-2' });
+  assertEquals([unknown.status, unknown.data.error.code], [404, 'CUSTOMER_UNKNOWN']);
+  const twice = await sync(w, { alixwork_customer_number: 'KD-TEST-DOPPELT', event_id: 'evt-all-3' });
+  assertEquals([twice.status, twice.data.error.code], [409, 'CUSTOMER_AMBIGUOUS']);
+});
+
+Deno.test('Freigabe für alle Studios: ausdrückliche Einzelsperre hat Vorrang', async () => {
+  const w = world();
+  w.settings.notes_enabled = true; w.settings.invoices_enabled = true;
+  w.settings.all_customers = { notes: true, invoices: true };
+  w.settings.customers['KD-TEST-1001'] = { notes: false, invoices: false };
+  const res = await sync(w);
+  assertEquals([res.status, res.data.error.code, w.notes.size], [403, 'CUSTOMER_NOT_AUTHORIZED', 0]);
 });

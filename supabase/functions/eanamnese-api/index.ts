@@ -37,12 +37,14 @@ function store(): Store {
 }
 
 // ---- Produktion: Schalter, Kundenzuordnung, Vermerk, Rechnung, Versand ----
-async function switches(client: any): Promise<{ notes_enabled: boolean; invoices_enabled: boolean }> {
+async function switches(client: any): Promise<{ notes_enabled: boolean; invoices_enabled: boolean; all_customers?: { notes: boolean; invoices: boolean } }> {
   const { data, error } = await client.from('app_settings').select('value').eq('key', 'eanamnese').maybeSingle();
   if (error) throw new Error('settings_read_failed');
   let v: any = null; try { v = data?.value ? JSON.parse(data.value) : null; } catch { v = null; }
   // Fehlende oder unlesbare Einstellung bedeutet: beide Schalter aus.
-  return { notes_enabled: v?.notes_enabled === true, invoices_enabled: v?.invoices_enabled === true };
+  const g = v?.all_customers && typeof v.all_customers === 'object' ? v.all_customers : null;
+  return { notes_enabled: v?.notes_enabled === true, invoices_enabled: v?.invoices_enabled === true,
+    all_customers: { notes: g?.notes === true, invoices: g?.invoices === true } };
 }
 
 function prodStore(client: any): ProdStore {
@@ -423,7 +425,7 @@ async function productionSelfTest(): Promise<{ ok: boolean; configured: boolean;
   c.wrong_key_rejected = (await call(P, 'x'.repeat(48), 'GET', '/v1/production/health')).status === 401;
   const health = await call(P, secret, 'GET', '/v1/production/health');
   c.health_shows_both_switches_off = health.status === 200 && health.data?.mode === 'production' && health.data?.locks?.customer_notes_enabled === false
-    && health.data?.locks?.invoices_enabled === false && health.data?.locks?.customer_release_required === true && noEffects(health.data);
+    && health.data?.locks?.invoices_enabled === false && typeof health.data?.locks?.customer_release_required === 'boolean' && noEffects(health.data);
   if (sandbox && sandbox.length >= 32) {
     const cross = await call('sandbox-v1', sandbox, 'GET', '/v1/production/health');
     c.sandbox_key_rejected_on_production = cross.status === 403 && cross.data?.error?.code === 'ENVIRONMENT_DISABLED';
@@ -472,7 +474,7 @@ Deno.serve(async (req: Request) => {
       const released = Object.entries(c).filter(([, v]) => !!v && typeof v === 'object' && ((v as any).notes === true || (v as any).invoices === true))
         .map(([number, v]) => ({ number, notes: (v as any).notes === true, invoices: (v as any).invoices === true }));
       return new Response(JSON.stringify({
-        notes_enabled: sw.notes_enabled, invoices_enabled: sw.invoices_enabled, customers: released,
+        notes_enabled: sw.notes_enabled, invoices_enabled: sw.invoices_enabled, customers: released, all_customers: sw.all_customers ?? { notes: false, invoices: false },
         production_key_configured: !!key && key.length >= 32 && key !== sandbox,
         production_key_id: 'production-v1', activation_locked: true, schedule_active: false,
       }), { headers });
