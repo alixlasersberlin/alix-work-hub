@@ -1,3 +1,6 @@
+## eAnamnese Sandbox-Status (26.12.2026, 06:48)
+- [ ] Ursache des Statuswiderspruchs nach ganzer Februar-Pause/Fortsetzung prüfen; Status aus Monatsberechnung ableiten, Vorbeginn/Kündigung/Teilpause/Replays/Parallelität testen, nur eanamnese-api bereitstellen und signierte Sandbox-Abfolge mit 39 EUR wiederholen. Produktionspfade gesperrt, keine echten Kunden/Rechnungen/E-Mails.
+
 ## 59 blockierende Sicherheitsbefunde (26.12.2026)
 - [x] 38 von 59 geschlossen: 19 bereits durch A1–A5 behoben und nachgeprüft, 19 heute korrigiert (12 Funktionen bereitgestellt, eine Datenbankänderung mit vier freigegebenen Rechteeinschränkungen, mobile Sperre). Zurückgerollter Rollen-Prüflauf, 18 Server-/2 Ansichtstests, 8× live 401. Nachweis: docs/security-blocking-2026-12-26.md. Keine Mitarbeiteranmeldung geprüft; mobile Sperre wirkt erst nach Veröffentlichung.
 - [ ] Freigabe 26.12., 06:29: ausschließlich feste Vorlagen statt freier E-Mail-/SMS-/WhatsApp-Anschreiben (einschließlich Auftrags-Sammelversand); Empfänger nur Kunden/Mitarbeiter. Abmeldelinks absichern. Keine Befunde ignorieren.

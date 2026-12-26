@@ -452,3 +452,14 @@ Deno.test('Produktion: Bruttobasis bleibt brutto, Netto und Steuer werden zurüc
   const a = w.invoices.get(`${CONTRACT}:2027-01`)!.args;
   assertEquals([a.net_minor,a.tax_minor,a.gross_minor], [4118,782,4900]);
 });
+
+
+Deno.test('isolierte Rechnungserzeugung überspringt ganze Pause nach Fortsetzung ohne 0-EUR-Rechnung',async()=>{
+ const w=live();
+ await sync(w,{monthly_price_minor:3900});
+ await sync(w,{event_id:'prod-pause-feb-2',contract_version:2,monthly_price_minor:3900,status:'paused',effective_from:'2027-02-01'});
+ await sync(w,{event_id:'prod-pause-feb-3',contract_version:3,monthly_price_minor:3900,status:'active',effective_from:'2027-03-01'});
+ w.setToday('2027-02-01');const r=await w.run();
+ assertEquals([r.created,r.sent,w.invoices.size,w.mails.length],[0,0,0,0]);
+ assertEquals([r.items[0].result,r.items[0].reason],['not_due','PAUSED']);
+});

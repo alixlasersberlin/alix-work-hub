@@ -359,3 +359,42 @@ Deno.test('Preisversion, Lücke, Pause, Fortsetzung und Kündigung in einem Verl
   assertEquals([jul.billable, jul.reason], [false, 'ENDED']);
   assertEquals((await status(deps, '2027-04')).data.simulation.billable_days, 14);
 });
+
+
+Deno.test('ganze Februar-Pause bleibt nach März-Fortsetzung eindeutig nicht abrechenbar', async () => {
+  const w = memory();
+  const p = (version: number, over: Record<string, unknown> = {}) => base({ event_id: `feb-status-${version}`, contract_version: version, monthly_price_minor: 3900, ...over });
+  assertEquals((await call(w.deps,'POST',SYNC,p(1))).status,201);
+  assertEquals((await call(w.deps,'POST',SYNC,p(2,{status:'paused',effective_from:'2027-02-01'}))).status,201);
+  assertEquals((await call(w.deps,'POST',SYNC,p(3,{status:'active',effective_from:'2027-03-01'}))).status,201);
+  const feb = (await status(w.deps,'2027-02')).data;
+  assertEquals([feb.simulation.billable,feb.simulation.billable_days,feb.simulation.reason,feb.simulation.simulated_status,feb.billing.simulated_status,feb.invoice.status],[false,0,'PAUSED','paused','paused','not_due']);
+  assertEquals([feb.simulation.net_minor,feb.simulation.invoice_date],[null,null]);
+  const jan = (await status(w.deps,'2027-01')).data.simulation;
+  assertEquals([jan.simulated_status,jan.billable_days,jan.net_minor],['ready',31,3900]);
+  const replay = await call(w.deps,'POST',SYNC,p(3,{status:'active',effective_from:'2027-03-01'}));
+  assertEquals(replay.status,200); assertEquals(replay.data.replayed,true);
+  const after = (await status(w.deps,'2027-02')).data;
+  assertEquals(after.simulation.simulated_status,'paused');
+});
+Deno.test('Teilpause 10.–19. Februar bleibt 18 Tage und 25,07 EUR netto',async()=>{
+  const w=memory();const p=(v:number,over:Record<string,unknown>={})=>base({event_id:`partial-status-${v}`,contract_version:v,monthly_price_minor:3900,...over});
+  await call(w.deps,'POST',SYNC,p(1));await call(w.deps,'POST',SYNC,p(2,{status:'paused',effective_from:'2027-02-10'}));await call(w.deps,'POST',SYNC,p(3,{status:'active',effective_from:'2027-02-20'}));
+  const r=(await status(w.deps,'2027-02')).data.simulation;
+  assertEquals([r.billable,r.billable_days,r.net_minor,r.simulated_status],[true,18,2507,'ready']);
+});
+Deno.test('Vorbeginn und Monate nach Kündigung sind nie ready',async()=>{
+  const w=memory();await call(w.deps,'POST',SYNC,base({monthly_price_minor:3900}));
+  const before=(await status(w.deps,'2026-12')).data;
+  assertEquals([before.simulation.simulated_status,before.simulation.reason,before.invoice.status],['not_billable','BEFORE_CONTRACT_START','not_due']);
+  await call(w.deps,'POST',SYNC,base({event_id:'cancel-status-2',contract_version:2,status:'cancelled',effective_from:'2027-01-31',effective_end:'2027-01-31',monthly_price_minor:3900}));
+  const after=(await status(w.deps,'2027-02')).data;
+  assertEquals([after.simulation.simulated_status,after.billing.simulated_status,after.simulation.reason,after.invoice.status],['ended','ended','ENDED','not_due']);
+});
+Deno.test('alte Event-Wiederholung repariert nur widersprüchliche nicht-abrechenbare Statusmetadaten',async()=>{
+ const w=memory();const p=base({monthly_price_minor:0});await call(w.deps,'POST',SYNC,p);
+ const e=w.events.get(p.event_id)!; const simulation=(e.result.simulation as any); simulation.simulated_status='ready'; (e.result.billing as any).simulated_status='ready';
+ const r=await call(w.deps,'POST',SYNC,p);
+ assertEquals(r.data.replayed,true);assertEquals([r.data.simulation.billable,r.data.simulation.simulated_status,r.data.billing.simulated_status],[false,'not_billable','not_billable']);
+ assertEquals(w.events.size,1);
+});

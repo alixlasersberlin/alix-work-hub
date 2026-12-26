@@ -17,10 +17,30 @@ export interface Store {
   commit(args: CommitArgs): Promise<CommitOutcome>;
 }
 
+export type SandboxSimulation = Omit<Simulation, 'simulated_status'> & { simulated_status: Simulation['simulated_status'] | 'not_billable' };
+
+/** Sandbox display follows the actual calculated month, never the latest contract lifecycle. */
+export function sandboxSimulation(sim: Simulation): SandboxSimulation {
+  if (sim.billable && sim.billable_days > 0) return sim;
+  const status = sim.simulated_status !== 'ready' ? sim.simulated_status
+    : sim.reason === 'PAUSED' ? 'paused' : sim.reason === 'ENDED' ? 'ended' : 'not_billable';
+  return { ...sim, simulated_status: status, billable: false, net_minor: null, tax_minor: null, gross_minor: null, invoice_date: null, due_date: null };
+}
+
+/** Preserve replay identity and amounts; only repair outdated non-billable status metadata. */
+function sandboxResult(result: Record<string, unknown>): Record<string, unknown> {
+  if (!result.simulation || typeof result.simulation !== 'object') return result;
+  const simulation = sandboxSimulation(result.simulation as Simulation);
+  return { ...result, simulation,
+    billing: { ...(result.billing as Record<string, unknown> ?? {}), simulated_status: simulation.simulated_status },
+    invoice: { ...(result.invoice as Record<string, unknown> ?? {}), status: simulation.billable ? 'not_created' : ['blocked','pending_configuration'].includes(simulation.simulated_status) ? 'blocked' : 'not_due' },
+  };
+}
+
 const MAX_VERSIONS = 50;
 const PRICE_FIELDS = (s: Snapshot) => canonicalJson({ p: s.monthly_price_minor, c: s.currency, b: s.price_basis, billing: s.billing });
 
-function view(customerNumber: string, contract: { id: string; version: number; status: string }, sim: Simulation, recipient: boolean, noteAction: string | null) {
+function view(customerNumber: string, contract: { id: string; version: number; status: string }, sim: SandboxSimulation, recipient: boolean, noteAction: string | null) {
   return {
     ok: true,
     mode: 'sandbox',
@@ -28,7 +48,7 @@ function view(customerNumber: string, contract: { id: string; version: number; s
     note: noteAction ? { status: 'simulated', action: noteAction } : { status: 'simulated' },
     contract,
     billing: { status: 'disabled', reason: 'SANDBOX_ONLY', simulated_status: sim.simulated_status, simulated_reason: sim.reason, missing_fields: sim.missing_fields },
-    invoice: { status: sim.billable ? 'not_created' : sim.simulated_status === 'ready' || sim.simulated_status === 'paused' || sim.simulated_status === 'ended' ? 'not_due' : 'blocked', billing_month: sim.billing_month },
+    invoice: { status: sim.billable ? 'not_created' : sim.simulated_status === 'ready' || sim.simulated_status === 'paused' || sim.simulated_status === 'ended' || sim.simulated_status === 'not_billable' ? 'not_due' : 'blocked', billing_month: sim.billing_month },
     delivery: { status: recipient ? 'not_sent' : 'no_recipient' },
     simulation: sim,
     effects: EFFECTS,
@@ -66,7 +86,7 @@ export async function syncContract(store: Store, payload: Snapshot, now: () => s
     const seen = await store.getEvent(payload.event_id);
     if (seen) {
       if (seen.hash !== eventHash) throw new ApiError(409, 'IDEMPOTENCY_CONFLICT', ['event_id']);
-      return { status: 200, body: { ...seen.result, event_id: payload.event_id, replayed: true } };
+      return { status: 200, body: { ...sandboxResult(seen.result), event_id: payload.event_id, replayed: true } };
     }
 
     // Kundenzuordnung ausschließlich gegen feste künstliche Kunden.
@@ -86,7 +106,7 @@ export async function syncContract(store: Store, payload: Snapshot, now: () => s
     const { action, next } = decideVersion(current, payload, contentHash, now());
 
     const versions = (next ?? current!).versions as Snapshot[];
-    const sim = simulateMonth(versions, defaultMonth(payload), fixture.recipient);
+    const sim = sandboxSimulation(simulateMonth(versions, defaultMonth(payload), fixture.recipient));
     const result = view(payload.alixwork_customer_number, { id: payload.contract_id, version: payload.contract_version, status: payload.status }, sim, fixture.recipient, action);
 
     const committed = await store.commit({
@@ -94,7 +114,7 @@ export async function syncContract(store: Store, payload: Snapshot, now: () => s
       contract_id: payload.contract_id, expected_version: current ? current.version : null, contract: next, result,
     });
     if (committed.outcome === 'committed') return { status: action === 'unchanged' ? 200 : 201, body: { ...result, event_id: payload.event_id, replayed: false } };
-    if (committed.outcome === 'replayed') return { status: 200, body: { ...committed.result, event_id: payload.event_id, replayed: true } };
+    if (committed.outcome === 'replayed') return { status: 200, body: { ...sandboxResult(committed.result!), event_id: payload.event_id, replayed: true } };
     if (committed.outcome === 'idempotency_conflict') throw new ApiError(409, 'IDEMPOTENCY_CONFLICT', ['event_id']);
     if (committed.outcome === 'binding_conflict') throw new ApiError(409, 'CUSTOMER_BINDING_CONFLICT', ['studio_id']);
     // stale: ein paralleler Aufruf war schneller; mit dem neuen Stand erneut entscheiden.
@@ -107,7 +127,7 @@ export async function contractStatus(store: Store, contractId: string, month: st
   if (!state) throw new ApiError(404, 'CONTRACT_NOT_FOUND', ['contract_id']);
   const latest = state.versions[state.versions.length - 1];
   const fixture = FIXTURES[state.customer_number];
-  const sim = simulateMonth(state.versions, month ?? defaultMonth(latest), fixture?.recipient ?? false);
+  const sim = sandboxSimulation(simulateMonth(state.versions, month ?? defaultMonth(latest), fixture?.recipient ?? false));
   return {
     status: 200,
     body: { ...view(state.customer_number, { id: contractId, version: state.version, status: latest.status }, sim, fixture?.recipient ?? false, null), last_synced_at: state.updated_at },

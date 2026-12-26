@@ -212,7 +212,7 @@ function deps(): Deps {
 
 // Interner Selbsttest: signiert mit dem hinterlegten Sandbox-Schlüssel echte HTTP-Aufrufe gegen diese Funktion.
 // Er gibt nur Wahr/Falsch je Prüfung zurück, niemals Schlüssel oder Signaturen.
-async function selfTest(suite: string): Promise<{ ok: boolean; configured: boolean; checks: Record<string, boolean> }> {
+async function selfTest(suite: string): Promise<{ ok: boolean; configured: boolean; checks: Record<string, boolean>; observed?: Record<string, unknown> }> {
   const secret = Deno.env.get(KEYS['sandbox-v1'].secret);
   if (!secret || secret.length < 32) return { ok: false, configured: false, checks: {} };
   const origin = Deno.env.get('SUPABASE_URL')!;
@@ -250,6 +250,41 @@ async function selfTest(suite: string): Promise<{ ok: boolean; configured: boole
   const c: Record<string, boolean> = {};
   const sync = '/v1/sandbox/contracts/sync';
   const statusPath = `/v1/sandbox/contracts/selftest-${run}-contract/status`;
+
+  if (suite === 'month-status') {
+    const p = (n: string, version: number, over: Record<string, unknown> = {}) => contract(n, { monthly_price_minor: 3900, contract_version: version, ...over });
+    const v1 = await call('POST',sync,p('month-1',1));
+    const v2 = await call('POST',sync,p('month-2',2,{status:'paused',effective_from:'2027-02-01'}));
+    const continued = p('month-3',3,{status:'active',effective_from:'2027-03-01'});
+    const v3 = await call('POST',sync,continued);
+    const feb = await call('GET',`${statusPath}?billing_month=2027-02`);
+    const jan = await call('GET',`${statusPath}?billing_month=2027-01`);
+    const before = await call('GET',`${statusPath}?billing_month=2026-12`);
+    const repeats = await Promise.all([call('POST',sync,continued),call('POST',sync,continued)]);
+    c.version_sequence = [v1.status,v2.status,v3.status].every(status => status === 201);
+    c.full_pause_after_continuation = feb.status === 200 && feb.data?.simulation?.billable === false && feb.data?.simulation?.billable_days === 0 && feb.data?.simulation?.reason === 'PAUSED'
+      && feb.data?.simulation?.simulated_status === 'paused' && feb.data?.billing?.simulated_status === 'paused' && feb.data?.invoice?.status === 'not_due' && feb.data?.simulation?.net_minor === null;
+    c.full_month_unchanged = jan.data?.simulation?.billable_days === 31 && jan.data?.simulation?.net_minor === 3900 && jan.data?.simulation?.simulated_status === 'ready';
+    c.before_start_not_billable = before.data?.simulation?.simulated_status === 'not_billable' && before.data?.simulation?.reason === 'BEFORE_CONTRACT_START';
+    c.parallel_replays_unchanged = repeats.every(r => r.status === 200 && r.data?.replayed === true);
+    const cancelled = await call('POST',sync,p('month-4',4,{status:'cancelled',effective_from:'2027-03-31',effective_end:'2027-03-31'}));
+    const april = await call('GET',`${statusPath}?billing_month=2027-04`);
+    c.after_cancellation_ended = cancelled.status === 201 && april.data?.simulation?.billable === false && april.data?.simulation?.simulated_status === 'ended' && april.data?.simulation?.reason === 'ENDED';
+    const secondId = `selftest-${run}-partial`;
+    const part = (n: string,version: number,over:Record<string,unknown>={})=>p(n,version,{contract_id:secondId,...over});
+    await call('POST',sync,part('part-1',1));
+    await call('POST',sync,part('part-2',2,{status:'paused',effective_from:'2027-02-10'}));
+    await call('POST',sync,part('part-3',3,{status:'active',effective_from:'2027-02-20'}));
+    const partial = await call('GET',`/v1/sandbox/contracts/${secondId}/status?billing_month=2027-02`);
+    c.partial_pause_unchanged = partial.data?.simulation?.billable === true && partial.data?.simulation?.billable_days === 18 && partial.data?.simulation?.net_minor === 2507 && partial.data?.simulation?.simulated_status === 'ready';
+    c.no_business_effects = [v1,v2,v3,feb,jan,before,april,partial,...repeats].every(r=>noEffects(r.data));
+    const fields = (r: any) => ({ http_status:r.status, contract_status:r.data?.contract?.status, billable:r.data?.simulation?.billable, billable_days:r.data?.simulation?.billable_days,
+      reason:r.data?.simulation?.reason, simulated_status:r.data?.simulation?.simulated_status, billing_status:r.data?.billing?.simulated_status, net_minor:r.data?.simulation?.net_minor, invoice_status:r.data?.invoice?.status });
+    const observed = { february:fields(feb),january:fields(jan),before_start:fields(before),after_cancellation:fields(april),partial_february:fields(partial) };
+    const ok=Object.values(c).every(Boolean);
+    await db().from('integration_logs').insert({ source:'eanamnese:admin',event:'self_test',external_id:`month-status-${run}`,status:ok?'ok':'error',message:ok?'Sandbox-Monatsstatus bestätigt':'Sandbox-Monatsstatus nicht bestätigt',payload:{suite,checks:c,observed} });
+    return {ok,configured:true,checks:c,observed};
+  }
 
   if (suite !== 'lifecycle') {
   const unsigned = await call('GET', '/v1/sandbox/health', undefined, { unsigned: true });
@@ -462,7 +497,7 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED' } }), { status: 401, headers });
     }
     const requested = new URL(req.url).searchParams.get('suite');
-    const suite = requested === 'lifecycle' ? 'lifecycle' : 'core';
+    const suite = requested === 'month-status' ? 'month-status' : requested === 'lifecycle' ? 'lifecycle' : 'core';
     if (requested === 'production') {
       try { return new Response(JSON.stringify({ suite: 'production', ...(await productionSelfTest()) }), { headers }); }
       catch (e) { console.error('eAnamnese production self-test failed', e instanceof Error ? e.name : 'unknown'); return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR' } }), { status: 500, headers }); }
