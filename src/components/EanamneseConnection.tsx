@@ -22,7 +22,7 @@ export function EanamneseConnection() {
   return <section aria-label="eAnamnese-Schnittstelle" className="rounded-xl border border-border bg-card p-5 space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div><h2 className="text-xl font-semibold">eAnamnese</h2><p className="text-sm text-muted-foreground mt-1">Studio-Verträge · Alix Deutschland</p></div>
-      <div className="flex items-center gap-2"><Badge variant="outline"><Lock className="mr-1 h-3 w-3" />Aktivierung gesperrt</Badge><Button variant="ghost" size="icon" aria-label="eAnamnese-Status aktualisieren" disabled={query.isFetching} onClick={() => query.refetch()}><RefreshCw className="h-4 w-4" /></Button></div>
+      <div className="flex items-center gap-2"><Badge variant="outline">{info && !info.activation_locked ? <ShieldCheck className="mr-1 h-3 w-3" /> : <Lock className="mr-1 h-3 w-3" />}{info ? info.activation_locked ? 'Aktivierung gesperrt' : 'Echtbetrieb freigegeben' : 'Status wird geprüft'}</Badge><Button variant="ghost" size="icon" aria-label="eAnamnese-Status aktualisieren" disabled={query.isFetching} onClick={() => query.refetch()}><RefreshCw className="h-4 w-4" /></Button></div>
     </div>
     {query.isPending && <p className="text-sm text-muted-foreground">eAnamnese-Status wird geladen …</p>}
     {query.isError && <p role="alert" className="text-sm text-destructive">{query.error.message}</p>}
@@ -34,10 +34,10 @@ export function EanamneseConnection() {
       <dl className="grid gap-4 sm:grid-cols-3 text-sm">
         <div><dt className="text-muted-foreground">Produktionsschlüssel</dt><dd className="mt-1 font-medium">{info.production_key_configured ? 'Geschützt eingerichtet' : 'Noch nicht eingerichtet'}</dd><dd className="text-xs text-muted-foreground">Kennung: {info.production_key_id}</dd></div>
         <div><dt className="text-muted-foreground">Kundenfreigabe</dt><dd className="mt-1 font-medium">{info.all_customers?.notes || info.all_customers?.invoices ? 'Alle Studios freigegeben' : `${info.customers.length} Kunden einzeln`}</dd>{(info.all_customers?.notes || info.all_customers?.invoices) && <dd className="text-xs text-muted-foreground">Die Buchung in eAnamnese entscheidet. Wirksam erst mit eingeschaltetem Schalter.</dd>}</div>
-        <div><dt className="text-muted-foreground">Automatische Monatsrechnung</dt><dd className="mt-1 font-medium">{info.schedule_active ? 'Zeitplan eingeschaltet' : 'Kein Zeitplan eingeschaltet'}</dd></div>
+        <div><dt className="text-muted-foreground">Automatische Monatsrechnung</dt><dd className="mt-1 font-medium">{info.schedule_active ? 'Zeitplan eingeschaltet' : 'Kein Zeitplan eingeschaltet'}</dd>{info.schedule_active && <dd className="text-xs text-muted-foreground">Am 1. des Monats · erstmals Januar 2027</dd>}</div>
       </dl>
       {info.customers.length > 0 && <ul className="text-sm space-y-1">{info.customers.map((c) => <li key={c.number}>{c.number} · Vermerke: {c.notes ? 'freigegeben' : 'gesperrt'} · Rechnungen: {c.invoices ? 'freigegeben' : 'gesperrt'}</li>)}</ul>}
-      <p className="text-sm text-muted-foreground">Die Produktion bleibt bis zu Ihrer ausdrücklichen Freigabe gesperrt. Zugeordnet wird ausschließlich über die exakte „Ext. Kunden-ID“ des Studios. Die Sandbox bleibt getrennt; Patienten- und Gesundheitsdaten werden nicht angenommen.</p>
+      <p className="text-sm text-muted-foreground">{info.activation_locked ? 'Die Produktion bleibt bis zu Ihrer ausdrücklichen Freigabe gesperrt.' : 'Der Echtbetrieb ist freigegeben; nur gebuchte und eindeutig zugeordnete Studio-Verträge werden verarbeitet.'} Zugeordnet wird ausschließlich über die exakte „Ext. Kunden-ID“ des Studios. Die Sandbox bleibt getrennt; Patienten- und Gesundheitsdaten werden nicht angenommen.</p>
       <Button variant="outline" disabled={!info.production_key_configured || info.notes_enabled || info.invoices_enabled || test.isPending} onClick={() => test.mutate()}><ShieldCheck className="mr-2 h-4 w-4" />{test.isPending ? 'Produktionssperren werden geprüft …' : 'Produktionssperren prüfen'}</Button>
     </>}
     {test.isError && <p role="alert" className="text-sm text-destructive">{test.error.message}</p>}

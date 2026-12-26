@@ -2,7 +2,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { FUNCTION_PATH, parseSync, type Snapshot } from './contract.ts';
 import { signRequest } from './auth.ts';
 import { handle, type Deps } from './handler.ts';
-import { billingRun, noteText, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type IssueArgs, type ProdCommitArgs, type ProdContract, type ProdStore } from './prod.ts';
+import { allContractIds, billingRun, noteText, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type IssueArgs, type ProdCommitArgs, type ProdContract, type ProdStore } from './prod.ts';
 
 // Ausschließlich künstliche Kunden; der Speicher bildet Schalter, Kundenfreigabe und die Datenbankregeln im Arbeitsspeicher nach.
 const SANDBOX = 'unit-test-sandbox-secret-not-a-real-key-0123456789';
@@ -118,6 +118,21 @@ const base = (over: Record<string, unknown> = {}, billing: Record<string, unknow
   billing: { tax_treatment: 'domestic_standard', vat_rate_basis_points: 1900, first_billing_month: '2027-01', invoice_day: 1, due_days: 14, free_until: null, free_period_confirmed: true, partial_month_policy: 'calendar_days', ...billing },
 });
 const CONTRACT = 'contract-7b0f6f0e-3a51-4f0e-9a52-000000000001';
+
+Deno.test('Alle Studios: Monatslauf liest auch Verträge jenseits der ersten 200', async () => {
+  const rows = Array.from({ length: 421 }, (_, i) => `contract-${i}`);
+  const pages: number[] = [];
+  const ids = await allContractIds(async (offset, size) => { pages.push(offset); return rows.slice(offset, offset + size); });
+  assertEquals(ids, rows);
+  assertEquals(pages, [0, 200, 400]);
+});
+
+Deno.test('Monatslauf: Fehler auf späterer Seite darf nicht unbemerkt Studios auslassen', async () => {
+  let rejected = false;
+  try { await allContractIds(async (offset) => { if (offset) throw new Error('read_failed'); return Array.from({ length: 200 }, (_, i) => String(i)); }); }
+  catch { rejected = true; }
+  assertEquals(rejected, true);
+});
 
 type Opt = { keyId?: string; secret?: string; unsigned?: boolean };
 async function call(deps: Deps, method: string, rest: string, payload?: unknown, o: Opt = {}) {

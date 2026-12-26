@@ -59869,6 +59869,7 @@ export type Database = {
         Args: { p_key_id: string; p_nonce: string }
         Returns: boolean
       }
+      ea_schedule_status: { Args: Record<PropertyKey, never>; Returns: Json }
       ea_settings: { Args: Record<PropertyKey, never>; Returns: Json }
       esc_event_tenant_ok: { Args: { _event_id: string }; Returns: boolean }
       esc_generate_token: { Args: Record<PropertyKey, never>; Returns: string }

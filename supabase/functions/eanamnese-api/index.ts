@@ -6,7 +6,7 @@ import { machineAuthorized } from '../_shared/job-auth.ts';
 import { preserveInvoicePdf, readInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
 import { pdfBase64 } from '../_shared/invoice-document-rules.ts';
 import { FUNCTION_PATH, PRODUCTION_SOURCE, SANDBOX_SOURCE } from './contract.ts';
-import { berlinDate, billingRun, prodSimulation, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type ProdContract, type ProdStore } from './prod.ts';
+import { allContractIds, berlinDate, billingRun, prodSimulation, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type ProdContract, type ProdStore } from './prod.ts';
 import { createInvoicePdf } from './pdf.ts';
 import { KEYS, signRequest } from './auth.ts';
 import { handle, type Deps } from './handler.ts';
@@ -177,9 +177,12 @@ function billingDeps(client: any): BillingDeps {
   return {
     invoicesEnabled: async () => (await switches(client)).invoices_enabled,
     async contractIds(limit) {
-      const { data, error } = await client.from('integration_logs').select('external_id').eq('source', PRODUCTION_SOURCE).eq('event', 'contract').order('created_at').limit(limit);
-      if (error) throw new Error('contracts_read_failed');
-      return (data ?? []).map((r: any) => r.external_id as string);
+      return allContractIds(async (offset, size) => {
+        const { data, error } = await client.from('integration_logs').select('external_id').eq('source', PRODUCTION_SOURCE).eq('event', 'contract')
+          .order('external_id').range(offset, offset + size - 1);
+        if (error) throw new Error('contracts_read_failed');
+        return (data ?? []).map((r: any) => r.external_id as string);
+      }, limit);
     },
     getContract: store.getContract, facts: store.facts, invoice: store.invoice,
     async issue(a) {
@@ -470,13 +473,15 @@ Deno.serve(async (req: Request) => {
       const sandbox = Deno.env.get('EANAMNESE_SANDBOX_HMAC_SECRET');
       const setting = await client.from('app_settings').select('value').eq('key', 'eanamnese').maybeSingle();
       if (setting.error) throw new Error('settings_failed');
+      const schedule = await client.rpc('ea_schedule_status');
+      if (schedule.error) throw new Error('schedule_failed');
       let c: any = {}; try { c = JSON.parse(setting.data?.value ?? '{}').customers ?? {}; } catch { c = {}; }
       const released = Object.entries(c).filter(([, v]) => !!v && typeof v === 'object' && ((v as any).notes === true || (v as any).invoices === true))
         .map(([number, v]) => ({ number, notes: (v as any).notes === true, invoices: (v as any).invoices === true }));
       return new Response(JSON.stringify({
         notes_enabled: sw.notes_enabled, invoices_enabled: sw.invoices_enabled, customers: released, all_customers: sw.all_customers ?? { notes: false, invoices: false },
         production_key_configured: !!key && key.length >= 32 && key !== sandbox,
-        production_key_id: 'production-v1', activation_locked: true, schedule_active: false,
+        production_key_id: 'production-v1', activation_locked: !(sw.notes_enabled || sw.invoices_enabled), schedule_active: schedule.data?.active === true,
       }), { headers });
     } catch { return new Response(JSON.stringify({ error: 'temporarily_unavailable' }), { status: 503, headers }); }
   }

@@ -171,6 +171,16 @@ export interface BillingDeps {
 }
 export type RunItem = { contract_id: string; result: string; reason?: string | null; number?: string; delivery?: string; net_minor?: number | null; gross_minor?: number | null; period_start?: string | null; period_end?: string | null };
 
+/** Page size is not a total limit: every released studio must remain eligible. */
+export async function allContractIds(page: (offset: number, size: number) => Promise<string[]>, size = 200): Promise<string[]> {
+  const ids = new Set<string>();
+  for (let offset = 0; ; offset += size) {
+    const rows = await page(offset, size);
+    for (const id of rows) ids.add(id);
+    if (rows.length < size) return [...ids];
+  }
+}
+
 /**
  * Täglicher Lauf (Berliner Datum). Nur der laufende Monat, nie rückwirkend. Unmittelbar vor jeder Rechnung werden
  * Vertragsfassung, Gratisphase, Pause, Kündigung, Schalter und Kundenfreigabe neu gelesen; die Datenbank prüft erneut.
