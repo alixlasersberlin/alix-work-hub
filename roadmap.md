@@ -537,5 +537,5 @@
 
 ## Jahresrückblick 2026 (Instagram Stories)
 - [x] Format gewählt: Instagram Stories 1080 × 1920
-- [ ] Highlights aus belegbaren anonymen Summen: wartet auf Freigabe durch den Nutzer
-- [ ] Stories gestalten, prüfen, unter Dateien ablegen (nach Freigabe)
+- [x] Sechs Highlights freigegeben (26.12.2026), Rekordtag 23.03. ausgeschlossen
+- [x] Acht Stories fertig und unter Dateien abgelegt; nichts veröffentlicht, Posten nur nach Entscheidung des Nutzers
