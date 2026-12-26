@@ -13,13 +13,23 @@ export const ORIGIN = 'https://alixwork.example.invalid', EA_ORIGIN = 'https://e
 export const SECRETS: Record<string, string> = Object.fromEntries(Object.entries(KEYS).map(([id, k]) => [k.secret, `FAKE-TEST-ONLY-${id}-0000000000000000000000`]));
 export const SUPER = '00000000-0000-4000-8000-0000000000a1', ADMIN = '00000000-0000-4000-8000-0000000000a2', STAFF = '00000000-0000-4000-8000-0000000000a3';
 
-export type Switches = { enabled?: boolean; collection_enabled?: boolean; earliest_contract_start?: string };
-export async function pgWorld(switches: Switches | null = { enabled: true, collection_enabled: true }) {
+export type Switches = { enabled?: boolean; collection_enabled?: boolean; earliest_contract_start?: string; issuers?: Record<string, unknown> };
+/** Künstlicher Testmandant der Medi Metropole GmbH (wie testbranch/sql/07_…): Mandant MM, Kundennummernkreis, Rechnungsnummernkreise je Monat. */
+export const MM_RELEASE = { MM: { released: true, number_prefix: 'MMTEST' } };
+export async function seedMm(sql: { unsafe: (q: string) => Promise<unknown> }) {
+  await sql.unsafe(`insert into public.tenants (code, name, zoho_source_system) values ('MM', 'Medi Metropole GmbH (TEST)', 'mm_internal');
+    insert into public.number_ranges (code, label, prefix, separator, include_year, padding, active, inherit_case, reset_yearly) values ('mm_customer', 'Kunde Medi Metropole (TEST)', 'MMTEST-KD', '-', true, 5, true, false, true);
+    insert into public.invoice_number_ranges (period, start_value, digits) select 'MMTEST-' || to_char(d, 'YYYY-MM'), 1, 4 from generate_series(date '2026-01-01', date '2031-12-01', interval '1 month') d;`);
+}
+/** `mm: false` = Stand des echten Projekts: kein Mandant, keine Nummernkreise, keine Freigabe der Medi Metropole GmbH. */
+export async function pgWorld(switches: Switches | null = { enabled: true, collection_enabled: true }, opt: { mm?: boolean } = {}) {
   const admin = postgres({ host: '127.0.0.1', port: PORT, user: 'postgres', database: 'postgres', max: 1, onnotice: () => {} });
   const name = `ea_ss_t_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`;
   await admin.unsafe(`create database ${name} template ea_ss_tpl`);
   const sql = postgres({ host: '127.0.0.1', port: PORT, user: 'postgres', database: name, max: 12, onnotice: () => {} });
-  if (switches) await sql`insert into app_settings (key, value) values ('eanamnese_selfservice', ${JSON.stringify(switches)})`;
+  const mm = opt.mm !== false;
+  if (mm) await seedMm(sql);
+  if (switches) await sql`insert into app_settings (key, value) values ('eanamnese_selfservice', ${JSON.stringify(mm ? { issuers: MM_RELEASE, ...switches } : switches)})`;
   for (const [id, role] of [[SUPER, 'Super Admin'], [ADMIN, 'Admin'], [STAFF, 'Vertrieb']]) {
     await sql`insert into user_profiles (id, invitation_status) values (${id}, 'accepted')`;
     await sql`insert into user_roles (user_id, role_id) select ${id}, id from roles where name = ${role}`;
@@ -79,7 +89,7 @@ export async function pgWorld(switches: Switches | null = { enabled: true, colle
   const count = async (table: string, where = 'true') => Number((await one(`select count(*)::int as n from public.${table} where ${where}`)).n);
   const seedCustomer = async (c: { number: string; company: string; email: string; zip: string; street?: string; city?: string; country?: string; source?: string; vat?: string }) =>
     (await one(`insert into public.customers (source_system, external_customer_id, company_name, email, billing_address, raw_data) values ($1, $2, $3, $4, $5::jsonb, $6::jsonb) returning id`,
-      [c.source ?? 'zoho_eu_1', c.number, c.company, c.email, { address: c.street ?? 'Teststraße 1', zip: c.zip, city: c.city ?? 'Teststadt', country: c.country ?? 'Deutschland' }, c.vat ? { tax_reg_no: c.vat } : {}])).id as string;
+      [c.source ?? 'mm_internal', c.number, c.company, c.email, { address: c.street ?? 'Teststraße 1', zip: c.zip, city: c.city ?? 'Teststadt', country: c.country ?? 'Deutschland' }, c.vat ? { tax_reg_no: c.vat } : {}])).id as string;
   return {
     sql, rpc, user, anon: as({ role: 'anon' }, 'anon'), send, deps, clock, sent, behaviour, one, count, seedCustomer, prod: deps.env.production, sandbox: deps.env.sandbox,
     period: async (order: string, start: string, sandbox = false) => (await one(`select payload from integration_logs where source = $1 and event = 'period' and external_id = $2`, [sandbox ? 'eanamnese:selfservice:sandbox' : 'eanamnese:selfservice', `${order}:${start}`]))?.payload as Record<string, any> | undefined,
@@ -97,6 +107,6 @@ export const proof = (w: PgWorld, email: string, over: { email?: Partial<Verific
   company: { method: 'commercial_register', reference: 'HRB 00000 B (Test)', verified_at: new Date(w.clock.now - 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z'), ...over.company },
 });
 export const preflightBody = (w: PgWorld, studio: string, p: BillingParty, verification: Verification | null | undefined = proof(w, p.invoice_email), tariff = 'booking', mode = 'direct') => ({
-  version: VERSION, event_type: 'customer.preflight', event_id: crypto.randomUUID(), studio_id: studio, tariff_code: tariff, checkout_mode: mode, billing_party: p,
+  version: VERSION, event_type: 'customer.preflight', event_id: crypto.randomUUID(), studio_id: studio, tariff_code: tariff, checkout_mode: mode, billing_party: p, issuer_code: 'MM',
   ...(verification === undefined ? {} : { verification }),
 });

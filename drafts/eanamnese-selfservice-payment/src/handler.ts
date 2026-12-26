@@ -48,7 +48,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
         net_minor: p.price.net_minor, tax_minor: p.price.tax_minor, gross_minor: p.price.gross_minor, discounted: p.price.discounted,
         payment: p.payment, collection: p.collection, delivery: p.delivery, review: p.review,
       }));
-      return json(200, { ok: true, version: VERSION, order_id: orderId, service_channel: 'selfservice', contract: { status: c.status, end_date: c.end_date, collection_hold: c.collection_hold === true, payment_authorization: c.authorization_revoked ? 'revoked' : 'active', documents: c.documents ?? null, terms: c.terms ?? null, customer_match: c.customer.state, alixwork_customer_number: c.customer.state === 'matched' ? c.customer.customer_number ?? null : null }, periods });
+      return json(200, { ok: true, version: VERSION, order_id: orderId, service_channel: 'selfservice', issuer_code: c.issuer_code ?? 'ALIX', contract: { status: c.status, end_date: c.end_date, collection_hold: c.collection_hold === true, payment_authorization: c.authorization_revoked ? 'revoked' : 'active', documents: c.documents ?? null, terms: c.terms ?? null, customer_match: c.customer.state, alixwork_customer_number: c.customer.state === 'matched' ? c.customer.customer_number ?? null : null }, periods });
     }
     let raw: unknown;
     try { raw = JSON.parse(new TextDecoder().decode(body)); } catch { throw new ApiError(400, 'INVALID_INPUT'); }

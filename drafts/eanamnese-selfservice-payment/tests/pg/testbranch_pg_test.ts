@@ -33,15 +33,15 @@ Deno.test({ name: 'Testbranch-Funktion Ende zu Ende: Vorabprüfung → Direktsta
     const p = party({ company_name: 'Testbranch Studio (Test) GmbH', invoice_email: 'rechnung@tb-studio.example', postal_code: '00042', vat_id: 'DE999999999' });
     const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
     const verification = { email: { method: 'otp', address: p.invoice_email, verified_at: iso(Date.now() - 600_000) }, company: { method: 'vies', reference: 'VIES-TEST-0001', verified_at: iso(Date.now() - 600_000) } };
-    const pre = { version: 'ea-selfservice-v1', event_type: 'customer.preflight', event_id: crypto.randomUUID(), studio_id: 'studio-tb', tariff_code: 'booking-anamnesis', checkout_mode: 'direct', billing_party: p, verification };
+    const pre = { version: 'ea-selfservice-v1', event_type: 'customer.preflight', event_id: crypto.randomUUID(), studio_id: 'studio-tb', tariff_code: 'booking-anamnesis', checkout_mode: 'direct', billing_party: p, verification, issuer_code: 'MM' };
     assertEquals((await send('/preflights', pre)).body.error.fields, ['DATABASE_MARKER']);
     await w.sql`insert into app_settings (key, value) values (${MARKER_KEY}, ${JSON.stringify({ ref: TESTBRANCH_REF })})`;
-    await w.sql`update number_ranges set prefix = 'TB-KD' where code = 'customer'`;
-    await w.sql`insert into invoice_number_ranges (period, start_value, digits) select to_char(d, 'YYYY-MM'), 900001, 6 from generate_series(date '2026-12-01', date '2029-12-01', interval '1 month') d`;
+    // Wie testbranch/sql/07_…: eigener, klar erkennbarer Testkreis der Medi Metropole GmbH (RE-MMTEST-JJJJ-MM-9xxxxx).
+    await w.sql`update invoice_number_ranges set start_value = 900001, digits = 6 where period like 'MMTEST-%'`;
 
     const allowed = await send('/preflights', pre);
     assertEquals([allowed.status, allowed.body.payment_release, allowed.body.customer_created, allowed.body.preflight_id, allowed.body.verification], [200, 'allowed', true, pre.event_id, { email: 'verified', company: 'verified' }]);
-    assert(/^TB-KD-\d{4}-\d{5}$/.test(allowed.body.alixwork_customer_number), allowed.body.alixwork_customer_number);
+    assert(/^MMTEST-KD-\d{4}-\d{5}$/.test(allowed.body.alixwork_customer_number), allowed.body.alixwork_customer_number);
     assertEquals((await send(`/preflights/${pre.event_id}`, null)).body.payment_release, 'allowed');
     // Nicht belegbare USt-IdNr. → Prüfliste, keine Freigabe, kein Kunde.
     const unknown = await send('/preflights', { ...pre, event_id: crypto.randomUUID(), studio_id: 'studio-tb-2', billing_party: { ...p, company_name: 'Anderes Studio (Test) GmbH', invoice_email: 'rechnung@tb-zwei.example', postal_code: '00043', street: 'Nebenweg 9', vat_id: 'DE123456789' },
@@ -54,7 +54,7 @@ Deno.test({ name: 'Testbranch-Funktion Ende zu Ende: Vorabprüfung → Direktsta
     const now = iso(Date.now()); ev.accepted_at = now; ev.payment!.paid_at = now;
     const contract = await send('/contracts', ev as never);
     assertEquals([contract.status, contract.body.invoice?.status, contract.body.invoice?.payment, contract.body.invoice?.delivery], [201, 'issued', 'paid', 'sent'], JSON.stringify(contract.body));
-    assert(/^RE-\d{4}-\d{2}-9\d{5}$/.test(contract.body.invoice.number), contract.body.invoice.number);
+    assert(/^RE-MMTEST-\d{4}-\d{2}-9\d{5}$/.test(contract.body.invoice.number), contract.body.invoice.number);
     const mail = await w.one(`select status, provider_message_id from email_send_log where template = 'eanamnese-selfservice-invoice'`);
     assertEquals([mail.status, mail.provider_message_id.startsWith('testbranch-fake-'), logs.length, out.length], ['sent', true, 1, 0]);
     assert(!logs.join('\n').includes(p.invoice_email));
@@ -76,7 +76,7 @@ Deno.test({ name: 'Testbranch-Funktion Ende zu Ende: Vorabprüfung → Direktsta
     const pdf = await internal('pdf', { invoice_id: out[0].body.invoice_id });
     const flat = (await text(new Uint8Array(await pdf.arrayBuffer()))).flat;
     assertEquals([pdf.status, pdf.headers.get('content-type')], [200, 'application/pdf']);
-    for (const needle of ['BEZAHLT per Karte', 'EA-PRO', 'Alix Lasers GmbH', 'Zeppelinstraße 3']) assert(flat.includes(needle), needle);
+    for (const needle of ['BEZAHLT per Karte', 'EA-PRO', 'Medi Metropole GmbH', 'Lilienthalstraße 4', 'DE353962891']) assert(flat.includes(needle), needle);
     assert(!/IBAN|überweisen Sie/.test(flat));
     // Sandbox-Schlüssel bleibt Simulation; ausgehend wurde ausschließlich die eAnamnese-Test-Origin angesprochen.
     assertEquals((await send(`/contracts/${order}`, null, 'ss-in-sandbox-v1')).status, 404);

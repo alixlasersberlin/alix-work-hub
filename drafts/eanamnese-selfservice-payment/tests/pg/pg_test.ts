@@ -43,9 +43,9 @@ T('Vorabprüfung Neukunde: eindeutig verifiziert → genau ein Kunde im echten K
   const p = studioParty('neu', { vat_id: 'DE 123 456 789' });
   const a = await w.send('/preflights', preflightBody(w, 'studio-neu', p));
   assertEquals([a.status, a.body.payment_release, a.body.reason, a.body.customer_created, a.body.review_id], [200, 'allowed', null, true, null]);
-  assertMatch(a.body.alixwork_customer_number, /^KD-\d{4}-\d{5}$/);
+  assertMatch(a.body.alixwork_customer_number, /^MMTEST-KD-\d{4}-\d{5}$/);
   const c = await w.one(`select id, source_system, external_customer_id, company_name, email, billing_address, raw_data, accounting_region::text as region from customers`);
-  assertEquals([c.id, c.source_system, c.external_customer_id, c.company_name, c.email, c.region], [a.body.customer_id, 'manual', a.body.alixwork_customer_number, p.company_name, p.invoice_email, 'EU']);
+  assertEquals([c.id, c.source_system, c.external_customer_id, c.company_name, c.email, c.region], [a.body.customer_id, 'mm_internal', a.body.alixwork_customer_number, p.company_name, p.invoice_email, 'EU']);
   assertEquals([c.billing_address.address, c.billing_address.zip, c.billing_address.country, c.raw_data.created_from, c.raw_data.vat_id, c.raw_data.studio_id], [p.street, p.postal_code, 'Deutschland', 'eanamnese_selfservice', 'DE123456789', 'studio-neu']);
   for (let i = 0; i < 3; i++) {
     const again = await w.send('/preflights', preflightBody(w, 'studio-neu', p));
@@ -54,12 +54,15 @@ T('Vorabprüfung Neukunde: eindeutig verifiziert → genau ein Kunde im echten K
   // Rückmeldung mit der bestätigten Nummer im Folgeaufruf: weiterhin dieselbe Zuordnung.
   assertEquals((await w.send('/preflights', preflightBody(w, 'studio-neu', { ...p, alixwork_customer_number: a.body.alixwork_customer_number }))).body.payment_release, 'allowed');
   assertEquals([await w.count('customers'), await w.count('integration_logs', `${SS} and event = 'customer_link'`), await w.count('finance_audit_trail', `entity_table = 'customers' and action = 'insert'`),
-    Number((await w.one(`select current_value from number_ranges where code = 'case'`)).current_value), await w.count('integration_logs', `${SS} and event = 'review'`)], [1, 1, 1, 1, 0]);
+    Number((await w.one(`select current_value from number_ranges where code = 'mm_customer'`)).current_value), await w.count('integration_logs', `${SS} and event = 'review'`)], [1, 1, 1, 1, 0]);
+  // Eigener Mandant: Kunde und Protokoll tragen den Aussteller; die Alix-Nummernkreise (Vorgang, Kunde) bleiben unberührt.
+  assertEquals([c.raw_data.issuer, c.raw_data.tenant_code, (await w.one(`select coalesce(sum(current_value), 0)::int as n from number_ranges where code in ('case', 'customer')`)).n,
+    (await w.one(`select new_data->>'issuer' as i from finance_audit_trail where entity_table = 'customers'`)).i], ['MM', 'MM', 0, 'MM']);
 });
 
 T('Vorabprüfung Bestandskunde: eindeutiger Treffer wird wiederverwendet (E-Mail + Firma bzw. Kundennummer), kein Kunde wird angelegt oder verändert', async (w) => {
   await w.seedCustomer({ number: 'KD-ALT-1', company: 'Bestandsstudio (Test) GmbH', email: 'Rechnung@Bestand.example', zip: '20001', street: 'Altweg 1' });
-  await w.seedCustomer({ number: 'KD-ALT-2', company: 'Zweitbestand (Test) UG (haftungsbeschränkt)', email: 'rechnung@zweit.example', zip: '20002', street: 'Altweg 2', source: 'manual' });
+  await w.seedCustomer({ number: 'KD-ALT-2', company: 'Zweitbestand (Test) UG (haftungsbeschränkt)', email: 'rechnung@zweit.example', zip: '20002', street: 'Altweg 2' });
   const before = await customersHash(w);
   const a = await w.send('/preflights', preflightBody(w, 'studio-b1', party({ company_name: 'Bestandsstudio (Test) GmbH', invoice_email: 'rechnung@bestand.example', postal_code: '20001', street: 'Altweg 1' })));
   assertEquals([a.body.payment_release, a.body.alixwork_customer_number, a.body.customer_created], ['allowed', 'KD-ALT-1', false]);
@@ -98,14 +101,14 @@ T('Vorabprüfung blockiert und überführt in die Prüfliste: fehlende/fremde/al
     ['nummer-plz-konflikt', { ...alpha, postal_code: '39999', alixwork_customer_number: 'KD-A' }, 'CUSTOMER_DATA_CONFLICT'],
     ['mehrere-treffer', { invoice_email: 'doppelt@beta.example' }, 'CUSTOMER_AMBIGUOUS'],
     ['nummer-unbekannt', { alixwork_customer_number: 'KD-UNBEKANNT' }, 'CUSTOMER_NONE'],
-    ['gesperrter-mandant', { company_name: 'Wien Studio (Test)', invoice_email: 'wien@at.example', postal_code: '1010', street: 'Ring 1', alixwork_customer_number: 'KD-AT' }, 'CUSTOMER_TENANT_BLOCKED'],
+    ['gesperrter-mandant', { company_name: 'Wien Studio (Test)', invoice_email: 'wien@at.example', postal_code: '1010', street: 'Ring 1', alixwork_customer_number: 'KD-AT' }, 'CUSTOMER_NONE'], // Kunde einer anderen Gesellschaft (hier Alix Austria): für Medi Metropole nicht vorhanden
   ];
   for (const [tag, over, reason, makeProof, vat] of cases) {
     const p = studioParty(tag, over);
     w.behaviour.vat = vat ?? 'valid';
     const res = await w.send('/preflights', preflightBody(w, `studio-${tag}`, p, makeProof ? makeProof(p) as never : undefined));
-    assertEquals([res.status, res.body.payment_release, res.body.reason, res.body.alixwork_customer_number, res.body.customer_id, res.body.review_id], [200, 'blocked', reason, null, null, `cust:studio-${tag}`], tag);
-    const review = await w.one(`select status, payload from integration_logs where ${SS} and event = 'review' and external_id = $1`, [`cust:studio-${tag}`]);
+    assertEquals([res.status, res.body.payment_release, res.body.reason, res.body.alixwork_customer_number, res.body.customer_id, res.body.review_id], [200, 'blocked', reason, null, null, `cust:MM|studio-${tag}`], tag);
+    const review = await w.one(`select status, payload from integration_logs where ${SS} and event = 'review' and external_id = $1`, [`cust:MM|studio-${tag}`]);
     assertEquals([review.status, review.payload.reason, review.payload.kind], ['open', reason, 'customer'], tag);
   }
   // Nichts angelegt, nichts überschrieben, keine Zuordnung, keine Zahlungsgrundlage.
@@ -127,30 +130,33 @@ T('Prüfliste: Lesen nur Admin, Entscheiden nur Super Admin mit Begründung; Zuo
   for (const [s, p] of [['r1', p1], ['r2', p2], ['r3', p3]] as const) assertEquals((await w.send('/preflights', preflightBody(w, `studio-${s}`, p))).body.reason, 'DUPLICATE_SUSPECTED');
   await assertRejects(() => w.user(STAFF).rpc('ea_ss_review_list', { p_status: 'open' }), Error, 'Keine Berechtigung');
   await assertRejects(() => w.anon(`select public.ea_ss_review_list('open')`), Error, 'permission denied');
-  const list = await w.user(ADMIN).rpc('ea_ss_review_list', { p_status: 'open' });
-  assertEquals([list.length, list[0].id, list[0].reason, list[0].candidates.map((c: any) => c.customer_number), list[0].party.company_name, 'company_verified' in list[0].party], [3, 'cust:studio-r1', 'DUPLICATE_SUSPECTED', ['KD-A'], p1.company_name, false]);
+  // Fälle der Medi Metropole GmbH sieht ein Admin ohne Freigabe für diesen Mandanten nicht (Super Admin sieht sie).
+  assertEquals((await w.user(ADMIN).rpc('ea_ss_review_list', { p_status: 'open' })).length, 0);
+  const list = await w.user(SUPER).rpc('ea_ss_review_list', { p_status: 'open' });
+  assertEquals(list.map((r: any) => r.issuer), ['MM', 'MM', 'MM']);
+  assertEquals([list.length, list[0].id, list[0].reason, list[0].candidates.map((c: any) => c.customer_number), list[0].party.company_name, 'company_verified' in list[0].party], [3, 'cust:MM|studio-r1', 'DUPLICATE_SUSPECTED', ['KD-A'], p1.company_name, false]);
   const decide = (uid: string, id: string, decision: string, customer: string | null, note: string | null) => w.user(uid).rpc('ea_ss_review_decide', { p_review_id: id, p_decision: decision, p_customer_id: customer, p_note: note });
-  await assertRejects(() => decide(ADMIN, 'cust:studio-r1', 'link_existing', idA, 'Geprüft: derselbe Kunde'), Error, 'Super Admin vorbehalten');
-  await assertRejects(() => decide(STAFF, 'cust:studio-r1', 'reject', null, 'Geprüft und abgelehnt'), Error, 'Super Admin vorbehalten');
-  await assertRejects(() => decide(SUPER, 'cust:studio-r1', 'link_existing', idA, 'ok'), Error, 'Begründung');
-  await assertRejects(() => decide(SUPER, 'cust:studio-r1', 'retry_collection', null, 'falsche Entscheidung'), Error, 'nicht zulässig');
+  await assertRejects(() => decide(ADMIN, 'cust:MM|studio-r1', 'link_existing', idA, 'Geprüft: derselbe Kunde'), Error, 'Super Admin vorbehalten');
+  await assertRejects(() => decide(STAFF, 'cust:MM|studio-r1', 'reject', null, 'Geprüft und abgelehnt'), Error, 'Super Admin vorbehalten');
+  await assertRejects(() => decide(SUPER, 'cust:MM|studio-r1', 'link_existing', idA, 'ok'), Error, 'Begründung');
+  await assertRejects(() => decide(SUPER, 'cust:MM|studio-r1', 'retry_collection', null, 'falsche Entscheidung'), Error, 'nicht zulässig');
   // Zuordnen zu bestehendem Kunden
-  assertEquals(await decide(SUPER, 'cust:studio-r1', 'link_existing', idA, 'Telefonisch geprüft: derselbe Kunde'), { ok: true, review_id: 'cust:studio-r1', status: 'resolved', customer_id: idA, customer_number: 'KD-A' });
-  await assertRejects(() => decide(SUPER, 'cust:studio-r1', 'reject', null, 'zweite Entscheidung'), Error, 'bereits entschieden');
+  assertEquals(await decide(SUPER, 'cust:MM|studio-r1', 'link_existing', idA, 'Telefonisch geprüft: derselbe Kunde'), { ok: true, review_id: 'cust:MM|studio-r1', status: 'resolved', customer_id: idA, customer_number: 'KD-A' });
+  await assertRejects(() => decide(SUPER, 'cust:MM|studio-r1', 'reject', null, 'zweite Entscheidung'), Error, 'bereits entschieden');
   const again1 = await w.send('/preflights', preflightBody(w, 'studio-r1', { ...p1, alixwork_customer_number: 'KD-A' }));
   assertEquals([again1.body.payment_release, again1.body.alixwork_customer_number, again1.body.customer_created], ['allowed', 'KD-A', false]);
   // Derselbe Kunde kann nicht einem zweiten Studio zugeordnet werden.
-  await assertRejects(() => decide(SUPER, 'cust:studio-r2', 'link_existing', idA, 'Versuch der Doppelzuordnung'), Error, 'bereits einem anderen Studio');
+  await assertRejects(() => decide(SUPER, 'cust:MM|studio-r2', 'link_existing', idA, 'Versuch der Doppelzuordnung'), Error, 'bereits einem anderen Studio');
   // Neuanlage trotz ähnlichem Treffer (ausdrücklich bestätigt: kein Duplikat)
-  const created = await decide(SUPER, 'cust:studio-r2', 'create_new', null, 'Anderes Unternehmen im selben Haus');
-  assertMatch(created.customer_number, /^KD-\d{4}-\d{5}$/);
+  const created = await decide(SUPER, 'cust:MM|studio-r2', 'create_new', null, 'Anderes Unternehmen im selben Haus');
+  assertMatch(created.customer_number, /^MMTEST-KD-\d{4}-\d{5}$/);
   assertEquals((await w.send('/preflights', preflightBody(w, 'studio-r2', p2))).body.alixwork_customer_number, created.customer_number);
   // Auslandsfirma: steuerliche Prüfung; eine Neuanlage als deutscher Kunde ist auch für Super Admin ausgeschlossen.
   assertEquals((await w.send('/preflights', preflightBody(w, 'studio-at', studioParty('at', { country: 'AT' })))).body.reason, 'TAX_REVIEW_REQUIRED');
-  await assertRejects(() => decide(SUPER, 'cust:studio-at', 'create_new', null, 'Auslandsfirma trotzdem anlegen'), Error, 'Sitz in Deutschland');
+  await assertRejects(() => decide(SUPER, 'cust:MM|studio-at', 'create_new', null, 'Auslandsfirma trotzdem anlegen'), Error, 'Sitz in Deutschland');
   assertEquals(await w.count('customers', `email = 'rechnung@at.example'`), 0);
   // Ablehnen: bleibt abgelehnt, solange die Daten unverändert sind; geänderte Daten öffnen den Fall erneut.
-  await decide(SUPER, 'cust:studio-r3', 'reject', null, 'Unternehmen nicht nachvollziehbar');
+  await decide(SUPER, 'cust:MM|studio-r3', 'reject', null, 'Unternehmen nicht nachvollziehbar');
   assertEquals((await w.send('/preflights', preflightBody(w, 'studio-r3', p3))).body.reason, 'REVIEW_REJECTED');
   assertEquals((await w.send('/preflights', preflightBody(w, 'studio-r3', { ...p3, postal_code: '30077' }))).body.reason, 'DUPLICATE_SUSPECTED');
   // Vertrag mit bereits bezahlter erster Rate, aber ohne bestätigten Kunden: Zahlung gehalten, Prüffall, nach Zuordnung genau eine bezahlte Rechnung.
@@ -158,10 +164,10 @@ T('Prüfliste: Lesen nur Admin, Entscheiden nur Super Admin mit Begründung; Zuo
   ev.billing_party = { ...party({ company_name: 'Gamma Studio (Test) GmbH', invoice_email: 'rechnung@r4.example', postal_code: '30004', street: 'Gammaweg 4' }) };
   at(w, '2027-01-15');
   assertEquals((await w.send('/contracts', ev as never)).body.invoice.status, 'blocked');
-  const r4 = (await w.user(ADMIN).rpc('ea_ss_review_list', { p_status: 'open' })).find((r: any) => r.id === 'cust:studio-r4');
+  const r4 = (await w.user(SUPER).rpc('ea_ss_review_list', { p_status: 'open' })).find((r: any) => r.id === 'cust:MM|studio-r4');
   assertEquals([r4.reason, r4.paid_first_rate, r4.order_id], ['CUSTOMER_NOT_CONFIRMED', true, 'r4']);
-  await assertRejects(() => decide(SUPER, 'cust:studio-r4', 'create_new', null, 'Neuanlage ohne Nachweis'), Error, 'E-Mail-Prüfung');
-  await decide(SUPER, 'cust:studio-r4', 'link_existing', idC, 'Firmendaten mit Handelsregister abgeglichen');
+  await assertRejects(() => decide(SUPER, 'cust:MM|studio-r4', 'create_new', null, 'Neuanlage ohne Nachweis'), Error, 'E-Mail-Prüfung');
+  await decide(SUPER, 'cust:MM|studio-r4', 'link_existing', idC, 'Firmendaten mit Handelsregister abgeglichen');
   await run(w, '2027-01-16');
   const inv = await invoice(w, 'r4', '2027-01-15');
   assertEquals([inv.status, inv.balance, inv.customer_id, await w.count('finance_transactions'), await w.count('integration_logs', `${SS} and event = 'parked_payment'`)], ['paid', 0, 'KD-C', 1, 0]);
@@ -186,7 +192,7 @@ for (const tariff of TARIFF_CODES) {
   T(`Direktstart ${e.sku}: Vorabprüfung → Vertrag → bezahlte Rechnung mit genau einem Buchungssatz; Folgemonat Rechnung zuerst, eine Zahlungsanforderung, ein Zahlungseingang; Wiederholungen ohne Wirkung`, async (w) => {
     const order = `d-${tariff}`, start = '2027-01-15';
     const { res, number, party: bp } = await onboard(w, order, tariff, 'direct', start);
-    assertEquals([res.status, res.body.invoice, res.body.customer_match], [201, { status: 'issued', number: 'RE-2027-01-0001', period_start: start, payment: 'paid', delivery: 'sent' }, { status: 'matched', alixwork_customer_number: number }]);
+    assertEquals([res.status, res.body.invoice, res.body.customer_match], [201, { status: 'issued', number: 'RE-MMTEST-2027-01-0001', period_start: start, payment: 'paid', delivery: 'sent' }, { status: 'matched', alixwork_customer_number: number }]);
     const first = await invoice(w, order, start);
     assertEquals([first.total, first.balance, first.status, first.payment_status, first.handed_over_to, first.due, first.paid, first.customer_id], [e.discounted[2] / 100, 0, 'paid', 'paid', null, start, start, number]);
     const line = first.raw_data.line_items[0];
@@ -205,11 +211,11 @@ for (const tariff of TARIFF_CODES) {
     await run(w, '2027-02-14');
     assertEquals([await w.count('zoho_invoices'), w.sent.collections.length], [1, 0]);
     const r = await run(w, '2027-02-15');
-    assertEquals([r.created, r.items[0].number, r.items[0].collection, r.items[0].delivery], [1, 'RE-2027-02-0001', 'accepted', 'sent']);
+    assertEquals([r.created, r.items[0].number, r.items[0].collection, r.items[0].delivery], [1, 'RE-MMTEST-2027-02-0001', 'accepted', 'sent']);
     const second = await invoice(w, order, '2027-02-15');
     assertEquals([second.total, second.balance, second.status, second.handed_over_to, second.due], [e.discounted[2] / 100, e.discounted[2] / 100, 'sent', 'karteneinzug', '2027-02-15']);
     assertEquals([w.sent.collections.length, w.sent.badSignatures, w.sent.collections[0].collection_id, w.sent.collections[0].invoice_id, w.sent.collections[0].invoice_number, w.sent.collections[0].installment_no,
-      [w.sent.collections[0].net_minor, w.sent.collections[0].tax_minor, w.sent.collections[0].gross_minor]], [1, 0, `col:${order}:2027-02-15`, second.id, 'RE-2027-02-0001', 2, [...e.discounted]]);
+      [w.sent.collections[0].net_minor, w.sent.collections[0].tax_minor, w.sent.collections[0].gross_minor]], [1, 0, `col:${order}:2027-02-15`, second.id, 'RE-MMTEST-2027-02-0001', 2, [...e.discounted]]);
     const pdf2 = await pdfText(w.sent.mails[1].attachments![0].content);
     assert(pdf2.includes('ZAHLUNG AUSSTEHEND') && pdf2.includes('Rate 2 von 12') && !/BEZAHLT|IBAN|Bankverbindung|überweisen Sie/.test(pdf2));
     for (let i = 0; i < 3; i++) await run(w, '2027-02-15');
@@ -217,7 +223,7 @@ for (const tariff of TARIFF_CODES) {
     // Zahlungsergebnis: genau ein Zahlungseingang auf genau diese Rechnung; Wiederholung desselben Ereignisses bucht nichts.
     const ok = paymentEvent(order, tariff, 'direct', start, 1, 'succeeded', { collection_id: `col:${order}:2027-02-15`, invoice_id: second.id });
     const booked = await w.send('/payments', ok as never);
-    assertEquals([booked.status, booked.body.outcome, booked.body.invoice], [200, 'booked', { number: 'RE-2027-02-0001' }]);
+    assertEquals([booked.status, booked.body.outcome, booked.body.invoice], [200, 'booked', { number: 'RE-MMTEST-2027-02-0001' }]);
     assertEquals([(await w.send('/payments', ok as never)).body.replayed, (await ledger()).length], [true, 2]);
     const paid = await invoice(w, order, '2027-02-15');
     assertEquals([paid.balance, paid.status, paid.payment_status, paid.handed_over_to, paid.paid, (await ledger())[1].reference], [0, 'paid', 'paid', null, '2027-02-15', `ea-ss:pi_test_${order.replace(/-/g, '_')}_1`]);
@@ -324,17 +330,20 @@ T('Wettlauf Zahlung und Lauf: parallele gleiche und verschiedene Ereignisse zur 
 });
 
 T('Abbruch in der Datenbank: scheitert die Rechnung mitten im Schritt, bleibt nichts halb gespeichert; die bezahlte erste Rate bleibt gehalten und wird später genau einmal gebucht', async (w) => {
-  await w.sql`insert into invoice_number_ranges (period, status) values ('2027-01', 'closed')`;
+  // Fehler mitten im Schritt: die nächste Nummer des eigenen Kreises ist (künstlich) schon vergeben → die Vergabe scheitert nach dem Anlegen der Rechnung.
+  await w.sql`insert into zoho_invoices (source_system, zoho_invoice_id, invoice_number, legal_invoice_number, invoice_date, currency, total, balance, status) values ('mm_internal', 'sperre-1', 'X-SPERRE', 'MMTEST-2027-01-0001', '2027-01-01', 'EUR', 1, 1, 'draft')`;
   const { res } = await onboard(w, 'abbruch', 'booking', 'direct', '2027-01-15');
   assertEquals([res.status, res.body.invoice.status], [201, 'pending']);
-  assertEquals([await w.count('zoho_invoices'), await w.count('finance_transactions'), await w.count('integration_logs', `${SS} and event = 'period'`), await w.count('integration_logs', `${SS} and event = 'parked_payment'`),
-    await w.count('finance_audit_trail', `entity_table = 'zoho_invoices'`), w.sent.mails.length], [0, 0, 0, 1, 0, 0]);
+  assertEquals([await w.count('zoho_invoices', `zoho_invoice_id <> 'sperre-1'`), await w.count('finance_transactions'), await w.count('integration_logs', `${SS} and event = 'period'`), await w.count('integration_logs', `${SS} and event = 'parked_payment'`),
+    await w.count('finance_audit_trail', `entity_table = 'zoho_invoices'`), w.sent.mails.length, Number((await w.one(`select last_value from invoice_number_ranges where period = 'MMTEST-2027-01'`)).last_value)], [0, 0, 0, 1, 0, 0, 0]);
   const failed = await run(w, '2027-01-16');
-  assertEquals([failed.items[0].result, await w.count('zoho_invoices')], ['error', 0]);
-  await w.sql`update invoice_number_ranges set status = 'active' where period = '2027-01'`;
+  assertEquals([failed.items[0].result, await w.count('zoho_invoices', `zoho_invoice_id <> 'sperre-1'`)], ['error', 0]);
+  await w.sql`delete from zoho_invoices where zoho_invoice_id = 'sperre-1'`;
   for (let i = 0; i < 2; i++) await run(w, '2027-01-17');
   const inv = await invoice(w, 'abbruch', '2027-01-15');
   assertEquals([inv.status, inv.balance, inv.paid, await w.count('zoho_invoices'), await w.count('finance_transactions'), await w.count('integration_logs', `${SS} and event = 'parked_payment'`), w.sent.mails.length], ['paid', 0, '2027-01-15', 1, 1, 0, 1]);
+  // Lückenlos: der gescheiterte Versuch hat keine Nummer verbraucht.
+  assertEquals(inv.invoice_number, 'RE-MMTEST-2027-01-0001');
 });
 
 T('Kartenbestätigung (requires_action): sicherer, befristeter Link nur auf der eAnamnese-Origin; genau eine Mail an den bestätigten Kunden; kein neuer Einzug; Link wird nicht gespeichert', async (w) => {
@@ -422,7 +431,7 @@ T('B2 Ausschluss: offene Kartenrechnung erscheint weder in überfälligen Posten
   await assertRejects(() => w.sql`insert into op_light_dunning_log (invoice_id, invoice_number, recipient_email, level) values (${inv.id}, ${inv.invoice_number}, 'x@x.example', 1)`, Error, 'EA_SS_CARD_COLLECTION_HOLD');
   await assertRejects(() => w.sql`insert into finance_sepa_run_items (run_id, mandate_id, customer_id, reference, amount) values (${rid}, ${rid}, ${rid}, ${inv.invoice_number}, 22.55)`, Error, 'EA_SS_CARD_COLLECTION_HOLD');
   // Der tägliche Finanzabgleich führt jede Rechnung als Buchung „Rechnung“ (zoho:invoice:<quelle>:<kennung>); auch darüber gelangt die Kartenrechnung in keinen SEPA-Lauf und keine Mahnung.
-  const ref = `zoho:invoice:internal:ea-ss-b2-${p2}`;
+  const ref = `zoho:invoice:mm_internal:ea-ss-b2-${p2}`;
   const tx = (await w.one(`insert into finance_transactions (amount, reference, transaction_type) values (22.55, $1, 'Rechnung') returning id`, [ref])).id;
   await assertRejects(() => w.sql`insert into finance_sepa_run_items (run_id, mandate_id, customer_id, reference, amount) values (${rid}, ${rid}, ${rid}, ${ref}, 22.55)`, Error, 'EA_SS_CARD_COLLECTION_HOLD');
   await assertRejects(() => w.sql`insert into finance_sepa_run_items (run_id, mandate_id, customer_id, transaction_id, amount) values (${rid}, ${rid}, ${rid}, ${tx}, 22.55)`, Error, 'EA_SS_CARD_COLLECTION_HOLD');
@@ -435,13 +444,13 @@ T('B2 Ausschluss: offene Kartenrechnung erscheint weder in überfälligen Posten
   await assertRejects(() => w.sql`update zoho_invoices set handed_over_to = 'karteneinzug', handed_over_at = current_date where zoho_invoice_id = 'ctl-1'`, Error, 'Kartensperre');
   await assertRejects(() => w.user(ADMIN).rpc('ea_ss_release_hold', { p_invoice_id: inv.id, p_note: 'Bitte ins Mahnwesen' }), Error, 'Super Admin');
   // Ausdrückliche Freigabe: erst danach gilt die Rechnung im regulären Mahnwesen.
-  await w.user(SUPER).rpc('ea_ss_release_hold', { p_invoice_id: inv.id, p_note: 'Kartenzahlung endgültig gescheitert, Freigabe ins Mahnwesen' });
-  assertEquals([await overdue(), (await collect()).map((c) => [c.open, c.items]), await w.count('finance_audit_trail', `action = 'release_hold'`)], [['RE-CTL-1', inv.invoice_number].sort(), [[72.55, 2]], 1]);
-  // Nach der Freigabe ist die Rechnung wieder regulär in SEPA-Läufe aufnehmbar.
-  await w.sql`insert into finance_sepa_run_items (run_id, mandate_id, customer_id, transaction_id, reference, amount) values (${rid}, ${rid}, ${rid}, ${tx}, ${ref}, 22.55)`;
+  // Medi Metropole GmbH: kein eigener Mahnweg eingerichtet → auch Super Admin kann die Rechnung nicht in das bestehende (Alix-)Mahnwesen geben.
+  await assertRejects(() => w.user(SUPER).rpc('ea_ss_release_hold', { p_invoice_id: inv.id, p_note: 'Kartenzahlung endgültig gescheitert, Freigabe ins Mahnwesen' }), Error, 'kein Mahnweg');
+  assertEquals([await overdue(), (await collect()).map((c) => [c.open, c.items]), await w.count('finance_audit_trail', `action = 'release_hold'`), (await invoice(w, 'b2', p2)).handed_over_to], [['RE-CTL-1'], [[50, 1]], 0, 'karteneinzug']);
+  await assertRejects(() => w.sql`insert into finance_sepa_run_items (run_id, mandate_id, customer_id, transaction_id, reference, amount) values (${rid}, ${rid}, ${rid}, ${tx}, ${ref}, 22.55)`, Error, 'EA_SS_CARD_COLLECTION_HOLD');
   // Die bestehende Abgabe an Inkasso funktioniert für andere Rechnungen unverändert.
   await w.sql`update zoho_invoices set handed_over_to = 'inkasso', handed_over_at = current_date where zoho_invoice_id = 'ctl-1'`;
-  assertEquals(await overdue(), [inv.invoice_number]);
+  assertEquals(await overdue(), []);
 });
 
 T('B2/B5 Kanaltrennung zum bestehenden Kalendermonatslauf in beide Richtungen; bestehende Bindungen bleiben unverändert', async (w) => {
@@ -450,7 +459,8 @@ T('B2/B5 Kanaltrennung zum bestehenden Kalendermonatslauf in beide Richtungen; b
   const legacy = () => w.one(`select md5(string_agg(l::text, '|' order by l.id)) as h from integration_logs l where source = 'eanamnese:production'`).then((r) => r.h);
   const before = await legacy();
   assertEquals((await w.send('/preflights', preflightBody(w, 'studio-leg', studioParty('leg-neu')))).body.reason, 'LEGACY_CONTRACT_EXISTS');
-  assertEquals((await w.send('/preflights', preflightBody(w, 'studio-anders', party({ company_name: 'Bestandslauf (Test) GmbH', invoice_email: 'rechnung@leg.example', postal_code: '40001', street: 'Legweg 1', alixwork_customer_number: 'KD-LEG' })))).body.reason, 'LEGACY_CONTRACT_EXISTS');
+  assertEquals((await w.send('/preflights', preflightBody(w, 'studio-anders', party({ company_name: 'Bestandslauf (Test) GmbH', invoice_email: 'rechnung@leg.example', postal_code: '40001', street: 'Legweg 1', alixwork_customer_number: 'KD-LEG' })))).body.reason, null);
+  // (Kundennummern der Medi Metropole GmbH sind ein eigener Namensraum: zwischen den Gesellschaften zählt nur die Studio-Kennung.)
   const ev = contractEvent('leg', 'booking', 'direct', '2027-01-15'); ev.studio_id = 'studio-leg';
   const res = await w.send('/contracts', ev as never);
   assertEquals([res.status, res.body.error.code, await w.count('integration_logs', `${SS} and event in ('contract', 'parked_payment', 'payment_intent')`), await legacy()], [409, 'LEGACY_CONTRACT_EXISTS', 0, before]);
@@ -458,7 +468,7 @@ T('B2/B5 Kanaltrennung zum bestehenden Kalendermonatslauf in beide Richtungen; b
   const { number } = await onboard(w, 'neu', 'booking', 'direct', '2027-01-15');
   const bind = (studio: string, customer: string) => w.sql`insert into integration_logs (source, event, external_id, payload) values ('eanamnese:production', 'binding', ${studio}, ${w.sql.json({ customer_number: customer })})`;
   await assertRejects(() => bind('studio-neu', 'KD-X'), Error, 'EA_SELFSERVICE_CONTRACT_EXISTS');
-  await assertRejects(() => bind('studio-ganz-anders', number), Error, 'EA_SELFSERVICE_CONTRACT_EXISTS');
+  await bind('studio-ganz-anders', number);
   await bind('studio-frei', 'KD-FREI');
   // Bindet der Bestand trotzdem (vor Einführung des Schutzes entstandene Bindung), stoppt die Rechnungserstellung des Selfservice-Kanals.
   await w.sql`alter table integration_logs disable trigger trg_ea_ss_legacy_binding_guard`;
@@ -488,8 +498,8 @@ T('Zeilenschutz und Rechte: Selfservice-Zustand ist für Mitarbeiter ohne Adminr
   await w.sql`insert into app_settings (key, value) values ('eanamnese_selfservice', ${before})`;
   assertEquals([(await w.user(STAFF).query<{ n: number }>(`select count(*)::int as n from app_settings where key = 'eanamnese_selfservice'`))[0].n, await changed(ADMIN, `insert into app_settings (key, value) values ('anderes', '1')`), await changed(ADMIN, `update app_settings set value = '2' where key = 'anderes'`)], [0, 1, 1]);
   const serviceOnly = ['ea_ss_settings()', `ea_ss_state('rls', false)`, `ea_ss_issue('rls', '2027-02-15', '2027-02-15', 2255, false)`, `ea_ss_contract_ids(0, 10, false)`, `ea_ss_document('x', false)`,
-    `ea_ss_resolve_customer('e', 's', '{}', '{}', false)`, `ea_ss_collection('rls', '2027-01-15', 'reserve', null, false)`, `ea_ss_nonce('k', 'n', false)`,
-    `ea_ss_create_customer('{}', 's', false, 'x')`, `ea_ss_book(gen_random_uuid(), 'pi_x', 1, now(), 'rls')`, `ea_ss_review_open('eanamnese:selfservice', 'x', 'customer', 'X', '{}')`, `ea_ss_marker_set('eanamnese:selfservice', 'x', '{}')`,
+    `ea_ss_resolve_customer('e', 's', '{}', '{}', false, 'MM')`, `ea_ss_collection('rls', '2027-01-15', 'reserve', null, false)`, `ea_ss_nonce('k', 'n', false)`,
+    `ea_ss_create_customer('{}', 's', false, 'x', 'MM')`, `ea_ss_mm_invoice_number(gen_random_uuid(), 'MMTEST-2027-01')`, `ea_ss_issuer('MM', false)`, `ea_ss_candidates(false, 'MM')`, `ea_ss_book(gen_random_uuid(), 'pi_x', 1, now(), 'rls')`, `ea_ss_review_open('eanamnese:selfservice', 'x', 'customer', 'X', '{}')`, `ea_ss_marker_set('eanamnese:selfservice', 'x', '{}')`,
     `ea_ss_record_payment('e', 'h', 'rls', '2027-02-15', '2027-03-15', 'pi_abcdefgh', 'succeeded', 2255, 'EUR', now(), null, null, null, null, false)`];
   for (const call of serviceOnly) {
     await assertRejects(() => w.user(SUPER).query(`select public.${call}`), Error, 'permission denied', call);
@@ -506,17 +516,17 @@ T('Sandbox-Schlüssel: vollständiger Ablauf als Simulation – kein Kunde, kein
   at(w, '2027-01-15');
   const pre = await w.send('/preflights', preflightBody(w, 'studio-sbx', p), { key: 'ss-in-sandbox-v1' });
   assertEquals([pre.body.payment_release, pre.body.customer_created], ['allowed', true]);
-  assertMatch(pre.body.alixwork_customer_number, /^SBX-KD-\d{5}$/);
+  assertMatch(pre.body.alixwork_customer_number, /^SBX-MM-KD-\d{5}$/);
   const ev = contractEvent('sbx', 'booking-anamnesis', 'direct', '2027-01-15'); ev.billing_party = { ...p, alixwork_customer_number: pre.body.alixwork_customer_number };
   const res = await w.send('/contracts', ev as never, { key: 'ss-in-sandbox-v1' });
   assertEquals([res.status, res.body.invoice.status, res.body.invoice.payment], [201, 'issued', 'paid']);
-  assertMatch(res.body.invoice.number, /^SBX-RE-\d{5}$/);
+  assertMatch(res.body.invoice.number, /^SBX-MM-RE-\d{5}$/);
   at(w, '2027-02-15');
   await selfserviceRun(w.sandbox, '2027-02-15', false);
   assertEquals((await w.send('/payments', paymentEvent('sbx', 'booking-anamnesis', 'direct', '2027-01-15', 1, 'succeeded') as never, { key: 'ss-in-sandbox-v1' })).body.outcome, 'booked');
   const status = await w.send('/contracts/sbx', null, { key: 'ss-in-sandbox-v1' });
   assertEquals([status.status, status.body.periods.map((x: any) => [x.payment, x.gross_minor])], [200, [['paid', 3386], ['paid', 3386]]]);
-  assertEquals([await w.count('customers'), await w.count('zoho_invoices'), await w.count('finance_transactions'), await w.count('email_send_log'), await w.count('invoice_number_ranges'), await w.count('invoice_number_audit'),
+  assertEquals([await w.count('customers'), await w.count('zoho_invoices'), await w.count('finance_transactions'), await w.count('email_send_log'), await w.count('invoice_number_ranges', 'last_value > 0'), await w.count('invoice_number_audit'),
     Number((await w.one(`select current_value from number_ranges where code = 'case'`)).current_value), await w.count('integration_logs', SS), w.sent.mails.length, w.sent.collections.length], [0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
   assertEquals((await w.send('/contracts/sbx', null)).status, 404);
 });
@@ -531,7 +541,7 @@ T('HTTP-Schicht: Signatur, Wiederholungsschutz, Laufzeitpfad, verbotene Felder, 
   assertEquals((await w.send('/preflights', { ...preflightBody(w, 'studio-http', p), unbekannt: 1 } as never)).body.error.code, 'INVALID_INPUT');
   const { number } = await onboard(w, 'http', 'booking', 'direct', '2027-01-15', p);
   const status = await w.send('/contracts/http', null);
-  assertEquals([status.body.contract.customer_match, status.body.contract.alixwork_customer_number, status.body.periods.length, status.body.periods[0].invoice_number, status.body.periods[0].payment], ['matched', number, 1, 'RE-2027-01-0001', 'paid']);
+  assertEquals([status.body.contract.customer_match, status.body.contract.alixwork_customer_number, status.body.periods.length, status.body.periods[0].invoice_number, status.body.periods[0].payment], ['matched', number, 1, 'RE-MMTEST-2027-01-0001', 'paid']);
   const cancel = { version: VERSION, event_type: 'contract.cancelled', event_id: 'evt-cancel-http', order_id: 'http', end_date: '2028-01-15', received_on: '2027-10-14' };
   assertEquals([(await w.send('/cancellations', cancel)).body.contract, (await w.send('/cancellations', cancel)).body.replayed, (await w.send('/cancellations', { ...cancel, event_id: 'evt-cancel-2', received_on: '2027-10-15' })).status], [{ status: 'cancelled', end_date: '2028-01-15' }, true, 422]);
   await run(w, '2028-01-15');

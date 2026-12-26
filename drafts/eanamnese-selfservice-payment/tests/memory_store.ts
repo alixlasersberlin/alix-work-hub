@@ -7,7 +7,8 @@ import { paidIndexOf, paidPeriod } from '../src/schedule.ts';
 import { periodPrice } from '../src/pricing.ts';
 import type { CollectionRequest } from '../src/wire.ts';
 
-export type TestCustomer = { id: string; number: string; postal_code: string; email: string; country: string; locked?: boolean };
+/** issuer: Kundenbestand, zu dem der Testkunde gehört (Standard: Medi Metropole GmbH, der Aussteller neuer Verträge). */
+export type TestCustomer = { id: string; number: string; postal_code: string; email: string; country: string; locked?: boolean; issuer?: 'ALIX' | 'MM' };
 type Fault = 'before_commit' | 'after_commit' | null;
 type Parked = { payment_intent_id: string; amount_minor: number; occurred_at: string };
 type State = {
@@ -22,6 +23,8 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
   let state: State = { nonces: new Set(), events: new Map(), contracts: new Map(), studios: new Map(), periods: new Map(), parked: new Map(), intents: new Map(), lastEvent: new Map(), actions: new Map(), ledger: [], reviews: [], audit: [], seq: 0 };
   const faults: Record<'accept' | 'issue' | 'payment', Fault> = { accept: null, issue: null, payment: null };
   const clock = { now: Date.parse('2027-01-15T11:00:00Z') };
+  /** true = Mandant/Nummernkreise des Ausstellers neuer Verträge sind nicht eingerichtet (wie im echten Projekt vor der Freigabe). */
+  const issuerOff = { value: false };
   /** Eine Transaktion: Abbruch vor dem Abschluss hinterlässt nichts; Abbruch danach hinterlässt den vollständigen Stand ohne Antwort. */
   function tx<T>(name: keyof typeof faults, fn: () => T): T {
     const before = structuredClone(state);
@@ -31,22 +34,24 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
     if (fault === 'after_commit') throw new Error('response_lost');
     return value;
   }
-  const facts = (id: string): CustomerMatch => {
-    const c = customers.find((x) => x.id === id);
+  const own = (issuer: string) => customers.filter((c) => (c.issuer ?? 'MM') === issuer);
+  const facts = (id: string, issuer = 'MM'): CustomerMatch => {
+    // Mandantentrennung: ein Kunde eines anderen Ausstellers ist nicht vorhanden.
+    const c = own(issuer).find((x) => x.id === id);
     if (!c) return { status: 'none' };
     if (c.locked) return { status: 'tenant_blocked' };
     return { status: 'matched', customer_id: c.id, domestic: ['DE', 'Deutschland'].includes(c.country), recipient: c.email.trim() !== '' };
   };
   const remember = (id: string, hash: string, result: Record<string, unknown>) => state.events.set(id, { hash, result });
   // Kundenstand eines gemeldeten Vertrags: exakte Kundennummer, passende Postleitzahl, Inland, Empfänger.
-  const check = (party: BillingParty): CustomerState => {
+  const check = (party: BillingParty, issuer = 'MM'): CustomerState => {
     const review = (reason: string): CustomerState => ({ state: 'review_required', reason });
     if (!party.company_verified) return review('COMPANY_NOT_VERIFIED');
     if (party.country !== 'DE') return review('TAX_REVIEW_REQUIRED');
-    const hits = party.alixwork_customer_number ? customers.filter((c) => c.number === party.alixwork_customer_number) : [];
+    const hits = party.alixwork_customer_number ? own(issuer).filter((c) => c.number === party.alixwork_customer_number) : [];
     if (hits.length !== 1) return review(hits.length ? 'CUSTOMER_AMBIGUOUS' : 'CUSTOMER_NONE');
     if (hits[0].postal_code !== party.postal_code) return review('CUSTOMER_AMBIGUOUS');
-    const f = facts(hits[0].id);
+    const f = facts(hits[0].id, issuer);
     return f.status !== 'matched' ? review(`CUSTOMER_${f.status.toUpperCase()}`) : !f.domestic ? review('TAX_REVIEW_REQUIRED') : !f.recipient ? review('NO_RECIPIENT')
       : { state: 'matched', customer_id: f.customer_id, customer_number: hits[0].number };
   };
@@ -56,14 +61,18 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
     claimNonce: async (keyId, nonce) => { const k = `${keyId}:${nonce}`; if (state.nonces.has(k)) return false; state.nonces.add(k); return true; },
     resolveCustomer: async (a) => {
       if (!settings.enabled) return { outcome: 'disabled' };
+      if (a.issuer !== 'MM') return { outcome: 'issuer_rejected' };
+      if (issuerOff.value) return { outcome: 'issuer_not_configured' };
+      const running = state.studios.get(a.studio_id);
+      if (running && state.contracts.get(running)!.end_date === null) return { outcome: 'blocked', reason: 'STUDIO_CONTRACT_EXISTS', review_id: `cust:MM|${a.studio_id}` };
       if (a.checks.email !== 'verified') return { outcome: 'blocked', reason: 'EMAIL_NOT_VERIFIED', review_id: `cust:${a.studio_id}` };
       if (a.checks.company !== 'verified') return { outcome: 'blocked', reason: 'COMPANY_NOT_VERIFIED', review_id: `cust:${a.studio_id}` };
-      if (!a.party.alixwork_customer_number && !customers.some((c) => c.email === a.party.invoice_email)) {
-        // eindeutig verifizierter Neukunde (Attrappe; die echte Anlage prüft tests/pg/)
-        customers.push({ id: `c-new-${customers.length + 1}`, number: `KD-MOCK-${customers.length + 1}`, postal_code: a.party.postal_code, email: a.party.invoice_email, country: 'DE' });
+      if (!a.party.alixwork_customer_number && !own(a.issuer).some((c) => c.email === a.party.invoice_email)) {
+        // eindeutig verifizierter Neukunde im Kundenbestand des Ausstellers (Attrappe; die echte Anlage prüft tests/pg/)
+        customers.push({ id: `c-new-${customers.length + 1}`, number: `MM-KD-MOCK-${customers.length + 1}`, postal_code: a.party.postal_code, email: a.party.invoice_email, country: 'DE', issuer: 'MM' });
         return { outcome: 'allowed', customer_id: customers.at(-1)!.id, customer_number: customers.at(-1)!.number, created: true };
       }
-      const c = check(a.party);
+      const c = check(a.party, a.issuer);
       return c.state === 'matched' ? { outcome: 'allowed', customer_id: c.customer_id, customer_number: c.customer_number!, created: false } : { outcome: 'blocked', reason: c.reason, review_id: `cust:${a.studio_id}` };
     },
     preflightStatus: async () => ({ outcome: 'not_found' }),
@@ -73,13 +82,15 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       if (!settings.enabled) return { outcome: 'disabled' };
       const seen = state.events.get(a.event_id);
       if (seen) return seen.hash === a.event_hash ? { outcome: 'replayed', result: seen.result } : { outcome: 'idempotency_conflict' };
+      if (a.contract.issuer_code !== 'MM') return { outcome: 'issuer_rejected' };
+      if (issuerOff.value) return { outcome: 'issuer_not_configured' };
       if (state.contracts.has(a.contract.order_id)) return { outcome: 'order_conflict' };
       if (legacyStudios.includes(a.contract.studio_id)) return { outcome: 'legacy_conflict' };
       // Ein Studio hat höchstens einen laufenden Selfservice-Vertrag.
       const other = state.studios.get(a.contract.studio_id);
       if (other && state.contracts.get(other)!.end_date === null) return { outcome: 'studio_conflict' };
       if (a.first_payment && state.intents.has(a.first_payment.payment_intent_id)) return { outcome: 'order_conflict' };
-      const customer = check(a.contract.billing_party);
+      const customer = check(a.contract.billing_party, a.contract.issuer_code);
       state.contracts.set(a.contract.order_id, structuredClone({ ...a.contract, env: 'production' as const, customer, status: 'active' as const, end_date: null }));
       state.studios.set(a.contract.studio_id, a.contract.order_id);
       if (a.first_payment) {
@@ -103,7 +114,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       const existing = state.periods.get(key);
       if (existing) return { outcome: 'existing' as const, invoice_id: existing.invoice_id, number: existing.number, paid: existing.payment === 'paid' };
       if (c.customer.state !== 'matched') return blocked((c.customer as { reason: string }).reason);
-      const f = facts(c.customer.customer_id);
+      const f = facts(c.customer.customer_id, c.issuer_code ?? 'ALIX');
       if (f.status !== 'matched') return blocked(`CUSTOMER_${f.status.toUpperCase()}`);
       if (!f.domestic) return blocked('TAX_REVIEW_REQUIRED');
       if (!f.recipient) return blocked('NO_RECIPIENT');
@@ -124,7 +135,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
         state.reviews.push({ order_id: a.order_id, period_start: a.period_start, reason: 'PREDECESSOR_UNRESOLVED' });
         return blocked('PREDECESSOR_UNRESOLVED');
       }
-      const number = `RE-MOCK-${String(++state.seq).padStart(4, '0')}`;
+      const number = `${(c.issuer_code ?? 'ALIX') === 'MM' ? 'RE-MM-MOCK-' : 'RE-MOCK-'}${String(++state.seq).padStart(4, '0')}`;
       const invoice_id = `inv-${state.seq}`;
       state.periods.set(key, {
         order_id: a.order_id, period_start: span.period_start, period_end: span.period_end, installment_no: span.installment_no, price,
@@ -249,11 +260,13 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
     sendActionMail: async (m) => { sent.actionMails.push(m); return behaviour.mail; },
   };
   return {
-    settings, faults, behaviour, sent, customers, clock,
+    settings, faults, behaviour, sent, customers, clock, issuerOff,
+    /** Bestandsvertrag (Alix Lasers GmbH) so, wie er vor der Betreiberentscheidung gespeichert wurde: ohne Ausstellerfeld. */
+    seedLegacy(c: Omit<Contract, 'env' | 'status' | 'end_date' | 'issuer_code'>) { state.contracts.set(c.order_id, structuredClone({ ...c, env: 'production' as const, status: 'active' as const, end_date: null })); state.studios.set(c.studio_id, c.order_id); },
     deps: { store, out, eaOrigin: 'https://eanamnese.example.invalid', now: () => new Date(clock.now), verify: { vat: async () => 'valid' as const } },
     /** Attrappe der Prüflisten-Entscheidung (echt: ea_ss_review_decide, nur Super Admin). */
     link(orderId: string, customerId: string, approvedBy: string): 'linked' | 'blocked' {
-      const c = state.contracts.get(orderId), f = facts(customerId);
+      const c = state.contracts.get(orderId), f = facts(customerId, c?.issuer_code ?? 'ALIX');
       if (!c || c.customer.state === 'matched' || f.status !== 'matched' || !f.domestic || !f.recipient || !approvedBy) return 'blocked';
       c.customer = { state: 'matched', customer_id: customerId }; state.audit.push(`link:${orderId}:${approvedBy}`);
       return 'linked';

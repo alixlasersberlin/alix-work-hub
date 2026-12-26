@@ -1,0 +1,41 @@
+-- ============================================================================================
+-- ECHTES PROJEKT xmrmkgfgpoundfwhnxfs – SCHRITT P2: Mandant MM aktivieren und Aussteller Medi Metropole GmbH freigeben.
+-- NICHT AUSGEFÜHRT. Erst nach P1 UND nachdem die offenen Punkte in PROD_MM_RUNBOOK.md, Abschnitt 3, vom Betreiber entschieden sind.
+-- Wirkung: tenants.is_active = true für MM; Freigabe issuers.MM im Schalter-Eintrag des Kanals.
+-- KEINE Live-Schaltung: die Schalter des Kanals ('enabled', 'collection_enabled') werden hier weder gesetzt noch verändert. Solange sie AUS sind,
+-- antwortet jede Route 403 ENVIRONMENT_DISABLED und es entsteht weder Kunde noch Vertrag noch Rechnung. Das Einschalten ist ein eigener,
+-- gesonderter Schritt des Betreibers.
+-- Rücknahme: issuers.MM.released auf false setzen (neue Vorgänge 403 ISSUER_NOT_CONFIGURED) bzw. Mandant wieder inaktiv setzen.
+-- ============================================================================================
+DO $guard$
+DECLARE t record;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.app_settings WHERE key = 'ea_ss_testbranch') THEN RAISE EXCEPTION 'ABBRUCH: Testbranch-Markierung vorhanden – diese Datei ist für das echte Projekt bestimmt. Nichts wurde geändert.'; END IF;
+  IF (SELECT count(*) FROM public.tenants WHERE code = 'MM' OR zoho_source_system = 'mm_internal') <> 1 THEN RAISE EXCEPTION 'ABBRUCH: es muss genau einen Mandanten MM geben (kein zweiter wird angelegt). Nichts wurde geändert.'; END IF;
+  SELECT * INTO t FROM public.tenants WHERE code = 'MM';
+  IF t.id <> 'ecf3e000-9699-4fef-a2b3-000235dee183'::uuid OR regexp_replace(upper(coalesce(t.vat_id, '')), '[^A-Z0-9]', '', 'g') <> 'DE353962891' OR coalesce(t.legal_name, '') <> 'Medi Metropole GmbH'
+     OR coalesce(t.zoho_source_system, 'mm_internal') <> 'mm_internal' THEN
+    RAISE EXCEPTION 'ABBRUCH: Mandant MM entspricht nicht dem am 26.12.2026 angelegten Stammsatz (Kennung, USt-IdNr., Firma, Quellschlüssel). Nichts wurde geändert.'; END IF;
+  IF to_regprocedure('public.ea_ss_issuer(text, boolean)') IS NULL THEN RAISE EXCEPTION 'ABBRUCH: die Kanal-Migration (sql/001_ea_selfservice.sql.txt) ist noch nicht eingespielt. Nichts wurde geändert.'; END IF;
+END $guard$;
+
+DO $p2$
+DECLARE
+  v_confirm text := '<<BESTAETIGUNG>>';   -- vom Betreiber wörtlich einzutragen: MEDI-METROPOLE-FREIGEBEN
+  v_prefix text; v jsonb;
+BEGIN
+  IF v_confirm <> 'MEDI-METROPOLE-FREIGEBEN' THEN RAISE EXCEPTION 'ABBRUCH: Bestätigung des Betreibers fehlt. Nichts wurde geändert.'; END IF;
+  SELECT left(prefix, length(prefix) - 3) INTO v_prefix FROM public.number_ranges WHERE code = 'mm_customer' AND active AND NOT inherit_case AND prefix ~ '^MM[A-Z0-9]{0,10}-KD$';
+  IF v_prefix IS NULL OR (SELECT zoho_source_system FROM public.tenants WHERE code = 'MM') IS DISTINCT FROM 'mm_internal'
+     OR NOT EXISTS (SELECT 1 FROM public.invoice_number_ranges WHERE period LIKE v_prefix || '-____-__' AND status = 'active') THEN
+    RAISE EXCEPTION 'ABBRUCH: Schritt P1 ist nicht vollständig (Quellschlüssel, Kundenkreis oder Rechnungskreise fehlen). Nichts wurde geändert.'; END IF;
+  UPDATE public.tenants SET is_active = true, updated_at = now() WHERE code = 'MM';
+  BEGIN SELECT value::jsonb INTO v FROM public.app_settings WHERE key = 'eanamnese_selfservice'; EXCEPTION WHEN others THEN v := NULL; END;
+  IF v IS NULL OR jsonb_typeof(v) <> 'object' THEN v := '{"enabled": false, "collection_enabled": false}'::jsonb; END IF;
+  v := v || jsonb_build_object('issuers', coalesce(v->'issuers', '{}'::jsonb) || jsonb_build_object('MM', jsonb_build_object('released', true, 'number_prefix', v_prefix)));
+  INSERT INTO public.app_settings (key, value) VALUES ('eanamnese_selfservice', v::text) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+END $p2$;
+
+-- Nachweis: Aussteller eingerichtet (configured = true), Kanal weiterhin AUS (enabled = false, collection_enabled = false), nichts angelegt.
+SELECT public.ea_ss_issuer('MM', false) AS mm_issuer, public.ea_ss_settings() AS channel_switches_expect_off,
+       (SELECT count(*) FROM public.customers WHERE source_system = 'mm_internal') AS mm_customers_expect_0, (SELECT count(*) FROM public.zoho_invoices WHERE source_system = 'mm_internal') AS mm_invoices_expect_0;

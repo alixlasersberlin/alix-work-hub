@@ -1,4 +1,7 @@
-# Schnittstellenvertrag `ea-selfservice-v1` (26.12.2026, mit additiven Nachträgen 2 und 3)
+# Schnittstellenvertrag `ea-selfservice-v1` (26.12.2026, mit den Nachträgen 2 bis 5)
+
+> **Nachtrag 5 (Abschnitt 9) ist für neue Vorgänge verbindlich:** `customer.preflight` und `contract.accepted` verlangen `issuer_code: "MM"`;
+> `contract.accepted` zusätzlich die Fassungen der Medi Metropole GmbH. Die Beispiele in den Abschnitten 3 und 8 ohne diese Felder beschreiben den Bestand.
 
 Gegenstück: eAnamnese-Agent (ebenfalls als Entwurf). **Dieses Dokument und `src/wire.ts` sind kanonisch**; eAnamnese passt Rumpf, Kopfzeilen
 und Signatur daran an. Regeln: `src/core.ts`, Datenbank: `sql/001_ea_selfservice.sql.txt`. Kein Endpunkt dieses Vertrags existiert bisher live.
@@ -383,3 +386,67 @@ collection_hold: true, review_id: "ctr:<order_id>" }`. Fehler: `404 CONTRACT_NOT
 - Der Vertrag bleibt `active`; bestehende Rechnungen, Buchungen und der Kunde werden nicht verändert. Keine Erstattung, Gutschrift, Mahnung oder
   Kontosperre. Eine bereits angestoßene Zahlung wird bei Eingang weiterhin genau einmal ihrer Rechnung zugeordnet.
 - Wiederholung derselben Meldung ändert nichts. Eine **erneute** Ermächtigung ist in v1 nicht abgebildet (manuelle Klärung).
+
+
+## 9. Nachtrag 5 (26.12.2026, 20:46 UTC) – Aussteller je Vertrag: Medi Metropole GmbH für neue Verträge
+
+Betreiberentscheidung: Für ausschließlich NEUE Selfservice-Verträge ist die Medi Metropole GmbH alleinige Vertragspartnerin und
+Rechnungsausstellerin. Bestandsverträge bleiben bei der Alix Lasers GmbH und werden unverändert verarbeitet. Signatur, Pfade, Schlüssel,
+Preise, Stichtage und Kündigungsfrist ändern sich nicht. Die Schnittstelle überträgt nur die Kennung des Ausstellers – keine Firmendaten.
+
+### 9.1 `customer.preflight`: Pflichtfeld `issuer_code`
+
+```json
+{ "version": "ea-selfservice-v1", "event_type": "customer.preflight", "event_id": "…", "studio_id": "…", "tariff_code": "booking",
+  "checkout_mode": "direct", "issuer_code": "MM", "billing_party": { … }, "verification": { … } }
+```
+
+- `issuer_code` muss `"MM"` sein. Fehlt das Feld oder trägt es einen anderen Wert: `422 ISSUER_MISMATCH`, `fields: ["issuer_code"]`. Es wird
+  nichts geprüft, zugeordnet oder angelegt.
+- Die Kundenprüfung läuft ausschließlich im Kundenbestand der Medi Metropole GmbH. `alixwork_customer_number` in Anfrage und Antwort ist die
+  Kundennummer in diesem Bestand (im Test `MMTEST-KD-JJJJ-NNNNN`). Eine Kundennummer der Alix Lasers GmbH ist dort unbekannt (`CUSTOMER_NONE`).
+- Antwort (POST und GET) zusätzlich: `issuer_code`. `review_id` hat für neue Vorgänge die Form `cust:MM|<studio_id>`.
+- Ist der Aussteller in der Umgebung nicht eingerichtet: `403 ISSUER_NOT_CONFIGURED`.
+- Neuer Sperrgrund `STUDIO_CONTRACT_EXISTS`: das Studio hat bereits einen laufenden Selfservice-Vertrag (auch einen Bestandsvertrag der Alix
+  Lasers GmbH; ein gekündigter Vertrag gilt bis zu seinem Enddatum als laufend). Keine Zahlungsfreigabe, kein Kunde wird angelegt.
+- `GET /preflights/{preflight_id}` zu einer Vorabprüfung des Bestands (vor diesem Nachtrag, ohne `issuer_code`) liefert `payment_release:
+  "blocked"`, `reason: "ISSUER_MISMATCH"`, `issuer_code: "ALIX"`. Eine solche Vorabprüfung gibt keine Zahlung mehr frei; eAnamnese stellt eine
+  neue Vorabprüfung mit `issuer_code: "MM"`.
+
+### 9.2 `contract.accepted`: Pflichtfelder `issuer_code` und `documents`
+
+```json
+{ …, "issuer_code": "MM",
+  "documents": { "terms_version": "EA-MM-B2B-2026-12-26-V1.0", "payment_authorization_version": "EA-MM-KARTE-2026-12-26-V1.0", "accepted_at": "…Z" } }
+```
+
+| Meldung | Antwort |
+|---|---|
+| `issuer_code` fehlt oder ≠ `"MM"` | `422 ISSUER_MISMATCH`, `fields: ["issuer_code"]` |
+| `documents` fehlt oder nennt andere Kennungen (auch `EA-B2B-…` / `EA-KARTE-…` der Alix Lasers GmbH) | `422 ISSUER_MISMATCH`, `fields: ["documents"]` |
+| beides falsch | `422 ISSUER_MISMATCH`, `fields: ["issuer_code", "documents"]` |
+| `documents.accepted_at` nach `accepted_at` | `422 CONTRACT_TERMS_MISMATCH`, `fields: ["documents"]` (wie bisher) |
+| Aussteller in der Umgebung nicht eingerichtet | `403 ISSUER_NOT_CONFIGURED` |
+
+- Die Prüfung des Ausstellers steht vor allen anderen Vertragsprüfungen. eAnamnese nimmt eine Zahlung erst an, wenn die Vorabprüfung mit
+  `issuer_code: "MM"` `allowed` geliefert hat; dann kann die Vertragsmeldung an dieser Stelle nicht mehr scheitern.
+- Antwort zusätzlich: `issuer_code: "MM"`. `GET /contracts/{order_id}` trägt `issuer_code` (`"MM"` bzw. `"ALIX"` für Bestand) und unter
+  `contract.terms` Vertragspartnerin und Rechnungsausstellerin.
+- AlixWork schreibt Aussteller, Mandant und Fassungen beim Abschluss am Vertrag fest; sie sind danach unveränderlich.
+- Rechnungsnummern neuer Verträge stammen aus dem eigenen Kreis der Medi Metropole GmbH (im Test `RE-MMTEST-JJJJ-MM-9NNNNN`). `invoice_number` in
+  `payment.collection_requested` trägt diese Nummer; das Format der Zahlungsanforderung ist unverändert.
+
+### 9.3 Bestandsverträge (unverändert)
+
+Zu einem vor diesem Nachtrag gespeicherten Vertrag nimmt AlixWork `payment.result`, `contract.cancelled` und `payment_authorization.revoked`
+unverändert an und sendet Zahlungsanforderungen wie bisher. Es wird keine neue Fassung unterstellt; Aussteller, Mandant, Nummernkreis und
+gespeicherte Fassungen bleiben. Ein Studio mit laufendem Bestandsvertrag kann keinen zweiten Vertrag schließen (`409 STUDIO_CONTRACT_CONFLICT`).
+
+### 9.4 Weitere Werte
+
+- Gründe des Laufs (`internal/run`, `reason`): zusätzlich `ISSUER_NOT_CONFIGURED`, `ISSUER_TENANT_CHANGED`, `NUMBER_RANGE_NOT_RELEASED`, `CUSTOMER_TENANT_MISMATCH`.
+- Referenz: `reference/vectors.json` enthält `contract_direct_mm`, `contract_free_start_mm`, das angepasste `preflight_with_verification` und den
+  Block `issuer_rule`. Die Beispiele `preflight`, `contract_direct_month_end`, `contract_free_start_clamped` und `contract_direct_with_documents`
+  sind als Bestand gekennzeichnet (`expect.legacy_rejected_with`). `schedule` und `cancel_by_rule` sind unverändert.
+- **Reihenfolge der Umstellung:** AlixWork lehnt unbekannte Felder ab. eAnamnese sendet `issuer_code` erst, nachdem der neue Stand im Testbranch
+  eingespielt ist; umgekehrt lehnt der neue Stand Meldungen ohne `issuer_code` ab.

@@ -1,7 +1,7 @@
 // NUR TEST: ausschließlich künstliche Studios, Kunden und Zahlungskennungen.
 import { contractTerms, paidPeriod, type Mode } from '../src/schedule.ts';
 import { periodPrice, tariffOf } from '../src/pricing.ts';
-import { VERSION, type ContractEvent, type PaymentEvent, type PaymentResult } from '../src/wire.ts';
+import { DOCUMENTS, VERSION, type ContractEvent, type PaymentEvent, type PaymentResult } from '../src/wire.ts';
 import type { TestCustomer } from './memory_store.ts';
 
 export const CUSTOMERS: TestCustomer[] = [
@@ -35,7 +35,9 @@ export function contractEvent(orderId: string, code: string, mode: Mode, start: 
     first_paid_period: { period_start: span.period_start, period_end: span.period_end, net_minor: first.net_minor, tax_minor: first.tax_minor, gross_minor: first.gross_minor },
     payment: mode === 'direct' ? { payment_intent_id: pi(`${orderId}_0`), status: 'succeeded', amount_minor: first.gross_minor, paid_at: noon(start) } : null,
     billing_party: { company_name: 'Musterstudio (Test) GmbH', street: 'Teststraße 1', postal_code: postal, city: 'Teststadt', country: 'DE', vat_id: null, invoice_email: 'rechnung@musterstudio.example', alixwork_customer_number: customer, company_verified: true },
-    accepted_at: noon(start), ...over,
+    accepted_at: noon(start),
+    // Neue Verträge: Medi Metropole GmbH mit genau ihren Fassungen.
+    issuer_code: 'MM', documents: { ...DOCUMENTS, accepted_at: noon(start) }, ...over,
   };
 }
 export function paymentEvent(orderId: string, code: string, mode: Mode, start: string, k: number, result: PaymentResult, over: Partial<PaymentEvent> = {}): PaymentEvent {

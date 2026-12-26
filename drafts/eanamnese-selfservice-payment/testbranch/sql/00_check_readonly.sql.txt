@@ -90,6 +90,6 @@ UNION ALL SELECT 'auth.' || r.name FROM (VALUES ('uid'), ('role')) r(name)
 -- I) Tabellen in public, die NICHT zur Grundlage gehören (Reste teilweise eingespielter Migrationen). Erwartung: 0 Zeilen.
 SELECT table_name AS not_part_of_baseline FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('app_settings', 'collect_case_items', 'collect_cases', 'collect_stage_config', 'customers', 'email_send_log', 'finance_accounts', 'finance_audit_trail', 'finance_reminder_items', 'finance_sepa_run_items', 'finance_transactions', 'gobd_sync_conflicts', 'integration_logs', 'invoice_audit_log', 'invoice_number_audit', 'invoice_number_ranges', 'number_ranges', 'op_light_dunning_log', 'orders', 'roles', 'tenants', 'user_profiles', 'user_roles', 'zoho_invoices', 'zoho_items', 'zoho_recurring_invoices') ORDER BY 1 LIMIT 200;
 
--- J) Stand des Selfservice-Kanals. Erwartung nach Datei 03: 41 Funktionen ea_ss_*, 3 Tarifartikel, Mandant DE; Schalter erst nach Datei 04.
+-- J) Stand des Selfservice-Kanals. Erwartung nach Datei 03: 46 Funktionen ea_ss_*, 3 Tarifartikel, Mandant DE; Schalter erst nach Datei 04.
 SELECT (SELECT count(DISTINCT proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'ea\_ss\_%') AS ea_ss_functions,
        to_regclass('public.zoho_items') IS NOT NULL AS has_items, to_regclass('public.app_settings') IS NOT NULL AS has_settings;

@@ -1,0 +1,53 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – KÜNSTLICHER TESTMANDANT „Medi Metropole GmbH (TEST)“ für neue Selfservice-Verträge.
+-- Voraussetzung: Dateien 02–05 und 07 (bei einer Neuinstallation genügt die aktuelle Datei 03). Additiv und wiederholbar: legt nur an, was fehlt.
+-- Ändert KEINE bestehende Zeile außer dem Schalter-Eintrag des Kanals (ergänzt dort die Freigabe des Ausstellers; alle anderen Werte bleiben).
+-- Es entsteht: 1 Mandant (code MM, Quelle mm_internal – keine Verbindung zu Alix Deutschland / zoho_eu_1), 1 eigener Kundennummernkreis
+-- (MMTEST-KD-JJJJ-00001 …), eigene Rechnungsnummernkreise je Monat (RE-MMTEST-JJJJ-MM-900001 …) und die Freigabe NUR in dieser Testumgebung.
+-- Die Testnummern sind am Bestandteil „MMTEST“ eindeutig erkennbar und können nie mit Alix-Nummern (KD-…, RE-JJJJ-MM-…) zusammenfallen.
+-- Im echten Projekt gibt es diese Datei nicht: dort existiert kein Mandant MM, und der Aussteller bleibt geschlossen (ISSUER_NOT_RELEASED).
+-- ============================================================================================
+DO $guard$
+DECLARE n bigint := 0;
+BEGIN
+  IF to_regclass('public.customers') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.customers' INTO n; END IF;
+  IF n > 50 THEN RAISE EXCEPTION 'ABBRUCH: % Kunden vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+  IF to_regclass('public.zoho_invoices') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.zoho_invoices' INTO n; END IF;
+  IF n > 200 THEN RAISE EXCEPTION 'ABBRUCH: % Rechnungen vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+END $guard$;
+DO $marker$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.app_settings WHERE key = 'ea_ss_testbranch' AND value::jsonb->>'ref' = 'uyxxbimnwujctqdjjneg') THEN
+    RAISE EXCEPTION 'ABBRUCH: Testbranch-Markierung fehlt – diese Datei läuft nur im Testbranch uyxxbimnwujctqdjjneg. Nichts wurde geändert.';
+  END IF;
+  IF to_regprocedure('public.ea_ss_issuer(text, boolean)') IS NULL THEN RAISE EXCEPTION 'ABBRUCH: Datei 07 (bzw. die aktuelle Datei 03) ist nicht eingespielt. Nichts wurde geändert.'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.app_settings WHERE key = 'eanamnese_selfservice') THEN RAISE EXCEPTION 'ABBRUCH: Datei 04 ist nicht eingespielt (Schalter des Kanals fehlt). Nichts wurde geändert.'; END IF;
+END $marker$;
+
+BEGIN;
+-- 1) Mandant (genau einer). Bestehende Mandanten (DE, AT) bleiben unberührt.
+INSERT INTO public.tenants (code, name, zoho_source_system)
+SELECT 'MM', 'Medi Metropole GmbH (TEST)', 'mm_internal'
+ WHERE NOT EXISTS (SELECT 1 FROM public.tenants WHERE code = 'MM' OR zoho_source_system = 'mm_internal');
+
+-- 2) Eigener Kundennummernkreis (nicht an die Vorgangsnummer gekoppelt, jährlicher Neubeginn mit Jahr in der Nummer).
+INSERT INTO public.number_ranges (code, label, prefix, separator, include_year, padding, active, inherit_case, reset_yearly)
+VALUES ('mm_customer', 'Kunde Medi Metropole (TEST)', 'MMTEST-KD', '-', true, 5, true, false, true) ON CONFLICT (code) DO NOTHING;
+
+-- 3) Eigene Rechnungsnummernkreise je Rechnungsmonat. Ohne Kreis des Monats entsteht keine Rechnung (NUMBER_RANGE_NOT_RELEASED).
+INSERT INTO public.invoice_number_ranges (period, start_value, digits)
+SELECT 'MMTEST-' || to_char(d, 'YYYY-MM'), 900001, 6 FROM generate_series(date '2026-12-01', date '2029-12-01', interval '1 month') d
+ON CONFLICT (period) DO NOTHING;
+
+-- 4) Freigabe des Ausstellers NUR in dieser Testumgebung; übrige Schalter des Kanals bleiben, wie sie sind.
+UPDATE public.app_settings
+   SET value = (value::jsonb || jsonb_build_object('issuers', coalesce(value::jsonb->'issuers', '{}'::jsonb)
+     || '{"MM": {"released": true, "number_prefix": "MMTEST"}}'::jsonb))::text
+ WHERE key = 'eanamnese_selfservice';
+COMMIT;
+
+-- Nachweis: Aussteller eingerichtet (configured = true, tenant_id gesetzt, number_prefix = MMTEST); Bestand unverändert.
+SELECT public.ea_ss_issuer('MM', false) AS mm_issuer, public.ea_ss_settings() AS settings,
+       (SELECT jsonb_agg(jsonb_build_object('code', code, 'source', zoho_source_system, 'active', is_active) ORDER BY code) FROM public.tenants) AS tenants,
+       (SELECT count(*) FROM public.invoice_number_ranges WHERE period LIKE 'MMTEST-%') AS mm_invoice_ranges,
+       (SELECT count(*) FROM public.invoice_number_ranges WHERE period LIKE 'MMTEST-%' AND last_value > 0) AS mm_ranges_used;

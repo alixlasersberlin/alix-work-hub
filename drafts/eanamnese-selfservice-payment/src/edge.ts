@@ -6,7 +6,6 @@ import { selfserviceRun, type Deps, type InvoiceDocument, type Verifier } from '
 import { liveOutbound, simulatedMail, viesVerifier, type MailTransport } from './outbound.ts';
 import { rpcStore, type Rpc } from './rpc_store.ts';
 import { BASE } from './wire.ts';
-import { SELF_SERVICE_MAIL_SENDER } from './issuer.ts';
 
 export type Env = (name: string) => string | undefined;
 const berlinToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
@@ -22,7 +21,7 @@ export function resendTransport(env: Env, fetcher: typeof fetch): MailTransport 
       res = await fetcher('https://connector-gateway.lovable.dev/resend/emails', {
         method: 'POST', signal: AbortSignal.timeout(25000),
         headers: { Authorization: `Bearer ${gateway}`, 'X-Connection-Api-Key': resend, 'Content-Type': 'application/json', 'Idempotency-Key': mail.idempotency_key },
-        body: JSON.stringify({ ...SELF_SERVICE_MAIL_SENDER, to: [mail.to], subject: mail.subject, text: mail.text, attachments: mail.attachments }),
+        body: JSON.stringify({ from: mail.from, reply_to: mail.reply_to, to: [mail.to], subject: mail.subject, text: mail.text, attachments: mail.attachments }),
       });
     } catch { throw Object.assign(new Error('Versand nicht bestätigt'), { definite: false }); }
     if (!res.ok) { await res.body?.cancel(); throw Object.assign(new Error(`Versand abgelehnt (${res.status})`), { definite: res.status < 500 }); }

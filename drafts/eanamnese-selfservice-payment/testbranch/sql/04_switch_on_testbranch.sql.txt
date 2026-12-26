@@ -29,7 +29,8 @@ SELECT to_char(d, 'YYYY-MM'), 900001, 6 FROM generate_series(date '2026-12-01', 
 ON CONFLICT (period) DO NOTHING;
 
 -- Schalter des Kanals NUR in dieser Testumgebung. earliest_contract_start bleibt leer.
+-- Wiederholung überschreibt nur diese beiden Schalter; eine vorhandene Freigabe eines Ausstellers (Datei 08) bleibt erhalten.
 INSERT INTO public.app_settings (key, value) VALUES ('eanamnese_selfservice', '{"enabled": true, "collection_enabled": true}')
-ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+ON CONFLICT (key) DO UPDATE SET value = (CASE WHEN jsonb_typeof(app_settings.value::jsonb) = 'object' THEN app_settings.value::jsonb ELSE '{}'::jsonb END || EXCLUDED.value::jsonb)::text;
 
 SELECT public.ea_ss_settings() AS settings, (SELECT value FROM public.app_settings WHERE key = 'ea_ss_testbranch') AS marker;

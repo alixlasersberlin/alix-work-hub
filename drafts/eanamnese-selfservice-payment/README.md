@@ -5,12 +5,16 @@ kein Schalter, kein Zeitplan.** Dieser Ordner liegt außerhalb von `supabase/fun
 führt ihn gegen die Live-Umgebung aus. Für die Umsetzung wurden Struktur und Funktionsrümpfe der Live-Datenbank **rein lesend** übernommen
 (keine Kundendaten); geschrieben wurde nichts.
 
-Rollen: Vertragspartner und alleiniger Rechnungsaussteller ist die **Alix Lasers GmbH** über AlixWork. eAnamnese liefert Verträge und führt
+> **Betreiberentscheidung 26.12.2026, 20:46 UTC (ersetzt die Rollenangabe für NEUE Verträge):** Für ausschließlich neue Selfservice-Verträge ist die
+> **Medi Metropole GmbH** alleinige Vertragspartnerin und Rechnungsausstellerin – mit eigenem Mandanten, eigenem Kundenbestand und eigenem
+> Nummernkreis. Bestandsverträge bleiben unverändert bei der Alix Lasers GmbH. Einzelheiten, Tests und Blocker: Abschnitt „Nachtrag 20:46 UTC“ am Ende.
+
+Rollen (Bestand): Vertragspartner und alleiniger Rechnungsaussteller der vor dieser Entscheidung gespeicherten Verträge ist die **Alix Lasers GmbH** über AlixWork. eAnamnese liefert Verträge und führt
 die Kartenzahlung aus; **Stripe ist ausschließlich Zahlungseinzug** (PaymentIntent/SetupIntent, kein Stripe Billing, keine Stripe-Rechnungen).
 
 ## Ablauf
 
-### Betreiberangaben (verbindliche Korrektur 26.12.2026, 19:29 UTC; nur dieser Entwurf)
+### Betreiberangaben für Bestandsverträge (verbindliche Korrektur 26.12.2026, 19:29 UTC; nur dieser Entwurf)
 
 Webseitenbetreiber, Vertragspartner und Rechnungsaussteller: **Alix Lasers GmbH, Zeppelinstraße 3, 12529 Schönefeld-Waltersdorf, Deutschland**.
 Telefon **+49 30 577 127 45**, Fax **+49 30 577 127 46**, E-Mail **help@alix-operation.de**.
@@ -133,3 +137,57 @@ Offene Entscheidungen: **E1** Rabattausweis (1,00 / 1,50 € = rechnerisch 5,01 
   offen; keine Erstattung, Mahnung, Kontosperre; kein weiterer automatischer Einzug – auch nach gelöster Sperre nicht.
 - Offen: eAnamnese muss `documents` senden und den Widerruf melden (bis dahin `documents_required` aus und im Test T23–T25 nicht belegbar);
   erneute Ermächtigung nach Widerruf ist nicht abgebildet; rechtliche Prüfung der Fassungen liegt nicht vor.
+
+
+## Nachtrag 26.12.2026, 20:46 UTC – Aussteller je Vertrag: Medi Metropole GmbH für neue Verträge
+
+**Entscheidung des Betreibers:** Für ausschließlich NEUE eAnamnese-Selfservice-Verträge ist **Medi Metropole GmbH, Lilienthalstraße 4,
+12529 Schönefeld-Waltersdorf, Deutschland, USt-IdNr. DE353962891, Amtsgericht Charlottenburg HRB 239565 B, support@medi-metropole.de,
++49 30 577 127 42** alleinige Vertragspartnerin, Rechnungsausstellerin, Websitebetreiberin und Auftragsverarbeiterin. Das Stripe-Konto gehört
+der Medi Metropole GmbH (nur Einzug); AlixWork ist ihr Rechnungssystem. Bestandsverträge, ihre Abrechnungen, ihre Fassungen und die
+Alix-Mandanten bleiben unverändert. Preise, Rabatt, Gratismonate, Laufzeit, Verlängerung und Kündigungsregel sind unverändert.
+
+### Was umgesetzt ist (nur Entwurf, nichts aktiv)
+
+| Punkt | Umsetzung |
+|---|---|
+| Aussteller je Vertrag | `src/issuer.ts`: `ALIX` (Bestand) und `MM` (neu). Der Aussteller wird bei der Annahme am Vertrag festgeschrieben (`payload.issuer`: Kennung, Name, USt-IdNr., Register, Mandant, Belegquelle, Fassungen). Ein Vertrag ohne dieses Feld ist Bestand. |
+| Neue Verträge nur MM | `customer.preflight` und `contract.accepted` verlangen `issuer_code: "MM"`; `contract.accepted` zusätzlich die Fassungen `EA-MM-B2B-2026-12-26-V1.0` und `EA-MM-KARTE-2026-12-26-V1.0`. Fehlt etwas oder passt es nicht zusammen: `422 ISSUER_MISMATCH` – geprüft im Dienst **und** in der Datenbank (`ea_ss_accept`, `ea_ss_resolve_customer`). |
+| Unveränderlich | Auslöser `ea_ss_contract_guard`: Aussteller, Mandant, Fassungen, Vertragsdaten und Schlüsselangaben eines Vertrags lassen sich nach der Annahme nicht mehr ändern – auch nicht mit Datenbankrechten. |
+| Eigener Mandant | `tenants.code = 'MM'`, Quelle `mm_internal`. Rechnungen: `zoho_invoices.source_system = 'mm_internal'`, `tenant_id` = MM, Aussteller am Beleg. Buchungen tragen denselben Mandanten. Nie `zoho_eu_1`, nie Mandant DE, kein Rückfall. |
+| Eigener Kundenbestand | `customers.source_system = 'mm_internal'`. Die Kundenprüfung sieht nur diesen Bestand: ein Alix-Kunde ist für Medi Metropole weder Treffer noch Dublettenverdacht, erscheint in keiner Antwort und in keinem Prüffall und lässt sich auch per Entscheidung nicht zuordnen. Kein Alix-Kunde wird kopiert oder verändert. |
+| Eigene Nummernkreise | Kunden: `number_ranges.code = 'mm_customer'` (Präfix `<number_prefix>-KD`). Rechnungen: `invoice_number_ranges` unter `<number_prefix>-JJJJ-MM`, Nummer `RE-<number_prefix>-JJJJ-MM-NNNNNN`. Das Präfix beginnt immer mit `MM` und kann so nie mit Alix-Nummern zusammenfallen. Kreise werden nie stillschweigend angelegt; ohne Kreis keine Rechnung (`NUMBER_RANGE_NOT_RELEASED`). Vergabe in derselben Transaktion wie die Rechnung (lückenlos), Nummer danach gesperrt, Vergabe protokolliert. |
+| Freigabe des Ausstellers | `app_settings 'eanamnese_selfservice'` → `issuers.MM = {released: true, number_prefix: …}`. Ohne Freigabe, Mandant und Kundenkreis: `403 ISSUER_NOT_CONFIGURED`, nichts wird geprüft oder angelegt. **Im echten Projekt existiert davon nichts** – der Aussteller ist dort geschlossen. |
+| Beleg und Mail | PDF und Absender folgen dem Aussteller des Vertrags (MM: eigene Firmenangaben, `support@medi-metropole.de`, kein Alix-Briefbogen). Nicht gelieferte Angaben (Geschäftsführung, Fax, Steuernummer) stehen nicht auf dem Beleg. |
+| Mahnwesen | MM-Rechnungen tragen wie bisher die Kartensperre. Die Freigabe ins bestehende (Alix-)Mahnwesen ist für MM gesperrt (`ea_ss_release_hold` lehnt ab), weil kein eigener Mahnweg eingerichtet ist. |
+| Prüfliste | Fälle tragen den Aussteller; MM-Fälle sieht nur Super Admin oder wer für den Mandanten MM freigegeben ist. Vorschläge stammen nur aus dem Kundenbestand des Ausstellers. |
+| Kein zweiter Vertrag | Hat ein Studio bereits einen laufenden Vertrag (auch einen Bestandsvertrag), gibt schon die Vorabprüfung keine Zahlung frei (`STUDIO_CONTRACT_EXISTS`) und legt keinen Kunden an; die Vertragsannahme lehnt zusätzlich ab (`STUDIO_CONTRACT_CONFLICT`). |
+| Bestand | Verträge ohne Ausstellerfeld laufen unverändert weiter: Mandant DE, Belegquelle `internal`, bestehender Nummernkreis, Alix-Beleg und -Absender, gespeicherte Fassungen. Es entsteht kein neuer Alix-Vertrag; eine alte Alix-Vorabprüfung gibt keine Zahlung mehr frei (`ISSUER_MISMATCH`). |
+
+### Testergebnisse (lokal, künstliche Daten)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Tests ohne Datenbank (`tests/*.ts`) | 54/54 |
+| Datenbanktests (`tests/pg/`, echte SQL-Funktionen) gegen Neuinstallation | 37/37 |
+| Dieselben Datenbanktests gegen „bisheriger Testbranch-Stand `ceae0dad2` + Datei 07“ | 37/37 |
+| „Stand `ceae0dad2` + Datei 07“ ergibt dieselben 46 Funktionen (Rumpf, Rechte) wie eine Neuinstallation | gleich |
+| Datei 07 verändert keine Bestandsdaten (Kunden, Rechnungen, Buchungen, Verträge, Nummernkreise, Mandanten) | byteweise unverändert |
+| Bestandsvertrag, mit den alten Funktionen angelegt, nach 07 + 08 | Folgerechnung im Alix-Kreis, Mandant DE; MM-Kreise unbenutzt |
+| Dateien 07/08 ohne Testbranch-Markierung bzw. mit mehr als 50 Kunden | brechen ab, ändern nichts |
+| Gemeinsamer Preis- und Stichtagsvektor (`schedule`, `cancel_by_rule`) | Fingerabdruck unverändert; MM-Vertragsbeispiele rechnen identisch |
+
+**Produktive Einrichtung:** Abgleich des echten Projekts, der fehlende Schritt (Dateien `prod/P0`–`P2`) und die Betreiberentscheidungen stehen in `PROD_MM_RUNBOOK.md`. Nichts davon ist ausgeführt.
+
+### Blocker für eine produktive Einrichtung der Medi Metropole GmbH (nichts davon ist erfunden oder vorbelegt)
+
+1. **Mandant im echten Mandantenregister:** seit 26.12.2026, 20:51 UTC vorhanden (inaktiv, ohne Quellschlüssel); Zuordnung und Aktivierung über `prod/P1` und `prod/P2`.
+2. **Freigegebener Nummernkreis fehlt** (Kunden und Rechnungen). Im Test gilt `MMTEST`; das produktive Präfix und der Startwert sind eine Buchhaltungsentscheidung.
+3. **Buchhaltungskonfiguration des Mandanten fehlt:** Erlös- und Debitorenkonten, DATEV-Zuordnung, Benutzerfreigaben (`user_tenant_access`), eigene Artikel. Derzeit werden die drei Tarifartikel (Artikelnummer, Bezeichnung) aus dem gemeinsamen Katalog verwendet.
+4. **Angaben auf Geschäftsbriefen:** Geschäftsführung der Medi Metropole GmbH ist nicht gelieferte Pflichtangabe; der Beleg nennt sie deshalb nicht. Steuernummer nicht geliefert (USt-IdNr. liegt vor).
+5. **Mailabsender:** `support@medi-metropole.de` ist beim Mailanbieter nicht als Absender eingerichtet; ohne Einrichtung kein Versand. Im Testbranch verlässt ohnehin keine Mail das System.
+6. **Briefbogen/Logo** der Medi Metropole GmbH fehlen; der Beleg entsteht ohne Briefbogen.
+7. **Mahn- und Forderungsweg** der Medi Metropole GmbH ist nicht eingerichtet (deshalb die Sperre oben).
+8. **Übrige Anwendung:** Listen, Auswertungen und Abgleiche der Anwendung kennen die Belegquelle `mm_internal` und Nummernkreis-Perioden mit Präfix noch nicht; vor einer produktiven Einrichtung zu prüfen.
+9. **Doppelabrechnung über beide Gesellschaften** erkennt der Kanal nur über die Studio-Kennung (ein laufender Vertrag je Studio, Bindung im Kalendermonatslauf). Ein Abgleich über Kundendaten findet bewusst nicht statt (Mandantentrennung).
+10. **Fassungen** `EA-MM-B2B-…` und `EA-MM-KARTE-…` sind nicht rechtlich geprüft; ihr Wortlaut liegt nicht in AlixWork.

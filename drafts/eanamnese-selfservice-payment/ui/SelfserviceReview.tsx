@@ -15,9 +15,12 @@ type Candidate = { customer_id: string; customer_number: string | null; company:
 type Review = {
   id: string; status: string; kind: 'customer' | 'payment' | 'contract'; reason: string; opened_at: string; studio_id?: string; order_id?: string; period_start?: string;
   party?: { company_name: string; street: string; postal_code: string; city: string; invoice_email: string; vat_id: string | null }; paid_first_rate?: boolean;
+  /** Aussteller des Falls: 'MM' = Medi Metropole GmbH (neue Verträge), 'ALIX' = Bestand. Vorschläge stammen nur aus dessen Kundenbestand. */
+  issuer?: 'ALIX' | 'MM';
   candidates: Candidate[]; history: { at: string; decision: string; note?: string }[];
 };
 const REASONS: Record<string, string> = {
+  STUDIO_CONTRACT_EXISTS: 'Studio hat bereits einen laufenden Vertrag', ISSUER_NOT_CONFIGURED: 'Aussteller in dieser Umgebung nicht eingerichtet', NUMBER_RANGE_NOT_RELEASED: 'Nummernkreis des Ausstellers fehlt',
   DUPLICATE_SUSPECTED: 'Mögliche Dublette', CUSTOMER_AMBIGUOUS: 'Mehrere Kunden passen', EMAIL_CONFLICT: 'E-Mail weicht vom Kunden ab', VAT_CONFLICT: 'USt-IdNr. weicht vom Kunden ab',
   CUSTOMER_DATA_CONFLICT: 'Firmendaten weichen ab', EMAIL_NOT_VERIFIED: 'E-Mail nicht nachgewiesen', COMPANY_NOT_VERIFIED: 'Firma nicht nachgewiesen', TAX_REVIEW_REQUIRED: 'Steuerliche Prüfung (kein Inland)',
   CUSTOMER_NONE: 'Kundennummer unbekannt', CUSTOMER_NOT_CONFIRMED: 'Vertrag ohne bestätigten Kunden', CUSTOMER_LINKED_TO_OTHER_STUDIO: 'Kunde gehört zu anderem Studio', LEGACY_CONTRACT_EXISTS: 'Wird im Monatslauf abgerechnet',
@@ -56,6 +59,7 @@ export default function SelfserviceReview() {
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                 <Badge variant="outline">{r.kind === 'customer' ? 'Kunde' : r.kind === 'contract' ? 'Vertrag' : 'Zahlung'}</Badge>
+                <Badge variant="secondary">{r.issuer === 'MM' ? 'Medi Metropole GmbH' : 'Alix Lasers GmbH (Bestand)'}</Badge>
                 {REASONS[r.reason] ?? r.reason}
                 {r.paid_first_rate && <Badge>Erste Rate bezahlt, gehalten</Badge>}
               </CardTitle>

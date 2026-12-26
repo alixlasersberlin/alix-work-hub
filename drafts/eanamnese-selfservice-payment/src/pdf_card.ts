@@ -1,8 +1,8 @@
 // NICHT BEREITGESTELLT. Rechnungs-PDF für Kartenzahlung über eAnamnese (B1): Listenpreis, ausgewiesener vertraglicher Rabatt, USt,
-// Aussteller Alix Lasers GmbH, eindeutiger Zahlungsstand – und nie eine Überweisungsaufforderung oder Bankverbindung.
+// Aussteller laut gespeichertem Vertrag (neu: Medi Metropole GmbH; Bestand: Alix Lasers GmbH), eindeutiger Zahlungsstand – und nie eine Überweisungsaufforderung oder Bankverbindung.
 // Der bestehende Renderer (eanamnese-api/pdf.ts) bleibt unverändert; von dort wird nur der Zeilenumbruch gelesen.
 import { PDFDocument, StandardFonts, degrees, rgb } from 'npm:pdf-lib@1.17.1';
-import { SELF_SERVICE_ISSUER as ISSUER } from './issuer.ts';
+import { issuerOf } from './issuer.ts';
 import { wrapLines } from '../../../supabase/functions/eanamnese-api/pdf.ts';
 import type { InvoiceDocument } from './core.ts';
 
@@ -20,6 +20,9 @@ export const paymentWording = (d: Pick<InvoiceDocument, 'payment' | 'paid_on'>, 
 
 export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfOptions = {}): Promise<Uint8Array> {
   const sample = options.sample === true;
+  // Der Aussteller kommt ausschließlich aus dem Beleg (gespeicherter Vertrag); eine unbekannte Kennung ergibt keinen Beleg, nie einen Rückfall.
+  const ISSUER = issuerOf(d.issuer_code);
+  if (!ISSUER) throw new Error('Aussteller des Belegs unbekannt.');
   if (sample && !/^MUSTER-/.test(d.number)) throw new Error('Musterbeleg benötigt eine Musterbelegnummer (MUSTER-…).');
   if (!sample && /^MUSTER-/.test(d.number)) throw new Error('Musterbelegnummer nur im Mustermodus.');
   const label = sample ? 'Musterbeleg' : 'Rechnung';
@@ -27,6 +30,8 @@ export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfO
   doc.setTitle(`${label} ${d.number}`); doc.setAuthor(ISSUER.name);
   const normal = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
   let png = options.letterhead;
+  // Der vorhandene Briefbogen gehört der Alix Lasers GmbH: Belege anderer Aussteller entstehen ohne ihn (kein Abruf).
+  if (!ISSUER.letterhead) png = null;
   if (png === undefined) {
     const response = await fetch(LETTERHEAD_URL, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error('Rechnungsvorlage nicht verfügbar.');
@@ -54,20 +59,21 @@ export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfO
     rule(263);
     text(ISSUER.name, left, 268, 7.5, true);
     text(`${ISSUER.street} · ${ISSUER.city} · ${ISSUER.country}`, left, 273, 7, false, false, muted);
-    text(`Tel. ${ISSUER.phone} · Fax ${ISSUER.fax}`, left, 278, 7, false, false, muted);
+    text(ISSUER.fax ? `Tel. ${ISSUER.phone} · Fax ${ISSUER.fax}` : `Tel. ${ISSUER.phone}`, left, 278, 7, false, false, muted);
     text(`${ISSUER.email} · USt-IdNr. ${ISSUER.vatId}`, left, 283, 7, false, false, muted);
     // Bewusst keine Kontoangaben: diese Rechnung wird ausschließlich per Karte beglichen.
     text(sample ? 'Muster · keine Zahlung' : 'Zahlungsart', right, 268, 7.5, true, true);
     text('Kartenzahlung über eAnamnese', right, 273, 7, false, true, muted);
     text('Keine Überweisung erforderlich', right, 278, 7, false, true, muted);
-    text(`Geschäftsführerin: ${ISSUER.director} · ${ISSUER.court} · ${ISSUER.register}`, left, 287, 6, false, false, muted);
+    // Vertretungsangabe nur, wenn sie für diesen Aussteller bestätigt vorliegt (nie erfunden).
+    text(`${ISSUER.director ? `Geschäftsführerin: ${ISSUER.director} · ` : ''}${ISSUER.court} · ${ISSUER.register}`, left, 287, 6, false, false, muted);
     text(`${label} ${d.number} · Seite ${pageNo}`, right, 293, 7, false, true, muted);
   };
   const ensure = (need: number) => { if (y + need > BOTTOM) { startPage(); y = 30; } };
 
   startPage();
   text(ISSUER.name, right, 26, 10, true, true);
-  [ISSUER.street, `${ISSUER.city} · ${ISSUER.country}`, `Tel. ${ISSUER.phone}`, `Fax ${ISSUER.fax}`, ISSUER.email].forEach((line, i) => text(line, right, 30.5 + i * 4.5, 8, false, true, muted));
+  [ISSUER.street, `${ISSUER.city} · ${ISSUER.country}`, `Tel. ${ISSUER.phone}`, ...(ISSUER.fax ? [`Fax ${ISSUER.fax}`] : []), ISSUER.email].forEach((line, i) => text(line, right, 30.5 + i * 4.5, 8, false, true, muted));
   text(`${ISSUER.name} · ${ISSUER.street} · ${ISSUER.city}`, left, 42, 6.5, false, false, muted);
   const a = (d.billing_address ?? {}) as Record<string, unknown>;
   const address = [a.address || a.street || a.address1, a.street2 || a.address2, [a.zip || a.postal_code, a.city].filter(Boolean).join(' '), a.country].filter(Boolean);
@@ -116,6 +122,6 @@ export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfO
   y += 4;
   if (sample) { ensure(6); text('Dieses Dokument ist ein Muster und keine Rechnung. Es entsteht keine Forderung.', left, y, 9, true); y += 5; }
   if (y + 30 <= BOTTOM) y += 14; else if (y + 17 <= BOTTOM) y += 8; else { startPage(); y = 30; }
-  text('Mit freundlichen Grüßen', left, y, 10); y += 7; text('Alix Lasers Finance', left, y, 10, true);
+  text('Mit freundlichen Grüßen', left, y, 10); y += 7; text(ISSUER.signoff, left, y, 10, true);
   return doc.save();
 }

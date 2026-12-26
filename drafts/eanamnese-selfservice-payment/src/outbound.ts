@@ -3,8 +3,10 @@
 import { collectionStatusPath, PATHS, signedHeaders } from './wire.ts';
 import { createCardInvoicePdf, paymentWording } from './pdf_card.ts';
 import type { InvoiceDocument, Outbound, Store, Verifier } from './core.ts';
+import { issuerOf, mailSender } from './issuer.ts';
 
-export type Mail = { to: string; subject: string; text: string; attachments?: { filename: string; content: string; content_type: string }[]; idempotency_key: string };
+/** `from`/`reply_to`: Absender des Ausstellers laut gespeichertem Vertrag. */
+export type Mail = { from: string; reply_to: string; to: string; subject: string; text: string; attachments?: { filename: string; content: string; content_type: string }[]; idempotency_key: string };
 /** Wirft bei Fehlern; `definite: true` = endgültig abgelehnt (wiederholbar), sonst gilt der Versand als unklar und wird nie wiederholt. */
 export type MailTransport = (mail: Mail) => Promise<{ id: string }>;
 export type OutboundConfig = {
@@ -24,7 +26,7 @@ export function invoiceMailText(d: InvoiceDocument): { subject: string; text: st
     text: `Guten Tag,\n\nanbei erhalten Sie Ihre Rechnung ${d.number} vom ${date(d.invoice_date)} für ${d.price.name} über ${euro(d.price.gross_minor)} als PDF.\n\n`
       + (pay.state === 'paid' ? `Der Betrag wurde am ${date(d.paid_on!)} per Karte bezahlt. Es ist keine Zahlung mehr erforderlich.`
         : 'Der Betrag wird von der in Ihrem eAnamnese-Konto hinterlegten Karte eingezogen. Eine Überweisung ist nicht erforderlich.')
-      + '\n\nMit freundlichen Grüßen\nAlix Lasers Finance',
+      + `\n\nMit freundlichen Grüßen\n${(issuerOf(d.issuer_code) ?? issuerOf(null)!).signoff}`,
   };
 }
 
@@ -61,21 +63,24 @@ export function liveOutbound(cfg: OutboundConfig): Outbound {
         pdf = base64(await (cfg.renderPdf ?? ((x) => createCardInvoicePdf(x)))(d));
         if (cfg.archive) await cfg.archive(invoiceId, pdf);
       } catch { return 'failed'; }
-      const m = invoiceMailText(d);
+      const m = invoiceMailText(d), who = issuerOf(d.issuer_code);
+      if (!who) return 'failed';
       try {
-        const accepted = await cfg.mail({ to: d.recipient, subject: m.subject, text: m.text, idempotency_key: `ea-ss-invoice-${invoiceId}`, attachments: [{ filename: `Rechnung_${d.number}.pdf`, content: pdf, content_type: 'application/pdf' }] });
+        const accepted = await cfg.mail({ ...mailSender(who), to: d.recipient, subject: m.subject, text: m.text, idempotency_key: `ea-ss-invoice-${invoiceId}`, attachments: [{ filename: `Rechnung_${d.number}.pdf`, content: pdf, content_type: 'application/pdf' }] });
         // Kennung des Versands im Mailprotokoll festhalten (der Abschluss durch den Aufrufer ändert danach nichts mehr).
         await cfg.store.finishMail(invoiceId, 'sent', { provider_id: accepted.id }).catch(() => {});
         return 'sent';
       } catch (e) { return (e as { definite?: boolean })?.definite === true ? 'failed' : 'uncertain'; }
     },
     async sendActionMail(a) {
+      const who = issuerOf(a.issuer_code);
+      if (!who) return 'failed';
       const text = `Guten Tag,\n\nfür die Kartenzahlung Ihrer Rechnung ${a.number} über ${euro(a.gross_minor)} verlangt Ihre Bank eine Bestätigung.\n\n`
         + `Bitte bestätigen Sie die Zahlung über diesen sicheren Link Ihres eAnamnese-Kontos (gültig bis ${date(a.expires_at.slice(0, 10))}):\n${a.url}\n\n`
-        + 'Es wird dadurch keine weitere Zahlung ausgelöst; eine Überweisung ist nicht erforderlich.\n\nMit freundlichen Grüßen\nAlix Lasers Finance';
+        + `Es wird dadurch keine weitere Zahlung ausgelöst; eine Überweisung ist nicht erforderlich.\n\nMit freundlichen Grüßen\n${who.signoff}`;
       try {
         // Der Link steht nur in dieser Mail; gespeichert wird ausschließlich sein Hash.
-        await cfg.mail({ to: a.recipient, subject: `Kartenbestätigung erforderlich – Rechnung ${a.number}`, text, idempotency_key: `ea-ss-action-${a.number}-${a.expires_at}` });
+        await cfg.mail({ ...mailSender(who), to: a.recipient, subject: `Kartenbestätigung erforderlich – Rechnung ${a.number}`, text, idempotency_key: `ea-ss-action-${a.number}-${a.expires_at}` });
         return 'sent';
       } catch (e) { return (e as { definite?: boolean })?.definite === true ? 'failed' : 'uncertain'; }
     },

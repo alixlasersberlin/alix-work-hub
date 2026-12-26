@@ -1,6 +1,7 @@
 // NICHT BEREITGESTELLT (gesperrter Entwurfsordner). Schnittstellenvertrag ea-selfservice-v1: Signatur und strenge Eingabeprüfung.
 // Eigene Schlüssel je Umgebung UND je Richtung; die bestehenden Schlüssel sandbox-v1/production-v1 werden nicht mitverwendet.
 import { validDate, type Mode } from './schedule.ts';
+import { ISSUERS, NEW_CONTRACT_ISSUER } from './issuer.ts';
 
 export const VERSION = 'ea-selfservice-v1' as const;
 export const WINDOW_SECONDS = 300;
@@ -145,11 +146,16 @@ export type ContractEvent = {
   first_paid_period: Amounts & { period_start: string; period_end: string };
   payment: { payment_intent_id: string; status: 'succeeded'; amount_minor: number; paid_at: string } | null;
   billing_party: BillingParty; accepted_at: string;
+  /** Aussteller/Vertragspartner des Vertrags. Für neue Verträge Pflicht ('MM'); zusammen mit den Fassungen geprüft, danach unveränderlich. */
+  issuer_code?: string;
   /** Additiv: die beim Abschluss tatsächlich angenommenen Fassungen (nur Kennungen und Zeitpunkt – keine Texte, keine Kartendaten). */
   documents?: AcceptedDocuments;
 };
-/** Vom Betreiber am 26.12.2026 freigegebene Fassungen (Betreiberfreigabe, nicht rechtlich geprüft). Andere Kennungen werden abgelehnt. */
-export const DOCUMENTS = { terms_version: 'EA-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-KARTE-2026-12-26-V1.0' } as const;
+/** Fassungen für NEUE Verträge (Medi Metropole GmbH, Betreiberentscheidung 26.12.2026; nicht rechtlich geprüft). Andere Kennungen werden abgelehnt. */
+export const DOCUMENTS = { ...ISSUERS[NEW_CONTRACT_ISSUER].documents } as const;
+/** Fassungen der Bestandsverträge (Alix Lasers GmbH): bleiben an diesen Verträgen gespeichert, werden für keinen neuen Vertrag mehr angenommen. */
+export const LEGACY_DOCUMENTS = { ...ISSUERS.ALIX.documents } as const;
+const issuerCode = (v: unknown) => v === undefined || (typeof v === 'string' && /^[A-Z]{2,8}$/.test(v));
 export type AcceptedDocuments = { terms_version: string; payment_authorization_version: string; accepted_at: string };
 const billingParty: Shape = {
   company_name: text(200), street: text(200), postal_code: text(12), city: text(100), country: (v) => typeof v === 'string' && /^[A-Z]{2}$/.test(v),
@@ -166,7 +172,7 @@ export function parseContractEvent(raw: unknown): Parsed<ContractEvent> {
     first_paid_period: { ...amounts, period_start: validDate, period_end: validDate },
     payment: { nullable: { payment_intent_id: (v) => typeof v === 'string' && PAYMENT_INTENT.test(v), status: oneOf('succeeded'), amount_minor: cents, paid_at: instant } },
     billing_party: billingParty,
-    accepted_at: instant,
+    accepted_at: instant, issuer_code: issuerCode,
     documents: { optional: { terms_version: text(64), payment_authorization_version: text(64), accepted_at: instant } },
   });
 }
@@ -224,11 +230,13 @@ export type Verification = {
 export type PreflightRequest = {
   version: typeof VERSION; event_type: 'customer.preflight'; event_id: string; studio_id: string; tariff_code: string; checkout_mode: Mode; billing_party: BillingParty;
   verification?: Verification | null;
+  /** Aussteller, unter dem der Vertrag geschlossen werden soll. Pflicht ('MM'): die Kundenprüfung läuft nur im Kundenbestand dieses Ausstellers. */
+  issuer_code?: string;
 };
 export function parsePreflightRequest(raw: unknown): Parsed<PreflightRequest> {
   return parse<PreflightRequest>(raw, {
     version: oneOf(VERSION), event_type: oneOf('customer.preflight'), event_id: id, studio_id: id,
-    tariff_code: (v) => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,49}$/.test(v), checkout_mode: oneOf('direct', 'free_start'), billing_party: billingParty,
+    tariff_code: (v) => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,49}$/.test(v), checkout_mode: oneOf('direct', 'free_start'), billing_party: billingParty, issuer_code: issuerCode,
     verification: { optional: {
       email: { method: oneOf('otp', 'magic_link'), address: billingParty.invoice_email as (v: unknown) => boolean, verified_at: instant },
       company: { method: oneOf('vies', 'commercial_register', 'trade_license', 'manual'), reference: text(120), verified_at: instant },

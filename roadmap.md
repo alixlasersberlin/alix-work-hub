@@ -1,3 +1,9 @@
+## eAnamnese Selfservice – Medi Metropole GmbH als Aussteller neuer Verträge (26.12.2026)
+- [x] Entwurf: Aussteller je Vertrag (neu nur MM, Bestand Alix unverändert), eigener Mandant/Kundenbestand/Nummernkreis, unveränderliche Vertragsidentität, Testbranch-Nachtrag 07/08/09, neues Funktionsbündel; 54 + 37 Tests lokal, Nachtrag = Neuinstallation nachgewiesen.
+- [x] Lesender Abgleich des echten Projekts (21:17 UTC): Mandant MM vorhanden und inaktiv, Quellschlüssel leer; Kanal nicht eingespielt; 256 Spalten/25 Funktionen vorhanden. Produktiv-Dateien P0/P1/P2 und PROD_MM_RUNBOOK.md im Entwurfsordner – NICHT ausgeführt.
+- [ ] WARTET AUF BETREIBER: Nummernpräfix, Startwert/Stellen, erster Rechnungsmonat (P1); Bestätigung (P2); Steuernummer, Geschäftsführung, Buchhaltungskonfiguration, Mailabsender, Briefbogen, Mahnweg.
+- [ ] WARTET AUF FREIGABE: Kanal-Migration sql/001 im echten Projekt, Anschluss des Dienstes an eanamnese-api samt Geheimnissen, Schalter des Kanals. Kein gemeinsamer Lauf hat stattgefunden.
+
 ## eAnamnese Sandbox-Status (26.12.2026, 06:48)
 - [x] Ursache bestätigt: Monatsrechnung korrekt, Status nach aktuellem active statt Monat. Nur Sandbox-Statusnormalisierung (auch alte Event-Replays), keine Änderung von prod/rules/Produktionsfunktionen. Nur eanamnese-api für diesen Auftrag bereitgestellt; 61 isolierte Tests, signierter echter Sandbox-Prüflauf 8/8 mit 39 EUR, Vorbeginn/Kündigung/18 Tage=25,07 EUR/Replays bestanden; unabhängige Prüfung ohne schwere Befunde. Bericht: docs/eanamnese-sandbox-status-2026-12-26.md. Produktion AUS; echte Kunden/Rechnungen/E-Mails 0.
 - [x] 26.12.2026, 07:21: Freigabe für alle Studios hinterlegt (gemeinsame Freigabe, Einzelsperre hat Vorrang), Schalter bleiben AUS; 63 Tests, zurückgerollter Prüflauf, eAnamnese-Rechnungen/Mails/Vermerke 0.

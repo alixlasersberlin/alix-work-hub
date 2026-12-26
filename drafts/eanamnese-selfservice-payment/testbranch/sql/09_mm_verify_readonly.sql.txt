@@ -1,0 +1,69 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – REIN LESENDE Nachweise zur Mandantentrennung (jede Abfrage einzeln ausführen).
+-- Ergänzt Datei 06. „Erwartung: 0 Zeilen“ heißt: jede gelieferte Zeile ist ein Befund.
+-- ============================================================================================
+
+-- 1) Überblick je Aussteller: Verträge, Vertragsmonate, Rechnungen, Buchungen, Kunden.
+SELECT coalesce(c.payload->'issuer'->>'code', 'ALIX') AS issuer, count(DISTINCT c.external_id) AS contracts, count(DISTINCT p.external_id) AS periods,
+       count(DISTINCT i.id) AS invoices, count(DISTINCT i.id) FILTER (WHERE i.status = 'paid') AS invoices_paid, count(DISTINCT c.payload->'customer'->>'customer_id') AS customers
+  FROM public.integration_logs c
+  LEFT JOIN public.integration_logs p ON p.source = c.source AND p.event = 'period' AND p.payload->>'order_id' = c.external_id
+  LEFT JOIN public.zoho_invoices i ON i.id::text = p.payload->>'invoice_id'
+ WHERE c.source = 'eanamnese:selfservice' AND c.event = 'contract' GROUP BY 1 ORDER BY 1;
+
+-- 2) Rechnung ↔ Aussteller des Vertrags: Belegquelle und Mandant müssen passen. Erwartung: 0 Zeilen.
+SELECT c.external_id AS order_id, coalesce(c.payload->'issuer'->>'code', 'ALIX') AS issuer, i.invoice_number, i.source_system, t.code AS tenant
+  FROM public.integration_logs c
+  JOIN public.integration_logs p ON p.source = c.source AND p.event = 'period' AND p.payload->>'order_id' = c.external_id
+  JOIN public.zoho_invoices i ON i.id::text = p.payload->>'invoice_id' LEFT JOIN public.tenants t ON t.id = i.tenant_id
+ WHERE c.source = 'eanamnese:selfservice' AND c.event = 'contract'
+   AND ((coalesce(c.payload->'issuer'->>'code', 'ALIX') = 'MM' AND (i.source_system <> 'mm_internal' OR t.code IS DISTINCT FROM 'MM' OR i.tenant_id::text IS DISTINCT FROM c.payload->'issuer'->>'tenant_id'
+          OR i.invoice_number NOT LIKE 'RE-MMTEST-%' OR i.raw_data->'issuer'->>'code' IS DISTINCT FROM 'MM'))
+     OR (coalesce(c.payload->'issuer'->>'code', 'ALIX') = 'ALIX' AND (i.source_system <> 'internal' OR t.code IS DISTINCT FROM 'DE' OR i.invoice_number LIKE 'RE-MM%' OR i.raw_data ? 'issuer')));
+
+-- 3) Kunde ↔ Aussteller: der Kunde eines MM-Vertrags liegt im Kundenbestand der Medi Metropole GmbH, der eines Bestandsvertrags nicht. Erwartung: 0 Zeilen.
+SELECT c.external_id AS order_id, coalesce(c.payload->'issuer'->>'code', 'ALIX') AS issuer, k.external_customer_id, k.source_system
+  FROM public.integration_logs c JOIN public.customers k ON k.id::text = c.payload->'customer'->>'customer_id'
+ WHERE c.source = 'eanamnese:selfservice' AND c.event = 'contract'
+   AND (coalesce(c.payload->'issuer'->>'code', 'ALIX') = 'MM') IS DISTINCT FROM (k.source_system = 'mm_internal');
+
+-- 4) Kundenzuordnungen und Prüffälle: Vorschläge und Zuordnungen nur innerhalb desselben Ausstellers. Erwartung: 0 Zeilen.
+SELECT 'Zuordnung' AS kind, l.external_id, coalesce(l.payload->>'issuer', 'ALIX') AS issuer, k.source_system
+  FROM public.integration_logs l JOIN public.customers k ON k.id::text = l.payload->>'customer_id'
+ WHERE l.source = 'eanamnese:selfservice' AND l.event = 'customer_link' AND (coalesce(l.payload->>'issuer', 'ALIX') = 'MM') IS DISTINCT FROM (k.source_system = 'mm_internal')
+UNION ALL
+SELECT 'Prüffall-Vorschlag', l.external_id, coalesce(l.payload->>'issuer', 'ALIX'), k.source_system
+  FROM public.integration_logs l CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(l.payload->'candidates', '[]'::jsonb)) cand JOIN public.customers k ON k.id::text = cand
+ WHERE l.source = 'eanamnese:selfservice' AND l.event = 'review' AND (coalesce(l.payload->>'issuer', 'ALIX') = 'MM') IS DISTINCT FROM (k.source_system = 'mm_internal');
+
+-- 5) Buchung ↔ Mandant der Rechnung. Erwartung: 0 Zeilen.
+SELECT p.external_id AS period, i.invoice_number, ti.code AS invoice_tenant, tt.code AS booking_tenant
+  FROM public.integration_logs p JOIN public.zoho_invoices i ON i.id::text = p.payload->>'invoice_id'
+  JOIN public.finance_transactions f ON f.id::text = p.payload->>'transaction_id'
+  LEFT JOIN public.tenants ti ON ti.id = i.tenant_id LEFT JOIN public.tenants tt ON tt.id = f.tenant_id
+ WHERE p.source = 'eanamnese:selfservice' AND p.event = 'period' AND i.tenant_id IS DISTINCT FROM f.tenant_id;
+
+-- 6) Nummernkreise: lückenlos und getrennt. Je Kreis müssen vergebene Nummern = Rechnungen mit dieser Nummer sein. Erwartung: 0 Zeilen.
+SELECT r.period, r.last_value - r.start_value + 1 AS numbers_used, (SELECT count(*) FROM public.zoho_invoices i WHERE i.legal_invoice_number LIKE r.period || '-%') AS invoices
+  FROM public.invoice_number_ranges r WHERE r.last_value >= r.start_value
+   AND r.last_value - r.start_value + 1 <> (SELECT count(*) FROM public.zoho_invoices i WHERE i.legal_invoice_number LIKE r.period || '-%');
+-- Keine Rechnung der Medi Metropole GmbH im Alix-Kreis und umgekehrt. Erwartung: 0 Zeilen.
+SELECT invoice_number, legal_invoice_number, source_system FROM public.zoho_invoices
+ WHERE (source_system = 'mm_internal') IS DISTINCT FROM (coalesce(legal_invoice_number, '') LIKE 'MM%') AND legal_invoice_number IS NOT NULL;
+-- Kundennummern: MM-Kunden tragen nur MMTEST-KD-…, alle anderen nie. Erwartung: 0 Zeilen.
+SELECT external_customer_id, source_system FROM public.customers WHERE (source_system = 'mm_internal') IS DISTINCT FROM (coalesce(external_customer_id, '') LIKE 'MMTEST-KD-%');
+
+-- 7) Unveränderliche Identität: jeder MM-Vertrag trägt Aussteller, Mandant und genau die MM-Fassungen; Bestandsverträge tragen keinen Aussteller. Erwartung: 0 Zeilen.
+SELECT external_id AS order_id, payload->'issuer' AS issuer, payload->'documents' AS documents FROM public.integration_logs
+ WHERE source = 'eanamnese:selfservice' AND event = 'contract' AND payload ? 'issuer'
+   AND (payload->'issuer'->>'code' <> 'MM' OR payload->'issuer'->>'tenant_id' IS NULL
+     OR payload->'documents'->>'terms_version' IS DISTINCT FROM 'EA-MM-B2B-2026-12-26-V1.0' OR payload->'documents'->>'payment_authorization_version' IS DISTINCT FROM 'EA-MM-KARTE-2026-12-26-V1.0');
+
+-- 8) Mailprotokoll: Belegquelle je Mail und nur Attrappen-Kennungen.
+SELECT source_system, template, status, count(*) AS mails, count(*) FILTER (WHERE coalesce(provider_message_id, '') <> '' AND provider_message_id NOT LIKE 'testbranch-fake-%') AS not_fake_expect_0
+  FROM public.email_send_log WHERE template LIKE 'eanamnese-selfservice-%' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+
+-- 9) Zustand des Ausstellers und der Kreise.
+SELECT public.ea_ss_issuer('MM', false) AS mm_issuer,
+       (SELECT jsonb_agg(jsonb_build_object('period', period, 'last', last_value, 'status', status) ORDER BY period) FROM public.invoice_number_ranges WHERE last_value > 0) AS ranges_in_use,
+       (SELECT jsonb_build_object('prefix', prefix, 'current', current_value, 'active', active) FROM public.number_ranges WHERE code = 'mm_customer') AS mm_customer_range;

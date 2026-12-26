@@ -59,12 +59,12 @@ T('Gespeicherter Stand bei Prüffall: blocked bis zur Entscheidung (Super Admin)
   // 1) ähnliche Firma → Prüffall; GET bleibt blocked und legt nichts an.
   const p1 = studioParty('dup', { company_name: 'Omega Kosmetik (Test)' }), b1 = preflightBody(w, 'studio-dup', p1);
   const post = await w.send('/preflights', b1);
-  assertEquals([post.body.payment_release, post.body.reason, post.body.review_id, post.body.customer_id, post.body.preflight_id], ['blocked', 'DUPLICATE_SUSPECTED', 'cust:studio-dup', null, b1.event_id]);
+  assertEquals([post.body.payment_release, post.body.reason, post.body.review_id, post.body.customer_id, post.body.preflight_id], ['blocked', 'DUPLICATE_SUSPECTED', 'cust:MM|studio-dup', null, b1.event_id]);
   const before = await counts(w);
   const g1 = await w.send(`/preflights/${b1.event_id}`, null);
-  assertEquals([g1.body.payment_release, g1.body.reason, g1.body.review_id, g1.body.customer_id, g1.body.alixwork_customer_number], ['blocked', 'DUPLICATE_SUSPECTED', 'cust:studio-dup', null, null]);
+  assertEquals([g1.body.payment_release, g1.body.reason, g1.body.review_id, g1.body.customer_id, g1.body.alixwork_customer_number], ['blocked', 'DUPLICATE_SUSPECTED', 'cust:MM|studio-dup', null, null]);
   assertEquals(await counts(w), before);
-  await decide(w, SUPER, 'cust:studio-dup', 'link_existing', idA, 'Geprüft: derselbe Kunde (QA)');
+  await decide(w, SUPER, 'cust:MM|studio-dup', 'link_existing', idA, 'Geprüft: derselbe Kunde (QA)');
   const g2 = await w.send(`/preflights/${b1.event_id}`, null);
   assertEquals([g2.body.payment_release, g2.body.customer_id, g2.body.alixwork_customer_number, g2.body.customer_created, g2.body.review_id, await w.count('customers')], ['allowed', idA, 'KD-QA-A', false, null, 1]);
   // Zuordnung besteht, aber eine neue Vorabprüfung nennt eine fremde Kundennummer bzw. Ausland: POST blocked – und der GET dieser Kennung ebenso.
@@ -80,8 +80,8 @@ T('Gespeicherter Stand bei Prüffall: blocked bis zur Entscheidung (Super Admin)
   const blocked = await w.send('/preflights', b2);
   assertEquals([blocked.body.payment_release, blocked.body.reason, blocked.body.verification, await w.count('customers')], ['blocked', 'COMPANY_NOT_VERIFIED', { email: 'verified', company: 'unavailable' }, 1]);
   assertEquals((await w.send(`/preflights/${b2.event_id}`, null)).body.payment_release, 'blocked');
-  await assertRejects(() => decide(w, ADMIN, 'cust:studio-vat', 'create_new', null, 'Handelsregister geprüft (QA)'), Error, 'Super Admin vorbehalten');
-  await decide(w, SUPER, 'cust:studio-vat', 'create_new', null, 'Handelsregister geprüft (QA)');
+  await assertRejects(() => decide(w, ADMIN, 'cust:MM|studio-vat', 'create_new', null, 'Handelsregister geprüft (QA)'), Error, 'Super Admin vorbehalten');
+  await decide(w, SUPER, 'cust:MM|studio-vat', 'create_new', null, 'Handelsregister geprüft (QA)');
   const g3 = await w.send(`/preflights/${b2.event_id}`, null);
   assertEquals([g3.body.payment_release, typeof g3.body.alixwork_customer_number, await w.count('customers')], ['allowed', 'string', 2]);
   const again = await w.send('/preflights', preflightBody(w, 'studio-vat', p2));
@@ -91,7 +91,7 @@ T('Gespeicherter Stand bei Prüffall: blocked bis zur Entscheidung (Super Admin)
   // 3) abgelehnter Prüffall bleibt blocked.
   const p3 = studioParty('nein', { company_name: 'Omega Kosmetik (Test) GmbH Süd' }), b3 = preflightBody(w, 'studio-nein', p3);
   await w.send('/preflights', b3);
-  await decide(w, SUPER, 'cust:studio-nein', 'reject', null, 'Keine Geschäftsbeziehung (QA)');
+  await decide(w, SUPER, 'cust:MM|studio-nein', 'reject', null, 'Keine Geschäftsbeziehung (QA)');
   const g4 = await w.send(`/preflights/${b3.event_id}`, null);
   assertEquals([g4.body.payment_release, g4.body.reason, g4.body.customer_id], ['blocked', 'REVIEW_REJECTED', null]);
   // 4) ohne Nachweise: Selbstauskunft genügt nie, auch nicht im gespeicherten Stand.
@@ -115,7 +115,7 @@ T('Kein Folgeeinzug bei ungeklärtem Vormonat (echte Rechnungen): keine neue Rec
   const after = await counts(w);
   // Einzige Änderung: genau ein Prüffall zum Vertrag.
   assertEquals([after[0], after[1], after[2], after[3], after[4] - before[4], after[5], w.sent.collections.length], [before[0], before[1], before[2], before[3], 1, before[5], 1]);
-  const list = await w.user(ADMIN).rpc('ea_ss_review_list', { p_status: 'open' });
+  const list = await w.user(SUPER).rpc('ea_ss_review_list', { p_status: 'open' });
   assert(list.some((r: any) => r.id === `ctr:${order}` && r.kind === 'contract' && r.reason === 'PREDECESSOR_UNRESOLVED'));
   // Direkter Aufruf der Datenbankfunktion (am Ablauf vorbei) ist ebenso gesperrt.
   assertEquals((await w.rpc('ea_ss_issue', { p_order_id: order, p_period_start: '2027-03-15', p_today: '2027-03-15', p_expected_gross_minor: 2255, p_sandbox: false }) as any).reason, 'PREDECESSOR_UNRESOLVED');
@@ -166,7 +166,7 @@ T('Rückstau: mehrere fehlende Vertragsmonate werden nie nachberechnet, sondern 
   const late = await run(w, '2027-04-15');
   const after = await counts(w);
   assertEquals([late.created, late.items[0].reason, after[1], after[2], after[5], after[4] - before[4], w.sent.collections.length], [0, 'BACKLOG_REVIEW', before[1], before[2], before[5], 1, 0]);
-  const list = await w.user(ADMIN).rpc('ea_ss_review_list', { p_status: 'open' });
+  const list = await w.user(SUPER).rpc('ea_ss_review_list', { p_status: 'open' });
   assert(list.some((r: any) => r.id === `ctr:${order}` && r.reason === 'BACKLOG_REVIEW'));
   await run(w, '2027-04-16');
   assertEquals((await counts(w))[4], after[4]);
@@ -203,7 +203,7 @@ T('Widerruf der Zahlungsermächtigung (über die signierte Schnittstelle): Einzu
   await onboard(w, order, tariff, 'direct', start);
   // Am Vertrag liegen die von AlixWork berechneten Vertragsdaten; ohne gemeldete Fassungen bleibt documents leer (null).
   const stored = await w.one(`select payload->'terms' as t, payload->'documents' as d from integration_logs where ${SS} and event = 'contract' and external_id = 'wr'`);
-  assertEquals([stored.t.invoice_issuer, stored.t.contracting_party, stored.t.regular_net_minor, stored.t.discounted_net_minor, stored.t.discounted_paid_periods, stored.t.card_data_stored, stored.d], ['Alix Lasers GmbH', 'Alix Lasers GmbH', 1995, 1895, 12, false, null]);
+  assertEquals([stored.t.invoice_issuer, stored.t.contracting_party, stored.t.regular_net_minor, stored.t.discounted_net_minor, stored.t.discounted_paid_periods, stored.t.card_data_stored, stored.d], ['Medi Metropole GmbH', 'Medi Metropole GmbH', 1995, 1895, 12, false, { terms_version: 'EA-MM-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-MM-KARTE-2026-12-26-V1.0', accepted_at: '2027-01-15T11:00:00Z' }]);
   assertEquals((await w.rpc('ea_ss_settings', {}) as any).documents_required, false);
   await run(w, '2027-02-15');
   assertEquals([await w.count('zoho_invoices'), w.sent.collections.length], [2, 1]);
@@ -216,10 +216,10 @@ T('Widerruf der Zahlungsermächtigung (über die signierte Schnittstelle): Einzu
   assertEquals([r.status, r.body.payment_authorization, r.body.collection_hold, r.body.review_id], [200, 'revoked', true, 'ctr:wr']);
   assertEquals([(await w.send('/payment-authorizations', ev)).body.replayed, (await w.send('/payment-authorizations', { ...ev, revoked_at: '2027-02-21T10:00:00Z' })).body.error.code], [true, 'IDEMPOTENCY_CONFLICT']);
   const st = (await w.send(`/contracts/${order}`, null)).body;
-  assertEquals([st.contract.status, st.contract.end_date, st.contract.collection_hold, st.contract.payment_authorization, st.contract.terms.invoice_issuer, st.periods[1].payment], ['active', null, true, 'revoked', 'Alix Lasers GmbH', 'open']);
+  assertEquals([st.contract.status, st.contract.end_date, st.contract.collection_hold, st.contract.payment_authorization, st.contract.terms.invoice_issuer, st.periods[1].payment], ['active', null, true, 'revoked', 'Medi Metropole GmbH', 'open']);
   assertEquals(await snap(), before);
   assertEquals([await w.count('finance_audit_trail', `module = 'eanamnese_selfservice' and action = 'payment_authorization_revoked'`), await w.count('zoho_invoices', `status in ('void', 'cancelled')`)], [1, 0]);
-  const list = await w.user(ADMIN).rpc('ea_ss_review_list', { p_status: 'open' });
+  const list = await w.user(SUPER).rpc('ea_ss_review_list', { p_status: 'open' });
   assert(list.some((x: any) => x.id === `ctr:${order}` && x.kind === 'contract' && x.reason === 'AUTHORIZATION_REVOKED'));
   // Eine noch eingehende Zahlung der offenen Februar-Rate wird genau einmal gebucht (kein doppelter Einzug).
   assertEquals((await pay(w, order, tariff, 'direct', start, 1, 'succeeded')).body.outcome, 'booked');

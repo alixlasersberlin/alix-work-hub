@@ -1,0 +1,30 @@
+-- ============================================================================================
+-- ECHTES PROJEKT xmrmkgfgpoundfwhnxfs – REIN LESENDE Kontrolle vor/nach jedem Schritt (jede Abfrage einzeln; ändert nichts).
+-- Stand des lesenden Abgleichs vom 26.12.2026, 21:17 UTC steht in PROD_MM_RUNBOOK.md, Abschnitt 1.
+-- ============================================================================================
+
+-- 1) Mandant MM: genau einer; Erwartung vor P1: is_active = false, zoho_source_system leer; nach P1: 'mm_internal'; nach P2: is_active = true.
+SELECT id, code, name, legal_name, vat_id, tax_number, zoho_source_system, is_active, address_line1, postal_code, city, email, phone FROM public.tenants WHERE code = 'MM' OR zoho_source_system = 'mm_internal';
+
+-- 2) Kanal: Funktionen und Schalter. Vor der Kanal-Migration 0 Funktionen und kein Schalter-Eintrag; danach 46 Funktionen, Schalter weiter AUS.
+SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'ea\_ss\_%') AS ea_ss_functions,
+       (SELECT value FROM public.app_settings WHERE key = 'eanamnese_selfservice') AS switch_entry,
+       (SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_ea_ss_contract_guard', 'trg_ea_ss_hold_guard', 'trg_ea_ss_legacy_binding_guard') AND NOT tgisinternal) AS guards;
+
+-- 3) Nummernkreise der Medi Metropole GmbH (vor P1: keine Zeile) und mögliche Kollisionen mit einem gewünschten Präfix (Erwartung: überall 0).
+SELECT code, prefix, separator, include_year, padding, start_value, current_value, reset_yearly, active, inherit_case FROM public.number_ranges WHERE code = 'mm_customer';
+SELECT period, start_value, digits, last_value, status FROM public.invoice_number_ranges WHERE period LIKE 'MM%' ORDER BY period;
+SELECT (SELECT count(*) FROM public.customers WHERE external_customer_id LIKE 'MM%') AS customer_numbers_mm, (SELECT count(*) FROM public.zoho_invoices WHERE legal_invoice_number LIKE 'MM%' OR invoice_number LIKE 'RE-MM%') AS invoice_numbers_mm,
+       (SELECT count(*) FROM public.customers WHERE source_system = 'mm_internal') AS mm_customers, (SELECT count(*) FROM public.zoho_invoices WHERE source_system = 'mm_internal') AS mm_invoices,
+       (SELECT count(*) FROM public.integration_logs WHERE source LIKE 'eanamnese:selfservice%') AS selfservice_rows;
+
+-- 4) Zustand des Ausstellers nach der Kanal-Migration (davor existiert die Funktion nicht): configured und ggf. der Grund, warum er geschlossen ist.
+-- SELECT public.ea_ss_issuer('MM', false);
+
+-- 5) Wer darf den Mandanten sehen? (Benutzerfreigaben sind eine Betreiberentscheidung; ohne Freigabe sieht ihn nur, wer mandantenübergreifend arbeitet.)
+SELECT count(*) AS user_grants_mm FROM public.user_tenant_access a JOIN public.tenants t ON t.id = a.tenant_id WHERE t.code = 'MM';
+
+-- 6) Bestand unberührt: Fingerabdruck der Alix-Mandanten und ihrer Nummernkreise – vor und nach jedem Schritt identisch.
+SELECT md5(coalesce((SELECT string_agg(t::text, '|' ORDER BY t.code) FROM public.tenants t WHERE t.code <> 'MM'), '')) AS other_tenants,
+       md5(coalesce((SELECT string_agg(n.code || n.prefix || n.active::text || n.inherit_case::text, '|' ORDER BY n.code) FROM public.number_ranges n WHERE n.code <> 'mm_customer'), '')) AS other_number_ranges_config,
+       (SELECT count(*) FROM public.invoice_number_ranges WHERE period NOT LIKE 'MM%') AS other_invoice_ranges;

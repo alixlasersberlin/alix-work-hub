@@ -37,6 +37,21 @@ Kein Schritt wird durch diesen Nachtrag aktiviert. AlixWork (Alix Lasers GmbH) s
 
 Kundenanlage (B3), SQL-Zahlungsbuchung (B6), durchgängige Doppel-Einzug-/Mahn-Sperre (B2) und Karten-PDF (B1) bleiben technische Go-Live-Blocker. SCA-Linkverfahren und manuelle Prüfzuständigkeiten/Fristen müssen vor Aktivierung umgesetzt bzw. festgelegt werden. Keine Migration, Bereitstellung oder Zahlung in diesem Dokumentationsauftrag.
 
+### Nachtrag 26.12.2026, 20:46 UTC: Aussteller neuer Verträge ist die Medi Metropole GmbH
+
+Die Firmenangaben oben gelten nur noch für **Bestandsverträge**. Neue Verträge entstehen ausschließlich mit der Medi Metropole GmbH
+(Lilienthalstraße 4, 12529 Schönefeld-Waltersdorf; USt-IdNr. DE353962891; Amtsgericht Charlottenburg HRB 239565 B; support@medi-metropole.de;
++49 30 577 127 42). Zusätzliche Voraussetzungen vor jeder Aktivierung – **alle offen**, keine davon wird durch diesen Entwurf erfüllt:
+
+- Mandant `MM` (Quelle `mm_internal`) im Mandantenregister, vom Betreiber freigegeben; Benutzerfreigaben für diesen Mandanten.
+- Freigegebene Nummernkreise: Kunden (`number_ranges.code = 'mm_customer'`, Präfix `<Präfix>-KD`) und Rechnungen je Monat
+  (`invoice_number_ranges.period = '<Präfix>-JJJJ-MM'`, vorab angelegt). Das Präfix beginnt mit `MM`.
+- Freigabe `issuers.MM = {"released": true, "number_prefix": "<Präfix>"}` im Schalter-Eintrag des Kanals. Ohne sie bleibt der Aussteller geschlossen.
+- Buchhaltungskonfiguration, Pflichtangaben (Geschäftsführung), Mailabsender, Briefbogen, Mahnweg – siehe README, Abschnitt „Blocker“.
+
+Ohne diese Voraussetzungen antworten Vorabprüfung und Vertragsannahme mit `403 ISSUER_NOT_CONFIGURED`; es gibt keinen Rückfall auf Alix Deutschland.
+Bestandsverträge sind davon nicht betroffen.
+
 ## 1. Reihenfolge der Aktivierung
 
 | # | Schritt | Wirkung | Rücknahme |

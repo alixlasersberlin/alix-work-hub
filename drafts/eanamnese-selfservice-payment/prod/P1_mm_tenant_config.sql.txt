@@ -1,0 +1,61 @@
+-- ============================================================================================
+-- ECHTES PROJEKT xmrmkgfgpoundfwhnxfs – SCHRITT P1: Zuordnung und Nummernkreise der Medi Metropole GmbH (KEINE Freischaltung).
+-- NICHT AUSGEFÜHRT. Liegt absichtlich als .sql.txt im Entwurfsordner; Ausführung nur durch den Betreiber nach Eintrag der vier Entscheidungen unten.
+-- Voraussetzung: Kanal-Migration sql/001_ea_selfservice.sql.txt ist eingespielt (Schalter des Kanals bleiben AUS).
+-- Wirkung (nur Mandant MM, nichts an Alix-Mandanten, Kunden, Belegen oder deren Nummernkreisen):
+--   a) setzt am vorhandenen Mandanten MM den eigenen Quellschlüssel 'mm_internal' (Feld „Zoho Quelle“ – kein Zoho-Bezug: die Anwendung ordnet
+--      Kunden und Belege über diesen Schlüssel dem Mandanten zu; ohne ihn fielen Belege der Quelle 'mm_internal' in der bestehenden
+--      Zuordnung auf 'DE' zurück);
+--   b) legt den eigenen Kundennummernkreis 'mm_customer' an;
+--   c) legt die eigenen Rechnungsnummernkreise je Monat an.
+-- Der Mandant bleibt INAKTIV und der Aussteller GESCHLOSSEN (ISSUER_NOT_RELEASED) – beides erst mit Schritt P2.
+-- Ohne ausgefüllte Entscheidungen bricht die Datei ab und ändert nichts. Wiederholbar (legt nur an, was fehlt; ändert keine vergebene Nummer).
+-- ============================================================================================
+DO $guard$
+DECLARE t record;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.app_settings WHERE key = 'ea_ss_testbranch') THEN RAISE EXCEPTION 'ABBRUCH: Testbranch-Markierung vorhanden – diese Datei ist für das echte Projekt bestimmt. Nichts wurde geändert.'; END IF;
+  IF (SELECT count(*) FROM public.tenants WHERE code = 'MM' OR zoho_source_system = 'mm_internal') <> 1 THEN RAISE EXCEPTION 'ABBRUCH: es muss genau einen Mandanten MM geben (kein zweiter wird angelegt). Nichts wurde geändert.'; END IF;
+  SELECT * INTO t FROM public.tenants WHERE code = 'MM';
+  IF t.id <> 'ecf3e000-9699-4fef-a2b3-000235dee183'::uuid OR regexp_replace(upper(coalesce(t.vat_id, '')), '[^A-Z0-9]', '', 'g') <> 'DE353962891' OR coalesce(t.legal_name, '') <> 'Medi Metropole GmbH'
+     OR coalesce(t.zoho_source_system, 'mm_internal') <> 'mm_internal' THEN
+    RAISE EXCEPTION 'ABBRUCH: Mandant MM entspricht nicht dem am 26.12.2026 angelegten Stammsatz (Kennung, USt-IdNr., Firma, Quellschlüssel). Nichts wurde geändert.'; END IF;
+  IF to_regprocedure('public.ea_ss_issuer(text, boolean)') IS NULL THEN RAISE EXCEPTION 'ABBRUCH: die Kanal-Migration (sql/001_ea_selfservice.sql.txt) ist noch nicht eingespielt. Nichts wurde geändert.'; END IF;
+END $guard$;
+
+DO $p1$
+DECLARE
+  -- ===== BETREIBERENTSCHEIDUNGEN (Buchhaltung) – alle vier eintragen; nichts ist vorbelegt =====
+  v_prefix        text    := '<<PRAEFIX>>';            -- Nummernpräfix, beginnt mit MM, nur A–Z/0–9, höchstens 12 Zeichen (z. B. vom Betreiber festzulegen)
+  v_invoice_start integer := NULL;                     -- erste laufende Rechnungsnummer je Monat (z. B. 1)
+  v_invoice_digits integer := NULL;                    -- Stellen der laufenden Rechnungsnummer (4 bis 8)
+  v_first_month   date    := NULL;                     -- erster Rechnungsmonat (Monatserster, z. B. date '2027-01-01'); angelegt werden 24 Monate
+  -- ============================================================================================
+  v_tenant uuid := 'ecf3e000-9699-4fef-a2b3-000235dee183';
+BEGIN
+  IF v_prefix !~ '^MM[A-Z0-9]{0,10}$' OR v_invoice_start IS NULL OR v_invoice_start < 1 OR v_invoice_digits IS NULL OR v_invoice_digits NOT BETWEEN 4 AND 8
+     OR v_first_month IS NULL OR v_first_month <> date_trunc('month', v_first_month)::date OR length(v_invoice_start::text) > v_invoice_digits THEN
+    RAISE EXCEPTION 'ABBRUCH: Betreiberentscheidungen fehlen oder sind ungültig (Präfix, Startwert, Stellen, erster Monat). Nichts wurde geändert.'; END IF;
+  -- Kollisionen: das Präfix darf im Bestand nicht vorkommen (Kundennummern, Rechnungsnummern, Kreise anderer Herkunft).
+  IF EXISTS (SELECT 1 FROM public.customers WHERE external_customer_id LIKE v_prefix || '-%' AND source_system <> 'mm_internal')
+     OR EXISTS (SELECT 1 FROM public.zoho_invoices WHERE (legal_invoice_number LIKE v_prefix || '-%' OR invoice_number LIKE 'RE-' || v_prefix || '-%') AND source_system <> 'mm_internal')
+     OR EXISTS (SELECT 1 FROM public.number_ranges WHERE code <> 'mm_customer' AND prefix LIKE v_prefix || '%') THEN
+    RAISE EXCEPTION 'ABBRUCH: das Präfix % kommt im Bestand bereits vor. Nichts wurde geändert.', v_prefix; END IF;
+  IF EXISTS (SELECT 1 FROM public.number_ranges WHERE code = 'mm_customer' AND prefix <> v_prefix || '-KD')
+     OR EXISTS (SELECT 1 FROM public.invoice_number_ranges WHERE period LIKE 'MM%' AND period NOT LIKE v_prefix || '-____-__') THEN
+    RAISE EXCEPTION 'ABBRUCH: es bestehen bereits Kreise der Medi Metropole GmbH mit einem anderen Präfix. Nichts wurde geändert.'; END IF;
+
+  UPDATE public.tenants SET zoho_source_system = 'mm_internal', updated_at = now() WHERE id = v_tenant AND zoho_source_system IS NULL;
+  INSERT INTO public.number_ranges (code, label, prefix, separator, include_year, padding, start_value, current_value, reset_yearly, active, inherit_case, notes)
+  VALUES ('mm_customer', 'Kunde Medi Metropole GmbH (eAnamnese Selfservice)', v_prefix || '-KD', '-', true, 5, 1, 0, true, true, false,
+    'Eigener Kundennummernkreis der Medi Metropole GmbH; nicht an die Vorgangsnummer gekoppelt.') ON CONFLICT (code) DO NOTHING;
+  INSERT INTO public.invoice_number_ranges (period, start_value, digits)
+  SELECT v_prefix || '-' || to_char(d, 'YYYY-MM'), v_invoice_start, v_invoice_digits FROM generate_series(v_first_month, v_first_month + interval '23 months', interval '1 month') d
+  ON CONFLICT (period) DO NOTHING;
+END $p1$;
+
+-- Nachweis: Mandant zugeordnet und weiter inaktiv; Kreise angelegt und unbenutzt; Aussteller weiter geschlossen (reason = ISSUER_NOT_RELEASED).
+SELECT (SELECT jsonb_build_object('source', zoho_source_system, 'active', is_active) FROM public.tenants WHERE code = 'MM') AS tenant_mm,
+       (SELECT jsonb_build_object('prefix', prefix, 'active', active, 'current', current_value) FROM public.number_ranges WHERE code = 'mm_customer') AS customer_range,
+       (SELECT jsonb_build_object('count', count(*), 'first', min(period), 'last', max(period), 'used', count(*) FILTER (WHERE last_value > 0)) FROM public.invoice_number_ranges WHERE period LIKE 'MM%') AS invoice_ranges,
+       public.ea_ss_issuer('MM', false)->>'reason' AS issuer_state_expect_ISSUER_NOT_RELEASED;

@@ -5,7 +5,7 @@ import { invoiceMailText } from '../src/outbound.ts';
 import { periodPrice } from '../src/pricing.ts';
 import type { InvoiceDocument } from '../src/core.ts';
 import { text } from './pdf_text.ts';
-import { SELF_SERVICE_MAIL_SENDER } from '../src/issuer.ts';
+import { ISSUERS, mailSender, SELF_SERVICE_MAIL_SENDER } from '../src/issuer.ts';
 
 export const sampleDoc = (code: string, mode: 'direct' | 'free_start', k: number, over: Partial<InvoiceDocument> = {}): InvoiceDocument => ({
   invoice_id: 'x', order_id: 'ord-muster', number: 'RE-2027-01-0001', invoice_date: '2027-01-15', period_start: '2027-01-15', period_end: '2027-02-15', installment_no: k + 1,
@@ -49,4 +49,22 @@ Deno.test('Kartenrechnung: alle drei Tarife × rabattiert/regulär stimmen mit d
     const m = invoiceMailText(d);
     assert(!/überweisen Sie|IBAN|Bankverbindung/i.test(m.text) && (d.payment === 'paid' ? /per Karte bezahlt/ : /Karte eingezogen/).test(m.text));
   }
+});
+
+Deno.test('Kartenrechnung der Medi Metropole GmbH (neue Verträge): eigene Firmenangaben und eigene Nummer, kein Alix-Bezug, keine erfundene Vertretungs- oder Faxangabe; Bestandsbeleg bleibt Alix Lasers GmbH; unbekannter Aussteller ergibt keinen Beleg', async () => {
+  const d = sampleDoc('booking-anamnesis', 'direct', 0, { issuer_code: 'MM', number: 'RE-MMTEST-2027-01-900001', customer_number: 'MMTEST-KD-2027-00001' });
+  // Auch ohne Angabe zum Briefbogen wird für Medi Metropole nie der Alix-Briefbogen abgerufen (der Test hat kein Netz).
+  const { pages, flat } = await text(await createCardInvoicePdf(d));
+  assertEquals(pages, 1);
+  for (const needle of ['Rechnung Nr. RE-MMTEST-2027-01-900001', 'Kundennummer: MMTEST-KD-2027-00001', 'Medi Metropole GmbH', 'Lilienthalstraße 4', '12529 Schönefeld-Waltersdorf', 'Deutschland', '+49 30 577 127 42',
+    'support@medi-metropole.de', 'USt-IdNr. DE353962891', 'Amtsgericht Charlottenburg', 'HRB 239565 B', '29,95', '-1,50', '28,45', 'Umsatzsteuer 19 %', '5,41', '33,86', 'BEZAHLT per Karte am 15.01.2027']) assert(flat.includes(needle), `fehlt: ${needle}`);
+  assert(!/Alix|Zeppelinstraße|DE321691012|HRB 245388|help@alix-operation\.de|Geschäftsführer|Fax|Tran Thi/.test(flat), 'kein Bezug zur Alix Lasers GmbH, keine nicht gelieferten Angaben');
+  assert(!FORBIDDEN.test(flat));
+  assertEquals(mailSender(ISSUERS.MM), { from: 'Medi Metropole GmbH <support@medi-metropole.de>', reply_to: 'support@medi-metropole.de' });
+  const mail = invoiceMailText(d);
+  assert(mail.text.endsWith('Medi Metropole GmbH') && !/Alix/.test(mail.text + mail.subject));
+  // Bestand: ohne Ausstellerfeld bleibt der Beleg bei der Alix Lasers GmbH.
+  const legacy = await text(await createCardInvoicePdf(sampleDoc('booking', 'direct', 0), { letterhead: null }));
+  assert(legacy.flat.includes('Alix Lasers GmbH') && !legacy.flat.includes('Medi Metropole'));
+  await assertRejects(() => createCardInvoicePdf(sampleDoc('booking', 'direct', 0, { issuer_code: 'XX' as never }), { letterhead: null }), Error, 'Aussteller');
 });

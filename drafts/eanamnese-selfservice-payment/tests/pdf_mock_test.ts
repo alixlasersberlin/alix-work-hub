@@ -12,7 +12,7 @@ Deno.test('Muster-PDF (Mock): rabattierte PRO-Rate mit Artikel, Listenpreis, aus
   const w = world({ enabled: true, collection_enabled: true }, CUSTOMERS);
   await receiveContract(w.deps, contractEvent('pdf', 'booking-anamnesis', 'direct', '2027-01-15'), 'production', '2027-01-15');
   const p = w.period('pdf', '2027-01-15')!;
-  assertEquals([p.payment, p.price.gross_minor, p.number], ['paid', 3386, 'RE-MOCK-0001']);
+  assertEquals([p.payment, p.price.gross_minor, p.number], ['paid', 3386, 'RE-MM-MOCK-0001']);
   const line = invoiceLine(periodPrice('booking-anamnesis', 'direct', 0)!, p.period_start, p.period_end);
   const model: InvoicePdf = {
     number: 'MUSTER-EA-SS-PRO-001', invoice_date: p.invoice_date, due_date: p.invoice_date, customer_name: 'Musterstudio (Test) GmbH', customer_number: 'KD-TEST-2001',

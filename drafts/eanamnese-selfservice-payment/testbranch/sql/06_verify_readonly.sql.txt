@@ -13,10 +13,10 @@ SELECT (SELECT count(*) FROM public.customers) AS customers, (SELECT count(*) FR
        (SELECT count(*) FROM public.integration_logs WHERE source = 'eanamnese:selfservice:sandbox' AND event <> 'nonce') AS sandbox_rows;
 
 -- 2) „Genau 1“: je Vertragsmonat genau eine Rechnung und höchstens ein Zahlungseingang. Erwartung: 0 Zeilen.
-SELECT p.external_id AS period, (SELECT count(*) FROM public.zoho_invoices i WHERE i.source_system = 'internal' AND i.zoho_invoice_id = 'ea-ss-' || (p.payload->>'order_id') || '-' || (p.payload->>'period_start')) AS invoices,
+SELECT p.external_id AS period, (SELECT count(*) FROM public.zoho_invoices i WHERE i.source_system IN ('internal', 'mm_internal') AND i.zoho_invoice_id = 'ea-ss-' || (p.payload->>'order_id') || '-' || (p.payload->>'period_start')) AS invoices,
        (SELECT count(*) FROM public.finance_transactions t WHERE t.reference = 'ea-ss:' || (p.payload->>'payment_intent_id')) AS bookings, p.payload->>'payment' AS payment
   FROM public.integration_logs p WHERE p.source = 'eanamnese:selfservice' AND p.event = 'period'
-   AND ((SELECT count(*) FROM public.zoho_invoices i WHERE i.source_system = 'internal' AND i.zoho_invoice_id = 'ea-ss-' || (p.payload->>'order_id') || '-' || (p.payload->>'period_start')) <> 1
+   AND ((SELECT count(*) FROM public.zoho_invoices i WHERE i.source_system IN ('internal', 'mm_internal') AND i.zoho_invoice_id = 'ea-ss-' || (p.payload->>'order_id') || '-' || (p.payload->>'period_start')) <> 1
      OR (SELECT count(*) FROM public.finance_transactions t WHERE t.reference = 'ea-ss:' || (p.payload->>'payment_intent_id')) <> CASE WHEN p.payload->>'payment' IN ('paid', 'refund_review', 'dispute_open', 'dispute_lost') THEN 1 ELSE 0 END);
 
 -- 3) Keine Zahlung auf zwei Rechnungen, keine Rechnung mit zwei Zahlungen, keine doppelte Rechnungsnummer. Erwartung: 0 Zeilen.

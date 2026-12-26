@@ -9,6 +9,8 @@
 //  3. Kein Mailanbieter: Rechnungs- und Zahlungslink-Mails werden nie versendet (Attrappe, Kennung 'testbranch-fake-…').
 //  4. Kein Stripe: AlixWork spricht Stripe nie an; Zahlungen meldet ausschließlich die eAnamnese-Testumgebung (Stripe-TESTmodus dort).
 //  5. Ausgehende Aufrufe sind auf die konfigurierte eAnamnese-Test-Origin begrenzt (optional zusätzlich der öffentliche EU-Dienst VIES).
+//  7. Aussteller: neue Vorabprüfungen und Verträge nur für Medi Metropole GmbH (issuer_code 'MM') und nur, wenn deren Testmandant in der
+//     Datenbank eingerichtet ist (testbranch/sql/08_…); Bestandsverträge der Alix Lasers GmbH laufen unverändert weiter.
 //  6. Nur Selfservice-Routen: die übrigen Routen der echten Funktion eanamnese-api (Kalendermonatslauf) sind hier nicht enthalten.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildDeps, type Env } from '../src/edge.ts';
@@ -19,6 +21,7 @@ import { createCardInvoicePdf } from '../src/pdf_card.ts';
 import type { Rpc } from '../src/rpc_store.ts';
 import { validDate } from '../src/schedule.ts';
 import { VERSION } from '../src/wire.ts';
+import { NEW_CONTRACT_ISSUER } from '../src/issuer.ts';
 
 export const TESTBRANCH_REF = 'uyxxbimnwujctqdjjneg';
 export const LIVE_REF = 'xmrmkgfgpoundfwhnxfs';
@@ -96,7 +99,7 @@ export function createTestbranchHandler(env: Env, inject: Inject = {}): (req: Re
     if (!path.includes(SELF)) return json(404, { ok: false, error: { code: 'NOT_FOUND' } });
     if (!marked) { try { marked = await marker!(); } catch { marked = false; } }
     if (req.method === 'GET' && path.endsWith(`${SELF}testbranch/health`)) {
-      return json(200, { ok: marked, testbranch: true, ref: TESTBRANCH_REF, version: VERSION, database_marker: marked, mail: 'fake', stripe: 'none', vat_check: viesLive ? 'vies' : 'fixture' });
+      return json(200, { ok: marked, testbranch: true, ref: TESTBRANCH_REF, version: VERSION, database_marker: marked, mail: 'fake', stripe: 'none', vat_check: viesLive ? 'vies' : 'fixture', new_contract_issuer: NEW_CONTRACT_ISSUER });
     }
     if (!marked) return json(503, { ok: false, version: VERSION, error: { code: 'TESTBRANCH_GUARD', fields: ['DATABASE_MARKER'], retryable: false } });
     if (path.endsWith(`${SELF}internal/run`)) {

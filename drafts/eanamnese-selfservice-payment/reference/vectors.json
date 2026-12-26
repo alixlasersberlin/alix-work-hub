@@ -15,7 +15,7 @@
   "vectors": [
     {
       "name": "preflight",
-      "note": "Vorabprüfung vor jeder Zahlungsfreigabe; rein lesend.",
+      "note": "BESTAND (ohne issuer_code) – seit Nachtrag 5 mit 422 ISSUER_MISMATCH abgelehnt; Signatur, Preise und Stichtage bleiben gültige Rechenbeispiele. Vorabprüfung vor jeder Zahlungsfreigabe; rein lesend.",
       "direction": "eAnamnese → AlixWork",
       "method": "POST",
       "origin": "https://alixwork.example.invalid",
@@ -43,12 +43,13 @@
       ],
       "expect": {
         "parser": "parsePreflightRequest",
-        "ok": true
+        "ok": true,
+        "legacy_rejected_with": "ISSUER_MISMATCH"
       }
     },
     {
       "name": "contract_direct_month_end",
-      "note": "Direktstart am 31.01.: erste rabattierte Rate sofort bezahlt; Vertragsmonat 31.01.–28.02. (exklusiv).",
+      "note": "BESTAND (ohne issuer_code) – seit Nachtrag 5 mit 422 ISSUER_MISMATCH abgelehnt; Signatur, Preise und Stichtage bleiben gültige Rechenbeispiele. Direktstart am 31.01.: erste rabattierte Rate sofort bezahlt; Vertragsmonat 31.01.–28.02. (exklusiv).",
       "direction": "eAnamnese → AlixWork",
       "method": "POST",
       "origin": "https://alixwork.example.invalid",
@@ -77,12 +78,13 @@
       "expect": {
         "parser": "parseContractEvent",
         "ok": true,
-        "terms_ok": true
+        "terms_ok": true,
+        "legacy_rejected_with": "ISSUER_MISMATCH"
       }
     },
     {
       "name": "contract_free_start_clamped",
-      "note": "Gratisstart am 30.11.2026: first_paid_day 28.02.2027 (begrenzt), nächster Stichtag wieder 30.03.2027 – immer vom ursprünglichen contract_start.",
+      "note": "BESTAND (ohne issuer_code) – seit Nachtrag 5 mit 422 ISSUER_MISMATCH abgelehnt; Signatur, Preise und Stichtage bleiben gültige Rechenbeispiele. Gratisstart am 30.11.2026: first_paid_day 28.02.2027 (begrenzt), nächster Stichtag wieder 30.03.2027 – immer vom ursprünglichen contract_start.",
       "direction": "eAnamnese → AlixWork",
       "method": "POST",
       "origin": "https://alixwork.example.invalid",
@@ -111,7 +113,8 @@
       "expect": {
         "parser": "parseContractEvent",
         "ok": true,
-        "terms_ok": true
+        "terms_ok": true,
+        "legacy_rejected_with": "ISSUER_MISMATCH"
       }
     },
     {
@@ -245,7 +248,7 @@
     },
     {
       "name": "preflight_with_verification",
-      "note": "Additiv (Nachtrag 2): Vorabprüfung mit Nachweisen. Ohne das Feld verification lautet die Antwort immer blocked/EMAIL_NOT_VERIFIED.",
+      "note": "Nachtrag 5: issuer_code \"MM\" ist Pflicht (ohne oder mit anderem Wert 422 ISSUER_MISMATCH). Additiv (Nachtrag 2): Vorabprüfung mit Nachweisen. Ohne das Feld verification lautet die Antwort immer blocked/EMAIL_NOT_VERIFIED.",
       "direction": "eAnamnese → AlixWork",
       "method": "POST",
       "origin": "https://alixwork.example.invalid",
@@ -256,10 +259,10 @@
         "X-EA-SS-Timestamp": "1800000000",
         "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000011",
         "Idempotency-Key": "00000000-0000-4000-8000-000000000110",
-        "X-EA-SS-Signature": "v1=7b4dbd824331d82d01196fc4cc1e2c9f60b4383c1307765625ae30b948b51741"
+        "X-EA-SS-Signature": "v1=ce6851ab91da34bd6bb064a7f0347d38794bc5eb157d78c281d24b1a317416ac"
       },
-      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"customer.preflight\",\"event_id\":\"00000000-0000-4000-8000-000000000110\",\"studio_id\":\"studio-ref-0007\",\"tariff_code\":\"booking\",\"checkout_mode\":\"direct\",\"billing_party\":{\"company_name\":\"Neustudio (Test) GmbH\",\"street\":\"Beispielweg 7\",\"postal_code\":\"00007\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@neustudio.example.invalid\",\"alixwork_customer_number\":null,\"company_verified\":true},\"verification\":{\"email\":{\"method\":\"otp\",\"address\":\"rechnung@neustudio.example.invalid\",\"verified_at\":\"2027-01-15T07:00:00Z\"},\"company\":{\"method\":\"commercial_register\",\"reference\":\"HRB 00000 B (Test)\",\"verified_at\":\"2027-01-15T07:00:00Z\"}}}",
-      "body_sha256": "e5b5851c66a152aed81b3b4a7f27bc6acdd9fe94463bed75e75b0ac64dd0f1e1",
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"customer.preflight\",\"event_id\":\"00000000-0000-4000-8000-000000000110\",\"studio_id\":\"studio-ref-0007\",\"tariff_code\":\"booking\",\"checkout_mode\":\"direct\",\"billing_party\":{\"company_name\":\"Neustudio (Test) GmbH\",\"street\":\"Beispielweg 7\",\"postal_code\":\"00007\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@neustudio.example.invalid\",\"alixwork_customer_number\":null,\"company_verified\":true},\"verification\":{\"email\":{\"method\":\"otp\",\"address\":\"rechnung@neustudio.example.invalid\",\"verified_at\":\"2027-01-15T07:00:00Z\"},\"company\":{\"method\":\"commercial_register\",\"reference\":\"HRB 00000 B (Test)\",\"verified_at\":\"2027-01-15T07:00:00Z\"}},\"issuer_code\":\"MM\"}",
+      "body_sha256": "cd77ac2929ed80c7ad3d0511f592898f1c4694bebf2a63e8578edaf2178987fc",
       "signing_lines": [
         "ea-selfservice-v1",
         "ss-in-sandbox-v1",
@@ -269,7 +272,7 @@
         "1800000000",
         "00000000-0000-4000-8000-000000000011",
         "00000000-0000-4000-8000-000000000110",
-        "e5b5851c66a152aed81b3b4a7f27bc6acdd9fe94463bed75e75b0ac64dd0f1e1"
+        "cd77ac2929ed80c7ad3d0511f592898f1c4694bebf2a63e8578edaf2178987fc"
       ],
       "expect": {
         "parser": "parsePreflightRequest",
@@ -283,14 +286,15 @@
           "event_id": "00000000-0000-4000-8000-000000000110",
           "preflight_id": "00000000-0000-4000-8000-000000000110",
           "studio_id": "studio-ref-0007",
+          "issuer_code": "MM",
           "verification": {
             "email": "verified",
             "company": "verified"
           },
           "payment_release": "allowed",
           "reason": null,
-          "customer_id": "<uuid des AlixWork-Kunden>",
-          "alixwork_customer_number": "<bestätigte Kundennummer, z. B. KD-2027-00042>",
+          "customer_id": "<uuid des Kunden im Kundenbestand der Medi Metropole GmbH>",
+          "alixwork_customer_number": "<bestätigte Kundennummer der Medi Metropole GmbH, im Test z. B. MMTEST-KD-2027-00042>",
           "customer_created": true,
           "review_id": null
         }
@@ -333,6 +337,7 @@
           "event_id": "00000000-0000-4000-8000-000000000110",
           "preflight_id": "00000000-0000-4000-8000-000000000110",
           "studio_id": "studio-ref-0007",
+          "issuer_code": "MM",
           "verification": {
             "email": "verified",
             "company": "verified"
@@ -504,7 +509,7 @@
     },
     {
       "name": "contract_direct_with_documents",
-      "note": "Additiv (Nachtrag 4): contract.accepted mit den angenommenen Fassungen. Nur die freigegebenen Kennungen werden angenommen; accepted_at der Fassungen nicht nach accepted_at des Vertrags. Keine Texte, keine Kartendaten.",
+      "note": "BESTAND (Alix Lasers GmbH) – seit Nachtrag 5 für neue Verträge mit 422 ISSUER_MISMATCH abgelehnt; bleibt nur als Beispiel der Fassungen gespeicherter Bestandsverträge. Additiv (Nachtrag 4): contract.accepted mit den angenommenen Fassungen. Nur die freigegebenen Kennungen werden angenommen; accepted_at der Fassungen nicht nach accepted_at des Vertrags. Keine Texte, keine Kartendaten.",
       "direction": "eAnamnese → AlixWork",
       "method": "POST",
       "origin": "https://alixwork.example.invalid",
@@ -532,7 +537,8 @@
       ],
       "expect": {
         "parser": "parseContractEvent",
-        "ok": true
+        "ok": true,
+        "legacy_rejected_with": "ISSUER_MISMATCH"
       },
       "example_response": {
         "status": 201,
@@ -543,6 +549,100 @@
           "replayed": false,
           "order_id": "ord-ref-direct-0002",
           "service_channel": "selfservice"
+        }
+      }
+    },
+    {
+      "name": "contract_direct_mm",
+      "note": "Nachtrag 5: contract.accepted für einen NEUEN Vertrag – Aussteller Medi Metropole GmbH (issuer_code \"MM\") zusammen mit genau ihren Fassungen (EA-MM-B2B-…, EA-MM-KARTE-…). Preise, Stichtage und Kündigungsfrist unverändert wie im Beispiel contract_direct_month_end.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000018",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000101-mm",
+        "X-EA-SS-Signature": "v1=2ee11481b22c7e9001c89764fbb751ec6a4774f3fa7798d09db04c5107cdbf12"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"contract.accepted\",\"event_id\":\"00000000-0000-4000-8000-000000000101-mm\",\"order_id\":\"ord-ref-mm-direct-0001\",\"studio_id\":\"studio-ref-mm-0001\",\"service_channel\":\"selfservice\",\"tariff_code\":\"booking-anamnesis\",\"checkout_mode\":\"direct\",\"status\":\"active\",\"contract_start\":\"2027-01-31\",\"first_paid_day\":\"2027-01-31\",\"min_term_end\":\"2028-01-31\",\"cancel_by\":\"2027-10-30\",\"discounted_paid_periods\":12,\"currency\":\"EUR\",\"list_net_minor\":2995,\"regular\":{\"net_minor\":2995,\"tax_minor\":569,\"gross_minor\":3564},\"first_paid_period\":{\"period_start\":\"2027-01-31\",\"period_end\":\"2027-02-28\",\"net_minor\":2845,\"tax_minor\":541,\"gross_minor\":3386},\"payment\":{\"payment_intent_id\":\"pi_test_REFERENCE0001\",\"status\":\"succeeded\",\"amount_minor\":3386,\"paid_at\":\"2027-01-31T11:00:00Z\"},\"billing_party\":{\"company_name\":\"Musterstudio (Test) GmbH\",\"street\":\"Teststraße 1\",\"postal_code\":\"00001\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@musterstudio.example.invalid\",\"alixwork_customer_number\":\"KD-TEST-2001\",\"company_verified\":true},\"accepted_at\":\"2027-01-31T11:00:00Z\",\"issuer_code\":\"MM\",\"documents\":{\"terms_version\":\"EA-MM-B2B-2026-12-26-V1.0\",\"payment_authorization_version\":\"EA-MM-KARTE-2026-12-26-V1.0\",\"accepted_at\":\"2027-01-31T11:00:00Z\"}}",
+      "body_sha256": "63609ec8a0608c43332ac0ff9f8a93d60740f0dc644a399bc948ed3746a2b669",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000018",
+        "00000000-0000-4000-8000-000000000101-mm",
+        "63609ec8a0608c43332ac0ff9f8a93d60740f0dc644a399bc948ed3746a2b669"
+      ],
+      "expect": {
+        "parser": "parseContractEvent",
+        "ok": true,
+        "terms_ok": true,
+        "issuer": "MM"
+      },
+      "example_response": {
+        "status": 201,
+        "note": "übrige Felder wie bei contract_direct_month_end; die Antwort und GET /contracts/{order_id} tragen issuer_code \"MM\"",
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "replayed": false,
+          "order_id": "ord-ref-mm-direct-0001",
+          "service_channel": "selfservice",
+          "issuer_code": "MM"
+        }
+      }
+    },
+    {
+      "name": "contract_free_start_mm",
+      "note": "Nachtrag 5: contract.accepted für einen NEUEN Vertrag – Aussteller Medi Metropole GmbH (issuer_code \"MM\") zusammen mit genau ihren Fassungen (EA-MM-B2B-…, EA-MM-KARTE-…). Preise, Stichtage und Kündigungsfrist unverändert wie im Beispiel contract_free_start_clamped.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000019",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000102-mm",
+        "X-EA-SS-Signature": "v1=c19283ff0f354e1f408ce005de10ed2c1efc90ff2e61f7caf9cc2ea02b5b9a3f"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"contract.accepted\",\"event_id\":\"00000000-0000-4000-8000-000000000102-mm\",\"order_id\":\"ord-ref-mm-free-0001\",\"studio_id\":\"studio-ref-mm-0002\",\"service_channel\":\"selfservice\",\"tariff_code\":\"booking\",\"checkout_mode\":\"free_start\",\"status\":\"active\",\"contract_start\":\"2026-11-30\",\"first_paid_day\":\"2027-02-28\",\"min_term_end\":\"2028-02-29\",\"cancel_by\":\"2027-11-29\",\"discounted_paid_periods\":0,\"currency\":\"EUR\",\"list_net_minor\":1995,\"regular\":{\"net_minor\":1995,\"tax_minor\":379,\"gross_minor\":2374},\"first_paid_period\":{\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-30\",\"net_minor\":1995,\"tax_minor\":379,\"gross_minor\":2374},\"payment\":null,\"billing_party\":{\"company_name\":\"Musterstudio (Test) GmbH\",\"street\":\"Teststraße 1\",\"postal_code\":\"00002\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@musterstudio.example.invalid\",\"alixwork_customer_number\":\"KD-TEST-2002\",\"company_verified\":true},\"accepted_at\":\"2026-11-30T11:00:00Z\",\"issuer_code\":\"MM\",\"documents\":{\"terms_version\":\"EA-MM-B2B-2026-12-26-V1.0\",\"payment_authorization_version\":\"EA-MM-KARTE-2026-12-26-V1.0\",\"accepted_at\":\"2026-11-30T11:00:00Z\"}}",
+      "body_sha256": "ab7e72662240d91aa5154fa3067c61fb0f7fb660734927f256a9c5df62d64dbc",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000019",
+        "00000000-0000-4000-8000-000000000102-mm",
+        "ab7e72662240d91aa5154fa3067c61fb0f7fb660734927f256a9c5df62d64dbc"
+      ],
+      "expect": {
+        "parser": "parseContractEvent",
+        "ok": true,
+        "terms_ok": true,
+        "issuer": "MM"
+      },
+      "example_response": {
+        "status": 201,
+        "note": "übrige Felder wie bei contract_free_start_clamped; die Antwort und GET /contracts/{order_id} tragen issuer_code \"MM\"",
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "replayed": false,
+          "order_id": "ord-ref-mm-free-0001",
+          "service_channel": "selfservice",
+          "issuer_code": "MM"
         }
       }
     },
@@ -787,6 +887,7 @@
       "event_id": "<event_id>",
       "preflight_id": "<event_id>",
       "studio_id": "<studio_id>",
+      "issuer_code": "MM",
       "verification": {
         "email": "verified",
         "company": "verified"
@@ -796,7 +897,7 @@
       "customer_id": null,
       "alixwork_customer_number": null,
       "customer_created": false,
-      "review_id": "cust:<studio_id>"
+      "review_id": "cust:MM|<studio_id>"
     }
   },
   "preflight_reasons": [
@@ -816,7 +917,10 @@
     "NUMBER_RANGE_CONFLICT",
     "REVIEW_REJECTED",
     "PREFLIGHT_EXPIRED",
-    "CUSTOMER_NOT_CONFIRMED"
+    "CUSTOMER_NOT_CONFIRMED",
+    "ISSUER_MISMATCH",
+    "ISSUER_NOT_CONFIGURED",
+    "STUDIO_CONTRACT_EXISTS"
   ],
   "invalid_actions": [
     {
@@ -857,9 +961,10 @@
     "BACKLOG_REVIEW"
   ],
   "documents": {
-    "terms_version": "EA-B2B-2026-12-26-V1.0",
-    "payment_authorization_version": "EA-KARTE-2026-12-26-V1.0",
-    "approval": "Betreiberfreigabe 26.12.2026 – nicht rechtlich geprüft"
+    "terms_version": "EA-MM-B2B-2026-12-26-V1.0",
+    "payment_authorization_version": "EA-MM-KARTE-2026-12-26-V1.0",
+    "issuer_code": "MM",
+    "approval": "Betreiberentscheidung 26.12.2026 (20:46 UTC): Fassungen der Medi Metropole GmbH für neue Verträge – nicht rechtlich geprüft"
   },
   "cancel_by_rule": {
     "decided": "Betreiberentscheidung 26.12.2026: an Monatsenden gilt der spätere, kundenfreundlichere Tag",
@@ -878,6 +983,32 @@
         "end_date_exclusive": "2028-04-30",
         "cancel_by_last_day": "2028-01-30"
       }
+    ]
+  },
+  "legacy_documents": {
+    "terms_version": "EA-B2B-2026-12-26-V1.0",
+    "payment_authorization_version": "EA-KARTE-2026-12-26-V1.0",
+    "issuer_code": "ALIX",
+    "note": "Bestand (Alix Lasers GmbH): bleiben an gespeicherten Verträgen; für neue Verträge abgelehnt (422 ISSUER_MISMATCH)"
+  },
+  "issuer_rule": {
+    "decided": "Betreiberentscheidung 26.12.2026, 20:46 UTC: für ausschließlich NEUE Selfservice-Verträge ist Medi Metropole GmbH alleinige Vertragspartnerin und Rechnungsausstellerin; Bestandsverträge bleiben unverändert bei der Alix Lasers GmbH",
+    "new_contract_issuer_code": "MM",
+    "fields": {
+      "customer.preflight": "issuer_code (Pflicht, \"MM\")",
+      "contract.accepted": "issuer_code (Pflicht, \"MM\") + documents (Pflicht, Fassungen der Medi Metropole GmbH)"
+    },
+    "errors": {
+      "ISSUER_MISMATCH": "422 – Aussteller fehlt/ist ein anderer oder die Fassungen gehören nicht zu ihm; fields nennt issuer_code und/oder documents",
+      "ISSUER_NOT_CONFIGURED": "403 – Mandant, Freigabe oder Nummernkreise des Ausstellers fehlen in dieser Umgebung; nichts wird geprüft oder angelegt"
+    },
+    "responses": "issuer_code steht in den Antworten von preflights (POST/GET), contracts (POST) und im Vertragsstand (GET); Bestandsverträge melden \"ALIX\"",
+    "unchanged": "Preise, Rabatt, Gratismonate, Laufzeit, Verlängerung, Stichtage und Kündigungsfrist (schedule, cancel_by_rule) sind unverändert",
+    "superseded_vectors": [
+      "preflight",
+      "contract_direct_month_end",
+      "contract_free_start_clamped",
+      "contract_direct_with_documents"
     ]
   }
 }

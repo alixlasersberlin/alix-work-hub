@@ -163,22 +163,60 @@ var CONFIRMED_INVOICE_COMPANY = {
 };
 
 // src/issuer.ts
-var SELF_SERVICE_ISSUER = {
-  ...CONFIRMED_INVOICE_COMPANY,
-  street: "Zeppelinstra\xDFe 3",
-  city: "12529 Sch\xF6nefeld-Waltersdorf",
-  country: "Deutschland",
-  court: "Amtsgericht Berlin-Charlottenburg",
-  register: "HRB 245388",
-  vatId: "DE321691012",
-  phone: "+49 30 577 127 45",
-  fax: "+49 30 577 127 46",
-  email: "help@alix-operation.de"
+var ISSUERS = {
+  ALIX: {
+    ...CONFIRMED_INVOICE_COMPANY,
+    code: "ALIX",
+    street: "Zeppelinstra\xDFe 3",
+    city: "12529 Sch\xF6nefeld-Waltersdorf",
+    country: "Deutschland",
+    court: "Amtsgericht Berlin-Charlottenburg",
+    register: "HRB 245388",
+    vatId: "DE321691012",
+    phone: "+49 30 577 127 45",
+    fax: "+49 30 577 127 46",
+    email: "help@alix-operation.de",
+    signoff: "Alix Lasers Finance",
+    tenantCode: "DE",
+    invoiceSource: "internal",
+    documents: {
+      terms_version: "EA-B2B-2026-12-26-V1.0",
+      payment_authorization_version: "EA-KARTE-2026-12-26-V1.0"
+    },
+    letterhead: true
+  },
+  MM: {
+    code: "MM",
+    name: "Medi Metropole GmbH",
+    street: "Lilienthalstra\xDFe 4",
+    city: "12529 Sch\xF6nefeld-Waltersdorf",
+    country: "Deutschland",
+    court: "Amtsgericht Charlottenburg",
+    register: "HRB 239565 B",
+    vatId: "DE353962891",
+    phone: "+49 30 577 127 42",
+    fax: null,
+    email: "support@medi-metropole.de",
+    director: null,
+    signoff: "Medi Metropole GmbH",
+    tenantCode: "MM",
+    invoiceSource: "mm_internal",
+    documents: {
+      terms_version: "EA-MM-B2B-2026-12-26-V1.0",
+      payment_authorization_version: "EA-MM-KARTE-2026-12-26-V1.0"
+    },
+    letterhead: false
+  }
 };
-var SELF_SERVICE_MAIL_SENDER = {
-  from: `${SELF_SERVICE_ISSUER.name} <${SELF_SERVICE_ISSUER.email}>`,
-  reply_to: SELF_SERVICE_ISSUER.email
-};
+var NEW_CONTRACT_ISSUER = "MM";
+var LEGACY_ISSUER = "ALIX";
+var issuerOf = (code) => code === void 0 || code === null ? ISSUERS[LEGACY_ISSUER] : Object.hasOwn(ISSUERS, code) ? ISSUERS[code] : null;
+var mailSender = (i) => ({
+  from: `${i.name} <${i.email}>`,
+  reply_to: i.email
+});
+var SELF_SERVICE_ISSUER = ISSUERS.ALIX;
+var SELF_SERVICE_MAIL_SENDER = mailSender(ISSUERS.ALIX);
 
 // src/wire.ts
 var VERSION = "ea-selfservice-v1";
@@ -379,9 +417,12 @@ var amounts = {
   gross_minor: cents
 };
 var DOCUMENTS = {
-  terms_version: "EA-B2B-2026-12-26-V1.0",
-  payment_authorization_version: "EA-KARTE-2026-12-26-V1.0"
+  ...ISSUERS[NEW_CONTRACT_ISSUER].documents
 };
+var LEGACY_DOCUMENTS = {
+  ...ISSUERS.ALIX.documents
+};
+var issuerCode = (v) => v === void 0 || typeof v === "string" && /^[A-Z]{2,8}$/.test(v);
 var billingParty = {
   company_name: text(200),
   street: text(200),
@@ -427,6 +468,7 @@ function parseContractEvent(raw) {
     },
     billing_party: billingParty,
     accepted_at: instant,
+    issuer_code: issuerCode,
     documents: {
       optional: {
         terms_version: text(64),
@@ -522,6 +564,7 @@ function parsePreflightRequest(raw) {
     tariff_code: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,49}$/.test(v),
     checkout_mode: oneOf("direct", "free_start"),
     billing_party: billingParty,
+    issuer_code: issuerCode,
     verification: {
       optional: {
         email: {
@@ -600,6 +643,12 @@ async function evaluateVerification(deps, party, v) {
     company
   };
 }
+function issuerProblems(p) {
+  const f = [], docs = ISSUERS[NEW_CONTRACT_ISSUER].documents;
+  if (p.issuer_code !== NEW_CONTRACT_ISSUER) f.push("issuer_code");
+  if (!p.documents || p.documents.terms_version !== docs.terms_version || p.documents.payment_authorization_version !== docs.payment_authorization_version) f.push("documents");
+  return f;
+}
 function contractProblems(p) {
   const f = [];
   const tariff = tariffOf(p.tariff_code);
@@ -612,7 +661,7 @@ function contractProblems(p) {
   if (p.cancel_by !== terms.cancel_by) f.push("cancel_by");
   if (p.discounted_paid_periods !== terms.discounted_paid_periods) f.push("discounted_paid_periods");
   if (p.list_net_minor !== tariff.net_minor) f.push("list_net_minor");
-  if (p.documents && (p.documents.terms_version !== DOCUMENTS.terms_version || p.documents.payment_authorization_version !== DOCUMENTS.payment_authorization_version || Date.parse(p.documents.accepted_at) > Date.parse(p.accepted_at))) f.push("documents");
+  if (p.documents && Date.parse(p.documents.accepted_at) > Date.parse(p.accepted_at)) f.push("documents");
   const regular = periodPrice(p.tariff_code, "free_start", 0);
   if (p.regular.net_minor !== regular.net_minor || p.regular.tax_minor !== regular.tax_minor || p.regular.gross_minor !== regular.gross_minor) f.push("regular");
   const first = periodPrice(p.tariff_code, p.checkout_mode, 0), period = paidPeriod(p.checkout_mode, p.contract_start, 0);
@@ -815,6 +864,9 @@ async function selfserviceRun(deps, today, dryRun) {
 }
 async function preflight(deps, p) {
   if (!(await deps.store.settings()).enabled) fail(403, "ENVIRONMENT_DISABLED");
+  if (p.issuer_code !== NEW_CONTRACT_ISSUER) fail(422, "ISSUER_MISMATCH", [
+    "issuer_code"
+  ]);
   if (!tariffOf(p.tariff_code)) fail(422, "CONTRACT_TERMS_MISMATCH", [
     "tariff_code"
   ]);
@@ -823,9 +875,16 @@ async function preflight(deps, p) {
     event_id: p.event_id,
     studio_id: p.studio_id,
     party: p.billing_party,
-    checks
+    checks,
+    issuer: NEW_CONTRACT_ISSUER
   });
   if (r.outcome === "disabled") fail(403, "ENVIRONMENT_DISABLED");
+  if (r.outcome === "issuer_rejected") fail(422, "ISSUER_MISMATCH", [
+    "issuer_code"
+  ]);
+  if (r.outcome === "issuer_not_configured") fail(403, "ISSUER_NOT_CONFIGURED", [
+    "issuer_code"
+  ]);
   if (r.outcome === "idempotency_conflict") fail(409, "IDEMPOTENCY_CONFLICT", [
     "event_id"
   ]);
@@ -835,6 +894,7 @@ async function preflight(deps, p) {
     event_id: p.event_id,
     preflight_id: p.event_id,
     studio_id: p.studio_id,
+    issuer_code: NEW_CONTRACT_ISSUER,
     verification: checks
   };
   if (r.outcome === "allowed") {
@@ -879,6 +939,7 @@ async function preflightStatus(deps, preflightId) {
     event_id: preflightId,
     preflight_id: preflightId,
     studio_id: st.studio_id,
+    issuer_code: st.issuer_code ?? LEGACY_ISSUER,
     verification: st.checks,
     evaluated_at: st.evaluated_at
   };
@@ -926,8 +987,9 @@ async function receiveContract(deps, p, _env, today) {
       }
     };
   }
+  const wrongIssuer = issuerProblems(p);
+  if (wrongIssuer.length) fail(422, "ISSUER_MISMATCH", wrongIssuer);
   const problems = contractProblems(p);
-  if (s.documents_required && !p.documents) problems.push("documents");
   if (problems.length) fail(422, "CONTRACT_TERMS_MISMATCH", problems);
   if (p.contract_start > today) fail(422, "CONTRACT_TERMS_MISMATCH", [
     "contract_start"
@@ -946,7 +1008,8 @@ async function receiveContract(deps, p, _env, today) {
     cancel_by: p.cancel_by,
     billing_party: p.billing_party,
     documents: p.documents ?? null,
-    terms: termsRecord(p)
+    terms: termsRecord(p),
+    issuer_code: NEW_CONTRACT_ISSUER
   };
   const skeleton = {
     ok: true,
@@ -955,6 +1018,7 @@ async function receiveContract(deps, p, _env, today) {
     replayed: false,
     order_id: p.order_id,
     service_channel: "selfservice",
+    issuer_code: NEW_CONTRACT_ISSUER,
     contract: {
       status: "active",
       checkout_mode: p.checkout_mode,
@@ -995,6 +1059,12 @@ async function receiveContract(deps, p, _env, today) {
     "studio_id"
   ]);
   if (done.outcome === "disabled") fail(403, "ENVIRONMENT_DISABLED");
+  if (done.outcome === "issuer_rejected") fail(422, "ISSUER_MISMATCH", [
+    "issuer_code"
+  ]);
+  if (done.outcome === "issuer_not_configured") fail(403, "ISSUER_NOT_CONFIGURED", [
+    "issuer_code"
+  ]);
   let body = done.result;
   if (p.checkout_mode === "direct" && done.customer?.state === "matched") {
     try {
@@ -1106,7 +1176,8 @@ async function receivePayment(deps, p, today) {
           number: r.number,
           gross_minor: r.gross_minor,
           expires_at: r.expires_at,
-          url: link.url
+          url: link.url,
+          issuer_code: c.issuer_code ?? LEGACY_ISSUER
         });
       } catch {
         state = "uncertain";
@@ -1138,11 +1209,13 @@ async function receivePayment(deps, p, today) {
     }
   };
 }
-function termsRecord(p) {
+function termsRecord(p, issuer = NEW_CONTRACT_ISSUER) {
   const t = contractTerms(p.checkout_mode, p.contract_start), regular = periodPrice(p.tariff_code, "free_start", 0), first = periodPrice(p.tariff_code, p.checkout_mode, 0);
+  const who = issuerOf(issuer);
   return {
-    contracting_party: SELF_SERVICE_ISSUER.name,
-    invoice_issuer: SELF_SERVICE_ISSUER.name,
+    issuer_code: who.code,
+    contracting_party: who.name,
+    invoice_issuer: who.name,
     currency: "EUR",
     vat_basis_points: VAT_BASIS_POINTS,
     list_net_minor: regular.list_net_minor,
@@ -1319,6 +1392,7 @@ async function handle(req, deps) {
         version: VERSION,
         order_id: orderId2,
         service_channel: "selfservice",
+        issuer_code: c.issuer_code ?? "ALIX",
         contract: {
           status: c.status,
           end_date: c.end_date,
@@ -1402,14 +1476,17 @@ var paymentWording = (d, date2) => d.payment === "paid" && d.paid_on ? {
 };
 async function createCardInvoicePdf(d, options = {}) {
   const sample = options.sample === true;
+  const ISSUER = issuerOf(d.issuer_code);
+  if (!ISSUER) throw new Error("Aussteller des Belegs unbekannt.");
   if (sample && !/^MUSTER-/.test(d.number)) throw new Error("Musterbeleg ben\xF6tigt eine Musterbelegnummer (MUSTER-\u2026).");
   if (!sample && /^MUSTER-/.test(d.number)) throw new Error("Musterbelegnummer nur im Mustermodus.");
   const label = sample ? "Musterbeleg" : "Rechnung";
   const doc = await PDFDocument2.create();
   doc.setTitle(`${label} ${d.number}`);
-  doc.setAuthor(SELF_SERVICE_ISSUER.name);
+  doc.setAuthor(ISSUER.name);
   const normal = await doc.embedFont(StandardFonts2.Helvetica), bold = await doc.embedFont(StandardFonts2.HelveticaBold);
   let png = options.letterhead;
+  if (!ISSUER.letterhead) png = null;
   if (png === void 0) {
     const response = await fetch(LETTERHEAD_URL, {
       signal: AbortSignal.timeout(15e3)
@@ -1473,14 +1550,14 @@ async function createCardInvoicePdf(d, options = {}) {
       rotate: degrees2(45)
     });
     rule(263);
-    text2(SELF_SERVICE_ISSUER.name, left, 268, 7.5, true);
-    text2(`${SELF_SERVICE_ISSUER.street} \xB7 ${SELF_SERVICE_ISSUER.city} \xB7 ${SELF_SERVICE_ISSUER.country}`, left, 273, 7, false, false, muted);
-    text2(`Tel. ${SELF_SERVICE_ISSUER.phone} \xB7 Fax ${SELF_SERVICE_ISSUER.fax}`, left, 278, 7, false, false, muted);
-    text2(`${SELF_SERVICE_ISSUER.email} \xB7 USt-IdNr. ${SELF_SERVICE_ISSUER.vatId}`, left, 283, 7, false, false, muted);
+    text2(ISSUER.name, left, 268, 7.5, true);
+    text2(`${ISSUER.street} \xB7 ${ISSUER.city} \xB7 ${ISSUER.country}`, left, 273, 7, false, false, muted);
+    text2(ISSUER.fax ? `Tel. ${ISSUER.phone} \xB7 Fax ${ISSUER.fax}` : `Tel. ${ISSUER.phone}`, left, 278, 7, false, false, muted);
+    text2(`${ISSUER.email} \xB7 USt-IdNr. ${ISSUER.vatId}`, left, 283, 7, false, false, muted);
     text2(sample ? "Muster \xB7 keine Zahlung" : "Zahlungsart", right, 268, 7.5, true, true);
     text2("Kartenzahlung \xFCber eAnamnese", right, 273, 7, false, true, muted);
     text2("Keine \xDCberweisung erforderlich", right, 278, 7, false, true, muted);
-    text2(`Gesch\xE4ftsf\xFChrerin: ${SELF_SERVICE_ISSUER.director} \xB7 ${SELF_SERVICE_ISSUER.court} \xB7 ${SELF_SERVICE_ISSUER.register}`, left, 287, 6, false, false, muted);
+    text2(`${ISSUER.director ? `Gesch\xE4ftsf\xFChrerin: ${ISSUER.director} \xB7 ` : ""}${ISSUER.court} \xB7 ${ISSUER.register}`, left, 287, 6, false, false, muted);
     text2(`${label} ${d.number} \xB7 Seite ${pageNo}`, right, 293, 7, false, true, muted);
   };
   const ensure = (need) => {
@@ -1490,15 +1567,17 @@ async function createCardInvoicePdf(d, options = {}) {
     }
   };
   startPage();
-  text2(SELF_SERVICE_ISSUER.name, right, 26, 10, true, true);
+  text2(ISSUER.name, right, 26, 10, true, true);
   [
-    SELF_SERVICE_ISSUER.street,
-    `${SELF_SERVICE_ISSUER.city} \xB7 ${SELF_SERVICE_ISSUER.country}`,
-    `Tel. ${SELF_SERVICE_ISSUER.phone}`,
-    `Fax ${SELF_SERVICE_ISSUER.fax}`,
-    SELF_SERVICE_ISSUER.email
+    ISSUER.street,
+    `${ISSUER.city} \xB7 ${ISSUER.country}`,
+    `Tel. ${ISSUER.phone}`,
+    ...ISSUER.fax ? [
+      `Fax ${ISSUER.fax}`
+    ] : [],
+    ISSUER.email
   ].forEach((line, i) => text2(line, right, 30.5 + i * 4.5, 8, false, true, muted));
-  text2(`${SELF_SERVICE_ISSUER.name} \xB7 ${SELF_SERVICE_ISSUER.street} \xB7 ${SELF_SERVICE_ISSUER.city}`, left, 42, 6.5, false, false, muted);
+  text2(`${ISSUER.name} \xB7 ${ISSUER.street} \xB7 ${ISSUER.city}`, left, 42, 6.5, false, false, muted);
   const a = d.billing_address ?? {};
   const address = [
     a.address || a.street || a.address1,
@@ -1629,7 +1708,7 @@ async function createCardInvoicePdf(d, options = {}) {
   }
   text2("Mit freundlichen Gr\xFC\xDFen", left, y, 10);
   y += 7;
-  text2("Alix Lasers Finance", left, y, 10, true);
+  text2(ISSUER.signoff, left, y, 10, true);
   return doc.save();
 }
 
@@ -1649,7 +1728,10 @@ function invoiceMailText(d) {
 
 anbei erhalten Sie Ihre Rechnung ${d.number} vom ${date(d.invoice_date)} f\xFCr ${d.price.name} \xFCber ${euro(d.price.gross_minor)} als PDF.
 
-` + (pay.state === "paid" ? `Der Betrag wurde am ${date(d.paid_on)} per Karte bezahlt. Es ist keine Zahlung mehr erforderlich.` : "Der Betrag wird von der in Ihrem eAnamnese-Konto hinterlegten Karte eingezogen. Eine \xDCberweisung ist nicht erforderlich.") + "\n\nMit freundlichen Gr\xFC\xDFen\nAlix Lasers Finance"
+` + (pay.state === "paid" ? `Der Betrag wurde am ${date(d.paid_on)} per Karte bezahlt. Es ist keine Zahlung mehr erforderlich.` : "Der Betrag wird von der in Ihrem eAnamnese-Konto hinterlegten Karte eingezogen. Eine \xDCberweisung ist nicht erforderlich.") + `
+
+Mit freundlichen Gr\xFC\xDFen
+${(issuerOf(d.issuer_code) ?? issuerOf(null)).signoff}`
   };
 }
 function liveOutbound(cfg) {
@@ -1708,9 +1790,11 @@ function liveOutbound(cfg) {
       } catch {
         return "failed";
       }
-      const m = invoiceMailText(d);
+      const m = invoiceMailText(d), who = issuerOf(d.issuer_code);
+      if (!who) return "failed";
       try {
         const accepted = await cfg.mail({
+          ...mailSender(who),
           to: d.recipient,
           subject: m.subject,
           text: m.text,
@@ -1733,6 +1817,8 @@ function liveOutbound(cfg) {
       }
     },
     async sendActionMail(a) {
+      const who = issuerOf(a.issuer_code);
+      if (!who) return "failed";
       const text2 = `Guten Tag,
 
 f\xFCr die Kartenzahlung Ihrer Rechnung ${a.number} \xFCber ${euro(a.gross_minor)} verlangt Ihre Bank eine Best\xE4tigung.
@@ -1743,9 +1829,10 @@ ${a.url}
 Es wird dadurch keine weitere Zahlung ausgel\xF6st; eine \xDCberweisung ist nicht erforderlich.
 
 Mit freundlichen Gr\xFC\xDFen
-Alix Lasers Finance`;
+${who.signoff}`;
       try {
         await cfg.mail({
+          ...mailSender(who),
           to: a.recipient,
           subject: `Kartenbest\xE4tigung erforderlich \u2013 Rechnung ${a.number}`,
           text: text2,
@@ -1813,7 +1900,9 @@ function rpcStore(rpc, sandbox) {
     collection_hold: c.collection_hold !== null && typeof c.collection_hold === "object",
     documents: c.documents ?? null,
     terms: c.terms,
-    authorization_revoked: c.payment_authorization?.status === "revoked"
+    authorization_revoked: c.payment_authorization?.status === "revoked",
+    // Der Aussteller stammt ausschließlich aus dem gespeicherten Vertrag; ohne Eintrag ist der Vertrag Bestand (ALIX).
+    issuer_code: c.issuer?.code === "MM" ? "MM" : "ALIX"
   });
   return {
     settings: async () => await call("ea_ss_settings"),
@@ -1827,7 +1916,8 @@ function rpcStore(rpc, sandbox) {
       p_studio_id: a.studio_id,
       p_party: a.party,
       p_checks: a.checks,
-      p_sandbox: sandbox
+      p_sandbox: sandbox,
+      p_issuer: a.issuer
     }),
     preflightStatus: async (id2) => {
       const s = await call("ea_ss_preflight_status", {
@@ -1841,7 +1931,8 @@ function rpcStore(rpc, sandbox) {
         evaluated_at: s.evaluated_at,
         customer_id: s.customer_id,
         customer_number: s.customer_number,
-        created: s.created === true
+        created: s.created === true,
+        issuer_code: s.issuer ?? "ALIX"
       };
       if (s.outcome === "blocked") return {
         outcome: "blocked",
@@ -1849,7 +1940,8 @@ function rpcStore(rpc, sandbox) {
         checks: s.checks,
         evaluated_at: s.evaluated_at,
         reason: s.reason,
-        review_id: s.review_id ?? null
+        review_id: s.review_id ?? null,
+        issuer_code: s.issuer ?? "ALIX"
       };
       return {
         outcome: s.outcome === "disabled" ? "disabled" : "not_found"
@@ -1995,7 +2087,8 @@ function rpcStore(rpc, sandbox) {
         recipient: d.recipient ?? null,
         payment: d.payment,
         paid_on: d.paid_on ?? null,
-        simulation: d.simulation === true
+        simulation: d.simulation === true,
+        issuer_code: d.issuer_code === "MM" ? "MM" : "ALIX"
       };
     },
     reserveAction: async (id2, start, hash) => await call("ea_ss_action", {
@@ -2213,7 +2306,8 @@ function createTestbranchHandler(env, inject = {}) {
         database_marker: marked,
         mail: "fake",
         stripe: "none",
-        vat_check: viesLive ? "vies" : "fixture"
+        vat_check: viesLive ? "vies" : "fixture",
+        new_contract_issuer: NEW_CONTRACT_ISSUER
       });
     }
     if (!marked) return json2(503, {

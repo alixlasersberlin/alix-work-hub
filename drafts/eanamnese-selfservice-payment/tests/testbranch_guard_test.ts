@@ -41,7 +41,7 @@ Deno.test('Testbranch-Sicherung: ohne Datenbank-Markierung 503; Zustand lesbar; 
   const h = createTestbranchHandler(env(), { rpc: () => { rpcCalls++; return Promise.resolve({ enabled: false, collection_enabled: false, earliest_contract_start: null }); }, fetch: (() => Promise.reject(new Error('kein Netz'))) as typeof fetch, marker: () => Promise.resolve(marked), log: () => {} });
   const call = async (method: string, path: string, headers: Record<string, string> = {}, body?: string) => { const r = await h(new Request(`${TESTBRANCH_ORIGIN}${path}`, { method, headers, body })); return [r.status, await r.json().catch(() => null)] as const; };
   assertEquals((await call('POST', `${BASE}/preflights`, {}, '{}'))[1].error.fields, ['DATABASE_MARKER']);
-  assertEquals(await call('GET', `${BASE}/testbranch/health`), [200, { ok: false, testbranch: true, ref: TESTBRANCH_REF, version: 'ea-selfservice-v1', database_marker: false, mail: 'fake', stripe: 'none', vat_check: 'fixture' }]);
+  assertEquals(await call('GET', `${BASE}/testbranch/health`), [200, { ok: false, testbranch: true, ref: TESTBRANCH_REF, version: 'ea-selfservice-v1', database_marker: false, mail: 'fake', stripe: 'none', vat_check: 'fixture', new_contract_issuer: 'MM' }]);
   assertEquals(rpcCalls, 0);
   marked = true;
   assertEquals((await call('GET', `${BASE}/testbranch/health`))[1].ok, true);

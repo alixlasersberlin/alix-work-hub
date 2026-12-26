@@ -1,9 +1,9 @@
 // GEMOCKT: Diese Tests führen die Entwurfslogik (src/) gegen einen Arbeitsspeicher und Attrappen aus.
 // Keine Datenbank, kein Stripe, kein Mailanbieter, keine echte Rechnungsnummer (RE-MOCK-…), keine echten Kunden.
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1';
-import { processContract, receiveCancellation, receiveContract, receivePayment, receiveRevocation, selfserviceRun } from '../src/core.ts';
+import { preflight, processContract, receiveCancellation, receiveContract, receivePayment, receiveRevocation, selfserviceRun } from '../src/core.ts';
 import { paidPeriod } from '../src/schedule.ts';
-import { ApiError, collectionId, DOCUMENTS, VERSION } from '../src/wire.ts';
+import { ApiError, collectionId, DOCUMENTS, LEGACY_DOCUMENTS, VERSION } from '../src/wire.ts';
 import { world, type World } from './memory_store.ts';
 import { contractEvent, CUSTOMERS, EXPECTED, noon, paymentEvent, pi, TARIFF_CODES } from './helpers.ts';
 
@@ -414,25 +414,31 @@ Deno.test('Manuelle Einzugssperre und Rückstau: gesperrter Vertrag erhält kein
   assert(w.state.reviews.some((r) => r.order_id === order && r.reason === 'BACKLOG_REVIEW'));
 });
 
-Deno.test('Fassungen und Vertragsdaten: nur die freigegebenen Kennungen; AlixWork legt die selbst berechneten Vertragsdaten am Vertrag ab (Alix Lasers GmbH, 19,95/29,95 regulär, 18,95/28,45 für 12 Monate, Gratisstart 3 + 12)', async () => {
+Deno.test('Fassungen und Aussteller neuer Verträge: nur Medi Metropole GmbH mit genau ihren Fassungen; fehlende oder falsche Kombination abgelehnt; Vertragsdaten und Aussteller am Vertrag (19,95/29,95 regulär, 18,95/28,45 für 12 Monate, Gratisstart 3 + 12)', async () => {
   const start = '2027-01-15', docs = { ...DOCUMENTS, accepted_at: noon(start) };
-  const strict = world({ ...ON, documents_required: true }, CUSTOMERS);
-  // Pflicht eingeschaltet: ohne angenommene Fassungen entsteht kein Vertrag.
-  assertEquals(await code(receiveContract(strict.deps, contractEvent('doc-0', 'booking', 'direct', start), 'production', start)), 'CONTRACT_TERMS_MISMATCH');
-  for (const bad of [{ ...docs, terms_version: 'EA-B2B-2026-01-01-V0.9' }, { ...docs, payment_authorization_version: 'EA-KARTE-ALT' }, { ...docs, accepted_at: '2027-01-15T11:00:01Z' }]) {
-    const e = await assertRejects(() => receiveContract(strict.deps, contractEvent('doc-0', 'booking', 'direct', start, { documents: bad }), 'production', start), ApiError);
-    assertEquals([(e as ApiError).code, (e as ApiError).fields], ['CONTRACT_TERMS_MISMATCH', ['documents']]);
-  }
-  assertEquals([strict.invoices().length, await strict.deps.store.getContract('doc-0')], [0, null]);
-  await receiveContract(strict.deps, contractEvent('doc-1', 'booking', 'direct', start, { documents: docs }), 'production', start);
+  assertEquals([DOCUMENTS, LEGACY_DOCUMENTS], [{ terms_version: 'EA-MM-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-MM-KARTE-2026-12-26-V1.0' }, { terms_version: 'EA-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-KARTE-2026-12-26-V1.0' }]);
+  const strict = world(ON, CUSTOMERS);
+  const rejected = async (over: Record<string, unknown>) => { const e = await assertRejects(() => receiveContract(strict.deps, contractEvent('doc-0', 'booking', 'direct', start, over as never), 'production', start), ApiError); return [(e as ApiError).status, (e as ApiError).code, (e as ApiError).fields]; };
+  // Ohne Fassungen, ohne Aussteller, mit anderem Aussteller oder mit den Fassungen der Alix Lasers GmbH entsteht kein Vertrag.
+  assertEquals(await rejected({ documents: undefined }), [422, 'ISSUER_MISMATCH', ['documents']]);
+  assertEquals(await rejected({ issuer_code: undefined }), [422, 'ISSUER_MISMATCH', ['issuer_code']]);
+  assertEquals(await rejected({ issuer_code: 'ALIX' }), [422, 'ISSUER_MISMATCH', ['issuer_code']]);
+  assertEquals(await rejected({ issuer_code: 'ALIX', documents: { ...LEGACY_DOCUMENTS, accepted_at: noon(start) } }), [422, 'ISSUER_MISMATCH', ['issuer_code', 'documents']]);
+  assertEquals(await rejected({ documents: { ...LEGACY_DOCUMENTS, accepted_at: noon(start) } }), [422, 'ISSUER_MISMATCH', ['documents']]);
+  for (const bad of [{ ...docs, terms_version: 'EA-MM-B2B-2026-01-01-V0.9' }, { ...docs, payment_authorization_version: 'EA-KARTE-2026-12-26-V1.0' }]) assertEquals(await rejected({ documents: bad }), [422, 'ISSUER_MISMATCH', ['documents']]);
+  assertEquals(await rejected({ documents: { ...docs, accepted_at: '2027-01-15T11:00:01Z' } }), [422, 'CONTRACT_TERMS_MISMATCH', ['documents']]);
+  assertEquals([strict.invoices().length, await strict.deps.store.getContract('doc-0'), strict.state.events.size], [0, null, 0]);
+  const made = await receiveContract(strict.deps, contractEvent('doc-1', 'booking', 'direct', start), 'production', start);
+  assertEquals((made.body as any).issuer_code, 'MM');
   const c1 = (await strict.deps.store.getContract('doc-1'))!;
-  assertEquals(c1.documents, { terms_version: 'EA-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-KARTE-2026-12-26-V1.0', accepted_at: noon(start) });
-  assertEquals(c1.terms, { contracting_party: 'Alix Lasers GmbH', invoice_issuer: 'Alix Lasers GmbH', currency: 'EUR', vat_basis_points: 1900, list_net_minor: 1995, regular_net_minor: 1995, regular_gross_minor: 2374,
+  assertEquals([c1.issuer_code, c1.documents], ['MM', { terms_version: 'EA-MM-B2B-2026-12-26-V1.0', payment_authorization_version: 'EA-MM-KARTE-2026-12-26-V1.0', accepted_at: noon(start) }]);
+  assertEquals(c1.terms, { issuer_code: 'MM', contracting_party: 'Medi Metropole GmbH', invoice_issuer: 'Medi Metropole GmbH', currency: 'EUR', vat_basis_points: 1900, list_net_minor: 1995, regular_net_minor: 1995, regular_gross_minor: 2374,
     discounted_net_minor: 1895, discounted_gross_minor: 2255, discounted_paid_periods: 12, free_months: 0, initial_term_end: '2028-01-15', renewal_months: 12, notice_months: 3, card_data_stored: false });
+  assert(!JSON.stringify(c1).includes('Alix'));
   const w2 = world(ON, CUSTOMERS);
   await receiveContract(w2.deps, contractEvent('doc-2', 'booking-anamnesis', 'direct', start), 'production', start);
   const t2 = (await w2.deps.store.getContract('doc-2'))!;
-  assertEquals([t2.documents, t2.terms!.regular_net_minor, t2.terms!.discounted_net_minor, t2.terms!.discounted_paid_periods], [null, 2995, 2845, 12]);
+  assertEquals([t2.documents!.terms_version, t2.terms!.regular_net_minor, t2.terms!.discounted_net_minor, t2.terms!.discounted_paid_periods], [DOCUMENTS.terms_version, 2995, 2845, 12]);
   const w3 = world(ON, CUSTOMERS);
   await receiveContract(w3.deps, contractEvent('doc-3', 'booking-anamnesis', 'free_start', start), 'production', start);
   const t3 = (await w3.deps.store.getContract('doc-3'))!.terms!;
@@ -465,4 +471,52 @@ Deno.test('Widerruf der Zahlungsermächtigung: stoppt künftige Einzüge, Vertra
   w.hold(order, false);
   await selfserviceRun(w.deps, '2027-03-15', false);
   assertEquals([w.invoices().length, w.sent.collections.length, w.period(order, '2027-03-15')!.payment], [3, 1, 'open']);
+});
+
+// ---- Aussteller je Vertrag (Betreiberentscheidung 26.12.2026): neu ausschließlich Medi Metropole GmbH, Bestand unverändert Alix Lasers GmbH ----
+Deno.test('Bestandsvertrag der Alix Lasers GmbH (ohne Ausstellerfeld) läuft nach bisheriger Zuordnung weiter: Rechnung, Zahlung, Widerruf, Kündigung – ohne neue Fassungen, ohne Wechsel des Ausstellers', async () => {
+  const legacyCustomer = { id: 'c-alix', number: 'KD-ALIX-1', postal_code: '00001', email: 'rechnung@musterstudio.example', country: 'DE', issuer: 'ALIX' as const };
+  const w = world(ON, [...CUSTOMERS, legacyCustomer]), order = 'alt-1', start = '2027-01-15';
+  const ev = contractEvent(order, 'booking', 'direct', start);
+  const oldDocs = { ...LEGACY_DOCUMENTS, accepted_at: noon(start) };
+  w.seedLegacy({ order_id: order, studio_id: ev.studio_id, tariff_code: 'booking', checkout_mode: 'direct', contract_start: start, first_paid_day: ev.first_paid_day, min_term_end: ev.min_term_end,
+    cancel_by: ev.cancel_by, billing_party: { ...ev.billing_party, alixwork_customer_number: 'KD-ALIX-1' }, documents: oldDocs, customer: { state: 'matched', customer_id: 'c-alix', customer_number: 'KD-ALIX-1' } });
+  // Folgemonat: Rechnung im Bestandskreis (nicht im Kreis der Medi Metropole GmbH), Zahlungsanforderung, Zahlung.
+  w.state.periods.set(`ea-ss-${order}-${start}`, { order_id: order, period_start: start, period_end: '2027-02-15', installment_no: 1, price: (await import('../src/pricing.ts')).periodPrice('booking', 'direct', 0)!,
+    invoice_id: 'inv-alt-0', number: 'RE-MOCK-ALT-0', invoice_date: start, payment: 'paid', payment_intent_id: pi('alt_0'), collection: 'not_requested', delivery: 'sent', review: [] });
+  const run = await selfserviceRun(w.deps, '2027-02-15', false);
+  assertEquals([run.created, run.items[0].number?.startsWith('RE-MOCK-'), run.items[0].number?.startsWith('RE-MM-'), run.items[0].collection], [1, true, false, 'accepted']);
+  const paid = await receivePayment(w.deps, paymentEvent(order, 'booking', 'direct', start, 1, 'succeeded'), '2027-02-15');
+  assertEquals(paid.body.outcome, 'booked');
+  // Widerruf und Kündigung wirken wie bisher; Aussteller und gespeicherte Fassungen bleiben unverändert.
+  const rev = await receiveRevocation(w.deps, { version: VERSION, event_type: 'payment_authorization.revoked', event_id: 'evt-alt-rev', order_id: order, revoked_at: '2027-02-20T10:00:00Z' });
+  assertEquals([rev.status, (rev.body as any).collection_hold], [200, true]);
+  const c = (await w.deps.store.getContract(order))!;
+  assertEquals([c.issuer_code ?? 'ALIX', c.documents, c.authorization_revoked], ['ALIX', oldDocs, true]);
+  // Ein NEUER Vertrag desselben Studios kann nicht daneben entstehen (ein laufender Vertrag je Studio) – und nie unter dem alten Aussteller.
+  assertEquals(await code(receiveContract(w.deps, contractEvent('alt-neu', 'booking', 'direct', start, { studio_id: ev.studio_id }), 'production', start)), 'STUDIO_CONTRACT_CONFLICT');
+  assertEquals(await code(receiveContract(w.deps, contractEvent('alt-neu-2', 'booking', 'direct', start, { issuer_code: 'ALIX', documents: oldDocs }), 'production', start)), 'ISSUER_MISMATCH');
+});
+
+Deno.test('Mandantentrennung in der Vorabprüfung: Kunden der Alix Lasers GmbH sind für Medi Metropole nicht vorhanden – kein Treffer, kein Dublettenverdacht, keine Kundennummer; ohne Aussteller oder ohne eingerichteten Mandanten keine Prüfung', async () => {
+  const alix = { id: 'c-alix-9', number: 'KD-ALIX-9', postal_code: '00009', email: 'rechnung@neun.example', country: 'DE', issuer: 'ALIX' as const };
+  const w = world(ON, [alix]);
+  const party = { company_name: 'Studio Neun (Test) GmbH', street: 'Teststraße 9', postal_code: '00009', city: 'Teststadt', country: 'DE', vat_id: null, invoice_email: 'rechnung@neun.example', alixwork_customer_number: null, company_verified: true };
+  const proof = { email: { method: 'otp' as const, address: party.invoice_email, verified_at: '2027-01-15T10:00:00Z' }, company: { method: 'commercial_register' as const, reference: 'HRB 00000 B (Test)', verified_at: '2027-01-15T10:00:00Z' } };
+  const req = (over: Record<string, unknown> = {}) => ({ version: VERSION, event_type: 'customer.preflight' as const, event_id: crypto.randomUUID(), studio_id: 'studio-neun', tariff_code: 'booking', checkout_mode: 'direct' as const, billing_party: party, verification: proof, issuer_code: 'MM', ...over });
+  // Ohne oder mit anderem Aussteller: abgelehnt, nichts angelegt.
+  for (const bad of [{ issuer_code: undefined }, { issuer_code: 'ALIX' }, { issuer_code: 'XX' }]) assertEquals(await code(preflight(w.deps, req(bad) as never)), 'ISSUER_MISMATCH');
+  assertEquals(w.customers.length, 1);
+  // Die Kundennummer der anderen Gesellschaft ist unbekannt (kein Hinweis, dass es sie dort gibt).
+  const foreign = await preflight(w.deps, req({ billing_party: { ...party, alixwork_customer_number: 'KD-ALIX-9' } }) as never);
+  assertEquals([foreign.body.payment_release, foreign.body.reason, foreign.body.alixwork_customer_number, foreign.body.customer_id], ['blocked', 'CUSTOMER_NONE', null, null]);
+  // Gleiche E-Mail wie ein Alix-Kunde: eigener neuer Kunde der Medi Metropole GmbH, der Alix-Kunde bleibt unberührt.
+  const fresh = await preflight(w.deps, req() as never);
+  assertEquals([fresh.body.payment_release, fresh.body.customer_created, fresh.body.issuer_code, String(fresh.body.alixwork_customer_number).startsWith('MM-')], ['allowed', true, 'MM', true]);
+  assertEquals([w.customers.length, w.customers[0]], [2, alix]);
+  // Mandant/Nummernkreise nicht eingerichtet (Stand des echten Projekts): weder Vorabprüfung noch Vertrag.
+  w.issuerOff.value = true;
+  assertEquals(await code(preflight(w.deps, req() as never)), 'ISSUER_NOT_CONFIGURED');
+  assertEquals(await code(receiveContract(w.deps, contractEvent('neun-1', 'booking', 'direct', '2027-01-15'), 'production', '2027-01-15')), 'ISSUER_NOT_CONFIGURED');
+  assertEquals([w.state.contracts.size, w.invoices().length], [0, 0]);
 });

@@ -14,15 +14,17 @@ export function rpcStore(rpc: Rpc, sandbox: boolean): Store {
     first_paid_day: c.first_paid_day, min_term_end: c.min_term_end, cancel_by: c.cancel_by, billing_party: c.billing_party, customer: c.customer, status: c.status, end_date: c.end_date ?? null,
     collection_hold: c.collection_hold !== null && typeof c.collection_hold === 'object',
     documents: c.documents ?? null, terms: c.terms, authorization_revoked: c.payment_authorization?.status === 'revoked',
+    // Der Aussteller stammt ausschließlich aus dem gespeicherten Vertrag; ohne Eintrag ist der Vertrag Bestand (ALIX).
+    issuer_code: c.issuer?.code === 'MM' ? 'MM' : 'ALIX',
   });
   return {
     settings: async () => (await call('ea_ss_settings')) as Settings,
     claimNonce: async (keyId, nonce) => (await rpc('ea_ss_nonce', { p_key_id: keyId, p_nonce: nonce, p_sandbox: sandbox })) === true,
-    resolveCustomer: async (a) => (await call('ea_ss_resolve_customer', { p_event_id: a.event_id, p_studio_id: a.studio_id, p_party: a.party, p_checks: a.checks, p_sandbox: sandbox })) as ResolveOutcome,
+    resolveCustomer: async (a) => (await call('ea_ss_resolve_customer', { p_event_id: a.event_id, p_studio_id: a.studio_id, p_party: a.party, p_checks: a.checks, p_sandbox: sandbox, p_issuer: a.issuer })) as ResolveOutcome,
     preflightStatus: async (id) => {
       const s = await call('ea_ss_preflight_status', { p_event_id: id, p_sandbox: sandbox });
-      if (s.outcome === 'allowed') return { outcome: 'allowed', studio_id: s.studio_id, checks: s.checks, evaluated_at: s.evaluated_at, customer_id: s.customer_id, customer_number: s.customer_number, created: s.created === true };
-      if (s.outcome === 'blocked') return { outcome: 'blocked', studio_id: s.studio_id, checks: s.checks, evaluated_at: s.evaluated_at, reason: s.reason, review_id: s.review_id ?? null };
+      if (s.outcome === 'allowed') return { outcome: 'allowed', studio_id: s.studio_id, checks: s.checks, evaluated_at: s.evaluated_at, customer_id: s.customer_id, customer_number: s.customer_number, created: s.created === true, issuer_code: s.issuer ?? 'ALIX' };
+      if (s.outcome === 'blocked') return { outcome: 'blocked', studio_id: s.studio_id, checks: s.checks, evaluated_at: s.evaluated_at, reason: s.reason, review_id: s.review_id ?? null, issuer_code: s.issuer ?? 'ALIX' };
       return { outcome: s.outcome === 'disabled' ? 'disabled' : 'not_found' } as PreflightState;
     },
     flag: async (id, reason) => { await rpc('ea_ss_flag', { p_order_id: id, p_reason: reason, p_sandbox: sandbox }); },
@@ -58,7 +60,7 @@ export function rpcStore(rpc: Rpc, sandbox: boolean): Store {
       return {
         invoice_id: d.invoice_id, order_id: d.order_id, number: d.number, invoice_date: d.invoice_date, period_start: d.period_start, period_end: d.period_end, installment_no: d.installment_no,
         price: { tariff_code: '', sku: pr.sku, name: pr.name, installment_no: pr.installment_no, discounted: pr.discounted, list_net_minor: pr.list_net_minor, discount_net_minor: pr.discount_net_minor, net_minor: pr.net_minor, tax_minor: pr.tax_minor, gross_minor: pr.gross_minor },
-        customer_name: d.customer_name, customer_number: d.customer_number, billing_address: d.billing_address, recipient: d.recipient ?? null, payment: d.payment, paid_on: d.paid_on ?? null, simulation: d.simulation === true,
+        customer_name: d.customer_name, customer_number: d.customer_number, billing_address: d.billing_address, recipient: d.recipient ?? null, payment: d.payment, paid_on: d.paid_on ?? null, simulation: d.simulation === true, issuer_code: d.issuer_code === 'MM' ? 'MM' : 'ALIX',
       } satisfies InvoiceDocument;
     },
     reserveAction: async (id, start, hash) => (await call('ea_ss_action', { p_order_id: id, p_period_start: start, p_hash: hash, p_action: 'reserve', p_state: null, p_provider_id: null, p_sandbox: sandbox })) as ActionReservation,

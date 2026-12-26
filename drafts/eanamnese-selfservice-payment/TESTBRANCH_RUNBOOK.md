@@ -56,7 +56,37 @@ Alle vier Dateien sind wiederholbar. **Jede schreibende Datei (01–05, 99) trä
 oder 200 Rechnungen ab, ohne etwas zu ändern. Schon Datei 02 entzieht anonymen und angemeldeten Aufrufern alle Tabellenrechte und schaltet auf
 jeder Tabelle den Zeilenschutz ein (lokal nachgewiesen: 0 Tabellenrechte, 0 Tabellen ohne Zeilenschutz).
 Lokal nachgewiesen (`testbranch/verify.sh`): Reihenfolge 00 → 99 fehlerfrei, 02/03/04/05 zweimal hintereinander fehlerfrei, und alle 30 Datenbanktests
-laufen gegen die so aufgebaute Grundlage.
+laufen gegen die so aufgebaute Grundlage (Stand vor dem Nachtrag 2a: 30 Tests und 40 Funktionen; aktuell 37 Tests und 46 Funktionen).
+
+## 2a. Nachtrag „Aussteller je Vertrag“ (Medi Metropole GmbH) – additiv auf dem bereits aufgebauten Testbranch
+
+Betreiberentscheidung 26.12.2026, 20:46 UTC: neue Verträge ausschließlich mit der Medi Metropole GmbH; Bestand unverändert. Der Testbranch ist
+bereits aufgebaut und enthält künstliche Testdaten – **kein Reset, keine Grundlage neu einspielen**. Nur diese Schritte, in dieser Reihenfolge:
+
+| # | Schritt | Wirkung | Prüfung danach |
+|---|---|---|---|
+| 1 | `06_verify_readonly.sql.txt` Abfrage 1 und `09_mm_verify_readonly.sql.txt` Abfrage 1 festhalten | Stand vor dem Nachtrag | – |
+| 2 | `07_mm_issuer_delta.sql.txt` | ersetzt bzw. ergänzt 21 Funktionen (`CREATE OR REPLACE`), entfernt 4 alte Funktionssignaturen, legt den Auslöser `trg_ea_ss_contract_guard` an, setzt die Funktionsrechte. **Keine Datenänderung.** Läuft in einer Transaktion | Ausgabe: `new_functions_expect_5 = 5`, `replaced_signatures_expect_4 = 4`, `contract_guard_expect_1 = 1`, `mm_state… = ISSUER_NOT_RELEASED` |
+| 3 | `08_mm_testtenant.sql.txt` | legt an, was fehlt: Mandant `MM` („Medi Metropole GmbH (TEST)“, Quelle `mm_internal`), Kundennummernkreis `mm_customer` (`MMTEST-KD-JJJJ-NNNNN`), Rechnungsnummernkreise `MMTEST-JJJJ-MM` (12/2026–12/2029, ab `900001`), Freigabe `issuers.MM` im Schalter-Eintrag | Ausgabe: `mm_issuer.configured = true`, `number_prefix = MMTEST`, `mm_ranges_used = 0`, Mandanten `AT`, `DE`, `MM` |
+| 4 | Funktion `eanamnese-api` mit der **neu gebauten** Datei `testbranch/function/eanamnese-api/index.ts` ersetzen (SHA-256 `9203950719c4a4446dd35d24fb396ba6d628aec413defa29740e10264d54a30b`) | Dienst kennt `issuer_code` und den Aussteller je Vertrag | `…/testbranch/health` → `"new_contract_issuer":"MM"` |
+| 5 | `09_mm_verify_readonly.sql.txt` | rein lesende Nachweise zur Mandantentrennung | Abfragen 2–7: 0 Zeilen; Abfrage 1: bisherige Testverträge unter `ALIX` |
+
+- **Zwischen Schritt 2 und Schritt 4 keine Tests fahren:** alte Funktion und neue Datenbank passen nicht zusammen (Vorabprüfungen scheitern mit
+  `503`). Schritt 2–4 direkt hintereinander ausführen. Bestandsdaten sind in dieser Zeit nicht gefährdet (es wird nichts geschrieben).
+- Dateien 07 und 08 tragen die Sperre gegen Echtdaten (mehr als 50 Kunden oder 200 Rechnungen → Abbruch) **und** verlangen die
+  Testbranch-Markierung aus Datei 04 – ohne sie brechen sie ab, ohne etwas zu ändern. Beide sind wiederholbar.
+- Datei 04 darf weiterhin wiederholt werden: sie überschreibt nur die beiden Schalter und lässt die Freigabe des Ausstellers stehen.
+- Die bereits vorhandenen künstlichen Testverträge laufen als **Bestand (Alix Lasers GmbH)** weiter: Mandant `DE`, Belegquelle `internal`,
+  Nummern `TB-KD-…` und `RE-JJJJ-MM-9xxxxx`, gespeicherte Fassungen `EA-B2B-…`/`EA-KARTE-…`. Sie eignen sich als Bestandsprobe (T31).
+- eAnamnese muss ab Schritt 4 `issuer_code: "MM"` und die Fassungen `EA-MM-B2B-2026-12-26-V1.0` / `EA-MM-KARTE-2026-12-26-V1.0` senden
+  (SCHNITTSTELLE.md, Abschnitt 9). Meldungen ohne diese Felder werden mit `422 ISSUER_MISMATCH` abgelehnt.
+- Neuinstallation eines leeren Testbranchs: 02 → 03 → 04 → 05 → 08 (die aktuelle Datei 03 enthält den Nachtrag bereits; 07 ist dann wirkungslos, aber unschädlich).
+- Rückbau nur des Ausstellers: im Schalter-Eintrag `issuers.MM.released` auf `false` setzen → neue Vorgänge `403 ISSUER_NOT_CONFIGURED`; bereits
+  geschlossene MM-Verträge erhalten dann keine neue Rechnung (`ISSUER_NOT_CONFIGURED`), bestehende Belege bleiben.
+
+Lokal nachgewiesen (`testbranch/verify.sh`): „Stand `ceae0dad2` + Datei 07“ ergibt dieselben 46 Funktionen samt Rechten wie eine Neuinstallation;
+Datei 07 lässt Kunden, Rechnungen, Buchungen, Verträge, Nummernkreise und Mandanten byteweise unverändert; ein mit den alten Funktionen
+angelegter Vertrag erhält nach 07 + 08 seine Folgerechnung weiter im Alix-Kreis; alle 37 Datenbanktests laufen gegen beide Wege.
 
 ## 3. Geheimnisse des Testbranchs (nur dort; nie im Chat, nie im Code)
 
@@ -91,13 +121,14 @@ Feste Sicherungen im Code (nicht abschaltbar):
 3. kein Mailanbieter: Mails werden nie versendet (Mailprotokoll trägt `provider_message_id = testbranch-fake-…`);
 4. kein Stripe (AlixWork spricht Stripe nie an);
 5. ausgehend nur die eAnamnese-Test-Origin (und VIES, falls eingeschaltet);
-6. enthält nur die Selfservice-Routen; die Routen des Kalendermonatslaufs antworten `404`.
+6. enthält nur die Selfservice-Routen; die Routen des Kalendermonatslaufs antworten `404`;
+7. neue Vorabprüfungen und Verträge nur mit `issuer_code: "MM"` und nur mit eingerichtetem Testmandanten (Abschnitt 2a).
 
 Prüfen nach dem Bereitstellen (ohne Signatur möglich):
 
 ```
 GET  https://uyxxbimnwujctqdjjneg.supabase.co/functions/v1/eanamnese-api/v1/selfservice/testbranch/health
-→ 200 {"ok":true,"testbranch":true,"ref":"uyxxbimnwujctqdjjneg","database_marker":true,"mail":"fake","stripe":"none","vat_check":"fixture"}
+→ 200 {"ok":true,"testbranch":true,"ref":"uyxxbimnwujctqdjjneg","database_marker":true,"mail":"fake","stripe":"none","vat_check":"fixture","new_contract_issuer":"MM"}
 POST …/v1/selfservice/preflights  (ohne Signatur)   → 400 VERSION_UNSUPPORTED
 POST …/eanamnese-api/v1/contracts                  → 404
 ```
@@ -159,6 +190,32 @@ bleibt und eAnamnese für jede Zahlung genau einen Stripe-TEST-PaymentIntent je 
 | T23 | `contract.accepted` mit `documents` (`EA-B2B-2026-12-26-V1.0`, `EA-KARTE-2026-12-26-V1.0`); danach `GET /contracts/{order_id}` | `201`; `contract.documents` wie gemeldet; `contract.terms.invoice_issuer` = `Alix Lasers GmbH`, Preise 1995/1895 bzw. 2995/2845 (netto, Cent), Gratisstart `free_months` 3 |
 | T24 | wie T23 mit anderer Kennung; zusätzlich mit `documents_required = true` (Datei 04, Schalterzeile) ohne `documents` | jeweils `422 CONTRACT_TERMS_MISMATCH [documents]`; kein Vertrag, keine Rechnung |
 | T25 | `POST /payment-authorizations` zu einem Vertrag mit offener Folgerate; zweimal senden; danach `internal/run` für den Folgemonat | `200`, zweites Mal `replayed: true`; Stand `payment_authorization: revoked`, `collection_hold: true`, Vertrag `active`; Lauf `blocked` / `CONTRACT_HOLD`; keine neue Zahlungsanforderung; Prüffall `ctr:<order_id>` mit `AUTHORIZATION_REVOKED`; offene Rechnung unverändert |
+
+### Nachtrag 2a: Aussteller Medi Metropole GmbH – geänderte Erwartungen und neue Fälle
+
+**Geänderte Erwartungen** (alle Fälle T1–T25 werden mit `issuer_code: "MM"` und den MM-Fassungen gefahren):
+
+- T1/T2 und alle Fälle mit neuem Kunden: Kundennummer `MMTEST-KD-JJJJ-NNNNN` statt `TB-KD-…`; Kunde mit `source_system = mm_internal`.
+- Alle Fälle mit Rechnung: Nummer `RE-MMTEST-JJJJ-MM-9NNNNN`; `zoho_invoices.source_system = mm_internal`, Mandant `MM`.
+- `review_id` von Kundenfällen: `cust:MM|<studio_id>`; Entscheidungen der Prüfliste mit dieser Kennung. MM-Fälle listet nur der Super Admin.
+- T19 (Freigabe der Kartensperre ins Mahnwesen): für MM-Rechnungen **abgelehnt** („kein Mahnweg eingerichtet“); die Kartensperre bleibt.
+- T23: `contract.documents` = MM-Fassungen; `contract.terms.invoice_issuer` = `Medi Metropole GmbH`; `issuer_code: "MM"` in Antwort und Stand.
+- T24: andere oder fehlende Fassungen → `422 ISSUER_MISMATCH [documents]` (nicht mehr `CONTRACT_TERMS_MISMATCH`); der Schalter `documents_required` ist dafür nicht mehr nötig.
+- PDF (`internal/pdf`): Medi Metropole GmbH, Lilienthalstraße 4, USt-IdNr. DE353962891, HRB 239565 B, support@medi-metropole.de; kein Alix-Bezug, keine Bankverbindung.
+
+| Nr. | Fall | Erwartung |
+|---|---|---|
+| T26 | Vorabprüfung ohne `issuer_code`, mit `"ALIX"`, mit `"XX"` | je `422 ISSUER_MISMATCH [issuer_code]`; Zähler aus Datei 06 unverändert |
+| T27 | `contract.accepted` ohne `issuer_code` / ohne `documents` / mit `EA-B2B-…`+`EA-KARTE-…` / mit `"ALIX"` und Alix-Fassungen | `422 ISSUER_MISMATCH` mit `[issuer_code]`, `[documents]`, `[documents]`, `[issuer_code, documents]`; kein Vertrag, keine gehaltene Zahlung |
+| T28 | Vollständiger Direktstart und Gratisstart mit MM (wie T5–T12) | Rechnungen `RE-MMTEST-…` fortlaufend ohne Lücke; Datei 09, Abfragen 2–7 → 0 Zeilen |
+| T29 | Mandantentrennung: Firma, E-Mail und USt-IdNr. eines vorhandenen Alix-Testkunden (`TB-KD-…`) als neue MM-Vorabprüfung, einmal mit dessen Kundennummer, einmal ohne | mit Nummer: `blocked` / `CUSTOMER_NONE`, Prüffall ohne Vorschläge; ohne Nummer: `allowed`, **neuer** Kunde `MMTEST-KD-…`; der Alix-Kunde bleibt unverändert und erscheint in keiner Antwort |
+| T30 | Prüfliste: `link_existing` eines MM-Falls mit der `customer_id` eines Alix-Testkunden (Datei 05, Aufrufbeispiel) | Fehler „Kunde nicht verwendbar (none)“; keine Zuordnung |
+| T31 | Bestandsprobe: zu einem vor dem Nachtrag angelegten Testvertrag `internal/run` für den nächsten Stichtag, danach `payment.result succeeded`; `GET /contracts/{order_id}`; `GET /preflights/{alte preflight_id}` | Rechnung `RE-JJJJ-MM-9xxxxx` (Alix-Testkreis), Mandant `DE`, Belegquelle `internal`; Stand `issuer_code: "ALIX"`, alte Fassungen unverändert; alte Vorabprüfung `blocked` / `ISSUER_MISMATCH` |
+| T32 | Studio mit laufendem Bestandsvertrag: neue MM-Vorabprüfung und `contract.accepted` | Vorabprüfung `blocked` / `STUDIO_CONTRACT_EXISTS`, kein neuer Kunde; eine dennoch gesendete Vertragsmeldung `409 STUDIO_CONTRACT_CONFLICT`; Bestandsvertrag und Alix-Kunde unverändert |
+| T33 | Fehlender Nummernkreis: `update invoice_number_ranges set status = 'closed' where period = 'MMTEST-<Monat>'`, dann Direktstart | Vertrag `201` mit `invoice.status: pending`, Zahlung gehalten; Lauf `blocked` / `NUMBER_RANGE_NOT_RELEASED`; kein Beleg, keine Alix-Nummer. Nach `status = 'active'` und erneutem Lauf: genau eine bezahlte Rechnung |
+| T34 | Aussteller schließen: `issuers.MM.released = false` im Schalter-Eintrag, dann Vorabprüfung und Vertrag | je `403 ISSUER_NOT_CONFIGURED`; nichts angelegt. Danach wieder `true` (Datei 08) |
+| T35 | Unveränderlichkeit: `update integration_logs set payload = jsonb_set(payload, '{issuer,code}', '"ALIX"') where event = 'contract' and external_id = '<MM-Vertrag>'` | Fehler `EA_SS_CONTRACT_IMMUTABLE`; Vertrag unverändert |
+| T36 | Wiederholung, Parallelität, unklare Zahlung, Widerruf (T13–T18, T25) mit einem MM-Vertrag | wie bisher: genau eine Rechnung und höchstens ein Zahlungseingang je Vertragsmonat, kein neuer Einzug bei Unklarheit |
 
 ## 6. Rückbau
 
