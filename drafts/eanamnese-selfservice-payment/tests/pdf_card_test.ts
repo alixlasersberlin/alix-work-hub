@@ -5,6 +5,7 @@ import { invoiceMailText } from '../src/outbound.ts';
 import { periodPrice } from '../src/pricing.ts';
 import type { InvoiceDocument } from '../src/core.ts';
 import { text } from './pdf_text.ts';
+import { SELF_SERVICE_MAIL_SENDER } from '../src/issuer.ts';
 
 export const sampleDoc = (code: string, mode: 'direct' | 'free_start', k: number, over: Partial<InvoiceDocument> = {}): InvoiceDocument => ({
   invoice_id: 'x', order_id: 'ord-muster', number: 'RE-2027-01-0001', invoice_date: '2027-01-15', period_start: '2027-01-15', period_end: '2027-02-15', installment_no: k + 1,
@@ -17,7 +18,9 @@ Deno.test('Kartenrechnung bezahlt: Listenpreis, ausgewiesener Rabatt, USt, Ausst
   const { pages, flat } = await text(await createCardInvoicePdf(sampleDoc('booking-anamnesis', 'direct', 0), { letterhead: null }));
   assertEquals(pages, 1);
   for (const needle of ['Rechnung Nr. RE-2027-01-0001', 'Kundennummer: KD-TEST-2001', 'Art.-Nr. EA-PRO', '1 Monat', '29,95', 'Vertraglicher Selfservice-Rabatt 5 % (Rate 1 von 12)', '-1,50', '28,45', 'Umsatzsteuer 19 %', '5,41', '33,86',
-    'BEZAHLT per Karte am 15.01.2027', 'keine Zahlung mehr erforderlich', 'Alix Lasers GmbH', 'USt-IdNr. DE321691012', 'Leistungszeitraum: 15.01.2027 - 14.02.2027', 'Kartenzahlung über eAnamnese']) assert(flat.includes(needle), `fehlt: ${needle}`);
+    'BEZAHLT per Karte am 15.01.2027', 'keine Zahlung mehr erforderlich', 'Alix Lasers GmbH', 'Buchsbaumweg 53', '12357 Berlin', 'Deutschland', '+49 30 577 127 45', '+49 30 577 127 46', 'help@alix-operation.de', 'Amtsgericht Charlottenburg', 'HRB 245388', 'Leistungszeitraum: 15.01.2027 - 14.02.2027', 'Kartenzahlung über eAnamnese']) assert(flat.includes(needle), `fehlt: ${needle}`);
+  assert(!/DE321691012|service@alix-lasers.com|Zeppelinstraße/.test(flat));
+  assertEquals(SELF_SERVICE_MAIL_SENDER, { from: 'Alix Lasers GmbH <help@alix-operation.de>', reply_to: 'help@alix-operation.de' });
   assert(flat.includes('PRO Paket') && flat.includes('eAnamnese Plus'), 'vollständiger Artikelname');
   assert(!FORBIDDEN.test(flat) && !/AUSSTEHEND/.test(flat));
 });

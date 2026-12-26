@@ -2,7 +2,7 @@
 // Aussteller Alix Lasers GmbH, eindeutiger Zahlungsstand – und nie eine Überweisungsaufforderung oder Bankverbindung.
 // Der bestehende Renderer (eanamnese-api/pdf.ts) bleibt unverändert; von dort wird nur der Zeilenumbruch gelesen.
 import { PDFDocument, StandardFonts, degrees, rgb } from 'npm:pdf-lib@1.17.1';
-import { CONFIRMED_INVOICE_COMPANY as ISSUER } from '../../../supabase/functions/_shared/invoice-document-rules.ts';
+import { SELF_SERVICE_ISSUER as ISSUER } from './issuer.ts';
 import { wrapLines } from '../../../supabase/functions/eanamnese-api/pdf.ts';
 import type { InvoiceDocument } from './core.ts';
 
@@ -53,9 +53,9 @@ export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfO
     if (sample) page.drawText('MUSTER', { x: mm(52), y: mm(95), size: 110, font: bold, color: rgb(0.5, 0.5, 0.5), opacity: 0.1, rotate: degrees(45) });
     rule(263);
     text(ISSUER.name, left, 268, 7.5, true);
-    text(`${ISSUER.street} · ${ISSUER.city}`, left, 273, 7, false, false, muted);
-    text('Tel. +49 30 577 127 45 · Fax +49 30 577 127 46', left, 278, 7, false, false, muted);
-    text('service@alix-lasers.com · USt-IdNr. DE321691012', left, 283, 7, false, false, muted);
+    text(`${ISSUER.street} · ${ISSUER.city} · ${ISSUER.country}`, left, 273, 7, false, false, muted);
+    text(`Tel. ${ISSUER.phone} · Fax ${ISSUER.fax}`, left, 278, 7, false, false, muted);
+    text(ISSUER.email, left, 283, 7, false, false, muted);
     // Bewusst keine Kontoangaben: diese Rechnung wird ausschließlich per Karte beglichen.
     text(sample ? 'Muster · keine Zahlung' : 'Zahlungsart', right, 268, 7.5, true, true);
     text('Kartenzahlung über eAnamnese', right, 273, 7, false, true, muted);
@@ -67,7 +67,7 @@ export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfO
 
   startPage();
   text(ISSUER.name, right, 26, 10, true, true);
-  [ISSUER.street, ISSUER.city, 'Tel. +49 30 577 127 45', 'service@alix-lasers.com'].forEach((line, i) => text(line, right, 30.5 + i * 4.5, 8.5, false, true, muted));
+  [ISSUER.street, `${ISSUER.city} · ${ISSUER.country}`, `Tel. ${ISSUER.phone}`, `Fax ${ISSUER.fax}`, ISSUER.email].forEach((line, i) => text(line, right, 30.5 + i * 4.5, 8, false, true, muted));
   text(`${ISSUER.name} · ${ISSUER.street} · ${ISSUER.city}`, left, 42, 6.5, false, false, muted);
   const a = (d.billing_address ?? {}) as Record<string, unknown>;
   const address = [a.address || a.street || a.address1, a.street2 || a.address2, [a.zip || a.postal_code, a.city].filter(Boolean).join(' '), a.country].filter(Boolean);

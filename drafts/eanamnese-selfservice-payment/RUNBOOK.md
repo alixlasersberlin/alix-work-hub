@@ -7,6 +7,12 @@ Die gemeinsame Erprobung läuft zuerst in der isolierten Testumgebung nach `TEST
 
 ## 0. Voraussetzungen (alle offen)
 
+Betreiber-Nachtrag 26.12.2026, 19:27 UTC: Selfservice-Aussteller/Absender aus `src/issuer.ts` verwenden:
+Alix Lasers GmbH, Buchsbaumweg 53, 12357 Berlin, Deutschland; Tel. +49 30 577 127 45, Fax +49 30 577 127 46,
+help@alix-operation.de (auch Antwortadresse). Registerangaben nur aus autorisiertem Bestand, Steuerangaben nicht erfinden.
+Vor Aktivierung Steuerpflichtangaben und Absenderfreigabe prüfen. Bis dahin ausschließlich lokale MUSTER/TEST-PDFs
+und Fake-Mailadapter; keine tatsächlichen Mails an diese Adresse oder Kunden. Bestehende technische Sperren bleiben unverändert.
+
 1. Go-Live-Blocker B1–B6 und Entscheidungen E1–E8 aus `README.md` schriftlich entschieden.
 2. Gegenstück bei eAnamnese nach `SCHNITTSTELLE.md` umgesetzt; beide festen Origins gegenseitig bestätigt.
 3. Vier neue Schlüssel erzeugt und auf beiden Seiten als Geheimnis hinterlegt (nie im Chat, nie im Code). Die Werte in `reference/vectors.json` sind künstlich und dürfen nie als echte Schlüssel verwendet werden.
