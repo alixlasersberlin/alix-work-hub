@@ -1,10 +1,12 @@
 import '../_shared/global-bcc.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { machineAuthorized } from '../_shared/job-auth.ts';
 import { preserveInvoicePdf, readInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
 import { pdfBase64 } from '../_shared/invoice-document-rules.ts';
 import { FUNCTION_PATH, PRODUCTION_SOURCE, SANDBOX_SOURCE } from './contract.ts';
-import { berlinDate, billingRun, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type ProdContract, type ProdStore } from './prod.ts';
+import { berlinDate, billingRun, prodSimulation, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type ProdContract, type ProdStore } from './prod.ts';
 import { createInvoicePdf } from './pdf.ts';
 import { KEYS, signRequest } from './auth.ts';
 import { handle, type Deps } from './handler.ts';
@@ -117,14 +119,22 @@ async function deliver(client: any, invoiceId: string): Promise<Delivery> {
   const text = `Guten Tag,\n\nanbei erhalten Sie Ihre Rechnung ${inv.invoice_number} vom ${dateDe(inv.invoice_date)} für ${line.name ?? 'eAnamnese'} (${line.description ?? ''}) über ${euro(Number(inv.total))} als PDF.\n\nBitte überweisen Sie den Betrag bis zum ${dateDe(inv.due_date)} unter Angabe der Rechnungsnummer.\n\nMit freundlichen Grüßen\nAlix Lasers Finance`;
   const meta = { invoice_id: inv.id, invoice_number: inv.invoice_number, contract_id: raw.contract_id, billing_month: raw.billing_month };
 
-  const lock = await client.from('email_send_log').insert({ source_id: sourceId, recipient_email: recipient, subject, template: MAIL_TEMPLATE, status: 'sending', source_system: 'internal', metadata: meta });
-  if (lock.error) {
-    const retry = await client.from('email_send_log').update({ status: 'sending', recipient_email: recipient, subject })
-      .eq('source_id', sourceId).eq('template', MAIL_TEMPLATE).eq('status', 'failed').select('id');
-    if (retry.error || !retry.data?.length) return 'already';
-  }
+  // Nachträgliche Pause/Kündigung oder Preisänderung: eine ungesendete, nun abweichende Rechnung nicht blind versenden.
+  const store = prodStore(client);
+  const state = await store.getContract(raw.contract_id);
+  if (!state) return 'switched_off';
+  const facts = await store.facts(state.customer_number);
+  if (facts.status !== 'matched' || !facts.invoices || facts.customer_id !== raw.customer_uuid) return 'switched_off';
+  const current = prodSimulation(state.versions, raw.billing_month, facts);
+  if (!current.billable || current.net_minor !== Math.round(Number(raw.subtotal) * 100) || current.tax_minor !== Math.round(Number(raw.tax_amount) * 100)
+    || current.gross_minor !== Math.round(Number(inv.total) * 100) || current.period_start !== raw.period_start || current.period_end !== raw.period_end) return 'switched_off';
+  const reserved = await client.rpc('ea_prod_reserve_mail', { p_invoice: inv.id, p_expected_version: state.version, p_recipient: recipient, p_subject: subject });
+  if (reserved.error || !reserved.data?.outcome) throw new Error('mail_reservation_failed');
+  if (reserved.data.outcome === 'already') return 'already';
+  if (reserved.data.outcome !== 'reserved') return 'switched_off';
   const mark = (status: string, extra: Record<string, unknown> = {}) => client.from('email_send_log')
     .update({ status, ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}), ...extra }).eq('source_id', sourceId).eq('template', MAIL_TEMPLATE);
+  let sendStarted = false;
   try {
     let pdf = await readInvoicePdf(client, 'zoho_invoices', inv.id);
     if (!pdf) {
@@ -135,14 +145,26 @@ async function deliver(client: any, invoiceId: string): Promise<Delivery> {
       });
       pdf = await preserveInvoicePdf(client, 'zoho_invoices', inv.id, pdfBase64(bytes));
     }
+    // Nach der PDF-Erstellung Sperren und Vertragsfassung erneut prüfen, noch bevor irgendeine Mail gesendet wird.
+    const latest = await store.getContract(raw.contract_id);
+    const release = await store.facts(state.customer_number);
+    const custNow = await client.from('customers').select('email').eq('id', raw.customer_uuid).maybeSingle();
+    if (!latest || latest.version !== state.version || release.status !== 'matched' || !release.invoices || !release.domestic
+      || custNow.error || (custNow.data?.email ?? '').trim() !== recipient) {
+      await mark('failed', { metadata: { ...meta, error: 'Freigabe, Vertragsfassung oder Empfänger verändert; kein Versand' } });
+      return 'switched_off';
+    }
+    sendStarted = true;
     const id = await sendMail({
       from: 'Alix Lasers Finance <finance@alixwork.de>', to: [recipient], reply_to: 'buchhaltung@alix-operation.de', subject, text,
       attachments: [{ filename: `Rechnung_${inv.invoice_number}.pdf`, content: pdf, content_type: 'application/pdf' }],
     }, sourceId);
-    await mark('sent', { provider_message_id: id });
+    const logged = await mark('sent', { provider_message_id: id });
+    if (logged.error) throw new Error('Versand angenommen, Protokoll nicht bestätigt');
     return 'sent';
   } catch (e) {
-    const definite = (e as any)?.definite !== false;
+    // Sobald der Mailaufruf begonnen hat, ist alles außer einer ausdrücklich endgültigen Ablehnung unklar.
+    const definite = !sendStarted || (e as any)?.definite === true;
     await mark(definite ? 'failed' : 'uncertain', { metadata: { ...meta, error: e instanceof Error ? e.message.slice(0, 200) : 'Versand fehlgeschlagen' } });
     return definite ? 'failed' : 'uncertain';
   }
@@ -391,6 +413,36 @@ async function productionSelfTest(): Promise<{ ok: boolean; configured: boolean;
 
 Deno.serve(async (req: Request) => {
   const path = new URL(req.url).pathname;
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (path.endsWith('/eanamnese-api/v1/admin')) {
+    const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'method_not_allowed' }), { status: 405, headers });
+    const access = await requireCallerAccess(req, corsHeaders, ['Admin', 'Super Admin']);
+    if ('response' in access) return access.response;
+    const body = await req.json().catch(() => null);
+    if (!body || Object.keys(body).length !== 1 || !['overview', 'production_test', 'billing_preview'].includes(body.action)) {
+      return new Response(JSON.stringify({ error: 'invalid_input' }), { status: 400, headers });
+    }
+    // Diese Freigabestufe ist rein lesend: kein Verwaltungsendpunkt kann Schalter einschalten oder Kunden freigeben.
+    try {
+      const client = db();
+      if (body.action === 'production_test') return new Response(JSON.stringify(await productionSelfTest()), { headers });
+      if (body.action === 'billing_preview') return new Response(JSON.stringify(await billingRun(billingDeps(client), berlinDate(new Date().toISOString()), true)), { headers });
+      const sw = await switches(client);
+      const key = Deno.env.get('EANAMNESE_PRODUCTION_HMAC_SECRET');
+      const sandbox = Deno.env.get('EANAMNESE_SANDBOX_HMAC_SECRET');
+      const setting = await client.from('app_settings').select('value').eq('key', 'eanamnese').maybeSingle();
+      if (setting.error) throw new Error('settings_failed');
+      let c: any = {}; try { c = JSON.parse(setting.data?.value ?? '{}').customers ?? {}; } catch { c = {}; }
+      const released = Object.entries(c).filter(([, v]) => !!v && typeof v === 'object' && ((v as any).notes === true || (v as any).invoices === true))
+        .map(([number, v]) => ({ number, notes: (v as any).notes === true, invoices: (v as any).invoices === true }));
+      return new Response(JSON.stringify({
+        notes_enabled: sw.notes_enabled, invoices_enabled: sw.invoices_enabled, customers: released,
+        production_key_configured: !!key && key.length >= 32 && key !== sandbox,
+        production_key_id: 'production-v1', activation_locked: true, schedule_active: false,
+      }), { headers });
+    } catch { return new Response(JSON.stringify({ error: 'temporarily_unavailable' }), { status: 503, headers }); }
+  }
   if (path.endsWith('/eanamnese-api/v1/internal/billing-run')) {
     const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
     if (req.method !== 'POST' || !machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')) {

@@ -533,9 +533,17 @@
 - [x] Erneute Bereitstellung am 25.12.2026 nach Nutzerbereinigung erfolgreich; Pausenkorrektur bereitgestellt und Sandbox-Schlüssel wirksam
 - [x] Signierter Live-Selbsttest: HTTP 200, configured/ok true, 23 von 23 Prüfungen bestanden; 27 isolierte Tests und Funktionstypprüfung erneut bestanden
 - [x] Abschluss 26.12.2026: Selbsttest in zwei Läufe geteilt (Grundprüfungen 23/23, Vertragsverlauf mit Preisversion/Pause/Fortsetzung/Kündigung 7/7), 28 isolierte Tests; Kunden-, Vermerk-, Rechnungs- und Mailzähler vorher/nachher unverändert
-- [ ] Aufruf aus eAnamnese – wartet auf Schlüssel in eAnamnese
+- [x] Aufruf aus eAnamnese: vom Nutzer am 26.12.2026 bestätigt (Health, Sync, Wiederholung, Kündigung); hier nicht unabhängig geprüft
 
 ## Jahresrückblick 2026 (Instagram Stories)
 - [x] Format gewählt: Instagram Stories 1080 × 1920
 - [x] Sechs Highlights freigegeben (26.12.2026), Rekordtag 23.03. ausgeschlossen
 - [x] Acht Stories fertig und unter Dateien abgelegt; nichts veröffentlicht, Posten nur nach Entscheidung des Nutzers
+
+## eAnamnese: Produktion vorbereiten (26.12.2026, keine Aktivierung)
+- [x] Eigener Produktionspfad, exakte Ext.-ID-Zuordnung, serverseitig geschützte getrennte Schalter + Kundenfreigabe, atomarer Kundenvermerk
+- [x] Monatsrechnung mit bestehendem Nummernkreis, PDF und Versand, Einmal-Sperre; keine Termine aktiviert
+- [x] 52 isolierte Tests, Sandbox live 23/23 + 7/7; Datenbank-Trockenlauf vollständig zurückgerollt
+- [ ] Eigener Produktionsschlüssel wirksam bereitstellen und signierte Sperren live testen
+- [ ] Verwaltungsanzeige, abschließender Prüfbericht und Abnahme
+- [ ] Aktivierung: bleibt ausdrücklich gesperrt, wartet auf Nutzerfreigabe für genau einen Kunden

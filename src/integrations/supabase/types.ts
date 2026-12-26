@@ -59842,6 +59842,15 @@ export type Database = {
         Returns: Json
       }
       ea_prod_lookup: { Args: { p_customer_number: string }; Returns: Json }
+      ea_prod_reserve_mail: {
+        Args: {
+          p_expected_version: number
+          p_invoice: string
+          p_recipient: string
+          p_subject: string
+        }
+        Returns: Json
+      }
       ea_sandbox_commit: {
         Args: {
           p_contract: Json
