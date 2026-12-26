@@ -1,5 +1,8 @@
 ## 59 blockierende Sicherheitsbefunde (26.12.2026)
-- [ ] Bereits behobene Befunde mit Nachweis schließen; technische Lücken korrigieren; vier freigegebene Rechteeinschränkungen (Freigaben getrennt, Provisionen, Inkasso nur Admin, Signatur/Alix-ID) umsetzen; freie Kundenanschreiben zur Entscheidung vorlegen. eAnamnese-Schalter AUS, keine echten Kunden/Rechnungen/E-Mails.
+- [x] 38 von 59 geschlossen: 19 bereits durch A1–A5 behoben und nachgeprüft, 19 heute korrigiert (12 Funktionen bereitgestellt, eine Datenbankänderung mit vier freigegebenen Rechteeinschränkungen, mobile Sperre). Zurückgerollter Rollen-Prüflauf, 18 Server-/2 Ansichtstests, 8× live 401. Nachweis: docs/security-blocking-2026-12-26.md. Keine Mitarbeiteranmeldung geprüft; mobile Sperre wirkt erst nach Veröffentlichung.
+- [ ] Wartet auf Nutzer: 14 Befunde zu gewollten Funktionen (freie Texte, Test-SMS, Berichte, Kampagnen, Abmeldelink) auf der Entscheidungskarte.
+- [ ] Abrechnungs-Rohdaten nur Admin/Super Admin (freigegeben 26.12.): braucht Umbau der Ansichten Alix Flex, Rechnungen und Verträge, damit sie ohne Rohdaten laden; noch nicht umgesetzt.
+- [ ] Wartet auf Nutzerentscheid: erneute Geräteanmeldung serverseitig, öffentliche Dokumentlinks durch Ersteller, Terminbestätigung und CMR-Versand an freie Empfänger, Sprach-Zuordnung im Product Hub.
 
 ## Restbilder nachliefern (25.12.2026)
 - [x] Alle Originalbilder erhalten, Start mit 10, restliche Pakete nach bestätigtem Abschluss ans gleiche Projekt; Rechnung erst nach letzter Bestätigung.
