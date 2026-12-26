@@ -532,4 +532,5 @@
 - [x] Sandbox-Endpunkte, Signaturprüfung, isolierter Testspeicher, 27 Tests
 - [x] Erneute Bereitstellung am 25.12.2026 nach Nutzerbereinigung erfolgreich; Pausenkorrektur bereitgestellt und Sandbox-Schlüssel wirksam
 - [x] Signierter Live-Selbsttest: HTTP 200, configured/ok true, 23 von 23 Prüfungen bestanden; 27 isolierte Tests und Funktionstypprüfung erneut bestanden
+- [x] Abschluss 26.12.2026: Selbsttest in zwei Läufe geteilt (Grundprüfungen 23/23, Vertragsverlauf mit Preisversion/Pause/Fortsetzung/Kündigung 7/7), 28 isolierte Tests; Kunden-, Vermerk-, Rechnungs- und Mailzähler vorher/nachher unverändert
 - [ ] Aufruf aus eAnamnese – wartet auf Schlüssel in eAnamnese
