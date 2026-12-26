@@ -572,3 +572,10 @@
 - [x] 22 isolierte Tests bestanden, beide Versandfunktionen typgeprüft; kein echter Versand für Tests.
 - [x] Nur send-mail und ac-campaign-run erfolgreich bereitgestellt; beide weisen ungültige Anmeldung live mit 401 ab. Unabhängige Prüfung: 0 kritische/hohe Befunde. Kein App-Publish, keine tatsächliche Mail/Kampagne gestartet.
 - Project monitoring liefert aktuell keine offenen Befund-IDs; kein formeller Abschluss der früher genannten Meldungen möglich.
+
+## eAnamnese: Selfservice-Zahlung (26.12.2026, nur Entwurf)
+- [x] Entwurf unter drafts/eanamnese-selfservice-payment: Schnittstellenvertrag ea-selfservice-v1, Code, SQL-Entwurf (nicht ausgeführt), Runbook
+- [x] 33 lokale Tests mit Attrappen bestanden; bestehende 83 Schnittstellentests unverändert bestanden; nichts bereitgestellt, keine Live-Daten berührt
+- [ ] Wartet auf Nutzerentscheidung: Go-Live-Blocker B1–B6 und Entscheidungen E1–E8 (siehe Übersicht des Entwurfs)
+- [ ] Wartet auf Freigabe: Migration, Übernahme in die Schnittstelle, Schalter, eigener Zeitplan
+
