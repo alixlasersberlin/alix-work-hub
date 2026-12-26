@@ -1,7 +1,8 @@
-# Schnittstellenvertrag `ea-selfservice-v1` – ENTWURF (26.12.2026)
+# Schnittstellenvertrag `ea-selfservice-v1` (26.12.2026, mit additivem Nachtrag 2)
 
 Gegenstück: eAnamnese-Agent (ebenfalls als Entwurf). **Dieses Dokument und `src/wire.ts` sind kanonisch**; eAnamnese passt Rumpf, Kopfzeilen
-und Signatur daran an. Regeln: `src/core.ts`. Kein Endpunkt dieses Vertrags existiert bisher live.
+und Signatur daran an. Regeln: `src/core.ts`, Datenbank: `sql/001_ea_selfservice.sql.txt`. Kein Endpunkt dieses Vertrags existiert bisher live.
+**Abschnitt 6 (Nachtrag 2) ist additiv:** kein v1-Feld entfällt oder ändert seine Bedeutung; neue Felder sind optional. Wo Abschnitt 6 einem älteren Satz widerspricht, gilt Abschnitt 6.
 
 **Gemeinsame Referenz für Integrationstests:** `reference/vectors.json` – feste Kennungen, Zeitstempel, Rümpfe, die neun Signaturzeilen und
 die erwartete Signatur je Beispiel, ausschließlich mit künstlichen Schlüsseln und `example.invalid`. `tests/reference_test.ts` rechnet sie nach.
@@ -116,17 +117,36 @@ Antwort `201` (bzw. `200` bei Wiederholung):
 
 ```json
 { "version": "ea-selfservice-v1", "event_type": "customer.preflight", "event_id": "<uuid>", "studio_id": "…",
-  "tariff_code": "booking-anamnesis", "checkout_mode": "direct", "billing_party": { … wie in 3.1 … } }
+  "tariff_code": "booking-anamnesis", "checkout_mode": "direct", "billing_party": { … wie in 3.1 … },
+  "verification": { "email":   { "method": "otp | magic_link", "address": "<= invoice_email>", "verified_at": "…Z" },
+                    "company": { "method": "vies | commercial_register | trade_license | manual", "reference": "…", "verified_at": "…Z" } } }
 ```
-Antwort `200 { "ok": true, "payment_release": "allowed" | "blocked", "reason": null | "CUSTOMER_NONE" | "CUSTOMER_AMBIGUOUS" | "CUSTOMER_TENANT_BLOCKED" | "NO_RECIPIENT" | "TAX_REVIEW_REQUIRED" | "COMPANY_NOT_VERIFIED" }`.
+Antwort immer `200` (außer Signatur-/Eingabefehler, `403 ENVIRONMENT_DISABLED`):
+```json
+{ "ok": true, "version": "ea-selfservice-v1", "event_id": "…", "studio_id": "…",
+  "payment_release": "allowed | blocked", "reason": null,
+  "customer_id": "<uuid> | null", "alixwork_customer_number": "<bestätigte Nummer> | null", "customer_created": false, "review_id": "cust:<studio_id> | null" }
+```
 
-- Rein lesend: speichert nichts, legt keinen Kunden an, erzeugt keine Rechnung.
 - **Harte Sperre:** eAnamnese gibt weder Zahlung noch Vertragsabschluss frei, solange die Antwort nicht `allowed` lautet. Jede andere Antwort
   (auch Fehler, Zeitüberschreitung, `403`) gilt als `blocked`.
-- `company_verified` des Absenders ist notwendig, aber nie hinreichend: AlixWork entscheidet anhand der eigenen Kundendaten
-  (exakte Kundennummer, passende Postleitzahl, Inland, Rechnungsempfänger vorhanden).
-- Ohne `alixwork_customer_number` ist das Ergebnis immer `blocked`. **B3 ist fachlich entschieden (26.12.2026, 18:41 UTC), aber nicht implementiert:** Nach erfolgreicher Firmen-/E-Mail-Prüfung eindeutige Bestandskunden wiederverwenden bzw. eindeutig verifizierte Neukunden automatisch in AlixWork anlegen; mögliche Dubletten/unklare Daten manuell vor Zahlung klären. Die atomare/idempotente Anlage und bestätigte Nummernrückgabe sind ein gesonderter, noch zu autorisierender Umsetzungsschritt **vor** der rein lesenden Vorabprüfung, kein neuer Wire-v1-Endpunkt. Identity-/Verifizierungsnachweise dürfen nicht allein auf einem Client-Flag beruhen.
-- `contract.accepted` (3.1) wiederholt dieselbe Prüfung serverseitig; eine Meldung ohne bestandene Prüfung führt nie zu einer Rechnung.
+- **`allowed`** heißt: Nachweise bestanden UND genau ein AlixWork-Kunde zugeordnet. `alixwork_customer_number` ist die **bestätigte Kundennummer**;
+  eAnamnese speichert sie und sendet sie in `contract.accepted` (`billing_party.alixwork_customer_number`). Weicht sie dort ab oder fehlt die
+  Vorabprüfung, entsteht keine Rechnung (`customer_match.status = review_required`).
+- **Nicht rein lesend:** Bei eindeutig verifiziertem Neukunden legt AlixWork den Kunden an (`customer_created: true`). Idempotent über `studio_id`:
+  jede Wiederholung – auch mit neuer `event_id` oder parallel – liefert dieselbe Nummer und legt nichts doppelt an.
+- **Nachweise (`verification`, additiv):** fehlt das Feld, ist die Antwort `blocked` / `EMAIL_NOT_VERIFIED`. AlixWork verlangt: `email.address` =
+  `invoice_email`, `email.verified_at` höchstens 30 Tage alt; `company.verified_at` höchstens 365 Tage alt, `reference` mindestens 4 Zeichen,
+  `company_verified: true`; Methode `vies` nur mit `vat_id`. Eine angegebene `vat_id` prüft AlixWork zusätzlich selbst (VIES); ungültig oder
+  nicht prüfbar → `COMPANY_NOT_VERIFIED`. Die Nachweise müssen vom eAnamnese-Server stammen, nie aus Angaben des Browsers.
+- **Zuordnung:** mit `alixwork_customer_number` genau dieser Kunde, wenn E-Mail, Firmenname (ohne Rechtsform) und Postleitzahl übereinstimmen;
+  ohne Nummer nur, wenn E-Mail UND Firmenname genau einen Kunden treffen; kein einziger Treffer → Neuanlage. Jeder weitere oder unscharfe Treffer
+  (gleiche E-Mail, gleiche USt-IdNr., gleicher/enthaltener Firmenname, gleiche Postleitzahl + Straße) blockiert.
+- **`reason` bei `blocked`:** `EMAIL_NOT_VERIFIED`, `COMPANY_NOT_VERIFIED`, `TAX_REVIEW_REQUIRED` (nicht DE), `LEGACY_CONTRACT_EXISTS`, `CUSTOMER_NONE`,
+  `CUSTOMER_AMBIGUOUS`, `DUPLICATE_SUSPECTED`, `EMAIL_CONFLICT`, `VAT_CONFLICT`, `CUSTOMER_DATA_CONFLICT`, `CUSTOMER_LINKED_TO_OTHER_STUDIO`,
+  `CUSTOMER_TENANT_BLOCKED`, `NO_RECIPIENT`, `NUMBER_RANGE_CONFLICT`, `REVIEW_REJECTED`. Jeder Fall steht in der AlixWork-Prüfliste (`review_id`);
+  nach einer Entscheidung liefert eine erneute Vorabprüfung `allowed` bzw. `REVIEW_REJECTED`. eAnamnese darf beliebig oft erneut fragen.
+- Geänderte Firmendaten eines bereits zugeordneten Studios → `CUSTOMER_DATA_CONFLICT` (Prüfliste); nichts wird überschrieben.
 
 ### 3.2 `POST /payments` – `payment.result` (aus dem verifizierten Stripe-Ereignis)
 
@@ -187,13 +207,14 @@ Pflichten eAnamnese:
 1. Anforderung gegen den **eigenen unveränderlichen Vertrag** prüfen (Bestellung, Vertragsmonat, Rate, Betrag); bei Abweichung `rejected` – kein Einzug.
 2. `collection_id` als Stripe-Idempotenzschlüssel des PaymentIntent verwenden: dieselbe `collection_id` erzeugt nie einen zweiten Einzug.
 3. Antwort `200 { "status": "accepted" }` bzw. `422 { "status": "rejected", "reason": "…" }`. Das Zahlungsergebnis kommt **ausschließlich** über 3.2.
-4. `requires_action` (SCA/3DS): Kunde erhält einen sicheren Link auf die eAnamnese-Zahlungsseite; AlixWork versendet keine Zahlungslinks. Verbindlicher Anforderungsnachtrag: befristeter, authentifizierter bzw. unerratbarer Zugriff, serverseitig an berechtigten Kunden und bestehenden PaymentIntent gebunden. Umsetzung und Co-Test stehen aus; kein neues Zahlungsobjekt durch Linkaufruf.
+4. `requires_action` (SCA/3DS): eAnamnese erzeugt einen sicheren, befristeten Link auf die eigene Zahlungsseite zum **bestehenden** PaymentIntent und meldet ihn in `payment.result` (`action`, Abschnitt 6.2). AlixWork sendet ihn genau einmal an den bestätigten Kunden. Der Linkaufruf erzeugt kein neues Zahlungsobjekt; eAnamnese bindet ihn serverseitig an Kunde und PaymentIntent.
 5. Unklarer Zahlungsausgang: manuell prüfen, keine erneute automatische Abbuchung und keine automatische Kontosperre. Der lesende Statusabgleich bleibt erlaubt; ein unbekannter Collection-Status allein beweist nicht, dass bei Stripe kein Einzug entstanden ist. Die vorhandenen Wire-v1-Regeln bleiben unverändert, insbesondere `not_created` nur bei nachweislich nicht entstandenem PaymentIntent. Buchungsabgleich muss genau eine Zahlung auf genau eine AlixWork-Rechnung bestätigen.
 
 ### 4.2 `GET /payment-collections/{collection_id}` – Abgleich
 `collection_id` steht prozentkodiert im Pfad (`col%3A<order_id>%3A<period_start>`); signiert wird der Pfad genau in dieser Form, mit leerer `event_id`-Zeile.
-`200 { "status": "accepted" }` oder `404` (nachweislich unbekannt). AlixWork fragt nur lesend ab, wenn eine Anforderung unklar blieb
-(Zeitüberschreitung, 5xx). Erst nach `404` wird dieselbe `collection_id` erneut gesendet; nie eine neue Kennung für denselben Vertragsmonat.
+`200 { "status": "accepted" }` oder `404` (eAnamnese kennt die Anforderung nicht). AlixWork fragt nur lesend ab, wenn eine Anforderung unklar blieb
+(Zeitüberschreitung, 5xx). Nach `404` wird der Vertragsmonat **gehalten** (Prüffall `COLLECTION_OUTCOME_UNCERTAIN`); erst nach ausdrücklicher Entscheidung in AlixWork
+wird dieselbe `collection_id` erneut gesendet – nie automatisch und nie mit neuer Kennung.
 
 ## 5. Zusicherungen AlixWork
 
@@ -201,3 +222,50 @@ Pflichten eAnamnese:
 - Zahlungseingang nur aus `payment.result`; kein zweiter Einzug per Überweisung oder SEPA; keine Mahnung ohne Freigabe.
 - Rechnungsversand nur durch AlixWork; eAnamnese versendet keine Rechnungen und erstellt keine Stripe-Rechnungen.
 - Schalter fehlen oder AUS → jede Anfrage `403 ENVIRONMENT_DISABLED`, ohne Speicherung.
+
+## 6. Nachtrag 2 (26.12.2026) – additive Ergänzungen zu v1
+
+Version, Kopfzeilen, Signatur, Pfade und alle bisherigen Felder bleiben unverändert. Neue Felder sind optional; ein Absender ohne sie erhält
+gültige, aber konservative Antworten (Vorabprüfung `blocked`). Vollständige Beispiele samt Signatur: `reference/vectors.json`
+(`preflight_with_verification`, `payment_requires_action_with_link`, `payment_uncertain`, `preflight_blocked_example`, `invalid_actions`).
+
+### 6.1 Vorabprüfung
+Feld `verification` in der Anfrage und die Antwortfelder `customer_id`, `alixwork_customer_number`, `customer_created`, `review_id`, `studio_id` – siehe 3.0.
+
+### 6.2 `payment.result`: Zahlungslink bei `requires_action`
+```json
+{ …, "result": "requires_action", "payment_intent_id": "pi_…",
+  "action": { "url": "https://<eAnamnese-Origin>/…/<mindestens 32 Zeichen [A-Za-z0-9_-]>", "expires_at": "…Z" } }
+```
+- `action` ist nur bei `requires_action` zulässig (sonst `400 INVALID_INPUT [action]`) und darf fehlen (dann versendet AlixWork nichts).
+- `url`: `https`, Origin genau die fest konfigurierte eAnamnese-Origin, ohne Zugangsdaten, höchstens 1024 Zeichen, mit unerratbarem Anteil;
+  `expires_at` in der Zukunft und höchstens 168 Stunden entfernt. Jede Verletzung → `400 INVALID_INPUT [action]`, nichts gespeichert.
+- AlixWork sendet je Link höchstens **eine** Mail an die Rechnungs-E-Mail des bestätigten Kunden und speichert nur den SHA-256 des Links.
+  Antwortfeld `action.delivery`: `sent` | `failed` (endgültig abgelehnt; ein neues Ereignis mit demselben Link darf es erneut versuchen) |
+  `uncertain` (nie erneut) | `already` | `not_sent` (mit `reason`, z. B. `NO_RECIPIENT`, `LINK_EXPIRED`).
+- Ein neuer Link (anderer Wert) zu demselben Vertragsmonat ersetzt den alten und wird einmal versendet. Es entsteht nie eine neue Zahlungsanforderung.
+
+### 6.3 `payment.result`: `result = "uncertain"`
+Für Ausgänge, die eAnamnese selbst nicht bestimmen kann (Zeitüberschreitung, verlorene Antwort). `payment_intent_id` darf `null` sein.
+AlixWork setzt den Vertragsmonat auf `payment = hold`, legt einen Prüffall an (`PAYMENT_OUTCOME_UNCERTAIN`) und antwortet `outcome: recorded, reason: hold`.
+Es folgt keine neue Zahlungsanforderung, keine Mahnung, keine Kontosperre. Ein späteres `succeeded` / `failed` / `requires_action` löst den Halt auf.
+
+### 6.4 Weitere Antwortwerte
+- `payment.result`, `outcome = review`: zusätzlich `CURRENCY_MISMATCH`, `COLLECTION_MISMATCH` (`collection_id` gehört nicht zu Bestellung und Vertragsmonat),
+  `INVOICE_MISMATCH` (`invoice_id` ist nicht die Rechnung des Vertragsmonats), `INVOICE_BALANCE_MISMATCH` (Rechnung wurde inzwischen anders ausgeglichen),
+  `PAYMENT_INTENT_MISSING`, `UNKNOWN_PAYMENT`, `UNEXPECTED_DISPUTE_RESULT`. Nie eine Buchung.
+- `contract.accepted`: `customer_match` enthält bei `matched` zusätzlich `alixwork_customer_number`; `reason` zusätzlich `CUSTOMER_NOT_CONFIRMED`
+  (keine bestandene Vorabprüfung für dieses Studio) und `CUSTOMER_NUMBER_MISMATCH`.
+- `GET /contracts/{order_id}`: `contract.alixwork_customer_number`; Zustände je Vertragsmonat: `payment` zusätzlich `hold`, `collection` zusätzlich `hold`.
+- Antwort jeder `payment.result`-Meldung enthält `action` (`null` oder `{ "delivery": … }`).
+
+### 6.5 Interner Lauf (kein Teil der Schnittstelle zu eAnamnese)
+`POST {AlixWork-Origin}/functions/v1/eanamnese-api/v1/selfservice/internal/run`, `Authorization: Bearer <Zeitplan-Geheimnis>`, Rumpf `{ "dry_run": true }`.
+Standard ist die Vorschau; nur `dry_run: false` erstellt Rechnungen. Rechnet ausschließlich die echte Umgebung ab.
+
+### 6.6 Zusicherungen AlixWork (ergänzend zu 5)
+- Keine Zahlung ohne bestätigte Kundennummer; ein Kennzeichen des Absenders ist nie ein Nachweis.
+- Genau ein Buchungssatz je `payment_intent_id`; eine Rechnung wird nie zweimal ausgeglichen.
+- Offene Kartenrechnungen werden ohne ausdrückliche Freigabe nicht gemahnt, nicht in ALIX COLLECT geführt und nicht per SEPA eingezogen.
+- Mit Sandbox-Schlüssel entsteht nie ein echter Kunde, eine echte Rechnung, Buchung, Mail oder Nummer (Nummern `SBX-KD-…`, `SBX-RE-…`).
+

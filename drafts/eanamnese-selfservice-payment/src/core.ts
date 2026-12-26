@@ -1,52 +1,69 @@
-// ENTWURF – nicht bereitgestellt. Selfservice-Verträge: eigener Servicekanal neben dem bestehenden Kalendermonatslauf.
-// Der bestehende Lauf (prod.ts/billingRun, ea_prod_issue_at) wird weder aufgerufen noch verändert; Selfservice-Verträge
-// liegen unter einer eigenen Quelle und können dort nicht abgerechnet werden.
-import { contractTerms, dueIndex, noticeDeadline, paidIndexOf, paidPeriod, berlinDate, type Mode } from './schedule.ts';
+// NICHT BEREITGESTELLT (gesperrter Entwurfsordner). Selfservice-Verträge: eigener Servicekanal neben dem bestehenden Kalendermonatslauf.
+// Der bestehende Lauf (prod.ts/billingRun, ea_prod_issue_at) wird weder aufgerufen noch verändert.
+import { dueIndex, noticeDeadline, paidIndexOf, paidPeriod, contractTerms, berlinDate, type Mode } from './schedule.ts';
 import { periodPrice, tariffOf, type PeriodPrice } from './pricing.ts';
-import { ApiError, canonicalJson, collectionId, sha256Hex, VERSION, type BillingParty, type CancellationEvent, type CollectionRequest, type ContractEvent, type PaymentEvent, type PaymentResult, type PreflightRequest } from './wire.ts';
+import { ApiError, canonicalJson, collectionId, sha256Hex, VERSION, type BillingParty, type CancellationEvent, type CollectionRequest, type ContractEvent, type PaymentEvent, type PaymentResult, type PreflightRequest, type Verification } from './wire.ts';
 
 export const SELFSERVICE_SOURCE = 'eanamnese:selfservice';
-/** Rechnungsschlüssel: genau eine Rechnung je Bestellung und Vertragsmonat. Endet auf ein Tagesdatum und kann deshalb nie mit dem Bestandsschlüssel ea-<Vertrag>-<JJJJ-MM> zusammenfallen. */
+/** Rechnungsschlüssel: genau eine Rechnung je Bestellung und Vertragsmonat; kann nie mit dem Bestandsschlüssel ea-<Vertrag>-<JJJJ-MM> zusammenfallen. */
 export const invoiceKey = (orderId: string, periodStart: string) => `ea-ss-${orderId}-${periodStart}`;
 
 export type Settings = { enabled: boolean; collection_enabled: boolean; earliest_contract_start: string | null };
 export const DEFAULT_SETTINGS: Settings = { enabled: false, collection_enabled: false, earliest_contract_start: null };
 
-export type CustomerMatch =
-  | { status: 'matched'; customer_id: string; domestic: boolean; recipient: boolean }
-  | { status: 'none' | 'ambiguous' | 'tenant_blocked' };
-export type CustomerState = { state: 'matched'; customer_id: string } | { state: 'review_required'; reason: string };
-export type Contract = {
-  order_id: string; studio_id: string; env: 'sandbox' | 'production'; tariff_code: string; checkout_mode: Mode;
-  contract_start: string; first_paid_day: string; min_term_end: string; cancel_by: string;
-  billing_party: BillingParty; customer: CustomerState; status: 'active' | 'cancelled'; end_date: string | null;
+export type CustomerState = { state: 'matched'; customer_id: string; customer_number?: string } | { state: 'review_required'; reason: string };
+export type ContractInput = {
+  order_id: string; studio_id: string; tariff_code: string; checkout_mode: Mode;
+  contract_start: string; first_paid_day: string; min_term_end: string; cancel_by: string; billing_party: BillingParty;
 };
-export type PaymentState = 'open' | 'paid' | 'failed' | 'requires_action' | 'refund_review' | 'dispute_open' | 'dispute_lost';
-export type CollectionState = 'not_requested' | 'requested' | 'accepted' | 'rejected' | 'uncertain';
+export type Contract = ContractInput & { env: 'sandbox' | 'production'; customer: CustomerState; status: 'active' | 'cancelled'; end_date: string | null };
+export type PaymentState = 'open' | 'paid' | 'failed' | 'requires_action' | 'hold' | 'refund_review' | 'dispute_open' | 'dispute_lost';
+export type CollectionState = 'not_requested' | 'requested' | 'accepted' | 'rejected' | 'uncertain' | 'hold';
 export type DeliveryState = 'not_sent' | 'sending' | 'sent' | 'failed' | 'uncertain';
 export type Period = {
   order_id: string; period_start: string; period_end: string; installment_no: number; price: PeriodPrice;
-  invoice_id: string; number: string; invoice_date: string; payment: PaymentState; payment_intent_id: string | null;
+  invoice_id: string; number: string; invoice_date: string; payment: PaymentState; payment_intent_id: string | null; paid_on?: string | null;
   collection: CollectionState; delivery: DeliveryState; review: string[];
 };
+/** Belegdaten für PDF und Mail; der Zahlungsstand stammt aus dem Vertragsmonat. */
+export type InvoiceDocument = {
+  invoice_id: string; order_id: string; number: string; invoice_date: string; period_start: string; period_end: string; installment_no: number; price: PeriodPrice;
+  customer_name: string; customer_number: string; billing_address: Record<string, unknown> | null; recipient: string | null;
+  payment: PaymentState; paid_on: string | null; simulation: boolean;
+};
 
+/** Ergebnis der serverseitigen Auswertung der Nachweise; nur 'verified' in beiden Feldern erlaubt eine Zuordnung oder Anlage. */
+export type Checks = { email: 'verified' | 'missing' | 'mismatch' | 'stale'; company: 'verified' | 'missing' | 'stale' | 'unconfirmed' | 'invalid' | 'unavailable' };
+export type ResolveOutcome =
+  | { outcome: 'allowed'; customer_id: string; customer_number: string; created: boolean }
+  | { outcome: 'blocked'; reason: string; review_id: string | null }
+  | { outcome: 'disabled' };
 export type IssueArgs = { order_id: string; period_start: string; today: string; expected_gross_minor: number };
 export type IssueResult = { outcome: 'created' | 'existing' | 'blocked'; reason?: string; invoice_id?: string; number?: string; paid?: boolean };
-export type PaymentArgs = { event_id: string; event_hash: string; order_id: string; period_start: string; payment_intent_id: string | null; result: PaymentResult; amount_minor: number; occurred_at: string };
+export type PaymentArgs = {
+  event_id: string; event_hash: string; order_id: string; period_start: string; period_end: string; payment_intent_id: string | null; result: PaymentResult;
+  amount_minor: number; currency: string; occurred_at: string; failure_code: string | null; collection_id: string | null; invoice_id: string | null;
+  action: { hash: string; expires_at: string } | null;
+};
 export type PaymentOutcome = {
   outcome: 'booked' | 'parked' | 'recorded' | 'already' | 'ignored' | 'review' | 'replayed' | 'idempotency_conflict' | 'contract_not_found' | 'period_invalid' | 'disabled';
-  reason?: string; result?: Record<string, unknown>;
+  reason?: string | null; result?: Record<string, unknown>;
 };
-export type AcceptOutcome = { outcome: 'committed' | 'replayed' | 'idempotency_conflict' | 'order_conflict' | 'studio_conflict' | 'legacy_conflict' | 'disabled'; result?: Record<string, unknown> };
+export type AcceptOutcome = {
+  outcome: 'committed' | 'replayed' | 'idempotency_conflict' | 'order_conflict' | 'studio_conflict' | 'legacy_conflict' | 'disabled';
+  result?: Record<string, unknown>; customer?: CustomerState;
+};
+export type ActionReservation =
+  | { outcome: 'reserved'; recipient: string; customer_name: string; number: string; gross_minor: number; expires_at: string }
+  | { outcome: 'already' | 'blocked'; reason?: string };
 
-/** Jede Methode entspricht einem atomaren, nur dem Dienstkonto zugänglichen Datenbankaufruf (siehe sql/…ENTWURF). */
+/** Jede Methode entspricht einem atomaren, nur dem Dienstkonto zugänglichen Datenbankaufruf (sql/001_ea_selfservice.sql.txt, src/rpc_store.ts). */
 export interface Store {
   settings(): Promise<Settings>;
   claimNonce(keyId: string, nonce: string): Promise<boolean>;
-  matchCustomer(party: BillingParty): Promise<CustomerMatch>;
-  customerFacts(customerId: string): Promise<CustomerMatch>;
+  resolveCustomer(a: { event_id: string; studio_id: string; party: BillingParty; checks: Checks }): Promise<ResolveOutcome>;
   getEvent(eventId: string): Promise<{ hash: string; result: Record<string, unknown> } | null>;
-  acceptContract(a: { event_id: string; event_hash: string; contract: Contract; first_payment: { payment_intent_id: string; amount_minor: number; occurred_at: string } | null; result: Record<string, unknown> }): Promise<AcceptOutcome>;
+  acceptContract(a: { event_id: string; event_hash: string; contract: ContractInput; first_payment: { payment_intent_id: string; amount_minor: number; occurred_at: string } | null; result: Record<string, unknown> }): Promise<AcceptOutcome>;
   getContract(orderId: string): Promise<Contract | null>;
   contractIds(offset: number, size: number): Promise<string[]>;
   periods(orderId: string): Promise<Period[]>;
@@ -56,19 +73,53 @@ export interface Store {
   reserveCollection(orderId: string, periodStart: string): Promise<'reserved' | 'already' | 'blocked'>;
   finishCollection(orderId: string, periodStart: string, state: CollectionState): Promise<void>;
   reserveMail(invoiceId: string): Promise<boolean>;
-  finishMail(invoiceId: string, state: DeliveryState): Promise<void>;
+  finishMail(invoiceId: string, state: DeliveryState, info?: { provider_id?: string; error?: string }): Promise<void>;
+  document(invoiceId: string): Promise<InvoiceDocument | null>;
+  reserveAction(orderId: string, periodStart: string, hash: string): Promise<ActionReservation>;
+  finishAction(orderId: string, periodStart: string, hash: string, state: DeliveryState, providerId?: string): Promise<void>;
   cancel(a: { event_id: string; event_hash: string; order_id: string; end_date: string; result: Record<string, unknown> }): Promise<AcceptOutcome | { outcome: 'contract_not_found' }>;
-  linkCustomer(orderId: string, customerId: string, approvedBy: string): Promise<'linked' | 'blocked'>;
 }
+export type ActionMail = { recipient: string; customer_name: string; number: string; gross_minor: number; expires_at: string; url: string };
 export interface Outbound {
-  /** 'uncertain' = Antwort unklar (Zeitüberschreitung, 5xx). Danach nur Abgleich, nie ein blinder zweiter Auftrag. */
+  /** 'uncertain' = Antwort unklar (Zeitüberschreitung, 5xx). Danach nur lesender Abgleich, nie ein blinder zweiter Auftrag. */
   sendCollection(req: CollectionRequest): Promise<'accepted' | 'rejected' | 'uncertain'>;
   collectionStatus(id: string): Promise<'accepted' | 'unknown' | 'unreachable'>;
   sendInvoiceMail(invoiceId: string): Promise<'sent' | 'failed' | 'uncertain'>;
+  /** Zahlungslink bei erforderlicher Kartenbestätigung – ausschließlich an den bestätigten Rechnungsempfänger. */
+  sendActionMail(mail: ActionMail): Promise<'sent' | 'failed' | 'uncertain'>;
 }
-export type Deps = { store: Store; out: Outbound };
+/** Eigene Prüfung der USt-IdNr. durch AlixWork (z. B. VIES); 'unavailable' führt in die manuelle Prüfung, nie zur Freigabe. */
+export interface Verifier { vat(vatId: string): Promise<'valid' | 'invalid' | 'unavailable'> }
+export type Deps = { store: Store; out: Outbound; verify?: Verifier; now?: () => Date; /** feste eAnamnese-Origin: nur dorthin dürfen Zahlungslinks zeigen */ eaOrigin?: string };
 
 const fail = (status: number, code: string, fields: string[] = []): never => { throw new ApiError(status, code, fields); };
+const DAY = 86_400_000;
+export const EMAIL_PROOF_MAX_DAYS = 30;
+export const COMPANY_PROOF_MAX_DAYS = 365;
+export const ACTION_LINK_MAX_HOURS = 168;
+
+/**
+ * Auswertung der Nachweise. Ein Kennzeichen des Absenders (company_verified) ist notwendig, aber nie hinreichend:
+ * verlangt werden datierte Nachweise zur Rechnungs-E-Mail und zur Firma; eine angegebene USt-IdNr. prüft AlixWork zusätzlich selbst.
+ */
+export async function evaluateVerification(deps: Deps, party: BillingParty, v: Verification | null | undefined): Promise<Checks> {
+  const now = (deps.now?.() ?? new Date()).getTime();
+  const age = (iso: string) => now - Date.parse(iso);
+  const fresh = (iso: string, days: number) => age(iso) >= -300_000 && age(iso) <= days * DAY;
+  const email: Checks['email'] = !v ? 'missing' : v.email.address.trim().toLowerCase() !== party.invoice_email.trim().toLowerCase() ? 'mismatch'
+    : !fresh(v.email.verified_at, EMAIL_PROOF_MAX_DAYS) ? 'stale' : 'verified';
+  let company: Checks['company'];
+  if (!v || !party.company_verified) company = 'missing';
+  else if (!fresh(v.company.verified_at, COMPANY_PROOF_MAX_DAYS)) company = 'stale';
+  else if (v.company.method === 'vies' && !party.vat_id) company = 'unconfirmed';
+  else if (v.company.reference.trim().length < 4) company = 'unconfirmed';
+  else if (party.vat_id) {
+    let r: 'valid' | 'invalid' | 'unavailable';
+    try { r = deps.verify ? await deps.verify.vat(party.vat_id) : 'unavailable'; } catch { r = 'unavailable'; }
+    company = r === 'valid' ? 'verified' : r;
+  } else company = 'verified';
+  return { email, company };
+}
 
 /** Eigene Berechnung gegen die Meldung: eAnamnese liefert, AlixWork prüft jede Vertrags- und Betragsangabe selbst nach. */
 export function contractProblems(p: ContractEvent): string[] {
@@ -165,12 +216,13 @@ export async function processContract(deps: Deps, orderId: string, today: string
     if (period.payment === 'open' && s.collection_enabled) {
       if (period.collection === 'not_requested') collection = await requestCollection(deps, c, period);
       else if (period.collection === 'requested' || period.collection === 'uncertain') {
-        // Unklarer Auftrag: nur lesender Abgleich. Erst wenn eAnamnese ihn nachweislich nicht kennt, wird er wieder sendbar.
+        // Unklarer Auftrag: nur lesender Abgleich. Kennt eAnamnese ihn nicht, beweist das nicht, dass bei Stripe nichts entstanden ist:
+        // der Vertragsmonat wird gehalten und geht in die manuelle Prüfung – keine automatische zweite Anforderung, keine Mahnung, keine Sperre.
         const known = await deps.out.collectionStatus(collectionId(orderId, period.period_start)).catch(() => 'unreachable' as const);
         if (known === 'accepted') { await deps.store.finishCollection(orderId, period.period_start, 'accepted'); collection = 'accepted'; }
-        else if (known === 'unknown') { await deps.store.finishCollection(orderId, period.period_start, 'not_requested'); collection = 'not_requested'; }
+        else if (known === 'unknown') { await deps.store.finishCollection(orderId, period.period_start, 'hold'); collection = 'hold'; }
       }
-      // failed / requires_action / rejected: kein automatischer zweiter Einzug und keine Mahnung; der Kunde zahlt über die sichere eAnamnese-Seite.
+      // failed / requires_action / hold / rejected: kein automatischer zweiter Einzug und keine Mahnung.
     }
     Object.assign(item, { period_start: period.period_start, number: period.number, gross_minor: period.price.gross_minor, payment: period.payment, collection, delivery });
   }
@@ -196,42 +248,35 @@ export async function selfserviceRun(deps: Deps, today: string, dryRun: boolean)
   return out;
 }
 
-const contractView = (c: Contract, invoice: Record<string, unknown>, replayed: boolean, eventId: string) => ({
-  ok: true, version: VERSION, event_id: eventId, replayed, order_id: c.order_id, service_channel: 'selfservice',
-  customer_match: c.customer.state === 'matched' ? { status: 'matched' } : { status: 'review_required', reason: c.customer.reason },
-  contract: { status: c.status, checkout_mode: c.checkout_mode, contract_start: c.contract_start, first_paid_day: c.first_paid_day, min_term_end: c.min_term_end, cancel_by: c.cancel_by },
-  invoice,
-});
-
-/**
- * Kundenzuordnung: nur eindeutige, verifizierte Firmendaten. Nichts wird blind angelegt.
- * Das Kennzeichen company_verified des Absenders ist notwendig, aber nie hinreichend: maßgeblich ist der Abgleich mit den AlixWork-Kundendaten.
- */
-export async function customerCheck(deps: Deps, party: BillingParty): Promise<CustomerState> {
-  if (!party.company_verified) return { state: 'review_required', reason: 'COMPANY_NOT_VERIFIED' };
-  if (party.country !== 'DE') return { state: 'review_required', reason: 'TAX_REVIEW_REQUIRED' };
-  const m = await deps.store.matchCustomer(party);
-  return m.status !== 'matched' ? { state: 'review_required', reason: `CUSTOMER_${m.status.toUpperCase()}` }
-    : !m.domestic ? { state: 'review_required', reason: 'TAX_REVIEW_REQUIRED' }
-    : !m.recipient ? { state: 'review_required', reason: 'NO_RECIPIENT' }
-    : { state: 'matched', customer_id: m.customer_id };
+/** Antwortteile, die erst mit dem Kundenstand feststehen (in der Datenbank identisch gebildet: ea_ss_accept). */
+export function acceptView(mode: Mode, contractStart: string, firstPaidDay: string, customer: CustomerState) {
+  return {
+    customer_match: customer.state === 'matched' ? { status: 'matched', alixwork_customer_number: customer.customer_number ?? null } : { status: 'review_required', reason: customer.reason },
+    invoice: mode === 'direct' ? { status: customer.state === 'matched' ? 'pending' : 'blocked', period_start: contractStart } : { status: 'not_due', first_paid_day: firstPaidDay },
+  };
 }
 
 /**
- * customer.preflight: harte Sperre VOR jeder Zahlungsfreigabe. Rein lesend, speichert nichts und legt keinen Kunden an.
- * Ohne eindeutig zugeordnete AlixWork-Kundennummer lautet die Antwort immer 'blocked' – auch für neue Selbstbucher,
- * solange die Art der Kundenneuanlage nicht entschieden ist (Blocker B3).
+ * customer.preflight: harte Sperre VOR jeder Zahlungsfreigabe.
+ * 'allowed' nur mit bestandenen Nachweisen UND eindeutig zugeordnetem oder eindeutig neu angelegtem AlixWork-Kunden; die bestätigte
+ * Kundennummer steht in der Antwort. Alles andere ist 'blocked' und liegt in der manuellen Prüfliste.
  */
 export async function preflight(deps: Deps, p: PreflightRequest) {
   if (!(await deps.store.settings()).enabled) fail(403, 'ENVIRONMENT_DISABLED');
   if (!tariffOf(p.tariff_code)) fail(422, 'CONTRACT_TERMS_MISMATCH', ['tariff_code']);
-  const customer = await customerCheck(deps, p.billing_party);
-  const allowed = customer.state === 'matched';
-  return { status: 200, body: { ok: true, version: VERSION, event_id: p.event_id, payment_release: allowed ? 'allowed' : 'blocked', reason: allowed ? null : (customer as { reason: string }).reason } };
+  const checks = await evaluateVerification(deps, p.billing_party, p.verification);
+  const r = await deps.store.resolveCustomer({ event_id: p.event_id, studio_id: p.studio_id, party: p.billing_party, checks });
+  if (r.outcome === 'disabled') fail(403, 'ENVIRONMENT_DISABLED');
+  const base = { ok: true, version: VERSION, event_id: p.event_id, studio_id: p.studio_id };
+  if (r.outcome === 'allowed') {
+    return { status: 200, body: { ...base, payment_release: 'allowed', reason: null, customer_id: r.customer_id, alixwork_customer_number: r.customer_number, customer_created: r.created, review_id: null } };
+  }
+  const blocked = r as Extract<ResolveOutcome, { outcome: 'blocked' }>;
+  return { status: 200, body: { ...base, payment_release: 'blocked', reason: blocked.reason, customer_id: null, alixwork_customer_number: null, customer_created: false, review_id: blocked.review_id } };
 }
 
 /** contract.accepted: einmalige Vertragsübernahme; beim Direktstart zusätzlich die bezahlte erste Rate. */
-export async function receiveContract(deps: Deps, p: ContractEvent, env: 'sandbox' | 'production', today: string) {
+export async function receiveContract(deps: Deps, p: ContractEvent, _env: 'sandbox' | 'production', today: string) {
   const s = await deps.store.settings();
   if (!s.enabled) fail(403, 'ENVIRONMENT_DISABLED');
   const hash = await sha256Hex(canonicalJson(p));
@@ -245,38 +290,48 @@ export async function receiveContract(deps: Deps, p: ContractEvent, env: 'sandbo
   if (p.contract_start > today) fail(422, 'CONTRACT_TERMS_MISMATCH', ['contract_start']);
   if (s.earliest_contract_start && p.contract_start < s.earliest_contract_start) fail(422, 'BEFORE_GO_LIVE', ['contract_start']);
 
-  // Dieselbe serverseitige Prüfung wie in der Vorabprüfung: eine Meldung ohne bestandene Prüfung führt nie zu einer Rechnung.
-  const customer = await customerCheck(deps, p.billing_party);
-  const contract: Contract = {
-    order_id: p.order_id, studio_id: p.studio_id, env, tariff_code: p.tariff_code, checkout_mode: p.checkout_mode, contract_start: p.contract_start,
-    first_paid_day: p.first_paid_day, min_term_end: p.min_term_end, cancel_by: p.cancel_by, billing_party: p.billing_party, customer, status: 'active', end_date: null,
+  const contract: ContractInput = {
+    order_id: p.order_id, studio_id: p.studio_id, tariff_code: p.tariff_code, checkout_mode: p.checkout_mode, contract_start: p.contract_start,
+    first_paid_day: p.first_paid_day, min_term_end: p.min_term_end, cancel_by: p.cancel_by, billing_party: p.billing_party,
   };
-  const pending = p.checkout_mode === 'direct'
-    ? { status: customer.state === 'matched' ? 'pending' : 'blocked', period_start: p.contract_start }
-    : { status: 'not_due', first_paid_day: p.first_paid_day };
-  const result = contractView(contract, pending, false, p.event_id);
+  const skeleton = {
+    ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, service_channel: 'selfservice',
+    contract: { status: 'active', checkout_mode: p.checkout_mode, contract_start: p.contract_start, first_paid_day: p.first_paid_day, min_term_end: p.min_term_end, cancel_by: p.cancel_by },
+  };
   // Vertrag und bezahlte erste Rate werden in einem Schritt dauerhaft festgehalten (Zahlung vor Rechnung geht nie verloren).
+  // Der Kundenstand wird dabei in der Datenbank aus der bestätigten Zuordnung der Vorabprüfung bestimmt, nie aus der Meldung.
   const done = await deps.store.acceptContract({
-    event_id: p.event_id, event_hash: hash, contract, result,
+    event_id: p.event_id, event_hash: hash, contract, result: skeleton,
     first_payment: p.payment ? { payment_intent_id: p.payment.payment_intent_id, amount_minor: p.payment.amount_minor, occurred_at: p.payment.paid_at } : null,
   });
   if (done.outcome === 'replayed') return { status: 200, body: { ...done.result!, replayed: true } };
   if (done.outcome === 'idempotency_conflict') fail(409, 'IDEMPOTENCY_CONFLICT', ['event_id']);
   if (done.outcome === 'order_conflict') fail(409, 'ORDER_CONFLICT', ['order_id']);
   if (done.outcome === 'studio_conflict') fail(409, 'STUDIO_CONTRACT_CONFLICT', ['studio_id']);
-  // Studio wird bereits im bestehenden Kalendermonatslauf geführt: nie zwei Abrechnungskanäle für dasselbe Studio.
+  // Studio oder Kunde wird bereits im bestehenden Kalendermonatslauf geführt: nie zwei Abrechnungskanäle.
   if (done.outcome === 'legacy_conflict') fail(409, 'LEGACY_CONTRACT_EXISTS', ['studio_id']);
   if (done.outcome === 'disabled') fail(403, 'ENVIRONMENT_DISABLED');
 
-  let body: Record<string, unknown> = result;
-  if (p.checkout_mode === 'direct' && customer.state === 'matched') {
+  let body: Record<string, unknown> = done.result!;
+  if (p.checkout_mode === 'direct' && done.customer?.state === 'matched') {
     // Rechnung zur bereits bezahlten ersten Rate. Scheitert dieser Schritt, holt ihn der tägliche Lauf nach.
     try {
       const item = await processContract(deps, p.order_id, today, false);
-      if (item.number) body = { ...result, invoice: { status: 'issued', number: item.number, period_start: item.period_start, payment: item.payment, delivery: item.delivery } };
+      if (item.number) body = { ...body, invoice: { status: 'issued', number: item.number, period_start: item.period_start, payment: item.payment, delivery: item.delivery } };
     } catch { /* Vertrag und Zahlung sind gespeichert; der Lauf vollendet. */ }
   }
   return { status: 201, body };
+}
+
+/** Zahlungslink: nur https auf der festen eAnamnese-Origin, ohne Zugangsdaten, mit unerratbarem Anteil, befristet. */
+export function actionLinkProblem(deps: Deps, url: string, expiresAt: string): string | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return 'url'; }
+  if (!deps.eaOrigin || u.protocol !== 'https:' || u.origin !== deps.eaOrigin || u.username || u.password) return 'origin';
+  if (!/[A-Za-z0-9_-]{32,}/.test(u.pathname + u.search)) return 'token';
+  const now = (deps.now?.() ?? new Date()).getTime(), exp = Date.parse(expiresAt);
+  if (!(exp > now) || exp - now > ACTION_LINK_MAX_HOURS * 3_600_000) return 'expires_at';
+  return null;
 }
 
 /** payment.result: Zahlungsergebnis aus dem Stripe-Ereignis, von eAnamnese signiert weitergegeben. Einziger Weg, einen Zahlungseingang zu buchen. */
@@ -286,16 +341,22 @@ export async function receivePayment(deps: Deps, p: PaymentEvent, today: string)
   if (!c) fail(404, 'CONTRACT_NOT_FOUND', ['order_id']);
   const k = paidIndexOf(c!.checkout_mode, c!.contract_start, p.period_start);
   if (k === null || paidPeriod(c!.checkout_mode, c!.contract_start, k).period_end !== p.period_end) fail(422, 'PERIOD_INVALID', ['period_start']);
+  const link = p.result === 'requires_action' && p.action ? p.action : null;
+  if (link && actionLinkProblem(deps, link.url, link.expires_at)) fail(400, 'INVALID_INPUT', ['action']);
+  // Gespeichert wird nur der Hash des Links, nie der Link selbst.
+  const hash = link ? await sha256Hex(link.url) : null;
   const done = await deps.store.recordPayment({
-    event_id: p.event_id, event_hash: await sha256Hex(canonicalJson(p)), order_id: p.order_id, period_start: p.period_start,
-    payment_intent_id: p.payment_intent_id, result: p.result, amount_minor: p.amount_minor, occurred_at: p.occurred_at,
+    event_id: p.event_id, event_hash: await sha256Hex(canonicalJson(p)), order_id: p.order_id, period_start: p.period_start, period_end: p.period_end,
+    payment_intent_id: p.payment_intent_id, result: p.result, amount_minor: p.amount_minor, currency: p.currency, occurred_at: p.occurred_at, failure_code: p.failure_code,
+    collection_id: p.collection_id, invoice_id: p.invoice_id, action: link ? { hash: hash!, expires_at: link.expires_at } : null,
   });
   if (done.outcome === 'idempotency_conflict') fail(409, 'IDEMPOTENCY_CONFLICT', ['event_id']);
   if (done.outcome === 'contract_not_found') fail(404, 'CONTRACT_NOT_FOUND', ['order_id']);
   if (done.outcome === 'period_invalid') fail(422, 'PERIOD_INVALID', ['period_start']);
   if (done.outcome === 'disabled') fail(403, 'ENVIRONMENT_DISABLED');
   if (done.outcome === 'replayed') return { status: 200, body: { ...done.result!, replayed: true } };
-  let outcome = done.outcome, invoice: Record<string, unknown> | null = null;
+  let outcome = done.outcome, invoice: Record<string, unknown> | null = (done.result?.invoice as Record<string, unknown> | null) ?? null;
+  let action: Record<string, unknown> | null = null;
   if (done.outcome === 'parked') {
     // Bezahlt vor Rechnung: Rechnung sofort nachziehen, falls der Vertragsmonat begonnen hat; sonst wartet die Zahlung dauerhaft.
     try {
@@ -303,7 +364,20 @@ export async function receivePayment(deps: Deps, p: PaymentEvent, today: string)
       if (item.period_start === p.period_start && item.payment === 'paid') { outcome = 'booked'; invoice = { number: item.number }; }
     } catch { /* bleibt geparkt; der Lauf vollendet. */ }
   }
-  return { status: outcome === 'parked' ? 202 : 200, body: { ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, period_start: p.period_start, outcome, reason: done.reason ?? null, invoice } };
+  if (done.outcome === 'recorded' && link) {
+    // Kartenbestätigung: höchstens eine Mail je Link, nur an den bestätigten Kunden; kein neuer Einzug, keine neue Zahlungsanforderung.
+    const r = await deps.store.reserveAction(p.order_id, p.period_start, hash!);
+    if (r.outcome === 'reserved') {
+      let state: DeliveryState;
+      try { state = await deps.out.sendActionMail({ recipient: r.recipient, customer_name: r.customer_name, number: r.number, gross_minor: r.gross_minor, expires_at: r.expires_at, url: link.url }); } catch { state = 'uncertain'; }
+      await deps.store.finishAction(p.order_id, p.period_start, hash!, state);
+      action = { delivery: state };
+    } else action = { delivery: r.outcome === 'already' ? 'already' : 'not_sent', reason: r.reason ?? null };
+  }
+  return {
+    status: outcome === 'parked' ? 202 : 200,
+    body: { ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, period_start: p.period_start, outcome, reason: done.reason ?? null, invoice, action },
+  };
 }
 
 /** contract.cancelled: nur zu einer Laufzeitgrenze (Ende der Erstlaufzeit oder einer Verlängerung); alles andere geht in die Prüfung. */

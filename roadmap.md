@@ -573,9 +573,9 @@
 - [x] Nur send-mail und ac-campaign-run erfolgreich bereitgestellt; beide weisen ungültige Anmeldung live mit 401 ab. Unabhängige Prüfung: 0 kritische/hohe Befunde. Kein App-Publish, keine tatsächliche Mail/Kampagne gestartet.
 - Project monitoring liefert aktuell keine offenen Befund-IDs; kein formeller Abschluss der früher genannten Meldungen möglich.
 
-## eAnamnese: Selfservice-Zahlung (26.12.2026, nur Entwurf)
-- [x] Entwurf unter drafts/eanamnese-selfservice-payment: Schnittstellenvertrag ea-selfservice-v1, Code, SQL-Entwurf (nicht ausgeführt), Runbook
-- [x] 33 lokale Tests mit Attrappen bestanden; bestehende 83 Schnittstellentests unverändert bestanden; nichts bereitgestellt, keine Live-Daten berührt
-- [ ] Wartet auf Nutzerentscheidung: Go-Live-Blocker B1–B6 und Entscheidungen E1–E8 (siehe Übersicht des Entwurfs)
-- [ ] Wartet auf Freigabe: Migration, Übernahme in die Schnittstelle, Schalter, eigener Zeitplan
-
+## eAnamnese: Selfservice-Zahlung (26.12.2026, im gesperrten Entwurfsordner umgesetzt, nicht aktiv)
+- [x] AlixWork-Seite vollständig umgesetzt unter drafts/eanamnese-selfservice-payment: Kundenprüfung mit Zuordnung/Neuanlage und Prüfliste, Zahlungsbuchung, Ausschluss aus Mahnung/COLLECT/SEPA, Kanaltrennung, Kartenrechnung als PDF, Zahlungslink, gehaltene unklare Zahlungen
+- [x] Lokal gegen echte PostgreSQL getestet (23 Datenbanktests), 40 Tests ohne Datenbank, bestehende 83 Schnittstellentests unverändert; nichts bereitgestellt, keine Migration, keine Live-Daten verändert
+- [ ] Wartet auf den Nutzer: isolierter Testbranch und gemeinsamer Systemtest nach TESTBRANCH_RUNBOOK.md
+- [ ] Wartet auf Nutzerentscheidung: E1–E4, E6–E8 und die in der Übersicht genannten Risiken (u. a. Abgabesperre „karteneinzug“, Folgerechnung trotz offener Vorrate, Firmennachweis ohne USt-IdNr.)
+- [ ] Wartet auf Freigabe: Migration, Übernahme in die Schnittstelle, Schalter, eigener Zeitplan in der echten Umgebung

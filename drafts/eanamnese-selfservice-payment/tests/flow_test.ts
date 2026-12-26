@@ -217,16 +217,17 @@ Deno.test('Zahlungsanforderung unklar: nie ein blinder zweiter Auftrag, nur lese
   w.behaviour.status = 'accepted';
   await selfserviceRun(w.deps, '2027-02-18', false);
   assertEquals([w.sent.collections.length, w.period(order, '2027-02-15')!.collection], [1, 'accepted']);
-  // Zweiter Vertrag: eAnamnese kennt den Auftrag nachweislich nicht → derselbe Auftrag (gleiche collection_id) wird wieder sendbar.
+  // Zweiter Vertrag: eAnamnese kennt den Auftrag nicht. Das beweist nicht, dass bei Stripe nichts entstanden ist:
+  // gehalten und in der manuellen Prüfung – keine automatische zweite Anforderung.
   const w2 = world(ON, CUSTOMERS);
   await receiveContract(w2.deps, contractEvent(order, 'booking', 'direct', start), 'production', start);
   w2.behaviour.collection = 'uncertain'; w2.behaviour.status = 'unknown';
   await selfserviceRun(w2.deps, '2027-02-15', false);
   await selfserviceRun(w2.deps, '2027-02-16', false);
-  assertEquals([w2.sent.collections.length, w2.period(order, '2027-02-15')!.collection], [1, 'not_requested']);
+  assertEquals([w2.sent.collections.length, w2.period(order, '2027-02-15')!.collection, w2.state.reviews.map((r) => r.reason)], [1, 'hold', ['COLLECTION_OUTCOME_UNCERTAIN']]);
   w2.behaviour.collection = 'accepted';
-  await selfserviceRun(w2.deps, '2027-02-17', false);
-  assertEquals([w2.sent.collections.length, new Set(w2.sent.collections.map((c) => c.collection_id)).size, w2.period(order, '2027-02-15')!.collection], [2, 1, 'accepted']);
+  for (const d of ['2027-02-17', '2027-02-18']) await selfserviceRun(w2.deps, d, false);
+  assertEquals([w2.sent.collections.length, w2.period(order, '2027-02-15')!.collection, w2.state.ledger.length], [1, 'hold', 1]);
   // Abgelehnte Anforderung (Vertrag bei eAnamnese weicht ab): kein weiterer Versuch ohne Klärung.
   const w3 = world(ON, CUSTOMERS);
   await receiveContract(w3.deps, contractEvent(order, 'booking', 'direct', start), 'production', start);
@@ -269,9 +270,9 @@ Deno.test('Kundenzuordnung: unklar = gesperrt, kein Kunde wird angelegt; Zahlung
   const run = await selfserviceRun(w.deps, '2027-02-15', false);
   assertEquals([run.created, run.items.every((i) => i.result === 'blocked'), w.invoices().length, w.sent.mails.length, w.customers.length, w.state.parked.size], [0, true, 0, 0, before, cases.length]);
   // Freigabe durch einen Menschen: gesperrter Mandant bleibt gesperrt; eindeutiger Kunde wird verknüpft.
-  assertEquals(await w.deps.store.linkCustomer('k-none', 'c-at', 'super-admin'), 'blocked');
-  assertEquals(await w.deps.store.linkCustomer('k-none', 'c-2', ''), 'blocked');
-  assertEquals(await w.deps.store.linkCustomer('k-none', 'c-2', 'super-admin'), 'linked');
+  assertEquals(w.link('k-none', 'c-at', 'super-admin'), 'blocked');
+  assertEquals(w.link('k-none', 'c-2', ''), 'blocked');
+  assertEquals(w.link('k-none', 'c-2', 'super-admin'), 'linked');
   // Mehr als ein Vertragsmonat im Rückstand wird nicht automatisch nachberechnet.
   assertEquals((await processContract(w.deps, 'k-none', '2027-02-15', false)).reason, 'BACKLOG_REVIEW');
   const first = await processContract(w.deps, 'k-none', '2027-01-20', false);

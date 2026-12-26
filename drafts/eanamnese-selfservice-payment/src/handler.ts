@@ -1,4 +1,4 @@
-// ENTWURF – nicht bereitgestellt und an keine Route angeschlossen. HTTP-Schicht für ea-selfservice-v1.
+// NICHT BEREITGESTELLT und an keine Live-Route angeschlossen. HTTP-Schicht für ea-selfservice-v1 (Einstieg: src/edge.ts).
 // Sandbox- und Produktionsschlüssel führen zu getrennten Speichern: ein Sandbox-Schlüssel erreicht nie echte Kunden, Rechnungen oder Nummernkreise.
 import { preflight, receiveCancellation, receiveContract, receivePayment, type Deps } from './core.ts';
 import { ApiError, authenticate, MAX_BODY_BYTES, parseCancellationEvent, parseContractEvent, parsePaymentEvent, parsePreflightRequest, PATHS, VERSION, type Parsed } from './wire.ts';
@@ -13,7 +13,9 @@ const error = (status: number, code: string, fields: string[] = [], retryable = 
 
 export async function handle(req: Request, deps: HandlerDeps): Promise<Response> {
   const url = new URL(req.url);
-  const path = url.pathname;
+  // Signiert und geprüft wird der öffentliche Pfad (/functions/v1/eanamnese-api/…); die Laufzeit übergibt ihn ohne /functions/v1.
+  const at = url.pathname.indexOf('/eanamnese-api/');
+  const path = at >= 0 ? `/functions/v1${url.pathname.slice(at)}` : url.pathname;
   const route = req.method === 'POST' && path === PATHS.contracts ? 'contract' : req.method === 'POST' && path === PATHS.payments ? 'payment'
     : req.method === 'POST' && path === PATHS.cancellations ? 'cancellation' : req.method === 'POST' && path === PATHS.preflights ? 'preflight' : req.method === 'GET' && path.startsWith(`${PATHS.contracts}/`) ? 'status' : null;
   if (!route) return error(404, 'NOT_FOUND');
@@ -37,7 +39,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
         net_minor: p.price.net_minor, tax_minor: p.price.tax_minor, gross_minor: p.price.gross_minor, discounted: p.price.discounted,
         payment: p.payment, collection: p.collection, delivery: p.delivery, review: p.review,
       }));
-      return json(200, { ok: true, version: VERSION, order_id: orderId, service_channel: 'selfservice', contract: { status: c.status, end_date: c.end_date, customer_match: c.customer.state }, periods });
+      return json(200, { ok: true, version: VERSION, order_id: orderId, service_channel: 'selfservice', contract: { status: c.status, end_date: c.end_date, customer_match: c.customer.state, alixwork_customer_number: c.customer.state === 'matched' ? c.customer.customer_number ?? null : null }, periods });
     }
     let raw: unknown;
     try { raw = JSON.parse(new TextDecoder().decode(body)); } catch { throw new ApiError(400, 'INVALID_INPUT'); }

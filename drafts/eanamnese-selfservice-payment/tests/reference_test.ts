@@ -13,7 +13,7 @@ const ON = { enabled: true, collection_enabled: true };
 Deno.test('Referenz: neun Signaturzeilen, vier Schlüssel und beide realen Basispfade ergeben genau die festgehaltenen Signaturen', async () => {
   assertEquals(Object.keys(ref.fake_secrets).sort(), Object.keys(wire.KEYS).sort());
   assertEquals([wire.BASE, wire.EA_BASE], ['/functions/v1/eanamnese-api/v1/selfservice', '/functions/v1/selfservice-alixwork-collect']);
-  assertEquals(ref.vectors.length, 7);
+  assertEquals(ref.vectors.length, 10);
   for (const v of ref.vectors) {
     const h = v.headers, body = new TextEncoder().encode(v.body);
     assertEquals(v.signing_lines.length, 9, v.name);
@@ -55,17 +55,23 @@ Deno.test('Stichtag immer vom ursprünglichen contract_start: 30.11. → 28.02. 
   }
 });
 
-Deno.test('Vorabprüfung: Zahlungsfreigabe nur bei eindeutig zugeordneter Kundennummer; Kennzeichen des Absenders allein genügt nie; nichts wird gespeichert', async () => {
+Deno.test('Vorabprüfung (Attrappe): ohne Nachweise immer blocked; mit Nachweisen und eindeutiger Zuordnung allowed samt bestätigter Kundennummer', async () => {
   const w = world(ON, CUSTOMERS);
   const base = JSON.parse(ref.vectors.find((v: { name: string }) => v.name === 'preflight').body) as wire.PreflightRequest;
-  const ask = async (party: Partial<wire.BillingParty>) => (await preflight(w.deps, { ...base, billing_party: { ...base.billing_party, ...party } })).body;
-  assertEquals([(await ask({})).payment_release, (await ask({})).reason], ['allowed', null]);
-  assertEquals(await ask({ alixwork_customer_number: null }).then((b) => [b.payment_release, b.reason]), ['blocked', 'CUSTOMER_NONE']);
+  const proof: wire.Verification = { email: { method: 'otp', address: base.billing_party.invoice_email, verified_at: '2027-01-15T10:00:00Z' }, company: { method: 'commercial_register', reference: 'HRB 00000 B (Test)', verified_at: '2027-01-15T10:00:00Z' } };
+  const ask = async (party: Partial<wire.BillingParty>, verification: wire.Verification | null = proof) => (await preflight(w.deps, { ...base, billing_party: { ...base.billing_party, ...party }, verification })).body;
+  // v1-Beispiel ohne das additive Feld verification: nie eine Freigabe.
+  assertEquals(await ask({}, null).then((b) => [b.payment_release, b.reason, b.alixwork_customer_number]), ['blocked', 'EMAIL_NOT_VERIFIED', null]);
+  assertEquals(await ask({}).then((b) => [b.payment_release, b.reason, b.alixwork_customer_number, b.customer_created]), ['allowed', null, 'KD-TEST-2001', false]);
   assertEquals(await ask({ alixwork_customer_number: 'KD-UNBEKANNT' }).then((b) => [b.payment_release, b.reason]), ['blocked', 'CUSTOMER_NONE']);
   assertEquals(await ask({ postal_code: '99999' }).then((b) => [b.payment_release, b.reason]), ['blocked', 'CUSTOMER_AMBIGUOUS']);
+  // Das Kennzeichen des Absenders allein genügt nie – und ohne es hilft auch ein Nachweis nicht.
   assertEquals(await ask({ company_verified: false }).then((b) => [b.payment_release, b.reason]), ['blocked', 'COMPANY_NOT_VERIFIED']);
+  assertEquals(await ask({}, { ...proof, email: { ...proof.email, address: 'anders@x.example' } }).then((b) => b.reason), 'EMAIL_NOT_VERIFIED');
+  assertEquals(await ask({}, { ...proof, email: { ...proof.email, verified_at: '2026-11-01T10:00:00Z' } }).then((b) => b.reason), 'EMAIL_NOT_VERIFIED');
   assertEquals(await ask({ country: 'AT' }).then((b) => [b.payment_release, b.reason]), ['blocked', 'TAX_REVIEW_REQUIRED']);
   assertEquals(await ask({ alixwork_customer_number: 'KD-TEST-OHNE-MAIL', postal_code: '00004' }).then((b) => [b.payment_release, b.reason]), ['blocked', 'NO_RECIPIENT']);
-  assertEquals([w.state.contracts.size, w.state.events.size, w.invoices().length, w.customers.length], [0, 0, 0, CUSTOMERS.length]);
+  assertEquals([w.state.contracts.size, w.state.events.size, w.invoices().length], [0, 0, 0]);
   assertEquals(wire.parsePreflightRequest({ ...base, patient_id: 'x' }), { ok: false, code: 'FORBIDDEN_DATA', fields: [] });
+  for (const v of ref.vectors.filter((x: { example_response?: unknown }) => x.example_response)) assertEquals(typeof v.example_response.body.ok, 'boolean', v.name);
 });

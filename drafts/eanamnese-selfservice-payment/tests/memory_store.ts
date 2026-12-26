@@ -1,5 +1,8 @@
-// NUR TEST: Arbeitsspeicher-Nachbildung der im SQL-Entwurf beschriebenen atomaren Aufrufe. Keine Datenbank, kein Netz, keine echten Daten.
-import { DEFAULT_SETTINGS, invoiceKey, type AcceptOutcome, type CollectionState, type Contract, type CustomerMatch, type DeliveryState, type Outbound, type PaymentOutcome, type Period, type Settings, type Store } from '../src/core.ts';
+// NUR TEST: Arbeitsspeicher-Attrappe der Datenbankaufrufe für die schnellen Ablauftests (Fehlerinjektion vor/nach dem Abschluss).
+// Die echten SQL-Funktionen werden getrennt gegen eine lokale PostgreSQL geprüft (tests/pg/). Keine Datenbank, kein Netz, keine echten Daten.
+import { acceptView, DEFAULT_SETTINGS, invoiceKey, type AcceptOutcome, type ActionMail, type CollectionState, type Contract, type CustomerState, type DeliveryState, type Outbound, type PaymentOutcome, type Period, type Settings, type Store } from '../src/core.ts';
+import type { BillingParty } from '../src/wire.ts';
+type CustomerMatch = { status: 'matched'; customer_id: string; domestic: boolean; recipient: boolean } | { status: 'none' | 'ambiguous' | 'tenant_blocked' };
 import { paidIndexOf, paidPeriod } from '../src/schedule.ts';
 import { periodPrice } from '../src/pricing.ts';
 import type { CollectionRequest } from '../src/wire.ts';
@@ -10,13 +13,15 @@ type Parked = { payment_intent_id: string; amount_minor: number; occurred_at: st
 type State = {
   nonces: Set<string>; events: Map<string, { hash: string; result: Record<string, unknown> }>; contracts: Map<string, Contract>; studios: Map<string, string>;
   periods: Map<string, Period>; parked: Map<string, Parked>; intents: Map<string, string>; lastEvent: Map<string, string>;
+  actions: Map<string, { hash: string; expires_at: string; delivery: DeliveryState }>;
   ledger: { invoice_id: string; payment_intent_id: string; amount_minor: number }[]; reviews: { order_id: string; period_start: string; reason: string }[]; audit: string[]; seq: number;
 };
 
 export function world(initial: Partial<Settings> = {}, customers: TestCustomer[] = [], legacyStudios: string[] = []) {
   const settings: Settings = { ...DEFAULT_SETTINGS, ...initial };
-  let state: State = { nonces: new Set(), events: new Map(), contracts: new Map(), studios: new Map(), periods: new Map(), parked: new Map(), intents: new Map(), lastEvent: new Map(), ledger: [], reviews: [], audit: [], seq: 0 };
+  let state: State = { nonces: new Set(), events: new Map(), contracts: new Map(), studios: new Map(), periods: new Map(), parked: new Map(), intents: new Map(), lastEvent: new Map(), actions: new Map(), ledger: [], reviews: [], audit: [], seq: 0 };
   const faults: Record<'accept' | 'issue' | 'payment', Fault> = { accept: null, issue: null, payment: null };
+  const clock = { now: Date.parse('2027-01-15T11:00:00Z') };
   /** Eine Transaktion: Abbruch vor dem Abschluss hinterlässt nichts; Abbruch danach hinterlässt den vollständigen Stand ohne Antwort. */
   function tx<T>(name: keyof typeof faults, fn: () => T): T {
     const before = structuredClone(state);
@@ -33,19 +38,34 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
     return { status: 'matched', customer_id: c.id, domestic: ['DE', 'Deutschland'].includes(c.country), recipient: c.email.trim() !== '' };
   };
   const remember = (id: string, hash: string, result: Record<string, unknown>) => state.events.set(id, { hash, result });
+  // Kundenstand eines gemeldeten Vertrags: exakte Kundennummer, passende Postleitzahl, Inland, Empfänger.
+  const check = (party: BillingParty): CustomerState => {
+    const review = (reason: string): CustomerState => ({ state: 'review_required', reason });
+    if (!party.company_verified) return review('COMPANY_NOT_VERIFIED');
+    if (party.country !== 'DE') return review('TAX_REVIEW_REQUIRED');
+    const hits = party.alixwork_customer_number ? customers.filter((c) => c.number === party.alixwork_customer_number) : [];
+    if (hits.length !== 1) return review(hits.length ? 'CUSTOMER_AMBIGUOUS' : 'CUSTOMER_NONE');
+    if (hits[0].postal_code !== party.postal_code) return review('CUSTOMER_AMBIGUOUS');
+    const f = facts(hits[0].id);
+    return f.status !== 'matched' ? review(`CUSTOMER_${f.status.toUpperCase()}`) : !f.domestic ? review('TAX_REVIEW_REQUIRED') : !f.recipient ? review('NO_RECIPIENT')
+      : { state: 'matched', customer_id: f.customer_id, customer_number: hits[0].number };
+  };
 
   const store: Store = {
     settings: async () => ({ ...settings }),
     claimNonce: async (keyId, nonce) => { const k = `${keyId}:${nonce}`; if (state.nonces.has(k)) return false; state.nonces.add(k); return true; },
-    // Zuordnung nur über die exakte AlixWork-Kundennummer, nie über einen Namensvergleich; widersprüchliche Postleitzahl = Prüfung.
-    matchCustomer: async (party) => {
-      if (!party.alixwork_customer_number) return { status: 'none' };
-      const hits = customers.filter((c) => c.number === party.alixwork_customer_number);
-      if (hits.length !== 1) return { status: hits.length ? 'ambiguous' : 'none' };
-      if (hits[0].postal_code !== party.postal_code) return { status: 'ambiguous' };
-      return facts(hits[0].id);
+    resolveCustomer: async (a) => {
+      if (!settings.enabled) return { outcome: 'disabled' };
+      if (a.checks.email !== 'verified') return { outcome: 'blocked', reason: 'EMAIL_NOT_VERIFIED', review_id: `cust:${a.studio_id}` };
+      if (a.checks.company !== 'verified') return { outcome: 'blocked', reason: 'COMPANY_NOT_VERIFIED', review_id: `cust:${a.studio_id}` };
+      if (!a.party.alixwork_customer_number && !customers.some((c) => c.email === a.party.invoice_email)) {
+        // eindeutig verifizierter Neukunde (Attrappe; die echte Anlage prüft tests/pg/)
+        customers.push({ id: `c-new-${customers.length + 1}`, number: `KD-MOCK-${customers.length + 1}`, postal_code: a.party.postal_code, email: a.party.invoice_email, country: 'DE' });
+        return { outcome: 'allowed', customer_id: customers.at(-1)!.id, customer_number: customers.at(-1)!.number, created: true };
+      }
+      const c = check(a.party);
+      return c.state === 'matched' ? { outcome: 'allowed', customer_id: c.customer_id, customer_number: c.customer_number!, created: false } : { outcome: 'blocked', reason: c.reason, review_id: `cust:${a.studio_id}` };
     },
-    customerFacts: async (id) => facts(id),
     getEvent: async (id) => state.events.get(id) ?? null,
     acceptContract: async (a) => tx('accept', (): AcceptOutcome => {
       if (!settings.enabled) return { outcome: 'disabled' };
@@ -57,14 +77,16 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       const other = state.studios.get(a.contract.studio_id);
       if (other && state.contracts.get(other)!.end_date === null) return { outcome: 'studio_conflict' };
       if (a.first_payment && state.intents.has(a.first_payment.payment_intent_id)) return { outcome: 'order_conflict' };
-      state.contracts.set(a.contract.order_id, structuredClone(a.contract));
+      const customer = check(a.contract.billing_party);
+      state.contracts.set(a.contract.order_id, structuredClone({ ...a.contract, env: 'production' as const, customer, status: 'active' as const, end_date: null }));
       state.studios.set(a.contract.studio_id, a.contract.order_id);
       if (a.first_payment) {
         const key = invoiceKey(a.contract.order_id, a.contract.contract_start);
         state.parked.set(key, { ...a.first_payment }); state.intents.set(a.first_payment.payment_intent_id, key);
       }
-      remember(a.event_id, a.event_hash, a.result);
-      return { outcome: 'committed' };
+      const result = { ...a.result, ...acceptView(a.contract.checkout_mode, a.contract.contract_start, a.contract.first_paid_day, customer) };
+      remember(a.event_id, a.event_hash, result);
+      return { outcome: 'committed', result, customer };
     }),
     getContract: async (id) => { const c = state.contracts.get(id); return c ? structuredClone(c) : null; },
     contractIds: async (offset, size) => [...state.contracts.keys()].slice(offset, offset + size),
@@ -78,7 +100,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       const key = invoiceKey(a.order_id, a.period_start);
       const existing = state.periods.get(key);
       if (existing) return { outcome: 'existing' as const, invoice_id: existing.invoice_id, number: existing.number, paid: existing.payment === 'paid' };
-      if (c.customer.state !== 'matched') return blocked(c.customer.reason);
+      if (c.customer.state !== 'matched') return blocked((c.customer as { reason: string }).reason);
       const f = facts(c.customer.customer_id);
       if (f.status !== 'matched') return blocked(`CUSTOMER_${f.status.toUpperCase()}`);
       if (!f.domestic) return blocked('TAX_REVIEW_REQUIRED');
@@ -116,6 +138,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       if (k === null) return { outcome: 'period_invalid' };
       const key = invoiceKey(a.order_id, a.period_start), price = periodPrice(c.tariff_code, c.checkout_mode, k)!;
       const p = state.periods.get(key);
+      const open = (x: Period) => ['open', 'failed', 'requires_action', 'hold'].includes(x.payment);
       const done = (o: PaymentOutcome): PaymentOutcome => {
         const result = { ok: true, event_id: a.event_id, order_id: a.order_id, period_start: a.period_start, outcome: o.outcome, reason: o.reason ?? null, invoice: null };
         remember(a.event_id, a.event_hash, result);
@@ -125,7 +148,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       // Ohne Zahlungskennung ist nur „eindeutig fehlgeschlagen, kein PaymentIntent entstanden“ zulässig (die Eingabeprüfung erzwingt das bereits).
       const intent = a.payment_intent_id;
       if (intent === null) {
-        if (a.result !== 'failed') return review('PAYMENT_INTENT_MISSING');
+        if (a.result !== 'failed' && a.result !== 'uncertain') return review('PAYMENT_INTENT_MISSING');
       } else {
         const usedBy = state.intents.get(intent);
         if (usedBy && usedBy !== key) return review('PAYMENT_INTENT_REUSED');
@@ -135,20 +158,22 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
         if (intent === null) return review('PAYMENT_INTENT_MISSING');
         if (a.amount_minor !== price.gross_minor) return review('AMOUNT_MISMATCH');
         const parked = state.parked.get(key);
-        if (p?.payment_intent_id === intent && p.payment !== 'open' && p.payment !== 'failed' && p.payment !== 'requires_action') return done({ outcome: 'already' });
+        if (p?.payment_intent_id === intent && !open(p)) return done({ outcome: 'already' });
         if (parked) return parked.payment_intent_id === intent ? done({ outcome: 'already' }) : review('DUPLICATE_PAYMENT');
-        if (p && p.payment !== 'open' && p.payment !== 'failed' && p.payment !== 'requires_action') return review('DUPLICATE_PAYMENT');
+        if (p && !open(p)) return review('DUPLICATE_PAYMENT');
         state.intents.set(intent, key); state.lastEvent.set(key, a.occurred_at);
         if (!p) { state.parked.set(key, { payment_intent_id: intent, amount_minor: a.amount_minor, occurred_at: a.occurred_at }); return done({ outcome: 'parked' }); }
         p.payment = 'paid'; p.payment_intent_id = intent;
         state.ledger.push({ invoice_id: p.invoice_id, payment_intent_id: intent, amount_minor: a.amount_minor });
         return done({ outcome: 'booked' });
       }
-      if (a.result === 'failed' || a.result === 'requires_action') {
+      if (a.result === 'failed' || a.result === 'requires_action' || a.result === 'uncertain') {
         if (!p) return done({ outcome: 'ignored', reason: 'NO_INVOICE' });
-        if (p.payment !== 'open' && p.payment !== 'failed' && p.payment !== 'requires_action') return done({ outcome: 'ignored', reason: 'STALE' });
+        if (!open(p)) return done({ outcome: 'ignored', reason: 'STALE' });
         if ((state.lastEvent.get(key) ?? '') > a.occurred_at) return done({ outcome: 'ignored', reason: 'STALE' });
-        p.payment = a.result; state.lastEvent.set(key, a.occurred_at);
+        p.payment = a.result === 'uncertain' ? 'hold' : a.result; state.lastEvent.set(key, a.occurred_at);
+        if (a.action) state.actions.set(key, { ...a.action, delivery: 'not_sent' });
+        if (p.payment === 'hold') { p.review.push('PAYMENT_OUTCOME_UNCERTAIN'); state.reviews.push({ order_id: a.order_id, period_start: a.period_start, reason: 'PAYMENT_OUTCOME_UNCERTAIN' }); return done({ outcome: 'recorded', reason: 'hold' }); }
         return done({ outcome: 'recorded' });
       }
       // Erstattung und Rückbelastung: nur zur gebuchten Zahlung; die Rechnung bleibt unverändert, es entsteht keine zweite Forderung und keine automatische Gutschrift.
@@ -165,7 +190,11 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       if (p.collection !== 'not_requested') return 'already';
       p.collection = 'requested'; return 'reserved';
     },
-    finishCollection: async (id, start, s) => { const p = state.periods.get(invoiceKey(id, start)); if (p && (p.collection === 'requested' || p.collection === 'uncertain')) p.collection = s; },
+    finishCollection: async (id, start, s) => {
+      const p = state.periods.get(invoiceKey(id, start));
+      if (p && (p.collection === 'requested' || p.collection === 'uncertain')) p.collection = s;
+      if (p && s === 'hold') state.reviews.push({ order_id: id, period_start: start, reason: 'COLLECTION_OUTCOME_UNCERTAIN' });
+    },
     reserveMail: async (invoiceId) => {
       const p = [...state.periods.values()].find((x) => x.invoice_id === invoiceId);
       if (!p || (p.delivery !== 'not_sent' && p.delivery !== 'failed')) return false;
@@ -181,24 +210,36 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       c.status = 'cancelled'; c.end_date = a.end_date; remember(a.event_id, a.event_hash, a.result);
       return { outcome: 'committed' };
     },
-    linkCustomer: async (orderId, customerId, approvedBy) => {
-      const c = state.contracts.get(orderId), f = facts(customerId);
-      if (!c || c.customer.state === 'matched' || f.status !== 'matched' || !f.domestic || !f.recipient || !approvedBy) return 'blocked';
-      c.customer = { state: 'matched', customer_id: customerId }; state.audit.push(`link:${orderId}:${approvedBy}`);
-      return 'linked';
+    document: async () => null,
+    reserveAction: async (id, start, hash) => {
+      const key = invoiceKey(id, start), a = state.actions.get(key), p = state.periods.get(key);
+      if (!a || !p || a.hash !== hash) return { outcome: 'blocked', reason: 'ACTION_UNKNOWN' };
+      if (a.delivery !== 'not_sent' && a.delivery !== 'failed') return { outcome: 'already' };
+      a.delivery = 'sending';
+      return { outcome: 'reserved', recipient: 'rechnung@musterstudio.example', customer_name: 'Musterstudio (Test) GmbH', number: p.number, gross_minor: p.price.gross_minor, expires_at: a.expires_at };
     },
+    finishAction: async (id, start, _hash, s) => { const a = state.actions.get(invoiceKey(id, start)); if (a && a.delivery === 'sending') a.delivery = s; },
   };
 
   // Attrappen für alle Außenwirkungen: kein Netz, kein Mailanbieter, kein Stripe.
-  const sent = { collections: [] as CollectionRequest[], statusChecks: [] as string[], mails: [] as string[] };
+  const sent = { collections: [] as CollectionRequest[], statusChecks: [] as string[], mails: [] as string[], actionMails: [] as ActionMail[] };
   const behaviour = { collection: 'accepted' as 'accepted' | 'rejected' | 'uncertain' | 'throw', status: 'accepted' as 'accepted' | 'unknown' | 'unreachable', mail: 'sent' as 'sent' | 'failed' | 'uncertain' };
   const out: Outbound = {
     sendCollection: async (req) => { sent.collections.push(req); if (behaviour.collection === 'throw') throw new Error('timeout'); return behaviour.collection; },
     collectionStatus: async (id) => { sent.statusChecks.push(id); return behaviour.status; },
     sendInvoiceMail: async (id) => { sent.mails.push(id); return behaviour.mail; },
+    sendActionMail: async (m) => { sent.actionMails.push(m); return behaviour.mail; },
   };
   return {
-    settings, faults, behaviour, sent, customers, deps: { store, out },
+    settings, faults, behaviour, sent, customers, clock,
+    deps: { store, out, eaOrigin: 'https://eanamnese.example.invalid', now: () => new Date(clock.now), verify: { vat: async () => 'valid' as const } },
+    /** Attrappe der Prüflisten-Entscheidung (echt: ea_ss_review_decide, nur Super Admin). */
+    link(orderId: string, customerId: string, approvedBy: string): 'linked' | 'blocked' {
+      const c = state.contracts.get(orderId), f = facts(customerId);
+      if (!c || c.customer.state === 'matched' || f.status !== 'matched' || !f.domestic || !f.recipient || !approvedBy) return 'blocked';
+      c.customer = { state: 'matched', customer_id: customerId }; state.audit.push(`link:${orderId}:${approvedBy}`);
+      return 'linked';
+    },
     get state() { return state; },
     invoices: () => [...state.periods.values()],
     period: (orderId: string, start: string) => state.periods.get(invoiceKey(orderId, start)),

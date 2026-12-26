@@ -1,4 +1,4 @@
-// ENTWURF – nicht bereitgestellt. Schnittstellenvertrag ea-selfservice-v1: Signatur und strenge Eingabeprüfung.
+// NICHT BEREITGESTELLT (gesperrter Entwurfsordner). Schnittstellenvertrag ea-selfservice-v1: Signatur und strenge Eingabeprüfung.
 // Eigene Schlüssel je Umgebung UND je Richtung; die bestehenden Schlüssel sandbox-v1/production-v1 werden nicht mitverwendet.
 import { validDate, type Mode } from './schedule.ts';
 
@@ -103,7 +103,7 @@ const oneOf = (...values: unknown[]) => (v: unknown) => values.includes(v);
 const nullable = (check: (v: unknown) => boolean) => (v: unknown) => v === null || check(v);
 const instant = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(v) && !Number.isNaN(Date.parse(v));
 
-type Shape = { [key: string]: ((v: unknown) => boolean) | Shape | { nullable: Shape } };
+type Shape = { [key: string]: ((v: unknown) => boolean) | Shape | { nullable: Shape } | { optional: Shape } };
 type Problems = { fields: string[]; forbidden: boolean };
 function check(raw: unknown, shape: Shape, path: string, out: Problems): void {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) { out.fields.push(path || '$'); return; }
@@ -114,6 +114,8 @@ function check(raw: unknown, shape: Shape, path: string, out: Problems): void {
     const p = path ? `${path}.${k}` : k, v = obj[k];
     if (typeof rule === 'function') { if (!rule(v)) out.fields.push(p); continue; }
     if ('nullable' in rule && Object.keys(rule).length === 1 && typeof rule.nullable === 'object') { if (v !== null) check(v, rule.nullable as Shape, p, out); continue; }
+    // Additive Felder (ab Nachtrag 2): dürfen fehlen; wenn vorhanden, gilt die volle Prüfung. null zählt wie fehlend.
+    if ('optional' in rule && Object.keys(rule).length === 1 && typeof rule.optional === 'object') { if (v !== undefined && v !== null) check(v, rule.optional as Shape, p, out); continue; }
     check(v, rule as Shape, p, out);
   }
 }
@@ -160,12 +162,14 @@ export function parseContractEvent(raw: unknown): Parsed<ContractEvent> {
   });
 }
 
-export const PAYMENT_RESULTS = ['succeeded', 'failed', 'requires_action', 'refunded', 'disputed', 'dispute_won', 'dispute_lost'] as const;
+export const PAYMENT_RESULTS = ['succeeded', 'failed', 'requires_action', 'uncertain', 'refunded', 'disputed', 'dispute_won', 'dispute_lost'] as const;
 export type PaymentResult = (typeof PAYMENT_RESULTS)[number];
 export type PaymentEvent = {
   version: typeof VERSION; event_type: 'payment.result'; event_id: string; order_id: string; period_start: string; period_end: string;
   collection_id: string | null; invoice_id: string | null; payment_intent_id: string | null; result: PaymentResult;
   amount_minor: number; currency: 'EUR'; occurred_at: string; failure_code: string | null;
+  /** Additiv: nur bei requires_action – sicherer, befristeter Link auf die eAnamnese-Zahlungsseite zum bestehenden PaymentIntent. */
+  action?: { url: string; expires_at: string } | null;
 };
 /** Einziger Fall ohne Zahlungskennung: eindeutig fehlgeschlagen, weil bei Stripe nachweislich kein PaymentIntent entstanden ist. */
 export const NOT_CREATED = 'not_created';
@@ -175,25 +179,42 @@ export function parsePaymentEvent(raw: unknown): Parsed<PaymentEvent> {
     collection_id: nullable(id), invoice_id: nullable((v) => typeof v === 'string' && /^[0-9a-f-]{8,64}$/i.test(v)),
     payment_intent_id: nullable((v) => typeof v === 'string' && PAYMENT_INTENT.test(v)), result: oneOf(...PAYMENT_RESULTS),
     amount_minor: cents, currency: oneOf('EUR'), occurred_at: instant, failure_code: nullable((v) => typeof v === 'string' && /^[a-z0-9_]{1,64}$/.test(v)),
+    action: { optional: { url: (v) => typeof v === 'string' && v.length <= 1024 && /^https:\/\/[^\s]+$/.test(v), expires_at: instant } },
   });
   if (!parsed.ok) return parsed;
   const p = parsed.data, notCreated = p.result === 'failed' && p.failure_code === NOT_CREATED;
   // Ohne Kennung nur bei failed + not_created. Ein unklarer Ausgang (Zeitüberschreitung, Antwort verloren) darf nie so gemeldet werden:
   // er bleibt beim Absender offen, bis Stripe den Stand bestätigt.
-  if (p.payment_intent_id === null && !notCreated) return { ok: false, code: 'INVALID_INPUT', fields: ['payment_intent_id'] };
+  // 'uncertain' (additiv): der Absender weiß nicht, ob ein PaymentIntent entstanden ist – die Kennung darf dann fehlen.
+  if (p.payment_intent_id === null && !notCreated && p.result !== 'uncertain') return { ok: false, code: 'INVALID_INPUT', fields: ['payment_intent_id'] };
+  if (p.action && p.result !== 'requires_action') return { ok: false, code: 'INVALID_INPUT', fields: ['action'] };
   // not_created mit Kennung oder mit anderem Ergebnis widerspricht sich.
   if (p.failure_code === NOT_CREATED && (p.payment_intent_id !== null || p.result !== 'failed')) return { ok: false, code: 'INVALID_INPUT', fields: ['failure_code'] };
   return parsed;
 }
 
 /** Vorabprüfung VOR jeder Zahlungsfreigabe: eAnamnese fragt, AlixWork entscheidet serverseitig anhand der eigenen Kundendaten. */
+/**
+ * Additiv: Nachweise der Prüfung durch den eAnamnese-Server (nie aus dem Browser des Kunden übernommen).
+ * Ohne dieses Objekt bleibt jede Vorabprüfung 'blocked'. AlixWork wertet die Nachweise selbst aus (Alter, Bezug zur Rechnungs-E-Mail,
+ * eigene Prüfung der USt-IdNr.); das Kennzeichen company_verified allein genügt nie.
+ */
+export type Verification = {
+  email: { method: 'otp' | 'magic_link'; address: string; verified_at: string };
+  company: { method: 'vies' | 'commercial_register' | 'trade_license' | 'manual'; reference: string; verified_at: string };
+};
 export type PreflightRequest = {
   version: typeof VERSION; event_type: 'customer.preflight'; event_id: string; studio_id: string; tariff_code: string; checkout_mode: Mode; billing_party: BillingParty;
+  verification?: Verification | null;
 };
 export function parsePreflightRequest(raw: unknown): Parsed<PreflightRequest> {
   return parse<PreflightRequest>(raw, {
     version: oneOf(VERSION), event_type: oneOf('customer.preflight'), event_id: id, studio_id: id,
     tariff_code: (v) => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,49}$/.test(v), checkout_mode: oneOf('direct', 'free_start'), billing_party: billingParty,
+    verification: { optional: {
+      email: { method: oneOf('otp', 'magic_link'), address: billingParty.invoice_email as (v: unknown) => boolean, verified_at: instant },
+      company: { method: oneOf('vies', 'commercial_register', 'trade_license', 'manual'), reference: text(120), verified_at: instant },
+    } },
   });
 }
 

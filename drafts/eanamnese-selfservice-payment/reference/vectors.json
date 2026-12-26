@@ -242,6 +242,152 @@
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       ],
       "expect": {}
+    },
+    {
+      "name": "preflight_with_verification",
+      "note": "Additiv (Nachtrag 2): Vorabprüfung mit Nachweisen. Ohne das Feld verification lautet die Antwort immer blocked/EMAIL_NOT_VERIFIED.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/preflights",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000011",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000110",
+        "X-EA-SS-Signature": "v1=7b4dbd824331d82d01196fc4cc1e2c9f60b4383c1307765625ae30b948b51741"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"customer.preflight\",\"event_id\":\"00000000-0000-4000-8000-000000000110\",\"studio_id\":\"studio-ref-0007\",\"tariff_code\":\"booking\",\"checkout_mode\":\"direct\",\"billing_party\":{\"company_name\":\"Neustudio (Test) GmbH\",\"street\":\"Beispielweg 7\",\"postal_code\":\"00007\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@neustudio.example.invalid\",\"alixwork_customer_number\":null,\"company_verified\":true},\"verification\":{\"email\":{\"method\":\"otp\",\"address\":\"rechnung@neustudio.example.invalid\",\"verified_at\":\"2027-01-15T07:00:00Z\"},\"company\":{\"method\":\"commercial_register\",\"reference\":\"HRB 00000 B (Test)\",\"verified_at\":\"2027-01-15T07:00:00Z\"}}}",
+      "body_sha256": "e5b5851c66a152aed81b3b4a7f27bc6acdd9fe94463bed75e75b0ac64dd0f1e1",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/preflights",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000011",
+        "00000000-0000-4000-8000-000000000110",
+        "e5b5851c66a152aed81b3b4a7f27bc6acdd9fe94463bed75e75b0ac64dd0f1e1"
+      ],
+      "expect": {
+        "parser": "parsePreflightRequest",
+        "ok": true
+      },
+      "example_response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "event_id": "00000000-0000-4000-8000-000000000110",
+          "studio_id": "studio-ref-0007",
+          "payment_release": "allowed",
+          "reason": null,
+          "customer_id": "<uuid des AlixWork-Kunden>",
+          "alixwork_customer_number": "<bestätigte Kundennummer, z. B. KD-2027-00042>",
+          "customer_created": true,
+          "review_id": null
+        }
+      }
+    },
+    {
+      "name": "payment_requires_action_with_link",
+      "note": "Additiv (Nachtrag 2): Kartenbestätigung nötig; action.url zeigt auf die feste eAnamnese-Origin, ist unerratbar (mind. 32 Zeichen Token) und befristet (höchstens 168 h).",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/payments",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000012",
+        "Idempotency-Key": "evt-ref-requires-action-0001",
+        "X-EA-SS-Signature": "v1=4971d0ab31a9667b65524485820cf3c00bd86a3df9f1683bf52c227acea93675"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"payment.result\",\"order_id\":\"ord-ref-direct-0001\",\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-31\",\"collection_id\":\"col:ord-ref-direct-0001:2027-02-28\",\"invoice_id\":\"00000000-0000-4000-8000-00000000f001\",\"amount_minor\":3386,\"currency\":\"EUR\",\"event_id\":\"evt-ref-requires-action-0001\",\"payment_intent_id\":\"pi_test_ref_direct_0001_m2\",\"result\":\"requires_action\",\"occurred_at\":\"2027-02-28T09:00:00Z\",\"failure_code\":null,\"action\":{\"url\":\"https://eanamnese.example.invalid/pay/confirm/Zk3vQ9xT2mN8pL5rW1yB7cD4fH6jK0aS-ref\",\"expires_at\":\"2027-03-02T09:00:00Z\"}}",
+      "body_sha256": "b86ed98e10e3d321126b37eda0b1571705507f2a5b744b403dd1d1c4724a3058",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/payments",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000012",
+        "evt-ref-requires-action-0001",
+        "b86ed98e10e3d321126b37eda0b1571705507f2a5b744b403dd1d1c4724a3058"
+      ],
+      "expect": {
+        "parser": "parsePaymentEvent",
+        "ok": true
+      },
+      "example_response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "event_id": "evt-ref-requires-action-0001",
+          "replayed": false,
+          "order_id": "ord-ref-direct-0001",
+          "period_start": "2027-02-28",
+          "outcome": "recorded",
+          "reason": null,
+          "invoice": null,
+          "action": {
+            "delivery": "sent"
+          }
+        }
+      }
+    },
+    {
+      "name": "payment_uncertain",
+      "note": "Additiv (Nachtrag 2): unklarer Ausgang. AlixWork hält den Vertragsmonat (payment=hold) und legt einen Prüffall an; kein neuer Einzug, keine Mahnung, keine Kontosperre.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/payments",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000013",
+        "Idempotency-Key": "evt-ref-uncertain-0001",
+        "X-EA-SS-Signature": "v1=199b36e9fc714bc1b4c12cf0d2f86eaa2c70a3c467b7fbf34e8d4e69fb784ced"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"payment.result\",\"order_id\":\"ord-ref-direct-0001\",\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-31\",\"collection_id\":\"col:ord-ref-direct-0001:2027-02-28\",\"invoice_id\":\"00000000-0000-4000-8000-00000000f001\",\"amount_minor\":3386,\"currency\":\"EUR\",\"event_id\":\"evt-ref-uncertain-0001\",\"payment_intent_id\":null,\"result\":\"uncertain\",\"occurred_at\":\"2027-02-28T09:05:00Z\",\"failure_code\":null}",
+      "body_sha256": "a72a0165095de7cf9acfedd2cbd1b02550489886fc52ace0f5a4f2c1d6e8cfee",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/payments",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000013",
+        "evt-ref-uncertain-0001",
+        "a72a0165095de7cf9acfedd2cbd1b02550489886fc52ace0f5a4f2c1d6e8cfee"
+      ],
+      "expect": {
+        "parser": "parsePaymentEvent",
+        "ok": true
+      },
+      "example_response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "event_id": "evt-ref-uncertain-0001",
+          "replayed": false,
+          "order_id": "ord-ref-direct-0001",
+          "period_start": "2027-02-28",
+          "outcome": "recorded",
+          "reason": "hold",
+          "invoice": null,
+          "action": null
+        }
+      }
     }
   ],
   "invalid_payment_results": [
@@ -380,6 +526,55 @@
       ],
       "min_term_end_exclusive": "2028-01-31",
       "cancel_by_last_day": "2027-10-30"
+    }
+  ],
+  "preflight_blocked_example": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "version": "ea-selfservice-v1",
+      "event_id": "<event_id>",
+      "studio_id": "<studio_id>",
+      "payment_release": "blocked",
+      "reason": "DUPLICATE_SUSPECTED",
+      "customer_id": null,
+      "alixwork_customer_number": null,
+      "customer_created": false,
+      "review_id": "cust:<studio_id>"
+    }
+  },
+  "preflight_reasons": [
+    "EMAIL_NOT_VERIFIED",
+    "COMPANY_NOT_VERIFIED",
+    "TAX_REVIEW_REQUIRED",
+    "LEGACY_CONTRACT_EXISTS",
+    "CUSTOMER_NONE",
+    "CUSTOMER_AMBIGUOUS",
+    "DUPLICATE_SUSPECTED",
+    "EMAIL_CONFLICT",
+    "VAT_CONFLICT",
+    "CUSTOMER_DATA_CONFLICT",
+    "CUSTOMER_LINKED_TO_OTHER_STUDIO",
+    "CUSTOMER_TENANT_BLOCKED",
+    "NO_RECIPIENT",
+    "NUMBER_RANGE_CONFLICT",
+    "REVIEW_REJECTED"
+  ],
+  "invalid_actions": [
+    {
+      "name": "fremde_origin",
+      "url": "https://example.invalid/pay/confirm/Zk3vQ9xT2mN8pL5rW1yB7cD4fH6jK0aS",
+      "expect": "400 INVALID_INPUT [action]"
+    },
+    {
+      "name": "kein_unerratbarer_anteil",
+      "url": "https://eanamnese.example.invalid/pay/confirm/123",
+      "expect": "400 INVALID_INPUT [action]"
+    },
+    {
+      "name": "action_ohne_requires_action",
+      "note": "action bei jedem anderen result",
+      "expect": "400 INVALID_INPUT [action]"
     }
   ]
 }

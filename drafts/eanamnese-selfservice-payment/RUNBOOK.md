@@ -1,6 +1,9 @@
 # Runbook – eAnamnese Selfservice-Zahlung (ENTWURF, 26.12.2026)
 
-Dieses Runbook beschreibt die **spätere** Aktivierung. Heute ist nichts davon ausgeführt. Jeder Schritt mit ⛔ braucht eine eigene ausdrückliche Freigabe.
+Dieses Runbook beschreibt die **spätere** Aktivierung in der echten Umgebung. Heute ist nichts davon ausgeführt. Jeder Schritt mit ⛔ braucht eine eigene ausdrückliche Freigabe.
+
+**Stand 26.12.2026 abends:** Die AlixWork-Seite ist im Entwurfsordner vollständig umgesetzt und lokal gegen PostgreSQL getestet (B1, B2, B3, B5, B6, Kartenbestätigung, unklarer Ausgang; siehe `README.md`).
+Die gemeinsame Erprobung läuft zuerst in der isolierten Testumgebung nach `TESTBRANCH_RUNBOOK.md`. Wo dieses Runbook noch von fehlenden Rümpfen oder einer rein lesenden Vorabprüfung spricht, gilt `README.md`.
 
 ## 0. Voraussetzungen (alle offen)
 
@@ -52,21 +55,24 @@ Der bestehende Zeitplan `eanamnese-monthly-billing` und die Einstellung `eanamne
 
 | Zustand | Bedeutung | Automatisch | Mensch |
 |---|---|---|---|
-| Vorabprüfung `blocked` | Firmendaten oder Kundennummer unklar | eAnamnese gibt keine Zahlung frei; nichts gespeichert | Kunden klären; keine Freigabe von Hand am System vorbei |
+| Vorabprüfung `blocked` | Nachweise fehlen, Kunde nicht eindeutig, mögliche Dublette, Konflikt | eAnamnese gibt keine Zahlung frei; Prüffall in der Prüfliste | Super Admin entscheidet mit Begründung: zuordnen, neu anlegen oder ablehnen; danach fragt eAnamnese erneut |
 | Zahlung `failed` mit `not_created` | bei Stripe ist nachweislich kein Einzug entstanden | nichts: keine neue Anforderung | wie `failed`; nie für unklare Ausgänge verwenden |
-| Vertrag `review_required` | Kunde nicht eindeutig, kein Empfänger, Ausland, Mandant gesperrt, Firma nicht verifiziert | nichts; Zahlung bleibt gehalten | Kunden prüfen/anlegen, dann verknüpfen (Super Admin, protokolliert) |
+| Vertrag `review_required` | Vertrag ohne bestandene Vorabprüfung, abweichende Kundennummer, kein Empfänger, Mandant gesperrt | nichts; bezahlte erste Rate bleibt gehalten, Prüffall | Kunden in der Prüfliste zuordnen (Super Admin, protokolliert); der nächste Lauf erstellt die bezahlte Rechnung |
 | `invoice pending` | Rechnung nach Abbruch noch nicht erstellt | nächster Lauf erstellt sie und bucht die gehaltene Zahlung | – |
 | Zahlung `open`, Anforderung `accepted` | Einzug läuft | wartet auf `payment.result` | nach 3 Tagen ohne Ergebnis bei eAnamnese nachfragen |
 | Anforderung `uncertain` / `requested` | Antwort unklar | nur lesender Abgleich; keine erneute automatische Abbuchung, keine automatische Kontosperre | manuell mit eAnamnese/Stripe klären; „Collection unbekannt“ allein ist kein Nachweis, dass kein Einzug entstand |
 | Anforderung `rejected` | eAnamnese-Vertrag weicht ab | nichts | Vertrag beider Seiten vergleichen; kein Einzug bis geklärt |
 | Zahlung `failed` | Karte abgelehnt | nichts: kein zweiter Einzug, **keine Mahnung** | Entscheidung nach E6 |
-| Zahlung `requires_action` | 3DS/SCA offen | wartet; kein zweiter Einzug | Kunde erhält sicheren befristeten, authentifizierten bzw. unerratbaren Link auf die eAnamnese-Seite (Verfahren noch umzusetzen) |
+| Zahlung `requires_action` | 3DS/SCA offen | genau eine Mail mit dem befristeten Link an den bestätigten Kunden; kein zweiter Einzug | bei Versand `uncertain`/`failed` Kunden von Hand informieren; neuen Link liefert eAnamnese |
+| Zahlung `hold` | eAnamnese meldet unklaren Ausgang | gehalten, Prüffall; keine Anforderung, keine Mahnung, keine Sperre | mit eAnamnese/Stripe lesend abstimmen, Fall schließen; das spätere Zahlungsergebnis bucht |
+| Anforderung `hold` | eAnamnese kennt die Anforderung nicht | gehalten, Prüffall | erst nach Abstimmung „Anforderung erneut senden“ (Super Admin) – dieselbe Kennung |
 | Prüfvermerk `DUPLICATE_PAYMENT` | zweite Zahlung zur bezahlten Rechnung | keine Buchung | eAnamnese erstattet die zweite Zahlung |
 | Prüfvermerk `AMOUNT_MISMATCH` / `PAYMENT_INTENT_REUSED` | Zahlung passt nicht | keine Buchung | mit eAnamnese klären |
 | `refund_review` / `dispute_open` / `dispute_lost` | Geld zurück oder strittig | Rechnung unverändert | Buchhaltung: Gutschrift/Storno nach E6 |
 | Versand `uncertain` | Mailanbieter-Antwort unklar | **nie** erneut | Postausgang prüfen, ggf. von Hand senden |
 | Versand `failed` | endgültig abgelehnt | nächster Lauf versucht es erneut | Adresse prüfen |
-| `MARKER_WITHOUT_INVOICE` | Protokoll ohne Rechnung | gesperrt | technische Prüfung, nichts von Hand anlegen |
+| `INVOICE_WITHOUT_MARKER` | Rechnung ohne Vertragsmonat | gesperrt | technische Prüfung, nichts von Hand anlegen |
+| Rechnung mit Kartensperre soll gemahnt werden | Kartenzahlung endgültig gescheitert | nichts | Freigabe ins Mahnwesen nur Super Admin mit Begründung (`ea_ss_release_hold`) |
 
 ## 4. Abgleich (monatlich empfohlen)
 
