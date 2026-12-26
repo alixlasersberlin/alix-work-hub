@@ -146,7 +146,7 @@ Alle Kennungen und Firmen sind künstlich; Stripe läuft nur im TESTmodus der eA
 | T18 | **Manuelle Sperre** (`ea_ss_hold … 'set'`, Datei 05), dann Lauf | `blocked / CONTRACT_HOLD`; `GET /contracts/{order}` zeigt `collection_hold: true`; Rechnungen, Buchungen, Kunde unverändert; Protokollzeile; nach `release` läuft es weiter |
 | T19 | **Rückstau:** Lauf mit `today` = Start + 3 Monate ohne Zwischenläufe (Direktstart) | `blocked / BACKLOG_REVIEW`, nichts nachberechnet, Prüffall `ctr:<order>` |
 | T20 | Sandbox-Schlüssel: T1, T6, T10, T11 | Nummern `SBX-…`; Zähler der echten Tabellen unverändert |
-| T21 | Kündigung zur Laufzeitgrenze; außerhalb der Frist. Beispiel Gratisstart 30.11.2026: `min_term_end` 29.02.2028, `cancel_by` 29.11.2027 | `200` bzw. `422 CHANGE_REQUIRES_REVIEW` |
+| T21 | Kündigung zur Laufzeitgrenze; außerhalb der Frist. Beispiel Gratisstart 30.11.2026: `min_term_end` 29.02.2028, `cancel_by` 29.11.2027; Monatsende nach neuer Regel (SCHNITTSTELLE 7.4a): Direktstart 31.12.2026 → `cancel_by` 30.09.2027, Zugang 30.09.2027 angenommen, 01.10.2027 abgelehnt | `200` bzw. `422 CHANGE_REQUIRES_REVIEW` |
 | T22 | offene Kartenrechnung nach `failed`: Abfrage 5 in Datei 06; Einfügen einer Mahnposition von Hand | 0 Zeilen; Einfügen scheitert mit `EA_SS_CARD_COLLECTION_HOLD` |
 
 Bestanden ist der Test, wenn alle Fälle wie erwartet enden, Abfragen 2/3/5 der Datei 06 durchgehend 0 Zeilen liefern, `mails_not_fake = 0`

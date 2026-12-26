@@ -33,6 +33,18 @@ export function berlinDate(iso: string): string {
 
 const freeMonths = (mode: Mode) => (mode === 'free_start' ? FREE_MONTHS : 0);
 
+/**
+ * Letzter Zugangstag (inklusiv) der Kündigung zu einer Laufzeitgrenze nach `months` Vertragsmonaten – eine Regel für Erstlaufzeit und jede Verlängerung
+ * (Betreiberentscheidung 26.12.2026, ersetzt E3): E = contract_start + months (exklusiv), L = E − 1 Tag (letzter Vertragstag).
+ * Frist = der SPÄTERE, kundenfreundlichere der beiden Tage: Tag vor (contract_start + months − 3) bzw. L − 3 Monate (auf das Monatsende begrenzt).
+ * Beide unterscheiden sich nur an Monatsenden, z. B. Direktstart 31.12.2026 → 30.09.2027 statt 29.09.2027.
+ */
+export function cancelBy(contractStart: string, months: number): string {
+  const anchored = addDays(addMonths(contractStart, months - NOTICE_MONTHS), -1);
+  const fromLastDay = addMonths(addDays(addMonths(contractStart, months), -1), -NOTICE_MONTHS);
+  return anchored > fromLastDay ? anchored : fromLastDay;
+}
+
 /** Vertragsdaten, die AlixWork selbst berechnet und mit der Meldung vergleicht. */
 export function contractTerms(mode: Mode, contractStart: string) {
   const offset = freeMonths(mode);
@@ -40,8 +52,8 @@ export function contractTerms(mode: Mode, contractStart: string) {
     first_paid_day: addMonths(contractStart, offset),
     /** exklusiv: erster Tag nach der Erstlaufzeit (12 bzw. 15 Vertragsmonate). */
     min_term_end: addMonths(contractStart, offset + FIRST_TERM_PAID_MONTHS),
-    /** inklusiv: letzter Tag, an dem die Kündigung zum Ende der Erstlaufzeit zugehen kann. OFFENE ENTSCHEIDUNG E3. */
-    cancel_by: addDays(addMonths(contractStart, offset + FIRST_TERM_PAID_MONTHS - NOTICE_MONTHS), -1),
+    /** inklusiv: letzter Tag, an dem die Kündigung zum Ende der Erstlaufzeit zugehen kann (siehe cancelBy). */
+    cancel_by: cancelBy(contractStart, offset + FIRST_TERM_PAID_MONTHS),
     discounted_paid_periods: mode === 'direct' ? DISCOUNTED_PERIODS : 0,
     free_months: offset,
   };
@@ -76,7 +88,7 @@ export function noticeDeadline(mode: Mode, contractStart: string, endDate: strin
   for (let j = 0; j < 100; j++) {
     const months = first + j * RENEWAL_MONTHS;
     const boundary = addMonths(contractStart, months);
-    if (boundary === endDate) return addDays(addMonths(contractStart, months - NOTICE_MONTHS), -1);
+    if (boundary === endDate) return cancelBy(contractStart, months);
     if (boundary > endDate) return null;
   }
   return null;

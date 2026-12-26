@@ -66,6 +66,23 @@ ref.preflight_reasons = ['EMAIL_NOT_VERIFIED', 'COMPANY_NOT_VERIFIED', 'TAX_REVI
   'CUSTOMER_DATA_CONFLICT', 'CUSTOMER_LINKED_TO_OTHER_STUDIO', 'CUSTOMER_TENANT_BLOCKED', 'NO_RECIPIENT', 'NUMBER_RANGE_CONFLICT', 'REVIEW_REJECTED', 'PREFLIGHT_EXPIRED', 'CUSTOMER_NOT_CONFIRMED'];
 ref.verification_values = { email: ['verified', 'missing', 'mismatch', 'stale'], company: ['verified', 'missing', 'stale', 'unconfirmed', 'invalid', 'unavailable'] };
 ref.documents = { ...wire.DOCUMENTS, approval: 'Betreiberfreigabe 26.12.2026 – nicht rechtlich geprüft' };
+// Stichtagsbeispiele zur Kündigungsfrist (Betreiberentscheidung 26.12.2026): an Monatsenden gilt der spätere Tag.
+const scheduleAdd = [
+  { checkout_mode: 'direct', contract_start: '2026-12-31', first_paid_day: '2026-12-31', paid_period_starts: ['2026-12-31', '2027-01-31', '2027-02-28'], min_term_end_exclusive: '2027-12-31', cancel_by_last_day: '2027-09-30' },
+  { checkout_mode: 'free_start', contract_start: '2026-01-31', first_paid_day: '2026-04-30', paid_period_starts: ['2026-04-30', '2026-05-31', '2026-06-30'], min_term_end_exclusive: '2027-04-30', cancel_by_last_day: '2027-01-30' },
+  { checkout_mode: 'direct', contract_start: '2026-12-26', first_paid_day: '2026-12-26', paid_period_starts: ['2026-12-26', '2027-01-26', '2027-02-26'], min_term_end_exclusive: '2027-12-26', cancel_by_last_day: '2027-09-25' },
+  { checkout_mode: 'direct', contract_start: '2028-02-29', first_paid_day: '2028-02-29', paid_period_starts: ['2028-02-29', '2028-03-29', '2028-04-29'], min_term_end_exclusive: '2029-02-28', cancel_by_last_day: '2028-11-28' },
+];
+ref.schedule = [...ref.schedule.filter((s: { checkout_mode: string; contract_start: string }) => !scheduleAdd.some((a) => a.checkout_mode === s.checkout_mode && a.contract_start === s.contract_start)), ...scheduleAdd];
+ref.cancel_by_rule = {
+  decided: 'Betreiberentscheidung 26.12.2026: an Monatsenden gilt der spätere, kundenfreundlichere Tag',
+  formula: 'E = addMonths(contract_start, n) (exklusiv); L = E − 1 Tag; cancel_by = max(addDays(addMonths(contract_start, n − 3), −1), addMonths(L, −3))',
+  n: 'Erstlaufzeit 12 (direct) bzw. 15 (free_start) Vertragsmonate, jede Verlängerung + 12; immer vom ursprünglichen contract_start',
+  renewal_examples: [
+    { checkout_mode: 'direct', contract_start: '2026-12-31', end_date_exclusive: '2028-12-31', cancel_by_last_day: '2028-09-30' },
+    { checkout_mode: 'free_start', contract_start: '2026-01-31', end_date_exclusive: '2028-04-30', cancel_by_last_day: '2028-01-30' },
+  ],
+};
 ref.run_block_reasons = ['PREDECESSOR_UNRESOLVED', 'CONTRACT_HOLD', 'BACKLOG_REVIEW'];
 ref.invalid_actions = [
   { name: 'fremde_origin', url: 'https://example.invalid/pay/confirm/Zk3vQ9xT2mN8pL5rW1yB7cD4fH6jK0aS', expect: '400 INVALID_INPUT [action]' },

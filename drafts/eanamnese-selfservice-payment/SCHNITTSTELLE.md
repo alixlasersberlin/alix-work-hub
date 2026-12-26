@@ -90,8 +90,9 @@ Regeln:
 - `free_start`: `payment` muss `null` sein; `first_paid_day = contract_start + 3 Monate`; `min_term_end = contract_start + 15 Monate`;
   `discounted_paid_periods = 0`; **keine Rechnung vor `first_paid_day`**.
 - Monatsrechnung: Tag des Vertragsbeginns, begrenzt auf das Monatsende, immer vom Vertragsbeginn gerechnet (31.01. → 28.02. → 31.03.).
-- `min_term_end` ist **exklusiv** (erster Tag nach der Erstlaufzeit). `cancel_by` ist **inklusiv**: letzter Tag, an dem die Kündigung zugehen kann
-  = Tag vor (`min_term_end` − 3 Monate, gerechnet vom ursprünglichen `contract_start`).
+- `min_term_end` ist **exklusiv** (erster Tag nach der Erstlaufzeit). `cancel_by` ist **inklusiv**: letzter Tag, an dem die Kündigung zugehen kann.
+  Regel (Betreiberentscheidung 26.12.2026, Abschnitt 7.4a): der **spätere** der beiden Tage „Tag vor (`contract_start` + n − 3 Monate)“ und
+  „letzter Vertragstag − 3 Monate“; n = 12 bzw. 15 Vertragsmonate, bei Verlängerung je + 12.
 - Alle Stichtage werden vom **ursprünglichen `contract_start`** gerechnet, auch wenn `first_paid_day` begrenzt wurde:
   Gratisstart 30.11.2026 → `first_paid_day` 28.02.2027 → nächster Stichtag 30.03.2027 (nicht 28.03.). Die Gratiszeit sind 3 Vertragsmonate ab Beginn.
 - Direktstart: erst Einzug der ersten Rate bei eAnamnese, dann meldet eAnamnese den Vertrag, AlixWork erstellt die Rechnung als bezahlt.
@@ -314,6 +315,25 @@ Prüffall. Nur wenn der erste Versand endgültig abgelehnt wurde (`failed`), ers
 Gerechnet wird immer vom ursprünglichen `contract_start`. Gratisstart 30.11.2026: `first_paid_day` 28.02.2027, Vertragsmonate 28.02. / 30.03. /
 30.04., `min_term_end` (exklusiv) **29.02.2028**, `cancel_by` (letzter Zugangstag) **29.11.2027** = Tag vor (`contract_start` + 12 Monate) –
 **nicht** `min_term_end` − 3 Monate − 1 Tag (das wäre der 28.11.2027). Direktstart 31.01.2027: `min_term_end` 31.01.2028, `cancel_by` 30.10.2027.
+
+### 7.4a Kündigungsfrist an Monatsenden – verbindliche Regel (Betreiberentscheidung 26.12.2026)
+
+Die gemeinsame Prüfung aller Starttage 2026–2030 ergab Unterschiede ausschließlich bei `cancel_by` an Monatsenden. Entschieden ist: Es gilt immer die
+**kundenfreundlichere, spätere** Frist. Eine Regel für Erstlaufzeit und jede Verlängerung, immer vom ursprünglichen `contract_start`:
+
+```text
+n  = Vertragsmonate bis zur Laufzeitgrenze (direct 12, free_start 15, je Verlängerung + 12)
+E  = addMonths(contract_start, n)          exklusive Endgrenze (= min_term_end bzw. end_date)
+L  = E − 1 Tag                             letzter Vertragstag (inklusiv)
+cancel_by = max( addDays(addMonths(contract_start, n − 3), −1),  addMonths(L, −3) )      ISO-Datum, inklusiv
+```
+
+`addMonths` begrenzt auf das Monatsende. Beispiele: Direktstart 31.12.2026 → **30.09.2027** (nicht 29.09.); Gratisstart 31.01.2026 → **30.01.2027**
+(nicht 29.01.); Direktstart 26.12.2026 → 25.09.2027 (unverändert); Direktstart 29.02.2028 → 28.11.2028; Verlängerung Direktstart 31.12.2026 zum
+31.12.2028 → 30.09.2028. Die Beispiele aus 7.4 (29.11.2027, 30.10.2027) bleiben gültig. Startdatum, Preise, Laufzeiten und Stichtage der Raten sind
+unverändert. AlixWork vergleicht `cancel_by` der Vertragsmeldung mit dieser Regel (`CONTRACT_TERMS_MISMATCH` bei Abweichung, wie bisher) und prüft `received_on` einer
+Kündigung gegen dieselbe Regel. In `reference/vectors.json`: `schedule` (6 Beispiele) und `cancel_by_rule`. Die Datenbankfunktionen rechnen keine
+Kündigungsfrist; ein SQL-Nachtrag für den Testbranch ist nicht nötig.
 
 ### 7.5 Kein Folgeeinzug bei ungeklärtem Vormonat, Rückstau, manuelle Sperre
 

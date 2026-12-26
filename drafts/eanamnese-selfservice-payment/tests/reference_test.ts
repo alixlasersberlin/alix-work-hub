@@ -2,7 +2,7 @@
 // GEMOCKT wie alle Entwurfstests: kein Netz, keine Datenbank, keine echten Schlüssel.
 import { assertEquals } from 'jsr:@std/assert@1';
 import { contractProblems, preflight, receiveContract, receivePayment, selfserviceRun } from '../src/core.ts';
-import { contractTerms, paidPeriod } from '../src/schedule.ts';
+import { contractTerms, noticeDeadline, paidPeriod } from '../src/schedule.ts';
 import * as wire from '../src/wire.ts';
 import { world } from './memory_store.ts';
 import { contractEvent, CUSTOMERS, paymentEvent } from './helpers.ts';
@@ -55,9 +55,12 @@ Deno.test('Stichtag immer vom ursprünglichen contract_start: 30.11. → 28.02. 
     const t = contractTerms(s.checkout_mode, s.contract_start);
     assertEquals([t.first_paid_day, t.min_term_end, t.cancel_by], [s.first_paid_day, s.min_term_end_exclusive, s.cancel_by_last_day]);
     assertEquals([0, 1, 2].map((k) => paidPeriod(s.checkout_mode, s.contract_start, k).period_start), s.paid_period_starts);
+    assertEquals(noticeDeadline(s.checkout_mode, s.contract_start, s.min_term_end_exclusive), s.cancel_by_last_day);
     // Dienstperioden: Beginn inklusiv, Ende exklusiv = Beginn der nächsten Periode.
     assertEquals(paidPeriod(s.checkout_mode, s.contract_start, 0).period_end, s.paid_period_starts[1]);
   }
+  assertEquals(ref.schedule.length, 6);
+  for (const r of ref.cancel_by_rule.renewal_examples) assertEquals(noticeDeadline(r.checkout_mode, r.contract_start, r.end_date_exclusive), r.cancel_by_last_day);
 });
 
 Deno.test('Vorabprüfung (Attrappe): ohne Nachweise immer blocked; mit Nachweisen und eindeutiger Zuordnung allowed samt bestätigter Kundennummer', async () => {

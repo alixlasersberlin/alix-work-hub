@@ -1,5 +1,5 @@
-import { assertEquals } from 'jsr:@std/assert@1';
-import { addMonths, berlinDate, contractTerms, dueIndex, noticeDeadline, paidIndexOf, paidPeriod } from '../src/schedule.ts';
+import { assert, assertEquals } from 'jsr:@std/assert@1';
+import { addDays, addMonths, berlinDate, cancelBy, contractTerms, dueIndex, noticeDeadline, paidIndexOf, paidPeriod } from '../src/schedule.ts';
 import { invoiceLine, periodPrice } from '../src/pricing.ts';
 import { TARIFFS } from '../../../supabase/functions/eanamnese-api/tariffs.ts';
 import { invoiceKey } from '../src/core.ts';
@@ -51,6 +51,55 @@ Deno.test('Laufzeit: Direktstart 12 Monate, Gratisstart 3 + 12 = 15 Monate; Kün
   assertEquals(noticeDeadline('direct', '2027-01-15', '2028-01-15'), '2027-10-14');
   assertEquals(noticeDeadline('direct', '2027-01-15', '2029-01-15'), '2028-10-14');
   assertEquals(noticeDeadline('direct', '2027-01-15', '2028-06-15'), null);
+});
+
+Deno.test('Kündigungsfrist am Monatsende: immer der spätere, kundenfreundlichere Tag – Erstlaufzeit und Verlängerung nach derselben Regel', () => {
+  // Betreiberbeispiele vom 26.12.2026.
+  assertEquals(contractTerms('direct', '2026-12-31').cancel_by, '2027-09-30'); // nicht 29.09.
+  assertEquals(contractTerms('free_start', '2026-01-31').cancel_by, '2027-01-30'); // nicht 29.01.
+  assertEquals(contractTerms('direct', '2026-12-26').cancel_by, '2027-09-25'); // normales Datum unverändert
+  assertEquals(contractTerms('free_start', '2026-11-30').cancel_by, '2027-11-29');
+  assertEquals(contractTerms('direct', '2027-01-31').cancel_by, '2027-10-30');
+  // Schaltjahr: Beginn 29.02.2028; Laufzeitende 28.02.2029 (exklusiv), letzter Vertragstag 27.02.2029.
+  assertEquals([contractTerms('direct', '2028-02-29').min_term_end, contractTerms('direct', '2028-02-29').cancel_by], ['2029-02-28', '2028-11-28']);
+  assertEquals([contractTerms('free_start', '2027-11-30').min_term_end, contractTerms('free_start', '2027-11-30').cancel_by], ['2029-02-28', '2028-11-29']);
+  // Verlängerungen: gleiche Regel, immer vom ursprünglichen Vertragsbeginn.
+  assertEquals(noticeDeadline('direct', '2026-12-31', '2027-12-31'), '2027-09-30');
+  assertEquals(noticeDeadline('direct', '2026-12-31', '2028-12-31'), '2028-09-30');
+  assertEquals(noticeDeadline('free_start', '2026-01-31', '2027-04-30'), '2027-01-30');
+  assertEquals(noticeDeadline('free_start', '2026-01-31', '2028-04-30'), '2028-01-30');
+  assertEquals(noticeDeadline('direct', '2028-02-29', '2032-02-29'), '2031-11-28');
+});
+
+Deno.test('Kündigungsfrist vollständig: alle Starttage 2026–2030, beide Modi, Erstlaufzeit und 5 Verlängerungen gegen eine unabhängige Kalenderrechnung', () => {
+  // Unabhängige Nachrechnung ohne addMonths/addDays: reine Zahlenrechnung auf (Jahr, Monat, Tag).
+  const dim = (y: number, m: number) => [31, (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m];
+  type D = [number, number, number];
+  const shift = ([y, m, d]: D, n: number): D => { const i = y * 12 + m + n, yy = Math.floor(i / 12), mm = i - yy * 12; return [yy, mm, Math.min(d, dim(yy, mm))]; };
+  const prev = ([y, m, d]: D): D => (d > 1 ? [y, m, d - 1] : m > 0 ? [y, m - 1, dim(y, m - 1)] : [y - 1, 11, 31]);
+  const iso = ([y, m, d]: D) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  let checked = 0, later = 0;
+  const differing = new Set<number>();
+  for (let day = '2026-01-01'; day <= '2030-12-31'; day = addDays(day, 1)) {
+    const s = day.split('-').map(Number), start: D = [s[0], s[1] - 1, s[2]];
+    for (const mode of ['direct', 'free_start'] as const) {
+      const first = mode === 'direct' ? 12 : 15;
+      for (let j = 0; j <= 5; j++) {
+        const n = first + 12 * j, a = iso(prev(shift(start, n - 3))), b = iso(shift(prev(shift(start, n)), -3)), want = a > b ? a : b;
+        const end = addMonths(day, n), got = noticeDeadline(mode, day, end);
+        assertEquals(got, want, `${mode} ${day} n=${n}`);
+        assertEquals(cancelBy(day, n), want);
+        if (j === 0) assertEquals([contractTerms(mode, day).min_term_end, contractTerms(mode, day).cancel_by], [end, want]);
+        // Nie früher als die bisherige Regel, höchstens ein Tag später, immer mindestens 3 Monate vor dem letzten Vertragstag bzw. vor dem Laufzeitende.
+        assert(got! >= a && got! <= addDays(a, 1) && got! < end, `${mode} ${day} n=${n} ${got}`);
+        if (got !== a) { later++; differing.add(s[2]); }
+        checked++;
+      }
+    }
+  }
+  console.log(`Kündigungsfrist: ${checked} Fälle geprüft, ${later} davon einen Tag später als nach der alten Regel`);
+  assertEquals(checked, 1826 * 2 * 6);
+  assert(later > 0 && [...differing].every((d) => d >= 29), `Unterschiede nur bei Beginn am 29.–31.: ${[...differing]}`);
 });
 
 Deno.test('Fälligkeit: vor dem ersten bezahlten Tag nichts fällig; genau am Stichtag fällig', () => {

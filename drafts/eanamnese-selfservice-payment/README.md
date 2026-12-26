@@ -118,7 +118,7 @@ Ergebnis 26.12.2026, Stand gemeinsame QA: **30 von 30** Datenbanktests (gegen di
 13. **Schalter:** `eanamnese_selfservice` kann kein angemeldeter Benutzer setzen (auch kein Super Admin); er wird nur per Migration bzw. Dienstkonto gesetzt. Eine Oberfläche dafür gibt es nicht.
 10. PostgreSQL-Version der Tests (16) weicht von Live (17.6) ab; verwendet werden nur Funktionen, die es in beiden gibt.
 
-Offene Entscheidungen: **E1** Rabattausweis (1,00 / 1,50 € = rechnerisch 5,01 %). **E2** Stichtag am Monatsende (Anker Vertragsbeginn). **E3** `cancel_by` = Tag vor (Laufzeitende − 3 Monate).
+Offene Entscheidungen: **E1** Rabattausweis (1,00 / 1,50 € = rechnerisch 5,01 %). **E2** Stichtag am Monatsende (Anker Vertragsbeginn). **E3** entschieden am 26.12.2026: `cancel_by` = der spätere Tag aus „Tag vor (Beginn + n − 3 Monate)“ und „letzter Vertragstag − 3 Monate“ (SCHNITTSTELLE 7.4a).
 **E4** Rechnung am Stichtag, sofort fällig. **E6** Zuständigkeit und Fristen bei gescheiterter Zahlung, Erstattung, Rückbelastung. **E7** `earliest_contract_start`. **E8** Tarifwechsel/Pause/Preisänderung.
 **B4** „3 Kalendermonate gratis“ ist als 3 Vertragsmonate ab Vertragsbeginn umgesetzt.
 

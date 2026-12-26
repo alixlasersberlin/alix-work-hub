@@ -342,6 +342,22 @@ Deno.test('Kündigung: nur zur Laufzeitgrenze und fristgerecht; danach keine wei
   assertEquals([after.created, w.invoices().length, w.invoices().map((p) => p.period_start).sort().at(-1)], [0, 12, '2028-03-15']);
 });
 
+Deno.test('Kündigung am Monatsende: der spätere, kundenfreundlichere Tag gilt für Meldung, Stand, Erstlaufzeit und Verlängerung', async () => {
+  const w = world(ON, CUSTOMERS), order = 'cancel-eom', start = '2026-12-31';
+  const good = contractEvent(order, 'booking', 'direct', start);
+  assertEquals(good.cancel_by, '2027-09-30');
+  // Die alte, einen Tag frühere Frist wird in der Vertragsmeldung nicht mehr angenommen.
+  assertEquals(await code(receiveContract(w.deps, { ...good, event_id: 'evt-old-rule', cancel_by: '2027-09-29' }, 'production', start)), 'CONTRACT_TERMS_MISMATCH');
+  assertEquals((await receiveContract(w.deps, good, 'production', start)).status, 201);
+  const ev = (end_date: string, received_on: string, id: string) => ({ version: VERSION as typeof VERSION, event_type: 'contract.cancelled' as const, event_id: id, order_id: order, end_date, received_on });
+  assertEquals(await code(receiveCancellation(w.deps, ev('2027-12-31', '2027-10-01', 'c1'))), 'CHANGE_REQUIRES_REVIEW'); // einen Tag zu spät für die Erstlaufzeit
+  assertEquals(await code(receiveCancellation(w.deps, ev('2028-12-31', '2028-10-01', 'c2'))), 'CHANGE_REQUIRES_REVIEW'); // einen Tag zu spät für die Verlängerung
+  assertEquals((await receiveCancellation(w.deps, ev('2028-12-31', '2028-09-30', 'c3'))).status, 200); // Verlängerung: 30.09. reicht
+  const w2 = world(ON, CUSTOMERS);
+  await receiveContract(w2.deps, contractEvent(order, 'booking', 'direct', start), 'production', start);
+  assertEquals((await receiveCancellation(w2.deps, ev('2027-12-31', '2027-09-30', 'c4'))).status, 200); // Erstlaufzeit: 30.09. reicht (bisher 29.09.)
+});
+
 Deno.test('Verlängerung: ohne Kündigung läuft der Vertrag nach der Erstlaufzeit zum regulären Preis weiter', async () => {
   const w = world(ON, CUSTOMERS), order = 'renew', start = '2027-01-15';
   await receiveContract(w.deps, contractEvent(order, 'booking-anamnesis', 'direct', start), 'production', start);

@@ -37,14 +37,19 @@ function berlinDate(iso) {
   }).format(new Date(iso));
 }
 var freeMonths = (mode) => mode === "free_start" ? FREE_MONTHS : 0;
+function cancelBy(contractStart, months) {
+  const anchored = addDays(addMonths(contractStart, months - NOTICE_MONTHS), -1);
+  const fromLastDay = addMonths(addDays(addMonths(contractStart, months), -1), -NOTICE_MONTHS);
+  return anchored > fromLastDay ? anchored : fromLastDay;
+}
 function contractTerms(mode, contractStart) {
   const offset = freeMonths(mode);
   return {
     first_paid_day: addMonths(contractStart, offset),
     /** exklusiv: erster Tag nach der Erstlaufzeit (12 bzw. 15 Vertragsmonate). */
     min_term_end: addMonths(contractStart, offset + FIRST_TERM_PAID_MONTHS),
-    /** inklusiv: letzter Tag, an dem die Kündigung zum Ende der Erstlaufzeit zugehen kann. OFFENE ENTSCHEIDUNG E3. */
-    cancel_by: addDays(addMonths(contractStart, offset + FIRST_TERM_PAID_MONTHS - NOTICE_MONTHS), -1),
+    /** inklusiv: letzter Tag, an dem die Kündigung zum Ende der Erstlaufzeit zugehen kann (siehe cancelBy). */
+    cancel_by: cancelBy(contractStart, offset + FIRST_TERM_PAID_MONTHS),
     discounted_paid_periods: mode === "direct" ? DISCOUNTED_PERIODS : 0,
     free_months: offset
   };
@@ -76,7 +81,7 @@ function noticeDeadline(mode, contractStart, endDate) {
   for (let j = 0; j < 100; j++) {
     const months = first + j * RENEWAL_MONTHS;
     const boundary = addMonths(contractStart, months);
-    if (boundary === endDate) return addDays(addMonths(contractStart, months - NOTICE_MONTHS), -1);
+    if (boundary === endDate) return cancelBy(contractStart, months);
     if (boundary > endDate) return null;
   }
   return null;
