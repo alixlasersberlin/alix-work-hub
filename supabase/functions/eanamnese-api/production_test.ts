@@ -409,3 +409,46 @@ Deno.test('Schalter wird nach der Rechnung ausgeschaltet: kein weiterer Versand,
   const out = await w.run();
   assertEquals([out.skipped, out.sent, w.mails.length], ['INVOICES_SWITCH_OFF', 0, 0]);
 });
+
+Deno.test('Produktion: parallele Wiederholung erzeugt genau einen Vertragsstand und Vermerk', async () => {
+  const w = live({ notes: true });
+  const responses = await Promise.all([sync(w), sync(w), sync(w)]);
+  assertEquals(responses.filter((r) => r.status === 201).length, 1);
+  assertEquals(responses.filter((r) => r.status === 200 && r.data.replayed).length, 2);
+  assertEquals([w.events.size, w.contracts.size, w.notes.size, w.notes.get(`eanamnese:${CONTRACT}`)!.writes], [1, 1, 1, 1]);
+});
+
+Deno.test('Produktion: Preisversion, Pause/Fortsetzung und Kündigung bleiben in Monatsrechnungen korrekt', async () => {
+  const w = live();
+  await sync(w);
+  await sync(w, { event_id: 'evt-prod-0002', contract_version: 2, monthly_price_minor: 5900, effective_from: '2027-03-01' });
+  await sync(w, { event_id: 'evt-prod-0003', contract_version: 3, monthly_price_minor: 5900, status: 'paused', effective_from: '2027-04-15' });
+  await sync(w, { event_id: 'evt-prod-0004', contract_version: 4, monthly_price_minor: 5900, status: 'active', effective_from: '2027-05-15' });
+  await sync(w, { event_id: 'evt-prod-0005', contract_version: 5, monthly_price_minor: 5900, status: 'cancelled', effective_from: '2027-06-30', effective_end: '2027-06-30' });
+  for (const [today, expectedNet, expectedStart, expectedEnd] of [
+    ['2027-02-01',4900,'2027-02-01','2027-02-28'],
+    ['2027-03-01',5900,'2027-03-01','2027-03-31'],
+    ['2027-04-01',2753,'2027-04-01','2027-04-14'],
+    ['2027-05-15',3235,'2027-05-15','2027-05-31'],
+    ['2027-06-01',5900,'2027-06-01','2027-06-30'],
+  ] as const) {
+    w.setToday(today);
+    const out = await w.run();
+    assertEquals(out.created, 1);
+    const inv = w.invoices.get(`${CONTRACT}:${today.slice(0,7)}`)!;
+    assertEquals([inv.args.net_minor,inv.args.period_start,inv.args.period_end], [expectedNet,expectedStart,expectedEnd]);
+  }
+  w.setToday('2027-07-01');
+  assertEquals([(await w.run()).items[0].reason,w.invoices.size,w.notes.size], ['ENDED',5,1]);
+});
+
+Deno.test('Produktion: Bruttobasis bleibt brutto, Netto und Steuer werden zurückgerechnet', async () => {
+  const w = live();
+  const res = await sync(w,{price_basis:'gross'});
+  assertEquals(res.data.simulation.net_minor,4118);
+  assertEquals(res.data.simulation.tax_minor,782);
+  assertEquals(w.notes.get(`eanamnese:${CONTRACT}`)!.text.includes('49,00 € brutto inkl. USt.'),true);
+  await w.run();
+  const a = w.invoices.get(`${CONTRACT}:2027-01`)!.args;
+  assertEquals([a.net_minor,a.tax_minor,a.gross_minor], [4118,782,4900]);
+});

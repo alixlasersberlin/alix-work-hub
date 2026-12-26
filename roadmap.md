@@ -544,6 +544,6 @@
 - [x] Eigener Produktionspfad, exakte Ext.-ID-Zuordnung, serverseitig geschützte getrennte Schalter + Kundenfreigabe, atomarer Kundenvermerk
 - [x] Monatsrechnung mit bestehendem Nummernkreis, PDF und Versand, Einmal-Sperre; keine Termine aktiviert
 - [x] 52 isolierte Tests, Sandbox live 23/23 + 7/7; Datenbank-Trockenlauf vollständig zurückgerollt
-- [ ] Eigener Produktionsschlüssel wirksam bereitstellen und signierte Sperren live testen
-- [ ] Verwaltungsanzeige, abschließender Prüfbericht und Abnahme
+- [x] Eigener Produktionsschlüssel geschützt eingerichtet und wirksam: signierte Produktionssperren 12/12, Sandbox Regression 23/23 + 7/7
+- [x] Rein lesende Verwaltungsanzeige (beide Schalter AUS, 0 Kunden, kein Zeitplan), isoliert im Browser geprüft; 56 Servertests, künstliches PDF geprüft; Prüfbericht und Beschreibung V7
 - [ ] Aktivierung: bleibt ausdrücklich gesperrt, wartet auf Nutzerfreigabe für genau einen Kunden
