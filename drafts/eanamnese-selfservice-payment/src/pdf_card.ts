@@ -55,7 +55,7 @@ export async function createCardInvoicePdf(d: InvoiceDocument, options: CardPdfO
     text(ISSUER.name, left, 268, 7.5, true);
     text(`${ISSUER.street} · ${ISSUER.city} · ${ISSUER.country}`, left, 273, 7, false, false, muted);
     text(`Tel. ${ISSUER.phone} · Fax ${ISSUER.fax}`, left, 278, 7, false, false, muted);
-    text(ISSUER.email, left, 283, 7, false, false, muted);
+    text(`${ISSUER.email} · USt-IdNr. ${ISSUER.vatId}`, left, 283, 7, false, false, muted);
     // Bewusst keine Kontoangaben: diese Rechnung wird ausschließlich per Karte beglichen.
     text(sample ? 'Muster · keine Zahlung' : 'Zahlungsart', right, 268, 7.5, true, true);
     text('Kartenzahlung über eAnamnese', right, 273, 7, false, true, muted);

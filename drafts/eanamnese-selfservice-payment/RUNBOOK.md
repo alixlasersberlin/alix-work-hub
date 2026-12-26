@@ -7,10 +7,12 @@ Die gemeinsame Erprobung läuft zuerst in der isolierten Testumgebung nach `TEST
 
 ## 0. Voraussetzungen (alle offen)
 
-Betreiber-Nachtrag 26.12.2026, 19:27 UTC: Selfservice-Aussteller/Absender aus `src/issuer.ts` verwenden:
-Alix Lasers GmbH, Buchsbaumweg 53, 12357 Berlin, Deutschland; Tel. +49 30 577 127 45, Fax +49 30 577 127 46,
-help@alix-operation.de (auch Antwortadresse). Registerangaben nur aus autorisiertem Bestand, Steuerangaben nicht erfinden.
-Vor Aktivierung Steuerpflichtangaben und Absenderfreigabe prüfen. Bis dahin ausschließlich lokale MUSTER/TEST-PDFs
+Verbindliche Betreiberkorrektur 26.12.2026, 19:29 UTC: Selfservice-Webseitenbetreiber/Aussteller/Absender aus `src/issuer.ts` verwenden:
+Alix Lasers GmbH, Zeppelinstraße 3, 12529 Schönefeld-Waltersdorf, Deutschland; Tel. +49 30 577 127 45, Fax +49 30 577 127 46,
+help@alix-operation.de (auch Antwortadresse); Amtsgericht Berlin-Charlottenburg, HRB 245388, USt-IdNr. DE321691012.
+Bisherige Vertretungsangabe unverändert lassen bis die aktuelle natürliche Person genannt wird; keine weitere Steuernummer erfinden.
+Nur neuer Checkout-/Rechnungs-/Support-Draft, keine historischen Belege/Verträge, keine erneute Änderung der separat aktualisierten Live-Content-Zeile.
+Vor Aktivierung Absenderfreigabe prüfen. Bis dahin ausschließlich lokale MUSTER/TEST-PDFs
 und Fake-Mailadapter; keine tatsächlichen Mails an diese Adresse oder Kunden. Bestehende technische Sperren bleiben unverändert.
 
 1. Go-Live-Blocker B1–B6 und Entscheidungen E1–E8 aus `README.md` schriftlich entschieden.

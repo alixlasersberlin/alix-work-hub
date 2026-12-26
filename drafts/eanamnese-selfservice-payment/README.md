@@ -10,12 +10,14 @@ die Kartenzahlung aus; **Stripe ist ausschließlich Zahlungseinzug** (PaymentInt
 
 ## Ablauf
 
-### Betreiberangaben (26.12.2026, 19:27 UTC; nur dieser Entwurf)
+### Betreiberangaben (verbindliche Korrektur 26.12.2026, 19:29 UTC; nur dieser Entwurf)
 
-Vertragspartner und Rechnungsaussteller: **Alix Lasers GmbH, Buchsbaumweg 53, 12357 Berlin, Deutschland**.
+Webseitenbetreiber, Vertragspartner und Rechnungsaussteller: **Alix Lasers GmbH, Zeppelinstraße 3, 12529 Schönefeld-Waltersdorf, Deutschland**.
 Telefon **+49 30 577 127 45**, Fax **+49 30 577 127 46**, E-Mail **help@alix-operation.de**.
-`src/issuer.ts` versorgt Karten-PDF und Absender/Antwortadresse konsistent. Register/Geschäftsführung stammen unverändert aus
-autorisierten bestehenden Firmendaten; die unbestätigte USt-ID wird nicht übernommen. Steuerpflichtangaben bleiben vor Live-Freigabe zu bestätigen.
+`src/issuer.ts` versorgt Karten-PDF und Absender/Antwortadresse konsistent. **Amtsgericht Berlin-Charlottenburg, HRB 245388,
+USt-IdNr. DE321691012** sind vom Betreiber bestätigt. Bisherige Vertretungsangabe unverändert bis eine aktuelle natürliche Person genannt wird.
+Keine weitere Steuernummer erfinden. Diese Korrektur ersetzt den vorherigen Anschriften-Nachtrag; historische Belege/Verträge bleiben unverändert.
+Die separat aktualisierte Live-Content-Zeile in eAnamnese nicht erneut überschreiben.
 Test-PDFs nur mit `sample: true` und `MUSTER-…`; kein tatsächlicher Versand an diese Adresse oder Kunden.
 Die spätere Freigabe des Absenderdomains ist nicht geprüft. Keine Produktionsvorlage, kein Deployment und keine Zahlung geändert.
 
