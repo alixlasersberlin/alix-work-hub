@@ -1,12 +1,15 @@
 import { ApiError, EFFECTS, FIXTURES, FUNCTION_PATH, MAX_BODY_BYTES, MESSAGES, monthSchema, parseSync, PROTOCOL_VERSION } from './contract.ts';
 import { authenticate, type Scope } from './auth.ts';
 import { contractStatus, syncContract, type Store } from './service.ts';
+import { statusProduction, syncProduction, type ProdStore } from './prod.ts';
 
 export type Deps = {
   now: () => number; // Unixzeit in Sekunden
   secret: (name: string) => string | undefined;
   claimNonce: (keyId: string, nonce: string) => Promise<boolean>;
   store: Store;
+  /** Produktiver Speicher; fehlt er, bleibt Produktion vollständig gesperrt. */
+  production?: { store: ProdStore; switches: () => Promise<{ notes_enabled: boolean; invoices_enabled: boolean }> };
   log?: (entry: { event: string; status: 'ok' | 'error'; message: string; request_id: string }) => Promise<void>;
 };
 
@@ -16,7 +19,7 @@ function failure(requestId: string, status: number, code: string, fields: string
   return json({
     ok: false, request_id: requestId,
     error: { code, message: MESSAGES[code] ?? MESSAGES.INTERNAL_ERROR, retryable, fields },
-    // Die Sandbox hat keinen Zugriff auf Kundenakten, Rechnungen oder Versand; unklar kann nur der Testspeicher sein.
+    // Eine abgelehnte Anfrage ändert nichts: Vertragsstand und Vermerk werden gemeinsam oder gar nicht gespeichert.
     effects: EFFECTS, ...(unknown ? { processing_unknown: true } : {}),
   }, status);
 }
@@ -66,13 +69,23 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       try { await deps.log?.({ event: `${env}:${route}`, status: res.status < 400 ? 'ok' : 'error', message, request_id: requestId }); } catch { /* Protokoll darf die Antwort nicht verändern */ }
       return res;
     };
-    // Produktion ist fest gesperrt; es existiert weder ein Produktivschlüssel noch ein Produktivpfad zu Kundendaten.
-    if (env !== 'sandbox' || auth.key.env !== env) return done(failure(requestId, 403, 'ENVIRONMENT_DISABLED'), 'ENVIRONMENT_DISABLED');
+    // Jeder Schlüssel gilt nur für seine Umgebung; ein Sandbox-Schlüssel erreicht nie die Produktion und umgekehrt.
+    if (auth.key.env !== env || (env === 'production' && !deps.production)) return done(failure(requestId, 403, 'ENVIRONMENT_DISABLED'), 'ENVIRONMENT_DISABLED');
     const scope: Scope = route === 'health' ? 'integration:health' : route === 'sync' ? 'contracts:sync' : 'contracts:status';
     if (!auth.key.scopes.includes(scope)) return done(failure(requestId, 403, 'SCOPE_DENIED'), 'SCOPE_DENIED');
 
     try {
       if (route !== 'sync' && body.byteLength) throw new ApiError(400, 'INVALID_INPUT');
+      if (route === 'health' && env === 'production') {
+        if (url.search) throw new ApiError(400, 'INVALID_INPUT');
+        const sw = await deps.production!.switches();
+        return done(json({
+          ok: true, request_id: requestId, mode: 'production', protocol_version: PROTOCOL_VERSION, key_id: auth.keyId, scopes: auth.key.scopes,
+          // Beide Schalter sind getrennt; zusätzlich braucht jeder Kunde eine eigene Freigabe.
+          locks: { customer_notes_enabled: sw.notes_enabled, invoices_enabled: sw.invoices_enabled, customer_release_required: true },
+          effects: EFFECTS,
+        }, 200), 'production');
+      }
       if (route === 'health') {
         if (url.search) throw new ApiError(400, 'INVALID_INPUT');
         return done(json({
@@ -85,8 +98,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         const params = [...url.searchParams.keys()];
         const month = url.searchParams.get('billing_month');
         if (params.some((k) => k !== 'billing_month') || params.length > 1 || (month !== null && !monthSchema.safeParse(month).success)) throw new ApiError(400, 'INVALID_INPUT', ['billing_month']);
-        const out = await contractStatus(deps.store, contractId, month);
-        return done(json({ ...out.body, request_id: requestId }, out.status), 'sandbox');
+        const out = env === 'production' ? await statusProduction(deps.production!.store, contractId, month) : await contractStatus(deps.store, contractId, month);
+        return done(json({ ...out.body, request_id: requestId }, out.status), env);
       }
       if (url.search) throw new ApiError(400, 'INVALID_INPUT');
       let raw: unknown;
@@ -94,8 +107,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       const parsed = parseSync(raw);
       if (!parsed.ok) throw new ApiError(400, parsed.code, parsed.fields);
       if (req.headers.get('idempotency-key') !== parsed.data.event_id) throw new ApiError(400, 'INVALID_INPUT', ['Idempotency-Key']);
-      const out = await syncContract(deps.store, parsed.data);
-      return done(json({ ...out.body, request_id: requestId }, out.status), 'sandbox');
+      const out = env === 'production' ? await syncProduction(deps.production!.store, parsed.data) : await syncContract(deps.store, parsed.data);
+      return done(json({ ...out.body, request_id: requestId }, out.status), env);
     } catch (e) {
       if (e instanceof ApiError) return done(failure(requestId, e.status, e.code, e.fields, e.retryable), e.code);
       throw e;

@@ -35,6 +35,29 @@ function view(customerNumber: string, contract: { id: string; version: number; s
   };
 }
 
+/** Versionsregeln für beide Umgebungen: lückenlos aufsteigend, Preisänderung nur zum Monatsersten, kein Kunden- oder Studiowechsel. */
+export function decideVersion<T extends ContractState>(current: T | null, payload: Snapshot, contentHash: string, nowIso: string, extra: Partial<T> = {}): { action: 'created' | 'updated' | 'unchanged'; next: T | null } {
+  const { event_id: _e, ...content } = payload;
+  if (!current) {
+    if (payload.contract_version !== 1) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_version']);
+    return { action: 'created', next: { version: 1, content_hash: contentHash, studio_id: payload.studio_id, customer_number: payload.alixwork_customer_number, versions: [content as Snapshot], updated_at: nowIso, ...extra } as T };
+  }
+  if (current.studio_id !== payload.studio_id || current.customer_number !== payload.alixwork_customer_number) throw new ApiError(409, 'CUSTOMER_BINDING_CONFLICT', ['contract_id']);
+  if (payload.contract_version < current.version) throw new ApiError(409, 'VERSION_CONFLICT', ['contract_version']);
+  if (payload.contract_version === current.version) {
+    if (current.content_hash !== contentHash) throw new ApiError(409, 'VERSION_CONFLICT', ['contract_version']);
+    return { action: 'unchanged', next: null };
+  }
+  if (payload.contract_version !== current.version + 1) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_version']);
+  const prev = current.versions[current.versions.length - 1];
+  if (payload.contract_start !== prev.contract_start) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_start']);
+  if (payload.effective_from < prev.effective_from) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['effective_from']);
+  const priceChanged = PRICE_FIELDS(payload) !== PRICE_FIELDS(prev);
+  if (priceChanged && !payload.effective_from.endsWith('-01') && payload.effective_from !== prev.effective_from) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['effective_from']);
+  if (current.versions.length >= MAX_VERSIONS) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_version']);
+  return { action: 'updated', next: { ...current, version: payload.contract_version, content_hash: contentHash, versions: [...current.versions, content as Snapshot], updated_at: nowIso } };
+}
+
 export async function syncContract(store: Store, payload: Snapshot, now: () => string = () => new Date().toISOString()) {
   const { event_id: _e, ...content } = payload;
   const [eventHash, contentHash] = await Promise.all([sha256Hex(canonicalJson(payload)), sha256Hex(canonicalJson(content))]);
@@ -60,30 +83,7 @@ export async function syncContract(store: Store, payload: Snapshot, now: () => s
     if (binding && binding.customer_number !== payload.alixwork_customer_number) throw new ApiError(409, 'CUSTOMER_BINDING_CONFLICT', ['studio_id']);
 
     const current = await store.getContract(payload.contract_id);
-    let next: ContractState | null = null;
-    let action: 'created' | 'updated' | 'unchanged';
-    if (!current) {
-      if (payload.contract_version !== 1) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_version']);
-      action = 'created';
-      next = { version: 1, content_hash: contentHash, studio_id: payload.studio_id, customer_number: payload.alixwork_customer_number, versions: [content as Snapshot], updated_at: now() };
-    } else {
-      if (current.studio_id !== payload.studio_id || current.customer_number !== payload.alixwork_customer_number) throw new ApiError(409, 'CUSTOMER_BINDING_CONFLICT', ['contract_id']);
-      if (payload.contract_version < current.version) throw new ApiError(409, 'VERSION_CONFLICT', ['contract_version']);
-      if (payload.contract_version === current.version) {
-        if (current.content_hash !== contentHash) throw new ApiError(409, 'VERSION_CONFLICT', ['contract_version']);
-        action = 'unchanged';
-      } else {
-        if (payload.contract_version !== current.version + 1) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_version']);
-        const prev = current.versions[current.versions.length - 1];
-        if (payload.contract_start !== prev.contract_start) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_start']);
-        if (payload.effective_from < prev.effective_from) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['effective_from']);
-        const priceChanged = PRICE_FIELDS(payload) !== PRICE_FIELDS(prev);
-        if (priceChanged && !payload.effective_from.endsWith('-01') && payload.effective_from !== prev.effective_from) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['effective_from']);
-        if (current.versions.length >= MAX_VERSIONS) throw new ApiError(422, 'CHANGE_REQUIRES_REVIEW', ['contract_version']);
-        action = 'updated';
-        next = { ...current, version: payload.contract_version, content_hash: contentHash, versions: [...current.versions, content as Snapshot], updated_at: now() };
-      }
-    }
+    const { action, next } = decideVersion(current, payload, contentHash, now());
 
     const versions = (next ?? current!).versions as Snapshot[];
     const sim = simulateMonth(versions, defaultMonth(payload), fixture.recipient);

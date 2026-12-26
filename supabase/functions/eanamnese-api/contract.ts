@@ -4,6 +4,7 @@ export const PROTOCOL_VERSION = '1';
 export const FUNCTION_PATH = '/functions/v1/eanamnese-api';
 export const MAX_BODY_BYTES = 32 * 1024;
 export const SANDBOX_SOURCE = 'eanamnese:sandbox';
+export const PRODUCTION_SOURCE = 'eanamnese:production';
 export const EFFECTS = { customer_records_changed: false, real_invoices_created: 0, customer_emails_sent: 0 } as const;
 
 // Feste künstliche Kunden. Die Sandbox sucht niemals in echten Kundenakten.

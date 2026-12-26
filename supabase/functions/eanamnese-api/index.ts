@@ -1,6 +1,11 @@
+import '../_shared/global-bcc.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { machineAuthorized } from '../_shared/job-auth.ts';
-import { FUNCTION_PATH, SANDBOX_SOURCE } from './contract.ts';
+import { preserveInvoicePdf, readInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
+import { pdfBase64 } from '../_shared/invoice-document-rules.ts';
+import { FUNCTION_PATH, PRODUCTION_SOURCE, SANDBOX_SOURCE } from './contract.ts';
+import { berlinDate, billingRun, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type ProdContract, type ProdStore } from './prod.ts';
+import { createInvoicePdf } from './pdf.ts';
 import { KEYS, signRequest } from './auth.ts';
 import { handle, type Deps } from './handler.ts';
 import type { ContractState, Store } from './service.ts';
@@ -29,9 +34,146 @@ function store(): Store {
   };
 }
 
+// ---- Produktion: Schalter, Kundenzuordnung, Vermerk, Rechnung, Versand ----
+async function switches(client: any): Promise<{ notes_enabled: boolean; invoices_enabled: boolean }> {
+  const { data, error } = await client.from('app_settings').select('value').eq('key', 'eanamnese').maybeSingle();
+  if (error) throw new Error('settings_read_failed');
+  let v: any = null; try { v = data?.value ? JSON.parse(data.value) : null; } catch { v = null; }
+  // Fehlende oder unlesbare Einstellung bedeutet: beide Schalter aus.
+  return { notes_enabled: v?.notes_enabled === true, invoices_enabled: v?.invoices_enabled === true };
+}
+
+function prodStore(client: any): ProdStore {
+  const row = async (event: string, id: string) => {
+    const { data, error } = await client.from('integration_logs').select('payload').eq('source', PRODUCTION_SOURCE).eq('event', event).eq('external_id', id).maybeSingle();
+    if (error) throw new Error('store_read_failed');
+    return (data?.payload ?? null) as any;
+  };
+  return {
+    async facts(customerNumber) {
+      const { data, error } = await client.rpc('ea_prod_lookup', { p_customer_number: customerNumber });
+      if (error || !data?.status) throw new Error('lookup_failed');
+      return data as Facts;
+    },
+    getEvent: (id) => row('event', id),
+    getBinding: (id) => row('binding', id),
+    getContract: (id) => row('contract', id) as Promise<ProdContract | null>,
+    async commit(a) {
+      const { data, error } = await client.rpc('ea_prod_commit', {
+        p_event_id: a.event_id, p_event_hash: a.event_hash, p_studio_id: a.studio_id, p_customer_number: a.customer_number, p_customer_id: a.customer_id,
+        p_contract_id: a.contract_id, p_expected_version: a.expected_version, p_contract: a.contract, p_result: a.result, p_note: a.note, p_write_note: a.write_note,
+      });
+      if (error || !data?.outcome) throw new Error('store_commit_failed');
+      return data;
+    },
+    async invoice(contractId, month): Promise<InvoiceInfo | null> {
+      const inv = await client.from('zoho_invoices').select('id, invoice_number').eq('source_system', 'internal').eq('zoho_invoice_id', `ea-${contractId}-${month}`).maybeSingle();
+      if (inv.error) throw new Error('invoice_read_failed');
+      if (!inv.data) return null;
+      const log = await client.from('email_send_log').select('status').eq('template', MAIL_TEMPLATE).eq('source_id', `eanamnese-invoice-${inv.data.id}`).maybeSingle();
+      if (log.error) throw new Error('delivery_read_failed');
+      const st = log.data?.status;
+      // Ein unbekannter Protokollstatus gilt als unklar und wird nie erneut versendet.
+      return { invoice_id: inv.data.id, number: inv.data.invoice_number, delivery: !log.data ? 'not_sent' : st === 'sent' || st === 'sending' || st === 'failed' ? st : 'uncertain' };
+    },
+  };
+}
+
+const MAIL_TEMPLATE = 'eanamnese-invoice';
+const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+const euro = (n: number) => Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const dateDe = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+
+async function sendMail(payload: Record<string, unknown>, idempotencyKey: string): Promise<string> {
+  const gateway = Deno.env.get('LOVABLE_API_KEY'); const resend = Deno.env.get('RESEND_API_KEY');
+  if (!gateway || !resend) throw Object.assign(new Error('Versandkonfiguration fehlt'), { definite: true });
+  let response: Response;
+  try {
+    response = await fetch('https://connector-gateway.lovable.dev/resend/emails', {
+      method: 'POST', signal: AbortSignal.timeout(25000),
+      headers: { Authorization: `Bearer ${gateway}`, 'X-Connection-Api-Key': resend, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  } catch { throw Object.assign(new Error('Versand nicht bestätigt (Zeitüberschreitung)'), { definite: false }); }
+  if (!response.ok) { await response.body?.cancel(); throw Object.assign(new Error(`Versand abgelehnt (${response.status})`), { definite: response.status < 500 }); }
+  const accepted = await response.json().catch(() => ({}));
+  if (!accepted?.id) throw Object.assign(new Error('Versandbestätigung fehlt'), { definite: false });
+  return accepted.id as string;
+}
+
+/** Genau ein Versandvorgang je Rechnung; nur endgültig abgelehnte Versuche dürfen wiederholt werden. */
+async function deliver(client: any, invoiceId: string): Promise<Delivery> {
+  if (!(await switches(client)).invoices_enabled) return 'switched_off';
+  const { data: inv, error } = await client.from('zoho_invoices').select('*').eq('id', invoiceId).maybeSingle();
+  if (error || !inv || inv.source_system !== 'internal' || inv.raw_data?.created_from !== 'eanamnese') throw new Error('invoice_unavailable');
+  const raw = inv.raw_data;
+  const cust = await client.from('customers').select('email').eq('id', raw.customer_uuid).maybeSingle();
+  if (cust.error) throw new Error('recipient_read_failed');
+  const recipient = (cust.data?.email ?? '').trim();
+  if (!EMAIL.test(recipient)) return 'no_recipient';
+  const sourceId = `eanamnese-invoice-${inv.id}`;
+  const line = raw.line_items?.[0] ?? {};
+  const subject = `Ihre Rechnung ${inv.invoice_number} – eAnamnese ${String(raw.billing_month).slice(5)}/${String(raw.billing_month).slice(0, 4)}`;
+  const text = `Guten Tag,\n\nanbei erhalten Sie Ihre Rechnung ${inv.invoice_number} vom ${dateDe(inv.invoice_date)} für ${line.name ?? 'eAnamnese'} (${line.description ?? ''}) über ${euro(Number(inv.total))} als PDF.\n\nBitte überweisen Sie den Betrag bis zum ${dateDe(inv.due_date)} unter Angabe der Rechnungsnummer.\n\nMit freundlichen Grüßen\nAlix Lasers Finance`;
+  const meta = { invoice_id: inv.id, invoice_number: inv.invoice_number, contract_id: raw.contract_id, billing_month: raw.billing_month };
+
+  const lock = await client.from('email_send_log').insert({ source_id: sourceId, recipient_email: recipient, subject, template: MAIL_TEMPLATE, status: 'sending', source_system: 'internal', metadata: meta });
+  if (lock.error) {
+    const retry = await client.from('email_send_log').update({ status: 'sending', recipient_email: recipient, subject })
+      .eq('source_id', sourceId).eq('template', MAIL_TEMPLATE).eq('status', 'failed').select('id');
+    if (retry.error || !retry.data?.length) return 'already';
+  }
+  const mark = (status: string, extra: Record<string, unknown> = {}) => client.from('email_send_log')
+    .update({ status, ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}), ...extra }).eq('source_id', sourceId).eq('template', MAIL_TEMPLATE);
+  try {
+    let pdf = await readInvoicePdf(client, 'zoho_invoices', inv.id);
+    if (!pdf) {
+      const bytes = await createInvoicePdf({
+        number: inv.invoice_number, invoice_date: inv.invoice_date, due_date: inv.due_date, customer_name: inv.customer_name ?? '', customer_number: inv.customer_id ?? '',
+        billing_address: inv.billing_address, line: { name: line.name ?? 'eAnamnese', description: line.description ?? '' },
+        net: Number(raw.subtotal), tax: Number(raw.tax_amount), gross: Number(inv.total),
+      });
+      pdf = await preserveInvoicePdf(client, 'zoho_invoices', inv.id, pdfBase64(bytes));
+    }
+    const id = await sendMail({
+      from: 'Alix Lasers Finance <finance@alixwork.de>', to: [recipient], reply_to: 'buchhaltung@alix-operation.de', subject, text,
+      attachments: [{ filename: `Rechnung_${inv.invoice_number}.pdf`, content: pdf, content_type: 'application/pdf' }],
+    }, sourceId);
+    await mark('sent', { provider_message_id: id });
+    return 'sent';
+  } catch (e) {
+    const definite = (e as any)?.definite !== false;
+    await mark(definite ? 'failed' : 'uncertain', { metadata: { ...meta, error: e instanceof Error ? e.message.slice(0, 200) : 'Versand fehlgeschlagen' } });
+    return definite ? 'failed' : 'uncertain';
+  }
+}
+
+function billingDeps(client: any): BillingDeps {
+  const store = prodStore(client);
+  return {
+    invoicesEnabled: async () => (await switches(client)).invoices_enabled,
+    async contractIds(limit) {
+      const { data, error } = await client.from('integration_logs').select('external_id').eq('source', PRODUCTION_SOURCE).eq('event', 'contract').order('created_at').limit(limit);
+      if (error) throw new Error('contracts_read_failed');
+      return (data ?? []).map((r: any) => r.external_id as string);
+    },
+    getContract: store.getContract, facts: store.facts, invoice: store.invoice,
+    async issue(a) {
+      const { data, error } = await client.rpc('ea_prod_issue', {
+        p_contract_id: a.contract_id, p_month: a.month, p_expected_version: a.expected_version, p_net_minor: a.net_minor, p_tax_minor: a.tax_minor,
+        p_gross_minor: a.gross_minor, p_period_start: a.period_start, p_period_end: a.period_end, p_package: a.package,
+      });
+      if (error || !data?.outcome) throw new Error('issue_failed');
+      return data;
+    },
+    deliver: (invoiceId) => deliver(client, invoiceId),
+  };
+}
+
 function deps(): Deps {
   const client = db();
   return {
+    production: { store: prodStore(client), switches: () => switches(client) },
     now: () => Math.floor(Date.now() / 1000),
     secret: (name) => Deno.env.get(name),
     async claimNonce(keyId, nonce) {
@@ -176,14 +318,103 @@ async function selfTest(suite: string): Promise<{ ok: boolean; configured: boole
   return { ok, configured: true, checks: c };
 }
 
+// Produktions-Selbsttest: läuft nur, solange beide Schalter aus sind, und prüft Schlüssel, Umgebungstrennung und Sperren.
+async function productionSelfTest(): Promise<{ ok: boolean; configured: boolean; refused?: string; checks: Record<string, boolean> }> {
+  const secret = Deno.env.get(KEYS['production-v1'].secret);
+  const sandbox = Deno.env.get(KEYS['sandbox-v1'].secret);
+  if (!secret || secret.length < 32 || secret === sandbox) return { ok: false, configured: false, checks: {} };
+  const client = db();
+  const sw = await switches(client);
+  if (sw.notes_enabled || sw.invoices_enabled) return { ok: false, configured: true, refused: 'SWITCHES_ON', checks: {} };
+  const origin = Deno.env.get('SUPABASE_URL')!;
+  const run = crypto.randomUUID().slice(0, 8);
+  const enc = new TextEncoder();
+  const call = async (keyId: string, key: string, method: string, rest: string, payload?: unknown, o: { tamper?: boolean; unsigned?: boolean } = {}) => {
+    const body = payload === undefined ? new Uint8Array() : enc.encode(JSON.stringify(payload));
+    const timestamp = String(Math.floor(Date.now() / 1000)); const nonce = crypto.randomUUID();
+    const idempotencyKey = (payload as any)?.event_id ?? '';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (!o.unsigned) {
+      const signature = await signRequest(key, { keyId, method, path: `${FUNCTION_PATH}${rest}`, timestamp, nonce, idempotencyKey, body });
+      Object.assign(headers, { 'X-EAnamnese-Key-Id': keyId, 'X-EAnamnese-Timestamp': timestamp, 'X-EAnamnese-Nonce': nonce, 'X-EAnamnese-Signature': o.tamper ? signature.replace(/.$/, (ch) => (ch === '0' ? '1' : '0')) : signature });
+      if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+    }
+    try {
+      const res = await fetch(`${origin}${FUNCTION_PATH}${rest}`, { method, headers, body: method === 'GET' ? undefined : body });
+      let data: any = null; try { data = await res.json(); } catch { /* ignore */ }
+      return { status: res.status, data };
+    } catch { return { status: 0, data: null as any }; }
+  };
+  const count = async () => {
+    const { count: n, error } = await client.from('integration_logs').select('id', { count: 'exact', head: true }).eq('source', PRODUCTION_SOURCE);
+    if (error) throw new Error('count_failed');
+    return n ?? 0;
+  };
+  const payload = (n: string, over: Record<string, unknown> = {}) => ({
+    event_id: `prodtest-${run}-${n}`, studio_id: `prodtest-${run}-studio`, studio_name: 'Teststudio Produktionssperre', alixwork_customer_number: 'TEST-ALIX-0001',
+    contract_id: `prodtest-${run}-contract`, contract_version: 1, modules: ['booking', 'anamnesis'], package: { code: 'booking-anamnesis', name: 'Testpaket' },
+    monthly_price_minor: 4900, currency: 'EUR', price_basis: 'net', contract_start: '2027-01-01', status: 'active', effective_from: '2027-01-01', effective_end: null,
+    billing: { tax_treatment: 'domestic_standard', vat_rate_basis_points: 1900, first_billing_month: '2027-01', invoice_day: 1, due_days: 14, free_until: null, free_period_confirmed: true, partial_month_policy: 'calendar_days' },
+    ...over,
+  });
+  const noEffects = (d: any) => d?.effects?.customer_records_changed === false && d?.effects?.real_invoices_created === 0 && d?.effects?.customer_emails_sent === 0;
+  const P = 'production-v1';
+  const c: Record<string, boolean> = {};
+  const before = await count();
+  c.unsigned_rejected = (await call(P, secret, 'GET', '/v1/production/health', undefined, { unsigned: true })).status === 401;
+  c.tampered_signature_rejected = (await call(P, secret, 'GET', '/v1/production/health', undefined, { tamper: true })).status === 401;
+  c.wrong_key_rejected = (await call(P, 'x'.repeat(48), 'GET', '/v1/production/health')).status === 401;
+  const health = await call(P, secret, 'GET', '/v1/production/health');
+  c.health_shows_both_switches_off = health.status === 200 && health.data?.mode === 'production' && health.data?.locks?.customer_notes_enabled === false
+    && health.data?.locks?.invoices_enabled === false && health.data?.locks?.customer_release_required === true && noEffects(health.data);
+  if (sandbox && sandbox.length >= 32) {
+    const cross = await call('sandbox-v1', sandbox, 'GET', '/v1/production/health');
+    c.sandbox_key_rejected_on_production = cross.status === 403 && cross.data?.error?.code === 'ENVIRONMENT_DISABLED';
+    const mixed = await call(P, sandbox, 'GET', '/v1/production/health');
+    c.sandbox_secret_rejected_for_production_key = mixed.status === 401;
+  }
+  const reverse = await call(P, secret, 'GET', '/v1/sandbox/health');
+  c.production_key_rejected_on_sandbox = reverse.status === 403 && reverse.data?.error?.code === 'ENVIRONMENT_DISABLED';
+  const sync = await call(P, secret, 'POST', '/v1/production/contracts/sync', payload('a'));
+  c.sync_locked_without_effect = sync.status === 403 && sync.data?.error?.code === 'ENVIRONMENT_DISABLED' && noEffects(sync.data);
+  const forbidden = await call(P, secret, 'POST', '/v1/production/contracts/sync', { ...payload('b'), patient_name: 'x' });
+  c.health_data_rejected = forbidden.status === 400 && forbidden.data?.error?.code === 'FORBIDDEN_DATA';
+  const status = await call(P, secret, 'GET', `/v1/production/contracts/prodtest-${run}-contract/status`);
+  c.status_locked = status.status === 403 && status.data?.error?.code === 'ENVIRONMENT_DISABLED';
+  const billing = await billingRun(billingDeps(client), berlinDate(new Date().toISOString()), false);
+  c.billing_run_skipped_switch_off = billing.skipped === 'INVOICES_SWITCH_OFF' && billing.created === 0 && billing.sent === 0 && billing.items.length === 0;
+  c.no_production_state_written = (await count()) === before;
+  const ok = Object.values(c).every(Boolean);
+  await client.from('integration_logs').insert({ source: 'eanamnese:admin', event: 'self_test', external_id: `prodtest-${run}`, status: ok ? 'ok' : 'error', message: ok ? 'Produktionssperren bestätigt' : 'Produktionssperren nicht vollständig bestätigt', payload: { suite: 'production', checks: c } });
+  return { ok, configured: true, checks: c };
+}
+
 Deno.serve(async (req: Request) => {
   const path = new URL(req.url).pathname;
+  if (path.endsWith('/eanamnese-api/v1/internal/billing-run')) {
+    const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (req.method !== 'POST' || !machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')) {
+      return new Response(JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED' } }), { status: 401, headers });
+    }
+    const client = db();
+    const dryRun = new URL(req.url).searchParams.get('dry_run') === '1';
+    try {
+      const out = await billingRun(billingDeps(client), berlinDate(new Date().toISOString()), dryRun);
+      if (!dryRun && !out.skipped) await client.from('integration_logs').insert({ source: 'eanamnese:admin', event: 'billing_run', external_id: out.date, status: out.items.some((i) => i.result === 'error') ? 'error' : 'ok', message: `Rechnungen: ${out.created}, versendet: ${out.sent}`, payload: { billing_month: out.billing_month, created: out.created, sent: out.sent, items: out.items.length } });
+      return new Response(JSON.stringify(out), { headers });
+    } catch (e) { console.error('eAnamnese billing run failed', e instanceof Error ? e.name : 'unknown'); return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR' } }), { status: 500, headers }); }
+  }
   if (path.endsWith('/eanamnese-api/v1/internal/self-test')) {
     const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
     if (req.method !== 'POST' || !machineAuthorized(req, Deno.env.get('CRON_SECRET') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')) {
       return new Response(JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED' } }), { status: 401, headers });
     }
-    const suite = new URL(req.url).searchParams.get('suite') === 'lifecycle' ? 'lifecycle' : 'core';
+    const requested = new URL(req.url).searchParams.get('suite');
+    const suite = requested === 'lifecycle' ? 'lifecycle' : 'core';
+    if (requested === 'production') {
+      try { return new Response(JSON.stringify({ suite: 'production', ...(await productionSelfTest()) }), { headers }); }
+      catch (e) { console.error('eAnamnese production self-test failed', e instanceof Error ? e.name : 'unknown'); return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR' } }), { status: 500, headers }); }
+    }
     try { return new Response(JSON.stringify({ suite, ...(await selfTest(suite)) }), { headers }); }
     catch (e) { console.error('eAnamnese self-test failed', e instanceof Error ? e.name : 'unknown'); return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR' } }), { status: 500, headers }); }
   }

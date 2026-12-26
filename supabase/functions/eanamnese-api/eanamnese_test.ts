@@ -120,7 +120,9 @@ Deno.test('Signatur: unsigniert, falscher Schlüssel, fremde Kennung, anderer Pf
   const { deps, events } = memory();
   assertEquals((await call(deps, 'GET', '/v1/sandbox/health', undefined, { unsigned: true })).status, 401);
   assertEquals((await call(deps, 'GET', '/v1/sandbox/health', undefined, { secret: 'y'.repeat(40) })).status, 401);
-  assertEquals((await call(deps, 'GET', '/v1/sandbox/health', undefined, { keyId: 'production-v1' })).status, 401);
+  assertEquals((await call(deps, 'GET', '/v1/sandbox/health', undefined, { keyId: 'unknown-v9' })).status, 401);
+  // Die Produktionskennung existiert, ist hier aber ohne eigenen Schlüssel: nicht eingerichtet, kein Zugang.
+  assertEquals((await call(deps, 'GET', '/v1/sandbox/health', undefined, { keyId: 'production-v1' })).status, 503);
   assertEquals((await call(deps, 'GET', '/v1/sandbox/health', undefined, { signPath: `${FUNCTION_PATH}/v1/sandbox/contracts/sync` })).status, 401);
   const tampered = await call(deps, 'POST', SYNC, base(), { rawBody: JSON.stringify(base({ monthly_price_minor: 1 })), signPath: undefined });
   assertEquals(tampered.status, 201); // korrekt signierter anderer Inhalt ist ein eigener Aufruf …

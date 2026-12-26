@@ -59795,6 +59795,53 @@ export type Database = {
         }
         Returns: undefined
       }
+      ea_prod_commit: {
+        Args: {
+          p_contract: Json
+          p_contract_id: string
+          p_customer_id: string
+          p_customer_number: string
+          p_event_hash: string
+          p_event_id: string
+          p_expected_version: number
+          p_note: string
+          p_result: Json
+          p_studio_id: string
+          p_write_note: boolean
+        }
+        Returns: Json
+      }
+      ea_prod_facts: { Args: { p_customer_number: string }; Returns: Json }
+      ea_prod_issue: {
+        Args: {
+          p_contract_id: string
+          p_expected_version: number
+          p_gross_minor: number
+          p_month: string
+          p_net_minor: number
+          p_package: string
+          p_period_end: string
+          p_period_start: string
+          p_tax_minor: number
+        }
+        Returns: Json
+      }
+      ea_prod_issue_at: {
+        Args: {
+          p_contract_id: string
+          p_expected_version: number
+          p_gross_minor: number
+          p_month: string
+          p_net_minor: number
+          p_package: string
+          p_period_end: string
+          p_period_start: string
+          p_tax_minor: number
+          p_today: string
+        }
+        Returns: Json
+      }
+      ea_prod_lookup: { Args: { p_customer_number: string }; Returns: Json }
       ea_sandbox_commit: {
         Args: {
           p_contract: Json
@@ -59812,6 +59859,7 @@ export type Database = {
         Args: { p_key_id: string; p_nonce: string }
         Returns: boolean
       }
+      ea_settings: { Args: Record<PropertyKey, never>; Returns: Json }
       esc_event_tenant_ok: { Args: { _event_id: string }; Returns: boolean }
       esc_generate_token: { Args: Record<PropertyKey, never>; Returns: string }
       esc_is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }

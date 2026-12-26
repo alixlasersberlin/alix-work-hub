@@ -2,9 +2,10 @@ import { hmacHex, sha256Hex } from './contract.ts';
 
 export type Scope = 'integration:health' | 'contracts:sync' | 'contracts:status';
 export type KeyConfig = { env: 'sandbox' | 'production'; secret: string; scopes: Scope[] };
-// Rechte und Umgebung sind serverseitig an die Schlüsselkennung gebunden. Es gibt keinen Produktivschlüssel.
+// Rechte und Umgebung sind serverseitig an die Schlüsselkennung gebunden; jede Umgebung hat einen eigenen Schlüssel.
 export const KEYS: Record<string, KeyConfig> = {
   'sandbox-v1': { env: 'sandbox', secret: 'EANAMNESE_SANDBOX_HMAC_SECRET', scopes: ['integration:health', 'contracts:sync', 'contracts:status'] },
+  'production-v1': { env: 'production', secret: 'EANAMNESE_PRODUCTION_HMAC_SECRET', scopes: ['integration:health', 'contracts:sync', 'contracts:status'] },
 };
 export const WINDOW_SECONDS = 300;
 
@@ -32,6 +33,8 @@ export async function authenticate(input: {
   const key = KEYS[keyId];
   const secret = input.secret(key.secret);
   if (!secret || secret.length < 32) return deny('NOT_CONFIGURED', 503);
+  // Ein Schlüssel darf nie für zwei Umgebungen gelten.
+  if (Object.entries(KEYS).some(([id, k]) => id !== keyId && input.secret(k.secret) === secret)) return deny('NOT_CONFIGURED', 503);
   const timestamp = input.headers.get('x-eanamnese-timestamp') ?? '';
   const nonce = (input.headers.get('x-eanamnese-nonce') ?? '').toLowerCase();
   const signature = input.headers.get('x-eanamnese-signature') ?? '';
