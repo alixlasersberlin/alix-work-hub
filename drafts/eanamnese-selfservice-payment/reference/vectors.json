@@ -281,13 +281,122 @@
           "ok": true,
           "version": "ea-selfservice-v1",
           "event_id": "00000000-0000-4000-8000-000000000110",
+          "preflight_id": "00000000-0000-4000-8000-000000000110",
           "studio_id": "studio-ref-0007",
+          "verification": {
+            "email": "verified",
+            "company": "verified"
+          },
           "payment_release": "allowed",
           "reason": null,
           "customer_id": "<uuid des AlixWork-Kunden>",
           "alixwork_customer_number": "<bestätigte Kundennummer, z. B. KD-2027-00042>",
           "customer_created": true,
           "review_id": null
+        }
+      }
+    },
+    {
+      "name": "preflight_status",
+      "note": "Additiv (Nachtrag 3): gespeicherter Stand einer Vorabprüfung. GET ohne Rumpf; die Idempotenz-Zeile der Signatur ist leer (Kopfzeile Idempotency-Key leer oder weggelassen). Rein lesend: legt nie einen Kunden oder Prüffall an; älter als 24 h → blocked/PREFLIGHT_EXPIRED.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "GET",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/preflights/00000000-0000-4000-8000-000000000110",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000014",
+        "Idempotency-Key": "",
+        "X-EA-SS-Signature": "v1=82550a8bdc2a5d8ee666ee377325217d581e9f2753b048c695745768aaba41e2"
+      },
+      "body": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "GET",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/preflights/00000000-0000-4000-8000-000000000110",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000014",
+        "",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "expect": {},
+      "example_response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "event_id": "00000000-0000-4000-8000-000000000110",
+          "preflight_id": "00000000-0000-4000-8000-000000000110",
+          "studio_id": "studio-ref-0007",
+          "verification": {
+            "email": "verified",
+            "company": "verified"
+          },
+          "evaluated_at": "<Zeitpunkt der letzten Auswertung>",
+          "payment_release": "allowed",
+          "reason": null,
+          "customer_id": "<uuid des AlixWork-Kunden>",
+          "alixwork_customer_number": "<bestätigte Kundennummer>",
+          "customer_created": true,
+          "review_id": null
+        }
+      }
+    },
+    {
+      "name": "payment_requires_action_customer_action",
+      "note": "Additiv (Nachtrag 3): Feldname customer_action wird wie action behandelt (gleiche Regeln). Beide Felder zugleich nur mit identischem Inhalt. Die Antwort trägt action und customer_action mit gleichem Inhalt.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/payments",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000015",
+        "Idempotency-Key": "evt-ref-requires-action-0002",
+        "X-EA-SS-Signature": "v1=143a4142c2609cd01cdc1a54eb5fdd99d98ffd5ab68f11c03632ad820f1a9d6e"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"payment.result\",\"order_id\":\"ord-ref-direct-0001\",\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-31\",\"collection_id\":\"col:ord-ref-direct-0001:2027-02-28\",\"invoice_id\":\"00000000-0000-4000-8000-00000000f001\",\"amount_minor\":3386,\"currency\":\"EUR\",\"event_id\":\"evt-ref-requires-action-0002\",\"payment_intent_id\":\"pi_test_ref_direct_0001_m2\",\"result\":\"requires_action\",\"occurred_at\":\"2027-02-28T09:00:00Z\",\"failure_code\":null,\"customer_action\":{\"url\":\"https://eanamnese.example.invalid/pay/confirm/Zk3vQ9xT2mN8pL5rW1yB7cD4fH6jK0aS-ref\",\"expires_at\":\"2027-03-02T09:00:00Z\"}}",
+      "body_sha256": "bee1160f566a8a41ebc84860285bf79b7c0f14301cb60e295efdfceda5f4078a",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/payments",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000015",
+        "evt-ref-requires-action-0002",
+        "bee1160f566a8a41ebc84860285bf79b7c0f14301cb60e295efdfceda5f4078a"
+      ],
+      "expect": {
+        "parser": "parsePaymentEvent",
+        "ok": true
+      },
+      "example_response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "version": "ea-selfservice-v1",
+          "event_id": "evt-ref-requires-action-0002",
+          "replayed": false,
+          "order_id": "ord-ref-direct-0001",
+          "period_start": "2027-02-28",
+          "outcome": "recorded",
+          "reason": null,
+          "invoice": null,
+          "action": {
+            "delivery": "sent"
+          },
+          "customer_action": {
+            "delivery": "sent"
+          }
         }
       }
     },
@@ -337,6 +446,9 @@
           "invoice": null,
           "action": {
             "delivery": "sent"
+          },
+          "customer_action": {
+            "delivery": "sent"
           }
         }
       }
@@ -385,7 +497,8 @@
           "outcome": "recorded",
           "reason": "hold",
           "invoice": null,
-          "action": null
+          "action": null,
+          "customer_action": null
         }
       }
     }
@@ -534,7 +647,12 @@
       "ok": true,
       "version": "ea-selfservice-v1",
       "event_id": "<event_id>",
+      "preflight_id": "<event_id>",
       "studio_id": "<studio_id>",
+      "verification": {
+        "email": "verified",
+        "company": "verified"
+      },
       "payment_release": "blocked",
       "reason": "DUPLICATE_SUSPECTED",
       "customer_id": null,
@@ -558,7 +676,9 @@
     "CUSTOMER_TENANT_BLOCKED",
     "NO_RECIPIENT",
     "NUMBER_RANGE_CONFLICT",
-    "REVIEW_REJECTED"
+    "REVIEW_REJECTED",
+    "PREFLIGHT_EXPIRED",
+    "CUSTOMER_NOT_CONFIRMED"
   ],
   "invalid_actions": [
     {
@@ -576,5 +696,26 @@
       "note": "action bei jedem anderen result",
       "expect": "400 INVALID_INPUT [action]"
     }
+  ],
+  "verification_values": {
+    "email": [
+      "verified",
+      "missing",
+      "mismatch",
+      "stale"
+    ],
+    "company": [
+      "verified",
+      "missing",
+      "stale",
+      "unconfirmed",
+      "invalid",
+      "unavailable"
+    ]
+  },
+  "run_block_reasons": [
+    "PREDECESSOR_UNRESOLVED",
+    "CONTRACT_HOLD",
+    "BACKLOG_REVIEW"
   ]
 }

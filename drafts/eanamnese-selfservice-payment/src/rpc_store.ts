@@ -1,7 +1,7 @@
 // NICHT BEREITGESTELLT. Speicher über die Datenbankfunktionen aus sql/001_ea_selfservice.sql.txt.
 // `rpc` ist im Betrieb supabase.rpc (Dienstkonto), in den Tests ein direkter Aufruf der lokalen PostgreSQL-Testdatenbank.
 import { periodPrice } from './pricing.ts';
-import type { AcceptOutcome, ActionReservation, Contract, InvoiceDocument, PaymentOutcome, Period, ResolveOutcome, Settings, Store } from './core.ts';
+import type { AcceptOutcome, ActionReservation, Contract, InvoiceDocument, PaymentOutcome, Period, PreflightState, ResolveOutcome, Settings, Store } from './core.ts';
 
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
 type Json = Record<string, any>;
@@ -12,11 +12,19 @@ export function rpcStore(rpc: Rpc, sandbox: boolean): Store {
   const toContract = (c: Json): Contract => ({
     order_id: c.order_id, studio_id: c.studio_id, env: c.env, tariff_code: c.tariff_code, checkout_mode: c.checkout_mode, contract_start: c.contract_start,
     first_paid_day: c.first_paid_day, min_term_end: c.min_term_end, cancel_by: c.cancel_by, billing_party: c.billing_party, customer: c.customer, status: c.status, end_date: c.end_date ?? null,
+    collection_hold: c.collection_hold !== null && typeof c.collection_hold === 'object',
   });
   return {
     settings: async () => (await call('ea_ss_settings')) as Settings,
     claimNonce: async (keyId, nonce) => (await rpc('ea_ss_nonce', { p_key_id: keyId, p_nonce: nonce, p_sandbox: sandbox })) === true,
     resolveCustomer: async (a) => (await call('ea_ss_resolve_customer', { p_event_id: a.event_id, p_studio_id: a.studio_id, p_party: a.party, p_checks: a.checks, p_sandbox: sandbox })) as ResolveOutcome,
+    preflightStatus: async (id) => {
+      const s = await call('ea_ss_preflight_status', { p_event_id: id, p_sandbox: sandbox });
+      if (s.outcome === 'allowed') return { outcome: 'allowed', studio_id: s.studio_id, checks: s.checks, evaluated_at: s.evaluated_at, customer_id: s.customer_id, customer_number: s.customer_number, created: s.created === true };
+      if (s.outcome === 'blocked') return { outcome: 'blocked', studio_id: s.studio_id, checks: s.checks, evaluated_at: s.evaluated_at, reason: s.reason, review_id: s.review_id ?? null };
+      return { outcome: s.outcome === 'disabled' ? 'disabled' : 'not_found' } as PreflightState;
+    },
+    flag: async (id, reason) => { await rpc('ea_ss_flag', { p_order_id: id, p_reason: reason, p_sandbox: sandbox }); },
     getEvent: async (id) => ((await rpc('ea_ss_event', { p_event_id: id, p_sandbox: sandbox })) as { hash: string; result: Record<string, unknown> } | null) ?? null,
     acceptContract: async (a) => (await call('ea_ss_accept', { p_event_id: a.event_id, p_event_hash: a.event_hash, p_contract: a.contract, p_first_payment: a.first_payment, p_result: a.result, p_sandbox: sandbox })) as AcceptOutcome,
     getContract: async (id) => { const s = await state(id); return s.contract ? toContract(s.contract) : null; },

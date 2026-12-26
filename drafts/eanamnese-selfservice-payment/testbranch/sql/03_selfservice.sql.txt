@@ -1,0 +1,1121 @@
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – ERZEUGTE, INHALTSGLEICHE KOPIE von sql/001_ea_selfservice.sql.txt (testbranch/gen_sql.py).
+-- Voraussetzung: Datei 02. Wiederholbar. Setzt keinen Schalter und legt keinen Zeitplan an.
+-- ============================================================================================
+-- eAnamnese Selfservice-Zahlung – MIGRATIONSFÄHIGES SQL (Stand 26.12.2026)
+-- Liegt absichtlich außerhalb von supabase/migrations und trägt die Endung .sql.txt (Projektregel
+-- drafts/AGENTS.md): kein Werkzeug führt die Datei gegen die Live-Datenbank aus.
+-- AUSGEFÜHRT UND GETESTET wird sie ausschließlich gegen die lokale Wegwerf-Datenbank
+-- (tests/pg/run.sh, PostgreSQL 16, Schema-Nachbildung tests/pg/fixture.sql.txt).
+-- Aktivierung = ausdrücklich freigegebene Übernahme über das Migrationswerkzeug.
+-- ============================================================================================
+-- Grundsätze
+--  * Keine neue Tabelle. Zustand in integration_logs unter eigener Quelle
+--    'eanamnese:selfservice' (echt) bzw. 'eanamnese:selfservice:sandbox' (nur Simulation: schreibt nie
+--    in customers, zoho_invoices, finance_transactions, email_send_log oder Nummernkreise).
+--  * Der bestehende Kalendermonatslauf liest nur 'eanamnese:production' und bleibt unverändert.
+--  * Alle Dienstfunktionen: SECURITY DEFINER, search_path = public, Aufruf nur als service_role.
+--  * Schalter in app_settings, Schlüssel 'eanamnese_selfservice'; fehlender Eintrag = alles AUS.
+--  * Kartenrechnungen tragen die bestehende Abgabesperre (handed_over_to) mit neuer Art 'karteneinzug':
+--    alle bestehenden Mahnwege schließen abgegebene Rechnungen bereits aus (finance_overdue_items,
+--    collect_sync_*, fibu_light_open_items, _shared/invoice-handover.ts).
+
+-- 0) Schemaergänzungen an bestehenden Objekten (additiv) ------------------------------------------
+ALTER TABLE public.zoho_invoices DROP CONSTRAINT IF EXISTS zoho_invoices_handover_kind_chk;
+ALTER TABLE public.zoho_invoices ADD CONSTRAINT zoho_invoices_handover_kind_chk
+  CHECK (handed_over_to IS NULL OR handed_over_to = ANY (ARRAY['inkasso', 'anwalt', 'insolvenzverwalter', 'karteneinzug']));
+
+DROP INDEX IF EXISTS public.ea_selfservice_identity;
+CREATE UNIQUE INDEX ea_selfservice_identity
+  ON public.integration_logs (source, event, external_id)
+  WHERE source IN ('eanamnese:selfservice', 'eanamnese:selfservice:sandbox')
+    AND event IN ('contract', 'event', 'studio', 'payment_intent', 'parked_payment', 'period', 'nonce', 'customer_link', 'review', 'sim_customer', 'preflight');
+--   contract        external_id = order_id                     payload = Vertrag + customer{state,…} + status/end_date
+--   studio          external_id = studio_id                    payload = {order_id}            (ein laufender Vertrag je Studio)
+--   customer_link   external_id = studio_id                    payload = {customer_id, customer_number, fingerprint, created, by}
+--   event           external_id = event_id                     payload = {hash, result}
+--   payment_intent  external_id = payment_intent_id            payload = {order_id, period_start}
+--   parked_payment  external_id = order_id:period_start        payload = {payment_intent_id, amount_minor, occurred_at}
+--   period          external_id = order_id:period_start        payload = Rechnungs-, Zahlungs-, Einzugs- und Versandstand
+--   review          external_id = Prüffallkennung              status  = open | resolved | rejected   (cust:<studio> | pay:<order>:<monat> | ctr:<order>)
+--   preflight       external_id = event_id (= preflight_id)    payload = {studio_id, fingerprint_base, checks, evaluated_at, outcome, reason, …} (nur Lesestand für GET)
+--   sim_customer    external_id = Sandbox-Kundennummer         payload = simulierter Kunde (nur Sandbox)
+
+CREATE UNIQUE INDEX IF NOT EXISTS email_send_log_ea_selfservice_once
+  ON public.email_send_log (source_id) WHERE template IN ('eanamnese-selfservice-invoice', 'eanamnese-selfservice-action');
+
+-- Kein angemeldeter Benutzer ändert oder löscht Selfservice-Zustand (Lesen für Admins regelt die bestehende Richtlinie ea_logs_scope).
+DROP POLICY IF EXISTS ea_ss_logs_no_client_delete ON public.integration_logs;
+CREATE POLICY ea_ss_logs_no_client_delete ON public.integration_logs AS RESTRICTIVE FOR DELETE TO authenticated
+  USING (source NOT LIKE 'eanamnese:selfservice%');
+DROP POLICY IF EXISTS ea_ss_logs_no_client_update ON public.integration_logs;
+CREATE POLICY ea_ss_logs_no_client_update ON public.integration_logs AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (source NOT LIKE 'eanamnese:selfservice%') WITH CHECK (source NOT LIKE 'eanamnese:selfservice%');
+
+-- Der Schalter des Kanals ist für angemeldete Benutzer nur lesbar (Admins); gesetzt wird er ausschließlich per Migration bzw. Dienstkonto.
+DROP POLICY IF EXISTS ea_ss_settings_read ON public.app_settings;
+CREATE POLICY ea_ss_settings_read ON public.app_settings AS RESTRICTIVE FOR SELECT TO authenticated USING (key <> 'eanamnese_selfservice' OR (SELECT public.is_admin()));
+DROP POLICY IF EXISTS ea_ss_settings_no_insert ON public.app_settings;
+CREATE POLICY ea_ss_settings_no_insert ON public.app_settings AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (key <> 'eanamnese_selfservice');
+DROP POLICY IF EXISTS ea_ss_settings_no_update ON public.app_settings;
+CREATE POLICY ea_ss_settings_no_update ON public.app_settings AS RESTRICTIVE FOR UPDATE TO authenticated USING (key <> 'eanamnese_selfservice') WITH CHECK (key <> 'eanamnese_selfservice');
+DROP POLICY IF EXISTS ea_ss_settings_no_delete ON public.app_settings;
+CREATE POLICY ea_ss_settings_no_delete ON public.app_settings AS RESTRICTIVE FOR DELETE TO authenticated USING (key <> 'eanamnese_selfservice');
+
+-- 1) Hilfsfunktionen -------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.ea_ss_src(p_sandbox boolean) RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS
+$$ SELECT CASE WHEN p_sandbox THEN 'eanamnese:selfservice:sandbox' ELSE 'eanamnese:selfservice' END $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_eur(p_minor integer) RETURNS numeric LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS
+$$ SELECT round(p_minor / 100.0, 2) $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_service_only() RETURNS void LANGUAGE plpgsql STABLE SET search_path TO 'public' AS $$
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service only' USING ERRCODE = '42501'; END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_settings() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v jsonb;
+BEGIN
+  BEGIN SELECT value::jsonb INTO v FROM public.app_settings WHERE key = 'eanamnese_selfservice';
+  EXCEPTION WHEN others THEN v := NULL; END;
+  IF v IS NULL OR jsonb_typeof(v) <> 'object' THEN v := '{}'::jsonb; END IF;
+  RETURN jsonb_build_object(
+    'enabled', coalesce(v->'enabled' = 'true'::jsonb, false),
+    'collection_enabled', coalesce(v->'collection_enabled' = 'true'::jsonb, false),
+    'earliest_contract_start', v->>'earliest_contract_start');
+END $$;
+
+-- Preis eines bezahlten Vertragsmonats – einzige Preisquelle der Datenbank (identisch zu src/pricing.ts)
+CREATE OR REPLACE FUNCTION public.ea_ss_price(p_tariff_code text, p_mode text, p_index integer) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE SET search_path TO 'public' AS $$
+DECLARE t jsonb := public.ea_tariffs()->p_tariff_code; v_list integer; v_net integer; v_tax integer;
+BEGIN
+  IF t IS NULL OR p_index IS NULL OR p_index < 0 OR p_mode IS NULL OR p_mode NOT IN ('direct', 'free_start') THEN RETURN NULL; END IF;
+  v_list := (t->>'net_minor')::integer;
+  v_net := CASE WHEN p_mode = 'direct' AND p_index < 12 THEN (2 * v_list * 9500 + 10000) / 20000 ELSE v_list END;
+  v_tax := (2 * v_net * 1900 + 10000) / 20000;
+  RETURN jsonb_build_object('sku', t->>'sku', 'name', t->>'name', 'list_net_minor', v_list, 'discount_net_minor', v_list - v_net,
+    'net_minor', v_net, 'tax_minor', v_tax, 'gross_minor', v_net + v_tax, 'discounted', p_mode = 'direct' AND p_index < 12, 'installment_no', p_index + 1);
+END $$;
+
+-- Vertragsstichtag: n Monate nach Vertragsbeginn, auf das Monatsende begrenzt, immer vom Vertragsbeginn gerechnet.
+CREATE OR REPLACE FUNCTION public.ea_ss_add_months(p_start date, p_n integer) RETURNS date
+LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$ SELECT (p_start + make_interval(months => p_n))::date $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_norm_name(p text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$
+  SELECT regexp_replace(regexp_replace(
+    ' ' || regexp_replace(replace(replace(replace(replace(replace(lower(coalesce(p, '')), 'ä', 'ae'), 'ö', 'oe'), 'ü', 'ue'), 'ß', 'ss'), '&', ' und '), '[^a-z0-9]+', ' ', 'g') || ' ',
+    ' (gmbh|ug|mbh|ag|kg|ohg|gbr|ek|e k|ev|e v|inh|inhaber|inhaberin|co|und|haftungsbeschraenkt|haftungsbeschraenkte|unternehmergesellschaft|gesellschaft|the)(?= )', '', 'g'),
+    '\s+', '', 'g') $$;
+CREATE OR REPLACE FUNCTION public.ea_ss_norm_street(p text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$
+  SELECT regexp_replace(regexp_replace(replace(replace(replace(replace(lower(coalesce(p, '')), 'ä', 'ae'), 'ö', 'oe'), 'ü', 'ue'), 'ß', 'ss'),
+    'strasse|str\.', 'str', 'g'), '[^a-z0-9]+', '', 'g') $$;
+CREATE OR REPLACE FUNCTION public.ea_ss_norm_code(p text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS
+$$ SELECT regexp_replace(upper(coalesce(p, '')), '[^A-Z0-9]+', '', 'g') $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_nonce(p_key_id text, p_nonce text, p_sandbox boolean) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox);
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_key_id IS NULL OR p_nonce IS NULL OR length(p_key_id) > 64 OR length(p_nonce) > 64 THEN RETURN false; END IF;
+  DELETE FROM public.integration_logs WHERE source = v_src AND event = 'nonce' AND created_at < now() - interval '1 hour';
+  INSERT INTO public.integration_logs (source, event, external_id, status, message) VALUES (v_src, 'nonce', p_key_id || ':' || p_nonce, 'ok', 'nonce');
+  RETURN true;
+EXCEPTION WHEN unique_violation THEN RETURN false;
+END $$;
+
+-- 2) Kunden: Kandidaten, Fakten, Anlage, Prüfliste --------------------------------------------------
+-- Echte Umgebung: ausschließlich public.customers. Sandbox: ausschließlich simulierte Kunden.
+CREATE OR REPLACE FUNCTION public.ea_ss_candidates(p_sandbox boolean)
+RETURNS TABLE (id uuid, number text, email text, company text, contact text, zip text, street text, city text, vat text, source_system text, region text, country text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+  SELECT c.id, c.external_customer_id, c.email, c.company_name, c.contact_name, c.billing_address->>'zip',
+         coalesce(c.billing_address->>'address', c.billing_address->>'street'), c.billing_address->>'city',
+         coalesce(nullif(c.raw_data->>'vat_id', ''), c.raw_data->>'tax_reg_no'), c.source_system, c.accounting_region::text,
+         coalesce(nullif(c.billing_address->>'country', ''), c.billing_address->>'country_code')
+    FROM public.customers c WHERE NOT p_sandbox
+  UNION ALL
+  SELECT (l.payload->>'id')::uuid, l.external_id, l.payload->>'email', l.payload->>'company', NULL, l.payload->>'zip', l.payload->>'street', l.payload->>'city',
+         l.payload->>'vat', 'sandbox', 'EU', l.payload->>'country'
+    FROM public.integration_logs l WHERE p_sandbox AND l.source = 'eanamnese:selfservice:sandbox' AND l.event = 'sim_customer' $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_customer_facts(p_customer_id uuid, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE c record; v_country text;
+BEGIN
+  SELECT * INTO c FROM public.ea_ss_candidates(p_sandbox) x WHERE x.id = p_customer_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('status', 'none'); END IF;
+  IF public.tenant_source_locked(c.source_system) THEN RETURN jsonb_build_object('status', 'tenant_blocked'); END IF;
+  v_country := upper(btrim(coalesce(c.country, '')));
+  -- Fehlendes Land gilt nie als Inland.
+  RETURN jsonb_build_object('status', 'matched', 'customer_id', c.id, 'customer_number', c.number, 'email', btrim(coalesce(c.email, '')),
+    'name', coalesce(nullif(btrim(c.company), ''), nullif(btrim(c.contact), ''), 'Kunde'),
+    'domestic', c.region = 'EU' AND v_country IN ('DE', 'DEU', 'DEUTSCHLAND', 'GERMANY'),
+    'recipient', coalesce(btrim(c.email), '') ~ '^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$');
+END $$;
+
+-- Bestandskanal: Studio oder Kundennummer ist im Kalendermonatslauf gebunden → nie zwei Abrechnungskanäle.
+CREATE OR REPLACE FUNCTION public.ea_ss_legacy_bound(p_studio_id text, p_customer_number text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+  SELECT EXISTS (SELECT 1 FROM public.integration_logs l WHERE l.source = 'eanamnese:production' AND l.event = 'binding'
+    AND (l.external_id = p_studio_id OR (p_customer_number IS NOT NULL AND l.payload->>'customer_number' = p_customer_number))) $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_fingerprint(p_party jsonb) RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$
+  SELECT md5(public.ea_ss_norm_name(p_party->>'company_name') || '|' || lower(btrim(coalesce(p_party->>'invoice_email', ''))) || '|' || public.ea_ss_norm_code(p_party->>'postal_code')
+    || '|' || public.ea_ss_norm_code(p_party->>'vat_id') || '|' || coalesce(p_party->>'alixwork_customer_number', '')) $$;
+
+-- Prüffall anlegen oder fortschreiben. Ein abgelehnter Fall mit unveränderten Daten bleibt abgelehnt.
+CREATE OR REPLACE FUNCTION public.ea_ss_review_open(p_src text, p_id text, p_kind text, p_reason text, p_data jsonb) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE r public.integration_logs%ROWTYPE;
+BEGIN
+  SELECT * INTO r FROM public.integration_logs WHERE source = p_src AND event = 'review' AND external_id = p_id FOR UPDATE;
+  IF NOT FOUND THEN
+    INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
+    VALUES (p_src, 'review', p_id, 'open', p_reason, p_data || jsonb_build_object('kind', p_kind, 'reason', p_reason, 'opened_at', now(), 'updated_at', now(), 'history', '[]'::jsonb));
+    RETURN 'open';
+  END IF;
+  IF r.status = 'rejected' AND r.payload->>'fingerprint' IS NOT DISTINCT FROM p_data->>'fingerprint' THEN RETURN 'rejected'; END IF;
+  UPDATE public.integration_logs SET status = 'open', message = p_reason,
+    payload = r.payload || p_data || jsonb_build_object('kind', p_kind, 'reason', p_reason, 'updated_at', now(),
+      'history', CASE WHEN r.status = 'open' THEN coalesce(r.payload->'history', '[]'::jsonb)
+                      ELSE coalesce(r.payload->'history', '[]'::jsonb) || jsonb_build_object('at', now(), 'decision', 'reopened', 'reason', p_reason) END)
+   WHERE id = r.id;
+  RETURN 'open';
+END $$;
+
+-- Kundenanlage im echten Kundenmodell (wie die Kundenanlage der Anwendung: Quelle 'manual', Nummernkreis 'customer' an Vorgangsnummer).
+CREATE OR REPLACE FUNCTION public.ea_ss_create_customer(p_party jsonb, p_studio_id text, p_sandbox boolean, p_by text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_id uuid; v_case text; v_num text; v_addr jsonb; n integer;
+BEGIN
+  IF p_sandbox THEN
+    SELECT count(*) INTO n FROM public.integration_logs WHERE source = 'eanamnese:selfservice:sandbox' AND event = 'sim_customer';
+    v_id := gen_random_uuid(); v_num := 'SBX-KD-' || lpad((n + 1)::text, 5, '0');
+    INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
+    VALUES ('eanamnese:selfservice:sandbox', 'sim_customer', v_num, 'ok', 'simulation', jsonb_build_object('id', v_id, 'company', p_party->>'company_name',
+      'email', p_party->>'invoice_email', 'zip', p_party->>'postal_code', 'street', p_party->>'street', 'city', p_party->>'city', 'vat', p_party->>'vat_id', 'country', 'DE', 'studio_id', p_studio_id));
+    RETURN jsonb_build_object('customer_id', v_id, 'customer_number', v_num);
+  END IF;
+  -- Nur Inlandsfirmen: das Land wird nie stillschweigend auf Deutschland gesetzt.
+  IF upper(coalesce(p_party->>'country', '')) <> 'DE' THEN RAISE EXCEPTION 'Neuanlage nur für Firmen mit Sitz in Deutschland (steuerliche Prüfung erforderlich).'; END IF;
+  v_case := public.next_case_number();
+  v_num := coalesce(public.next_document_number('customer', v_case), 'manual-' || gen_random_uuid()::text);
+  -- Eine bereits vergebene Kundennummer wird nie wiederverwendet oder überschrieben.
+  IF EXISTS (SELECT 1 FROM public.customers WHERE external_customer_id = v_num) THEN RETURN jsonb_build_object('collision', v_num); END IF;
+  v_addr := jsonb_build_object('address', btrim(p_party->>'street'), 'zip', btrim(p_party->>'postal_code'), 'city', btrim(p_party->>'city'), 'country', 'Deutschland', 'country_code', 'DE');
+  INSERT INTO public.customers (source_system, external_customer_id, company_name, email, billing_address, shipping_address, accounting_region, raw_data)
+  VALUES ('manual', v_num, btrim(p_party->>'company_name'), lower(btrim(p_party->>'invoice_email')), v_addr, v_addr, 'EU',
+    jsonb_build_object('created_from', 'eanamnese_selfservice', 'studio_id', p_studio_id, 'vat_id', nullif(public.ea_ss_norm_code(p_party->>'vat_id'), ''),
+      'case_number', v_case, 'created_by_channel', p_by))
+  RETURNING id INTO v_id;
+  INSERT INTO public.finance_audit_trail (module, entity_table, entity_id, action, new_data, user_id, accounting_region)
+  VALUES ('eanamnese_selfservice', 'customers', v_id, 'insert', jsonb_build_object('customer_number', v_num, 'studio_id', p_studio_id, 'by', p_by), auth.uid(), 'EU');
+  RETURN jsonb_build_object('customer_id', v_id, 'customer_number', v_num);
+END $$;
+
+-- Lesestand einer Vorabprüfung fortschreiben (letzte Auswertung je preflight_id).
+CREATE OR REPLACE FUNCTION public.ea_ss_preflight_store(p_src text, p_event_id text, p_studio_id text, p_base text, p_checks jsonb, p_out jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v jsonb := jsonb_build_object('studio_id', p_studio_id, 'fingerprint_base', p_base, 'checks', p_checks, 'evaluated_at', now(), 'outcome', p_out->>'outcome', 'reason', p_out->>'reason');
+BEGIN
+  UPDATE public.integration_logs SET payload = v WHERE source = p_src AND event = 'preflight' AND external_id = p_event_id;
+  IF NOT FOUND THEN
+    INSERT INTO public.integration_logs (source, event, external_id, status, message, payload) VALUES (p_src, 'preflight', p_event_id, 'ok', 'customer.preflight', v);
+  END IF;
+END $$;
+
+-- Vorabprüfung mit Kundenzuordnung: atomar und über studio_id idempotent.
+-- p_checks = serverseitig ausgewertete Nachweise {email: 'verified'|…, company: 'verified'|…}; ein Kennzeichen des Absenders allein genügt nie.
+CREATE OR REPLACE FUNCTION public.ea_ss_resolve_customer(p_event_id text, p_studio_id text, p_party jsonb, p_checks jsonb, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE
+  v_src text := public.ea_ss_src(p_sandbox); v_link jsonb; f jsonb; v_new jsonb; c record;
+  v_name text := public.ea_ss_norm_name(p_party->>'company_name'); v_email text := lower(btrim(coalesce(p_party->>'invoice_email', '')));
+  v_zip text := public.ea_ss_norm_code(p_party->>'postal_code'); v_vat text := public.ea_ss_norm_code(p_party->>'vat_id');
+  v_street text := public.ea_ss_norm_street(p_party->>'street'); v_number text := nullif(btrim(coalesce(p_party->>'alixwork_customer_number', '')), '');
+  v_fp text := public.ea_ss_fingerprint(p_party); v_reason text; v_cand uuid; v_all uuid[]; v_num uuid[]; v_strong uuid[]; v_rev text; v_state text;
+  v_base text; v_out jsonb; v_prev text;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_event_id IS NULL OR p_studio_id IS NULL OR p_party IS NULL OR p_checks IS NULL OR length(p_event_id) > 100 OR length(p_studio_id) > 100
+     OR pg_column_size(p_party) > 8192 OR length(v_name) = 0 OR length(v_email) = 0 OR length(v_zip) = 0 THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  IF NOT (public.ea_ss_settings()->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', 'disabled'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  v_rev := 'cust:' || p_studio_id;
+  v_base := md5(v_name || '|' || v_email || '|' || v_zip || '|' || v_vat);
+  -- Eine Vorabprüfungskennung (preflight_id = event_id) gehört zu genau einem Studio.
+  SELECT payload->>'studio_id' INTO v_prev FROM public.integration_logs WHERE source = v_src AND event = 'preflight' AND external_id = p_event_id;
+  IF FOUND AND v_prev IS DISTINCT FROM p_studio_id THEN RETURN jsonb_build_object('outcome', 'idempotency_conflict'); END IF;
+
+  SELECT payload INTO v_link FROM public.integration_logs WHERE source = v_src AND event = 'customer_link' AND external_id = p_studio_id;
+  IF p_checks->>'email' IS DISTINCT FROM 'verified' THEN v_reason := 'EMAIL_NOT_VERIFIED';
+  -- Fehlender Firmennachweis führt in die Prüfliste; nur eine dort von Super Admin bestätigte Zuordnung ersetzt ihn (nie eine Angabe des Absenders).
+  ELSIF p_checks->>'company' IS DISTINCT FROM 'verified' AND (v_link->>'by') IS DISTINCT FROM 'review' THEN v_reason := 'COMPANY_NOT_VERIFIED';
+  ELSIF upper(coalesce(p_party->>'country', '')) <> 'DE' THEN v_reason := 'TAX_REVIEW_REQUIRED';
+  ELSIF NOT p_sandbox AND public.ea_ss_legacy_bound(p_studio_id, v_number) THEN v_reason := 'LEGACY_CONTRACT_EXISTS';
+  ELSIF v_link IS NOT NULL THEN
+    -- Bereits bestätigte Zuordnung dieses Studios: dieselbe Kundennummer, solange die Firmendaten unverändert sind.
+    IF v_number IS NOT NULL AND v_number <> v_link->>'customer_number' THEN v_reason := 'CUSTOMER_DATA_CONFLICT';
+    ELSIF (v_link->>'fingerprint_base') IS DISTINCT FROM v_base THEN v_reason := 'CUSTOMER_DATA_CONFLICT';
+    ELSE v_cand := (v_link->>'customer_id')::uuid; END IF;
+  ELSE
+    SELECT coalesce(array_agg(DISTINCT x.id), '{}') INTO v_all FROM public.ea_ss_candidates(p_sandbox) x
+     WHERE (v_number IS NOT NULL AND x.number = v_number)
+        OR lower(btrim(coalesce(x.email, ''))) = v_email
+        OR (v_vat <> '' AND public.ea_ss_norm_code(x.vat) = v_vat)
+        OR public.ea_ss_norm_name(x.company) = v_name
+        -- unscharfe Treffer: ein Firmenname enthält den anderen, oder gleiche Postleitzahl und Straße
+        OR (length(public.ea_ss_norm_name(x.company)) >= 5 AND length(v_name) >= 5
+            AND (strpos(public.ea_ss_norm_name(x.company), v_name) > 0 OR strpos(v_name, public.ea_ss_norm_name(x.company)) > 0))
+        OR (v_street <> '' AND public.ea_ss_norm_code(x.zip) = v_zip AND public.ea_ss_norm_street(x.street) = v_street);
+    IF v_number IS NOT NULL THEN
+      SELECT coalesce(array_agg(x.id), '{}') INTO v_num FROM public.ea_ss_candidates(p_sandbox) x WHERE x.number = v_number;
+      IF cardinality(v_num) = 0 THEN v_reason := 'CUSTOMER_NONE';
+      ELSIF cardinality(v_num) > 1 THEN v_reason := 'CUSTOMER_AMBIGUOUS';
+      ELSE v_cand := v_num[1]; END IF;
+    ELSIF cardinality(v_all) > 0 THEN
+      -- Ohne Kundennummer wird nur wiederverwendet, wenn E-Mail UND Firmenname genau einen Kunden treffen.
+      SELECT coalesce(array_agg(x.id), '{}') INTO v_strong FROM public.ea_ss_candidates(p_sandbox) x
+       WHERE lower(btrim(coalesce(x.email, ''))) = v_email AND public.ea_ss_norm_name(x.company) = v_name;
+      IF cardinality(v_strong) = 1 THEN v_cand := v_strong[1];
+      ELSIF cardinality(v_all) > 1 OR cardinality(v_strong) > 1 THEN v_reason := 'CUSTOMER_AMBIGUOUS';
+      ELSE v_reason := 'DUPLICATE_SUSPECTED'; END IF;
+    END IF;
+    IF v_reason IS NULL AND v_cand IS NOT NULL THEN
+      SELECT * INTO c FROM public.ea_ss_candidates(p_sandbox) x WHERE x.id = v_cand;
+      IF cardinality(array_remove(v_all, v_cand)) > 0 THEN v_reason := 'DUPLICATE_SUSPECTED';
+      ELSIF lower(btrim(coalesce(c.email, ''))) <> v_email THEN v_reason := 'EMAIL_CONFLICT';
+      ELSIF v_vat <> '' AND public.ea_ss_norm_code(c.vat) <> '' AND public.ea_ss_norm_code(c.vat) <> v_vat THEN v_reason := 'VAT_CONFLICT';
+      ELSIF public.ea_ss_norm_name(c.company) <> v_name OR public.ea_ss_norm_code(c.zip) <> v_zip THEN v_reason := 'CUSTOMER_DATA_CONFLICT';
+      ELSIF EXISTS (SELECT 1 FROM public.integration_logs l WHERE l.source = v_src AND l.event = 'customer_link' AND l.external_id <> p_studio_id AND l.payload->>'customer_id' = v_cand::text) THEN
+        v_reason := 'CUSTOMER_LINKED_TO_OTHER_STUDIO';
+      END IF;
+    END IF;
+  END IF;
+
+  IF v_reason IS NULL AND v_cand IS NOT NULL THEN
+    f := public.ea_ss_customer_facts(v_cand, p_sandbox);
+    IF f->>'status' <> 'matched' THEN v_reason := upper('CUSTOMER_' || (f->>'status'));
+    ELSIF NOT (f->'domestic')::boolean THEN v_reason := 'TAX_REVIEW_REQUIRED';
+    ELSIF NOT (f->'recipient')::boolean THEN v_reason := 'NO_RECIPIENT';
+    ELSIF NOT p_sandbox AND public.ea_ss_legacy_bound(p_studio_id, f->>'customer_number') THEN v_reason := 'LEGACY_CONTRACT_EXISTS';
+    END IF;
+  END IF;
+
+  IF v_reason IS NULL AND v_cand IS NULL THEN
+    -- Kein einziger Treffer und alle Nachweise bestanden: eindeutig verifizierter Neukunde.
+    v_new := public.ea_ss_create_customer(p_party, p_studio_id, p_sandbox, 'preflight');
+    IF v_new ? 'collision' THEN v_reason := 'NUMBER_RANGE_CONFLICT';
+    ELSE v_cand := (v_new->>'customer_id')::uuid; f := public.ea_ss_customer_facts(v_cand, p_sandbox); END IF;
+  END IF;
+
+  IF v_reason IS NOT NULL THEN
+    v_state := public.ea_ss_review_open(v_src, v_rev, 'customer', v_reason, jsonb_build_object('studio_id', p_studio_id, 'party', p_party - 'company_verified',
+      'fingerprint', v_fp, 'checks', p_checks, 'candidates', to_jsonb(coalesce(v_all, '{}'::uuid[])), 'last_event_id', p_event_id));
+    v_out := jsonb_build_object('outcome', 'blocked', 'reason', CASE WHEN v_state = 'rejected' THEN 'REVIEW_REJECTED' ELSE v_reason END, 'review_id', v_rev);
+    PERFORM public.ea_ss_preflight_store(v_src, p_event_id, p_studio_id, v_base, p_checks, v_out);
+    RETURN v_out;
+  END IF;
+
+  IF v_link IS NULL THEN
+    INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
+    VALUES (v_src, 'customer_link', p_studio_id, 'ok', 'preflight', jsonb_build_object('customer_id', v_cand, 'customer_number', f->>'customer_number',
+      'fingerprint_base', v_base, 'created', v_new IS NOT NULL, 'by', 'preflight', 'event_id', p_event_id, 'linked_at', now()));
+    UPDATE public.integration_logs SET status = 'resolved', payload = payload || jsonb_build_object('updated_at', now(),
+        'history', coalesce(payload->'history', '[]'::jsonb) || jsonb_build_object('at', now(), 'decision', 'auto_resolved'))
+     WHERE source = v_src AND event = 'review' AND external_id = v_rev AND status = 'open';
+  END IF;
+  v_out := jsonb_build_object('outcome', 'allowed', 'customer_id', v_cand, 'customer_number', f->>'customer_number',
+    'created', coalesce(v_new IS NOT NULL, false) AND v_link IS NULL);
+  PERFORM public.ea_ss_preflight_store(v_src, p_event_id, p_studio_id, v_base, p_checks, v_out);
+  RETURN v_out;
+END $$;
+
+-- Gespeicherter Stand einer Vorabprüfung (GET …/preflights/{preflight_id}): rein lesend, legt nie etwas an.
+-- 'allowed' nur, solange die bestätigte Zuordnung des Studios zu genau den geprüften Firmendaten besteht und die Prüfung höchstens 24 h alt ist;
+-- jede Unklarheit ist 'blocked'. Eine Entscheidung der Prüfliste (Super Admin) wird hier sichtbar, ohne dass erneut etwas angelegt wird.
+CREATE OR REPLACE FUNCTION public.ea_ss_preflight_status(p_event_id text, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); p jsonb; v_link jsonb; f jsonb; v_reason text; v_studio text; v_rev text; v_rstatus text; v_rreason text;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_event_id IS NULL OR length(p_event_id) > 100 THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  IF NOT (public.ea_ss_settings()->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', 'disabled'); END IF;
+  SELECT payload INTO p FROM public.integration_logs WHERE source = v_src AND event = 'preflight' AND external_id = p_event_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('outcome', 'not_found'); END IF;
+  v_studio := p->>'studio_id'; v_rev := 'cust:' || v_studio;
+  SELECT payload INTO v_link FROM public.integration_logs WHERE source = v_src AND event = 'customer_link' AND external_id = v_studio;
+  SELECT status, payload->>'reason' INTO v_rstatus, v_rreason FROM public.integration_logs WHERE source = v_src AND event = 'review' AND external_id = v_rev;
+  IF (p->>'evaluated_at')::timestamptz < now() - interval '24 hours' THEN v_reason := 'PREFLIGHT_EXPIRED';
+  ELSIF p->'checks'->>'email' IS DISTINCT FROM 'verified' THEN v_reason := 'EMAIL_NOT_VERIFIED';
+  ELSIF p->'checks'->>'company' IS DISTINCT FROM 'verified' AND (v_link->>'by') IS DISTINCT FROM 'review' THEN v_reason := 'COMPANY_NOT_VERIFIED';
+  ELSIF v_link IS NULL THEN
+    v_reason := CASE WHEN v_rstatus = 'rejected' THEN 'REVIEW_REJECTED' WHEN v_rstatus = 'open' THEN coalesce(v_rreason, 'CUSTOMER_NOT_CONFIRMED')
+      ELSE coalesce(p->>'reason', 'CUSTOMER_NOT_CONFIRMED') END;
+  ELSIF (v_link->>'fingerprint_base') IS DISTINCT FROM p->>'fingerprint_base' THEN v_reason := 'CUSTOMER_DATA_CONFLICT';
+  ELSE
+    f := public.ea_ss_customer_facts((v_link->>'customer_id')::uuid, p_sandbox);
+    IF f->>'status' <> 'matched' THEN v_reason := upper('CUSTOMER_' || (f->>'status'));
+    ELSIF NOT (f->'domestic')::boolean THEN v_reason := 'TAX_REVIEW_REQUIRED';
+    ELSIF NOT (f->'recipient')::boolean THEN v_reason := 'NO_RECIPIENT';
+    ELSIF NOT p_sandbox AND public.ea_ss_legacy_bound(v_studio, f->>'customer_number') THEN v_reason := 'LEGACY_CONTRACT_EXISTS';
+    END IF;
+  END IF;
+  IF v_reason IS NOT NULL THEN
+    RETURN jsonb_build_object('outcome', 'blocked', 'studio_id', v_studio, 'checks', p->'checks', 'evaluated_at', p->>'evaluated_at', 'reason', v_reason,
+      'review_id', CASE WHEN v_rstatus IS NOT NULL THEN v_rev END, 'review_status', v_rstatus);
+  END IF;
+  RETURN jsonb_build_object('outcome', 'allowed', 'studio_id', v_studio, 'checks', p->'checks', 'evaluated_at', p->>'evaluated_at',
+    'customer_id', v_link->>'customer_id', 'customer_number', f->>'customer_number',
+    'created', coalesce((v_link->>'created')::boolean, false) AND (v_link->>'event_id') IS NOT DISTINCT FROM p_event_id, 'review_status', v_rstatus);
+END $$;
+
+-- 3) Vertragsübernahme (contract.accepted) – atomar: Ereignis, Vertrag, Studio-Bindung, bezahlte erste Rate.
+--    Der Kundenstand kommt ausschließlich aus der bestätigten Zuordnung der Vorabprüfung.
+CREATE OR REPLACE FUNCTION public.ea_ss_accept(p_event_id text, p_event_hash text, p_contract jsonb, p_first_payment jsonb, p_result jsonb, p_sandbox boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE
+  v_src text := public.ea_ss_src(p_sandbox); e jsonb; v_other text; v_link jsonb; f jsonb; v_customer jsonb; v_result jsonb; v_contract jsonb;
+  v_order text := p_contract->>'order_id'; v_studio text := p_contract->>'studio_id'; v_party jsonb := p_contract->'billing_party';
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_event_id IS NULL OR p_event_hash IS NULL OR length(p_event_hash) <> 64 OR v_order IS NULL OR v_studio IS NULL OR v_party IS NULL OR p_result IS NULL
+     OR length(p_event_id) > 100 OR length(v_order) > 64 OR length(v_studio) > 100 OR pg_column_size(p_contract) > 16384 THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  IF NOT (public.ea_ss_settings()->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', 'disabled'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT payload INTO e FROM public.integration_logs WHERE source = v_src AND event = 'event' AND external_id = p_event_id;
+  IF FOUND THEN
+    RETURN CASE WHEN e->>'hash' = p_event_hash THEN jsonb_build_object('outcome', 'replayed', 'result', e->'result') ELSE jsonb_build_object('outcome', 'idempotency_conflict') END;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = v_order) THEN RETURN jsonb_build_object('outcome', 'order_conflict'); END IF;
+  SELECT payload INTO v_link FROM public.integration_logs WHERE source = v_src AND event = 'customer_link' AND external_id = v_studio;
+  IF NOT p_sandbox AND public.ea_ss_legacy_bound(v_studio, v_link->>'customer_number') THEN RETURN jsonb_build_object('outcome', 'legacy_conflict'); END IF;
+  SELECT payload->>'order_id' INTO v_other FROM public.integration_logs WHERE source = v_src AND event = 'studio' AND external_id = v_studio;
+  -- Ein gekündigter Vertrag gilt bis zu seinem Enddatum als laufend.
+  IF FOUND AND EXISTS (SELECT 1 FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = v_other
+      AND (payload->>'end_date' IS NULL OR (payload->>'end_date')::date > (now() AT TIME ZONE 'Europe/Berlin')::date)) THEN
+    RETURN jsonb_build_object('outcome', 'studio_conflict');
+  END IF;
+  IF p_first_payment IS NOT NULL AND EXISTS (SELECT 1 FROM public.integration_logs WHERE source = v_src AND event = 'payment_intent' AND external_id = p_first_payment->>'payment_intent_id') THEN
+    RETURN jsonb_build_object('outcome', 'order_conflict');
+  END IF;
+
+  IF v_link IS NULL THEN v_customer := jsonb_build_object('state', 'review_required', 'reason', 'CUSTOMER_NOT_CONFIRMED');
+  ELSIF v_party->>'alixwork_customer_number' IS DISTINCT FROM v_link->>'customer_number' THEN v_customer := jsonb_build_object('state', 'review_required', 'reason', 'CUSTOMER_NUMBER_MISMATCH');
+  ELSE
+    f := public.ea_ss_customer_facts((v_link->>'customer_id')::uuid, p_sandbox);
+    v_customer := CASE WHEN f->>'status' <> 'matched' THEN jsonb_build_object('state', 'review_required', 'reason', upper('CUSTOMER_' || (f->>'status')))
+      WHEN NOT (f->'domestic')::boolean THEN jsonb_build_object('state', 'review_required', 'reason', 'TAX_REVIEW_REQUIRED')
+      WHEN NOT (f->'recipient')::boolean THEN jsonb_build_object('state', 'review_required', 'reason', 'NO_RECIPIENT')
+      ELSE jsonb_build_object('state', 'matched', 'customer_id', v_link->>'customer_id', 'customer_number', v_link->>'customer_number') END;
+  END IF;
+  v_contract := p_contract || jsonb_build_object('customer', v_customer, 'status', 'active', 'end_date', NULL, 'env', CASE WHEN p_sandbox THEN 'sandbox' ELSE 'production' END);
+  v_result := p_result || jsonb_build_object(
+    'customer_match', CASE WHEN v_customer->>'state' = 'matched' THEN jsonb_build_object('status', 'matched', 'alixwork_customer_number', v_customer->>'customer_number')
+                           ELSE jsonb_build_object('status', 'review_required', 'reason', v_customer->>'reason') END,
+    'invoice', CASE WHEN p_contract->>'checkout_mode' = 'direct'
+      THEN jsonb_build_object('status', CASE WHEN v_customer->>'state' = 'matched' THEN 'pending' ELSE 'blocked' END, 'period_start', p_contract->>'contract_start')
+      ELSE jsonb_build_object('status', 'not_due', 'first_paid_day', p_contract->>'first_paid_day') END);
+
+  INSERT INTO public.integration_logs (source, event, external_id, status, message, payload) VALUES
+    (v_src, 'contract', v_order, 'ok', 'selfservice', v_contract),
+    (v_src, 'event', p_event_id, 'ok', 'contract.accepted', jsonb_build_object('hash', p_event_hash, 'result', v_result));
+  IF v_other IS NULL THEN
+    INSERT INTO public.integration_logs (source, event, external_id, status, message, payload) VALUES (v_src, 'studio', v_studio, 'ok', 'selfservice', jsonb_build_object('order_id', v_order));
+  ELSE
+    UPDATE public.integration_logs SET payload = jsonb_build_object('order_id', v_order) WHERE source = v_src AND event = 'studio' AND external_id = v_studio;
+  END IF;
+  IF p_first_payment IS NOT NULL THEN
+    INSERT INTO public.integration_logs (source, event, external_id, status, message, payload) VALUES
+      (v_src, 'payment_intent', p_first_payment->>'payment_intent_id', 'ok', 'selfservice', jsonb_build_object('order_id', v_order, 'period_start', p_contract->>'contract_start')),
+      (v_src, 'parked_payment', v_order || ':' || (p_contract->>'contract_start'), 'ok', 'paid_before_invoice', p_first_payment);
+  END IF;
+  IF v_customer->>'state' <> 'matched' THEN
+    PERFORM public.ea_ss_review_open(v_src, 'cust:' || v_studio, 'customer', v_customer->>'reason', jsonb_build_object('studio_id', v_studio, 'order_id', v_order,
+      'party', v_party - 'company_verified', 'fingerprint', public.ea_ss_fingerprint(v_party), 'paid_first_rate', p_first_payment IS NOT NULL));
+  END IF;
+  RETURN jsonb_build_object('outcome', 'committed', 'result', v_result, 'customer', v_customer);
+END $$;
+
+-- 4) Lesen: Vertrag, Vertragsmonate, gehaltene Zahlungen -------------------------------------------
+CREATE OR REPLACE FUNCTION public.ea_ss_state(p_order_id text, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); c jsonb;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  SELECT payload INTO c FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = p_order_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('contract', NULL); END IF;
+  RETURN jsonb_build_object('contract', c,
+    'periods', coalesce((SELECT jsonb_agg(l.payload ORDER BY l.payload->>'period_start') FROM public.integration_logs l
+      WHERE l.source = v_src AND l.event = 'period' AND l.payload->>'order_id' = p_order_id), '[]'::jsonb),
+    'parked', coalesce((SELECT jsonb_agg(substr(l.external_id, length(p_order_id) + 2)) FROM public.integration_logs l
+      WHERE l.source = v_src AND l.event = 'parked_payment' AND l.external_id LIKE replace(replace(replace(p_order_id, '\', '\\'), '%', '\%'), '_', '\_') || ':%'
+        AND length(l.external_id) = length(p_order_id) + 11), '[]'::jsonb));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_contract_ids(p_offset integer, p_size integer, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  RETURN coalesce((SELECT jsonb_agg(x.external_id ORDER BY x.external_id) FROM (SELECT external_id FROM public.integration_logs
+    WHERE source = public.ea_ss_src(p_sandbox) AND event = 'contract' ORDER BY external_id OFFSET greatest(p_offset, 0) LIMIT least(greatest(p_size, 1), 500)) x), '[]'::jsonb);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_event(p_event_id text, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  RETURN (SELECT payload FROM public.integration_logs WHERE source = public.ea_ss_src(p_sandbox) AND event = 'event' AND external_id = p_event_id);
+END $$;
+
+-- 5) Zahlungsbuchung: genau ein Buchungssatz je Zahlung, auf genau eine Rechnung -------------------
+-- Interne Hilfsfunktion (nur aus ea_ss_issue / ea_ss_record_payment unter der Kanal-Sperre aufgerufen).
+CREATE OR REPLACE FUNCTION public.ea_ss_book(p_invoice_id uuid, p_payment_intent_id text, p_amount_minor integer, p_occurred_at timestamptz, p_order_id text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE inv public.zoho_invoices%ROWTYPE; v_tx uuid; v_day date := (p_occurred_at AT TIME ZONE 'Europe/Berlin')::date;
+BEGIN
+  SELECT * INTO inv FROM public.zoho_invoices WHERE id = p_invoice_id FOR UPDATE;
+  IF NOT FOUND OR inv.source_system <> 'internal' OR inv.raw_data->>'created_from' <> 'eanamnese_selfservice' OR inv.raw_data->>'order_id' IS DISTINCT FROM p_order_id THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'INVOICE_MISMATCH'); END IF;
+  IF upper(coalesce(inv.currency, '')) <> 'EUR' THEN RETURN jsonb_build_object('ok', false, 'reason', 'CURRENCY_MISMATCH'); END IF;
+  IF lower(coalesce(inv.status, '')) IN ('void', 'cancelled', 'storniert', 'draft', 'entwurf') THEN RETURN jsonb_build_object('ok', false, 'reason', 'INVOICE_NOT_OPEN'); END IF;
+  IF round(inv.total * 100)::integer <> p_amount_minor THEN RETURN jsonb_build_object('ok', false, 'reason', 'AMOUNT_MISMATCH'); END IF;
+  -- Rechnung wurde inzwischen auf anderem Weg (z. B. Banküberweisung) ausgeglichen oder teilbezahlt: keine zweite Buchung.
+  IF round(coalesce(inv.balance, 0) * 100)::integer <> p_amount_minor THEN RETURN jsonb_build_object('ok', false, 'reason', 'INVOICE_BALANCE_MISMATCH'); END IF;
+  INSERT INTO public.finance_transactions (customer_id, amount, currency, booking_date, reference, transaction_type, notes, tenant_id, accounting_region)
+  VALUES ((inv.raw_data->>'customer_uuid')::uuid, public.ea_ss_eur(p_amount_minor), 'EUR', v_day, 'ea-ss:' || p_payment_intent_id, 'Zahlung',
+    concat_ws(' | ', 'eAnamnese Selfservice', 'Zahlungsart: Karte', 'Rechnung: ' || inv.invoice_number, 'Zahlung: ' || p_payment_intent_id), inv.tenant_id, inv.accounting_region)
+  RETURNING id INTO v_tx;
+  PERFORM set_config('ea_ss.hold_op', 'on', true);
+  UPDATE public.zoho_invoices SET balance = 0, payment_status = 'paid', status = 'paid', last_payment_date = v_day,
+    handed_over_to = NULL, handed_over_at = NULL, handed_over_partner = NULL, handed_over_file_number = NULL WHERE id = inv.id;
+  PERFORM set_config('ea_ss.hold_op', 'off', true);
+  INSERT INTO public.finance_audit_trail (module, entity_table, entity_id, action, new_data, user_id, accounting_region)
+  VALUES ('eanamnese_selfservice', 'zoho_invoices', inv.id, 'payment', jsonb_build_object('order_id', p_order_id, 'number', inv.invoice_number,
+    'amount_minor', p_amount_minor, 'payment_intent_id', p_payment_intent_id, 'transaction_id', v_tx, 'booking_date', v_day), NULL, inv.accounting_region);
+  RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx);
+END $$;
+
+-- 6) Rechnung eines Vertragsmonats – atomar. Der Betrag wird aus dem gespeicherten Vertrag neu berechnet.
+CREATE OR REPLACE FUNCTION public.ea_ss_issue(p_order_id text, p_period_start date, p_today date, p_expected_gross_minor integer, p_sandbox boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE
+  s jsonb := public.ea_ss_settings(); v_src text := public.ea_ss_src(p_sandbox); v jsonb; f jsonb; c public.customers%ROWTYPE; inv public.zoho_invoices%ROWTYPE;
+  pr jsonb; paid jsonb; m jsonb; b jsonb; v_key text; v_marker text; v_mode text; v_start date; v_offset integer; k integer; v_to date; v_num text; v_item uuid;
+  v_tenant uuid; v_tsrc text; v_line jsonb; v_id uuid; i integer; n integer; v_paid_day date; v_prev text;
+  blocked CONSTANT text := 'blocked';
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_order_id IS NULL OR p_period_start IS NULL OR p_today IS NULL OR p_expected_gross_minor IS NULL OR length(p_order_id) > 64 THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  IF NOT (s->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'SELFSERVICE_SWITCH_OFF'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  v_key := 'ea-ss-' || p_order_id || '-' || to_char(p_period_start, 'YYYY-MM-DD');
+  v_marker := p_order_id || ':' || to_char(p_period_start, 'YYYY-MM-DD');
+
+  SELECT payload INTO m FROM public.integration_logs WHERE source = v_src AND event = 'period' AND external_id = v_marker;
+  IF FOUND THEN RETURN jsonb_build_object('outcome', 'existing', 'invoice_id', m->>'invoice_id', 'number', m->>'number', 'paid', m->>'payment' = 'paid'); END IF;
+  IF NOT p_sandbox AND EXISTS (SELECT 1 FROM public.zoho_invoices WHERE source_system = 'internal' AND zoho_invoice_id = v_key) THEN
+    RETURN jsonb_build_object('outcome', blocked, 'reason', 'INVOICE_WITHOUT_MARKER');
+  END IF;
+
+  SELECT payload INTO v FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'CONTRACT_NOT_FOUND'); END IF;
+  IF v->'customer'->>'state' <> 'matched' THEN RETURN jsonb_build_object('outcome', blocked, 'reason', coalesce(v->'customer'->>'reason', 'CUSTOMER_REVIEW_REQUIRED')); END IF;
+
+  -- Kunde, Mandant, Inland, Empfänger und Kanaltrennung unmittelbar vor der Rechnung erneut prüfen.
+  f := public.ea_ss_customer_facts((v->'customer'->>'customer_id')::uuid, p_sandbox);
+  IF f->>'status' <> 'matched' THEN RETURN jsonb_build_object('outcome', blocked, 'reason', upper('CUSTOMER_' || (f->>'status'))); END IF;
+  IF NOT (f->'domestic')::boolean THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'TAX_REVIEW_REQUIRED'); END IF;
+  IF NOT (f->'recipient')::boolean THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'NO_RECIPIENT'); END IF;
+  IF NOT p_sandbox AND public.ea_ss_legacy_bound(v->>'studio_id', f->>'customer_number') THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'LEGACY_CONTRACT_EXISTS'); END IF;
+
+  v_mode := v->>'checkout_mode'; v_start := (v->>'contract_start')::date; v_offset := CASE WHEN v_mode = 'free_start' THEN 3 ELSE 0 END;
+  SELECT g INTO k FROM generate_series(0, 1199) g WHERE public.ea_ss_add_months(v_start, v_offset + g) = p_period_start LIMIT 1;
+  IF k IS NULL THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'PERIOD_INVALID'); END IF;
+  v_to := public.ea_ss_add_months(v_start, v_offset + k + 1);
+  IF p_period_start > p_today THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'NOT_DUE'); END IF;
+  IF v->>'end_date' IS NOT NULL AND p_period_start >= (v->>'end_date')::date THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'ENDED'); END IF;
+  FOR i IN 0..k - 1 LOOP
+    IF NOT EXISTS (SELECT 1 FROM public.integration_logs WHERE source = v_src AND event = 'period'
+        AND external_id = p_order_id || ':' || to_char(public.ea_ss_add_months(v_start, v_offset + i), 'YYYY-MM-DD')) THEN
+      RETURN jsonb_build_object('outcome', blocked, 'reason', 'EARLIER_PERIOD_MISSING');
+    END IF;
+  END LOOP;
+
+  pr := public.ea_ss_price(v->>'tariff_code', v_mode, k);
+  IF pr IS NULL THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'PACKAGE_UNKNOWN'); END IF;
+  IF (pr->>'gross_minor')::integer <> p_expected_gross_minor THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'AMOUNT_INVALID'); END IF;
+
+  SELECT payload INTO paid FROM public.integration_logs WHERE source = v_src AND event = 'parked_payment' AND external_id = v_marker FOR UPDATE;
+  IF paid IS NOT NULL AND (paid->>'amount_minor')::integer <> (pr->>'gross_minor')::integer THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'PAYMENT_AMOUNT_REVIEW'); END IF;
+  IF paid IS NULL AND NOT (s->'collection_enabled')::boolean THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'COLLECTION_SWITCH_OFF'); END IF;
+  IF paid IS NULL THEN
+    -- Eine neue Forderung (und damit ein neuer Karteneinzug) entsteht nie, solange der Vertrag manuell gesperrt ist oder ein früherer
+    -- Vertragsmonat nicht eindeutig bezahlt ist (offen, fehlgeschlagen, Kartenbestätigung, unklar, Erstattung, Rückbelastung).
+    IF jsonb_typeof(v->'collection_hold') = 'object' THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'CONTRACT_HOLD'); END IF;
+    SELECT min(l.payload->>'period_start') INTO v_prev FROM public.integration_logs l
+     WHERE l.source = v_src AND l.event = 'period' AND l.payload->>'order_id' = p_order_id AND l.payload->>'payment' <> 'paid';
+    IF v_prev IS NOT NULL THEN
+      PERFORM public.ea_ss_review_open(v_src, 'ctr:' || p_order_id, 'contract', 'PREDECESSOR_UNRESOLVED', jsonb_build_object('order_id', p_order_id,
+        'studio_id', v->>'studio_id', 'period_start', v_prev, 'blocked_period', p_period_start));
+      RETURN jsonb_build_object('outcome', blocked, 'reason', 'PREDECESSOR_UNRESOLVED');
+    END IF;
+  END IF;
+  v_paid_day := ((paid->>'occurred_at')::timestamptz AT TIME ZONE 'Europe/Berlin')::date;
+
+  IF p_sandbox THEN
+    -- Simulation: keine Rechnung, keine Nummer aus dem Nummernkreis, keine Buchung.
+    SELECT count(*) INTO n FROM public.integration_logs WHERE source = v_src AND event = 'period';
+    v_id := gen_random_uuid(); v_num := 'SBX-RE-' || lpad((n + 1)::text, 5, '0');
+  ELSE
+    SELECT id INTO v_item FROM public.zoho_items WHERE source_system = 'manual' AND zoho_item_id = pr->>'sku' AND sku = pr->>'sku' AND status = 'active';
+    IF NOT FOUND THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'ARTICLE_MISSING'); END IF;
+    SELECT * INTO c FROM public.customers WHERE id = (f->>'customer_id')::uuid;
+    SELECT id, zoho_source_system INTO v_tenant, v_tsrc FROM public.tenants WHERE code = 'DE' AND is_active LIMIT 1;
+    IF v_tenant IS NULL OR public.tenant_source_locked(v_tsrc) THEN RETURN jsonb_build_object('outcome', blocked, 'reason', 'TENANT_BLOCKED'); END IF;
+    -- Eine Position: Listenpreis als Einzelpreis, vertraglicher Rabatt als eigener Betrag (Felder wie _shared/line-discount).
+    v_line := jsonb_build_object('name', pr->>'name', 'sku', pr->>'sku', 'item_id', v_item, 'unit', 'Monat', 'quantity', 1,
+      'rate', public.ea_ss_eur((pr->>'list_net_minor')::integer), 'discount_mode', 'eur', 'discount_value', public.ea_ss_eur((pr->>'discount_net_minor')::integer),
+      'discount', public.ea_ss_eur((pr->>'discount_net_minor')::integer), 'amount', public.ea_ss_eur((pr->>'net_minor')::integer),
+      'description', 'Vertragsmonat ' || to_char(p_period_start, 'DD.MM.YYYY') || ' – ' || to_char(v_to - 1, 'DD.MM.YYYY')
+        || CASE WHEN (pr->'discounted')::boolean THEN ' · vertraglicher Selfservice-Rabatt 5 %, Rate ' || (pr->>'installment_no') || ' von 12' ELSE '' END);
+    PERFORM set_config('ea_ss.hold_op', 'on', true);
+    -- Sofort fällig, Einzug ausschließlich per Karte: die Rechnung trägt von Anfang an die Abgabesperre 'karteneinzug'.
+    INSERT INTO public.zoho_invoices (source_system, zoho_invoice_id, invoice_number, reference_number, customer_id, customer_name, billing_address, city,
+      invoice_date, due_date, currency, total, balance, status, payment_status, tenant_id, accounting_region,
+      handed_over_to, handed_over_at, handed_over_partner, handed_over_file_number, raw_data)
+    VALUES ('internal', v_key, NULL, 'eAnamnese Selfservice ' || p_order_id, c.external_customer_id, f->>'name', c.billing_address, c.billing_address->>'city',
+      p_today, p_today, 'EUR', public.ea_ss_eur((pr->>'gross_minor')::integer), public.ea_ss_eur((pr->>'gross_minor')::integer), 'draft', 'Offen', v_tenant, 'EU',
+      'karteneinzug', p_today, 'eAnamnese Kartenzahlung (Stripe)', p_order_id,
+      jsonb_build_object('created_from', 'eanamnese_selfservice', 'service_channel', 'selfservice', 'order_id', p_order_id, 'studio_id', v->>'studio_id',
+        'period_start', p_period_start, 'period_end_exclusive', v_to, 'installment_no', pr->'installment_no', 'customer_uuid', c.id,
+        'is_draft', false, 'finalized', true, 'subtotal', public.ea_ss_eur((pr->>'net_minor')::integer), 'tax_amount', public.ea_ss_eur((pr->>'tax_minor')::integer), 'tax_rate', 19,
+        'notes', '', 'invoice_pdf_archive_version', 1, 'line_items', jsonb_build_array(v_line),
+        'payment_channel', 'stripe_selfservice', 'collection_hold', true,
+        'payment_at_issue', CASE WHEN paid IS NULL THEN NULL ELSE jsonb_build_object('payment_intent_id', paid->>'payment_intent_id', 'paid_on', v_paid_day) END,
+        'eanamnese_tariff', jsonb_build_object('kind', 'selfservice', 'package_code', v->>'tariff_code', 'article_number', pr->>'sku', 'article_id', v_item,
+          'discounted', pr->'discounted', 'list_net_minor', pr->'list_net_minor', 'discount_net_minor', pr->'discount_net_minor'),
+        'tenant_confirmation', jsonb_build_object('tenant', 'Alix Deutschland', 'source_system', 'zoho_eu_1', 'confirmed_at', now(), 'automatic', true)))
+    RETURNING * INTO inv;
+    v_id := inv.id;
+    v_num := 'RE-' || public.assign_invoice_number(inv.id);   -- bestehender Nummernkreis, in derselben Transaktion
+    UPDATE public.zoho_invoices SET invoice_number = v_num, status = 'sent', raw_data = raw_data || jsonb_build_object('document_number', v_num) WHERE id = inv.id;
+    PERFORM set_config('ea_ss.hold_op', 'off', true);
+    INSERT INTO public.finance_audit_trail (module, entity_table, entity_id, action, new_data, user_id, accounting_region)
+    VALUES ('eanamnese_selfservice', 'zoho_invoices', inv.id, 'insert', jsonb_build_object('order_id', p_order_id, 'period_start', p_period_start, 'number', v_num,
+      'gross_minor', pr->'gross_minor', 'article_number', pr->>'sku', 'paid_on_issue', paid IS NOT NULL), NULL, 'EU');
+    IF paid IS NOT NULL THEN
+      -- Bezahlt vor Rechnung: genau ein Zahlungseingang auf genau diese Rechnung, in derselben Transaktion.
+      b := public.ea_ss_book(inv.id, paid->>'payment_intent_id', (paid->>'amount_minor')::integer, (paid->>'occurred_at')::timestamptz, p_order_id);
+      IF NOT (b->'ok')::boolean THEN RAISE EXCEPTION 'EA_SS_BOOKING_FAILED %', b->>'reason'; END IF;
+    END IF;
+  END IF;
+  IF paid IS NOT NULL THEN DELETE FROM public.integration_logs WHERE source = v_src AND event = 'parked_payment' AND external_id = v_marker; END IF;
+
+  INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
+  VALUES (v_src, 'period', v_marker, 'ok', 'selfservice', jsonb_build_object('order_id', p_order_id, 'period_start', p_period_start, 'period_end', v_to,
+    'installment_no', pr->'installment_no', 'invoice_id', v_id, 'number', v_num, 'invoice_date', p_today, 'gross_minor', pr->'gross_minor',
+    'payment', CASE WHEN paid IS NULL THEN 'open' ELSE 'paid' END, 'payment_intent_id', paid->>'payment_intent_id', 'transaction_id', b->>'transaction_id', 'paid_on', v_paid_day,
+    'collection', 'not_requested', 'delivery', 'not_sent', 'review', '[]'::jsonb, 'last_event_at', paid->>'occurred_at'));
+  RETURN jsonb_build_object('outcome', 'created', 'invoice_id', v_id, 'number', v_num, 'paid', paid IS NOT NULL);
+END $$;
+
+-- 7) Zahlungsergebnis (payment.result) – atomar und idempotent ------------------------------------
+CREATE OR REPLACE FUNCTION public.ea_ss_record_payment(p_event_id text, p_event_hash text, p_order_id text, p_period_start date, p_period_end date,
+  p_payment_intent_id text, p_result text, p_amount_minor integer, p_currency text, p_occurred_at timestamptz, p_failure_code text,
+  p_collection_id text, p_invoice_id text, p_action jsonb, p_sandbox boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE
+  v_src text := public.ea_ss_src(p_sandbox); e jsonb; v jsonb; m jsonb; parked jsonb; pr jsonb; b jsonb; used jsonb;
+  v_marker text; v_mode text; v_start date; v_offset integer; k integer; v_outcome text; v_reason text; v_review text; v_pay text; v_next text; v_result jsonb; v_open boolean;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_event_id IS NULL OR p_event_hash IS NULL OR length(p_event_hash) <> 64 OR p_order_id IS NULL OR p_period_start IS NULL OR p_period_end IS NULL OR p_result IS NULL
+     OR p_amount_minor IS NULL OR p_amount_minor < 0 OR p_occurred_at IS NULL OR length(p_event_id) > 100 OR length(p_order_id) > 64
+     OR p_result NOT IN ('succeeded', 'failed', 'requires_action', 'uncertain', 'refunded', 'disputed', 'dispute_won', 'dispute_lost')
+     OR (p_payment_intent_id IS NOT NULL AND p_payment_intent_id !~ '^pi_[A-Za-z0-9_]{8,96}$') THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  IF NOT (public.ea_ss_settings()->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', 'disabled'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT payload INTO e FROM public.integration_logs WHERE source = v_src AND event = 'event' AND external_id = p_event_id;
+  IF FOUND THEN
+    RETURN CASE WHEN e->>'hash' = p_event_hash THEN jsonb_build_object('outcome', 'replayed', 'result', e->'result') ELSE jsonb_build_object('outcome', 'idempotency_conflict') END;
+  END IF;
+  SELECT payload INTO v FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = p_order_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('outcome', 'contract_not_found'); END IF;
+  v_mode := v->>'checkout_mode'; v_start := (v->>'contract_start')::date; v_offset := CASE WHEN v_mode = 'free_start' THEN 3 ELSE 0 END;
+  SELECT g INTO k FROM generate_series(0, 1199) g WHERE public.ea_ss_add_months(v_start, v_offset + g) = p_period_start LIMIT 1;
+  IF k IS NULL OR public.ea_ss_add_months(v_start, v_offset + k + 1) <> p_period_end THEN RETURN jsonb_build_object('outcome', 'period_invalid'); END IF;
+  pr := public.ea_ss_price(v->>'tariff_code', v_mode, k);
+  v_marker := p_order_id || ':' || to_char(p_period_start, 'YYYY-MM-DD');
+  SELECT payload INTO m FROM public.integration_logs WHERE source = v_src AND event = 'period' AND external_id = v_marker FOR UPDATE;
+  SELECT payload INTO parked FROM public.integration_logs WHERE source = v_src AND event = 'parked_payment' AND external_id = v_marker FOR UPDATE;
+  v_pay := m->>'payment';
+  v_open := v_pay IN ('open', 'failed', 'requires_action', 'hold');
+
+  -- Zuordnungsprüfungen: Währung, Zahlungsanforderung, Rechnung, Zahlungskennung.
+  IF upper(coalesce(p_currency, '')) <> 'EUR' THEN v_review := 'CURRENCY_MISMATCH';
+  ELSIF p_collection_id IS NOT NULL AND p_collection_id <> 'col:' || v_marker THEN v_review := 'COLLECTION_MISMATCH';
+  ELSIF p_invoice_id IS NOT NULL AND m IS NOT NULL AND p_invoice_id <> m->>'invoice_id' THEN v_review := 'INVOICE_MISMATCH';
+  ELSIF p_payment_intent_id IS NULL AND p_result <> 'uncertain' AND NOT (p_result = 'failed' AND p_failure_code IS NOT DISTINCT FROM 'not_created') THEN v_review := 'PAYMENT_INTENT_MISSING';
+  ELSIF p_payment_intent_id IS NOT NULL THEN
+    SELECT payload INTO used FROM public.integration_logs WHERE source = v_src AND event = 'payment_intent' AND external_id = p_payment_intent_id;
+    IF FOUND AND (used->>'order_id' <> p_order_id OR used->>'period_start' <> to_char(p_period_start, 'YYYY-MM-DD')) THEN v_review := 'PAYMENT_INTENT_REUSED'; END IF;
+  END IF;
+
+  IF v_review IS NOT NULL THEN NULL;
+  ELSIF p_result = 'succeeded' THEN
+    IF p_amount_minor <> (pr->>'gross_minor')::integer THEN v_review := 'AMOUNT_MISMATCH';
+    ELSIF m IS NOT NULL AND m->>'payment_intent_id' = p_payment_intent_id AND NOT v_open THEN v_outcome := 'already';
+    ELSIF parked IS NOT NULL THEN
+      IF parked->>'payment_intent_id' = p_payment_intent_id THEN v_outcome := 'already'; ELSE v_review := 'DUPLICATE_PAYMENT'; END IF;
+    ELSIF m IS NOT NULL AND NOT v_open THEN v_review := 'DUPLICATE_PAYMENT';
+    ELSIF m IS NULL THEN
+      INSERT INTO public.integration_logs (source, event, external_id, status, message, payload) VALUES
+        (v_src, 'parked_payment', v_marker, 'ok', 'paid_before_invoice', jsonb_build_object('payment_intent_id', p_payment_intent_id, 'amount_minor', p_amount_minor, 'occurred_at', p_occurred_at));
+      v_outcome := 'parked';
+    ELSE
+      IF NOT p_sandbox THEN
+        b := public.ea_ss_book((m->>'invoice_id')::uuid, p_payment_intent_id, p_amount_minor, p_occurred_at, p_order_id);
+        IF NOT (b->'ok')::boolean THEN v_review := b->>'reason'; END IF;
+      END IF;
+      IF v_review IS NULL THEN
+        m := m || jsonb_build_object('payment', 'paid', 'payment_intent_id', p_payment_intent_id, 'transaction_id', b->>'transaction_id',
+          'paid_on', (p_occurred_at AT TIME ZONE 'Europe/Berlin')::date, 'last_event_at', p_occurred_at) - 'action';
+        v_outcome := 'booked';
+      END IF;
+    END IF;
+    IF v_outcome IN ('parked', 'booked') AND used IS NULL THEN
+      INSERT INTO public.integration_logs (source, event, external_id, status, message, payload) VALUES
+        (v_src, 'payment_intent', p_payment_intent_id, 'ok', 'selfservice', jsonb_build_object('order_id', p_order_id, 'period_start', to_char(p_period_start, 'YYYY-MM-DD')));
+    END IF;
+  ELSIF p_result IN ('failed', 'requires_action', 'uncertain') THEN
+    IF m IS NULL THEN v_outcome := 'ignored'; v_reason := 'NO_INVOICE';
+    ELSIF NOT v_open OR coalesce((m->>'last_event_at')::timestamptz, '-infinity') > p_occurred_at THEN v_outcome := 'ignored'; v_reason := 'STALE';
+    ELSE
+      -- Unklarer Ausgang: gehalten, manuelle lesende Abstimmung; kein neuer Einzug, keine Mahnung, keine Kontosperre.
+      v_next := CASE WHEN p_result = 'uncertain' THEN 'hold' ELSE p_result END;
+      m := m || jsonb_build_object('payment', v_next, 'last_event_at', p_occurred_at);
+      v_outcome := 'recorded'; v_reason := CASE WHEN v_next = 'hold' THEN 'hold' END;
+      IF p_result = 'requires_action' AND p_action IS NOT NULL THEN
+        -- Höchstens ein Zahlungslink je Zahlung: ein weiterer Link zur selben Zahlung wird nicht versendet, sondern manuell geklärt.
+        IF m->'action' IS NULL OR jsonb_typeof(m->'action') <> 'object' OR (m->'action'->>'payment_intent_id') IS DISTINCT FROM p_payment_intent_id
+           OR m->'action'->>'delivery' IN ('not_sent', 'failed') THEN
+          m := m || jsonb_build_object('action', jsonb_build_object('hash', p_action->>'hash', 'expires_at', p_action->>'expires_at', 'delivery', 'not_sent', 'payment_intent_id', p_payment_intent_id));
+        ELSIF (m->'action'->>'hash') IS DISTINCT FROM p_action->>'hash' THEN
+          v_reason := 'ACTION_LINK_REPEATED';
+          m := m || jsonb_build_object('review', coalesce(m->'review', '[]'::jsonb) || to_jsonb('ACTION_LINK_REPEATED'::text));
+          PERFORM public.ea_ss_review_open(v_src, 'pay:' || v_marker, 'payment', 'ACTION_LINK_REPEATED', jsonb_build_object('order_id', p_order_id,
+            'period_start', p_period_start, 'payment_intent_id', p_payment_intent_id, 'last_event_id', p_event_id));
+        END IF;
+      END IF;
+      IF v_next = 'hold' THEN
+        m := m || jsonb_build_object('review', coalesce(m->'review', '[]'::jsonb) || to_jsonb('PAYMENT_OUTCOME_UNCERTAIN'::text));
+        PERFORM public.ea_ss_review_open(v_src, 'pay:' || v_marker, 'payment', 'PAYMENT_OUTCOME_UNCERTAIN', jsonb_build_object('order_id', p_order_id,
+          'period_start', p_period_start, 'payment_intent_id', p_payment_intent_id, 'last_event_id', p_event_id));
+      END IF;
+    END IF;
+  ELSE
+    -- Erstattung und Rückbelastung: nur zur gebuchten Zahlung; Rechnung, Saldo und Buchung bleiben unverändert.
+    IF m IS NULL OR m->>'payment_intent_id' IS DISTINCT FROM p_payment_intent_id THEN v_review := 'UNKNOWN_PAYMENT';
+    ELSIF p_result = 'dispute_won' AND v_pay <> 'dispute_open' THEN v_review := 'UNEXPECTED_DISPUTE_RESULT';
+    ELSE
+      v_next := CASE p_result WHEN 'refunded' THEN 'refund_review' WHEN 'disputed' THEN 'dispute_open' WHEN 'dispute_won' THEN 'paid' ELSE 'dispute_lost' END;
+      m := m || jsonb_build_object('payment', v_next, 'last_event_at', p_occurred_at);
+      v_outcome := 'recorded'; v_reason := v_next;
+      IF v_next <> 'paid' THEN
+        m := m || jsonb_build_object('review', coalesce(m->'review', '[]'::jsonb) || to_jsonb(upper(p_result)));
+        PERFORM public.ea_ss_review_open(v_src, 'pay:' || v_marker, 'payment', upper(p_result), jsonb_build_object('order_id', p_order_id,
+          'period_start', p_period_start, 'payment_intent_id', p_payment_intent_id, 'last_event_id', p_event_id));
+      END IF;
+    END IF;
+  END IF;
+
+  IF v_review IS NOT NULL THEN
+    v_outcome := 'review'; v_reason := v_review;
+    IF m IS NOT NULL THEN m := m || jsonb_build_object('review', coalesce(m->'review', '[]'::jsonb) || to_jsonb(v_review)); END IF;
+    PERFORM public.ea_ss_review_open(v_src, 'pay:' || v_marker, 'payment', v_review, jsonb_build_object('order_id', p_order_id, 'period_start', p_period_start,
+      'payment_intent_id', p_payment_intent_id, 'amount_minor', p_amount_minor, 'last_event_id', p_event_id));
+  END IF;
+  IF m IS NOT NULL THEN UPDATE public.integration_logs SET payload = m WHERE source = v_src AND event = 'period' AND external_id = v_marker; END IF;
+  v_result := jsonb_build_object('ok', true, 'version', 'ea-selfservice-v1', 'event_id', p_event_id, 'replayed', false, 'order_id', p_order_id,
+    'period_start', to_char(p_period_start, 'YYYY-MM-DD'), 'outcome', v_outcome, 'reason', v_reason,
+    'invoice', CASE WHEN v_outcome = 'booked' THEN jsonb_build_object('number', m->>'number') END);
+  INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
+  VALUES (v_src, 'event', p_event_id, 'ok', 'payment.result', jsonb_build_object('hash', p_event_hash, 'result', v_result));
+  RETURN jsonb_build_object('outcome', v_outcome, 'reason', v_reason, 'result', v_result);
+END $$;
+
+-- 8) Reservierungen: Zahlungsanforderung, Rechnungsversand, Zahlungslink ---------------------------
+CREATE OR REPLACE FUNCTION public.ea_ss_marker_set(p_src text, p_marker text, p_patch jsonb) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS
+$$ UPDATE public.integration_logs SET payload = payload || p_patch WHERE source = p_src AND event = 'period' AND external_id = p_marker $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_collection(p_order_id text, p_period_start date, p_action text, p_state text, p_sandbox boolean) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); v_marker text := p_order_id || ':' || to_char(p_period_start, 'YYYY-MM-DD'); m jsonb;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT payload INTO m FROM public.integration_logs WHERE source = v_src AND event = 'period' AND external_id = v_marker FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'blocked'; END IF;
+  IF p_action = 'reserve' THEN
+    IF NOT (public.ea_ss_settings()->'collection_enabled')::boolean OR m->>'payment' <> 'open' THEN RETURN 'blocked'; END IF;
+    -- Kein Einzug bei manueller Sperre des Vertrags oder ungeklärtem früheren Vertragsmonat.
+    IF EXISTS (SELECT 1 FROM public.integration_logs c WHERE c.source = v_src AND c.event = 'contract' AND c.external_id = p_order_id AND jsonb_typeof(c.payload->'collection_hold') = 'object')
+       OR EXISTS (SELECT 1 FROM public.integration_logs l WHERE l.source = v_src AND l.event = 'period' AND l.payload->>'order_id' = p_order_id
+            AND l.payload->>'period_start' < to_char(p_period_start, 'YYYY-MM-DD') AND l.payload->>'payment' <> 'paid') THEN RETURN 'blocked'; END IF;
+    IF m->>'collection' <> 'not_requested' THEN RETURN 'already'; END IF;
+    PERFORM public.ea_ss_marker_set(v_src, v_marker, jsonb_build_object('collection', 'requested', 'collection_at', now()));
+    RETURN 'reserved';
+  ELSIF p_action = 'finish' AND p_state IN ('accepted', 'rejected', 'uncertain', 'hold') THEN
+    IF m->>'collection' IN ('requested', 'uncertain') THEN PERFORM public.ea_ss_marker_set(v_src, v_marker, jsonb_build_object('collection', p_state)); END IF;
+    IF p_state = 'hold' THEN
+      PERFORM public.ea_ss_review_open(v_src, 'pay:' || v_marker, 'payment', 'COLLECTION_OUTCOME_UNCERTAIN', jsonb_build_object('order_id', p_order_id, 'period_start', p_period_start));
+    END IF;
+    RETURN 'ok';
+  END IF;
+  RAISE EXCEPTION 'EA_SS_INVALID_INPUT';
+END $$;
+
+-- Daten des Belegs (PDF, Mail). Zahlungsstand kommt aus dem Vertragsmonat, nie aus nachträglich geänderten Rechnungsdaten.
+CREATE OR REPLACE FUNCTION public.ea_ss_document(p_invoice_id text, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); m jsonb; v jsonb; f jsonb; pr jsonb; inv public.zoho_invoices%ROWTYPE; k integer;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  SELECT payload INTO m FROM public.integration_logs WHERE source = v_src AND event = 'period' AND payload->>'invoice_id' = p_invoice_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT payload INTO v FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = m->>'order_id';
+  k := (m->>'installment_no')::integer - 1;
+  pr := public.ea_ss_price(v->>'tariff_code', v->>'checkout_mode', k);
+  f := public.ea_ss_customer_facts((v->'customer'->>'customer_id')::uuid, p_sandbox);
+  IF NOT p_sandbox THEN
+    SELECT * INTO inv FROM public.zoho_invoices WHERE id = p_invoice_id::uuid;
+    IF NOT FOUND OR inv.raw_data->>'created_from' <> 'eanamnese_selfservice' OR lower(coalesce(inv.status, '')) IN ('void', 'cancelled', 'storniert') THEN RETURN NULL; END IF;
+  END IF;
+  RETURN jsonb_build_object('invoice_id', p_invoice_id, 'order_id', m->>'order_id', 'number', m->>'number', 'invoice_date', m->>'invoice_date',
+    'period_start', m->>'period_start', 'period_end', m->>'period_end', 'installment_no', m->'installment_no', 'price', pr,
+    'customer_name', coalesce(inv.customer_name, f->>'name'), 'customer_number', coalesce(inv.customer_id, f->>'customer_number'),
+    'billing_address', coalesce(inv.billing_address, jsonb_build_object('address', v->'billing_party'->>'street', 'zip', v->'billing_party'->>'postal_code', 'city', v->'billing_party'->>'city')),
+    'recipient', CASE WHEN f->>'status' = 'matched' AND (f->'recipient')::boolean THEN f->>'email' END,
+    'payment', m->>'payment', 'paid_on', m->>'paid_on', 'delivery', m->>'delivery', 'simulation', p_sandbox);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.ea_ss_mail(p_invoice_id text, p_action text, p_state text, p_provider_id text, p_error text, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); m jsonb; d jsonb; v_marker text; v_rows integer;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT payload, external_id INTO m, v_marker FROM public.integration_logs WHERE source = v_src AND event = 'period' AND payload->>'invoice_id' = p_invoice_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('outcome', 'blocked', 'reason', 'INVOICE_NOT_FOUND'); END IF;
+  IF p_action = 'reserve' THEN
+    IF NOT (public.ea_ss_settings()->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', 'blocked', 'reason', 'SELFSERVICE_SWITCH_OFF'); END IF;
+    IF m->>'delivery' NOT IN ('not_sent', 'failed') THEN RETURN jsonb_build_object('outcome', 'already'); END IF;
+    d := public.ea_ss_document(p_invoice_id, p_sandbox);
+    IF d IS NULL OR d->>'recipient' IS NULL THEN RETURN jsonb_build_object('outcome', 'blocked', 'reason', 'NO_RECIPIENT'); END IF;
+    IF NOT p_sandbox THEN
+      INSERT INTO public.email_send_log (source_id, recipient_email, subject, template, status, source_system, metadata)
+      VALUES ('ea-ss-invoice-' || p_invoice_id, d->>'recipient', 'Rechnung ' || (d->>'number'), 'eanamnese-selfservice-invoice', 'sending', 'internal',
+        jsonb_build_object('invoice_id', p_invoice_id, 'invoice_number', d->>'number', 'order_id', d->>'order_id', 'period_start', d->>'period_start'))
+      ON CONFLICT (source_id) WHERE template IN ('eanamnese-selfservice-invoice', 'eanamnese-selfservice-action')
+        DO UPDATE SET status = 'sending', recipient_email = EXCLUDED.recipient_email WHERE email_send_log.status = 'failed';
+      GET DIAGNOSTICS v_rows = ROW_COUNT;
+      IF v_rows <> 1 THEN RETURN jsonb_build_object('outcome', 'already'); END IF;
+    END IF;
+    PERFORM public.ea_ss_marker_set(v_src, v_marker, jsonb_build_object('delivery', 'sending'));
+    RETURN jsonb_build_object('outcome', 'reserved');
+  ELSIF p_action = 'finish' AND p_state IN ('sent', 'failed', 'uncertain') THEN
+    IF m->>'delivery' = 'sending' THEN
+      PERFORM public.ea_ss_marker_set(v_src, v_marker, jsonb_build_object('delivery', p_state));
+      IF NOT p_sandbox THEN
+        UPDATE public.email_send_log SET status = p_state, provider_message_id = coalesce(p_provider_id, provider_message_id),
+          sent_at = CASE WHEN p_state = 'sent' THEN now() ELSE sent_at END,
+          metadata = metadata || CASE WHEN p_error IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('error', left(p_error, 200)) END
+         WHERE source_id = 'ea-ss-invoice-' || p_invoice_id AND template = 'eanamnese-selfservice-invoice';
+      END IF;
+    END IF;
+    RETURN jsonb_build_object('outcome', 'ok');
+  END IF;
+  RAISE EXCEPTION 'EA_SS_INVALID_INPUT';
+END $$;
+
+-- Zahlungslink bei erforderlicher Kartenbestätigung: je Zahlung höchstens eine Mail, nur an den bestätigten Kunden.
+-- Gespeichert wird nur der Hash des Links, nie der Link selbst.
+CREATE OR REPLACE FUNCTION public.ea_ss_action(p_order_id text, p_period_start date, p_hash text, p_action text, p_state text, p_provider_id text, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); v_marker text := p_order_id || ':' || to_char(p_period_start, 'YYYY-MM-DD'); m jsonb; d jsonb; v_rows integer;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_hash IS NULL OR p_hash !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT payload INTO m FROM public.integration_logs WHERE source = v_src AND event = 'period' AND external_id = v_marker FOR UPDATE;
+  IF NOT FOUND OR m->'action' IS NULL OR jsonb_typeof(m->'action') <> 'object' THEN RETURN jsonb_build_object('outcome', 'blocked', 'reason', 'ACTION_UNKNOWN'); END IF;
+  -- Anderer Link zur selben Zahlung: es bleibt bei der einen Mail.
+  IF m->'action'->>'hash' IS DISTINCT FROM p_hash THEN
+    RETURN CASE WHEN p_action = 'reserve' THEN jsonb_build_object('outcome', 'already', 'reason', 'LINK_ALREADY_SENT') ELSE jsonb_build_object('outcome', 'ok') END;
+  END IF;
+  IF p_action = 'reserve' THEN
+    IF m->>'payment' <> 'requires_action' THEN RETURN jsonb_build_object('outcome', 'blocked', 'reason', 'NOT_REQUIRED'); END IF;
+    IF (m->'action'->>'expires_at')::timestamptz <= now() THEN RETURN jsonb_build_object('outcome', 'blocked', 'reason', 'LINK_EXPIRED'); END IF;
+    IF m->'action'->>'delivery' NOT IN ('not_sent', 'failed') THEN RETURN jsonb_build_object('outcome', 'already'); END IF;
+    d := public.ea_ss_document(m->>'invoice_id', p_sandbox);
+    IF d IS NULL OR d->>'recipient' IS NULL THEN RETURN jsonb_build_object('outcome', 'blocked', 'reason', 'NO_RECIPIENT'); END IF;
+    IF NOT p_sandbox THEN
+      INSERT INTO public.email_send_log (source_id, recipient_email, subject, template, status, source_system, metadata)
+      VALUES ('ea-ss-action-' || coalesce(m->'action'->>'payment_intent_id', p_hash), d->>'recipient', 'Kartenbestätigung zu Rechnung ' || (d->>'number'), 'eanamnese-selfservice-action', 'sending', 'internal',
+        jsonb_build_object('invoice_id', m->>'invoice_id', 'order_id', p_order_id, 'period_start', p_period_start))
+      ON CONFLICT (source_id) WHERE template IN ('eanamnese-selfservice-invoice', 'eanamnese-selfservice-action')
+        DO UPDATE SET status = 'sending', recipient_email = EXCLUDED.recipient_email WHERE email_send_log.status = 'failed';
+      GET DIAGNOSTICS v_rows = ROW_COUNT;
+      IF v_rows <> 1 THEN RETURN jsonb_build_object('outcome', 'already'); END IF;
+    END IF;
+    PERFORM public.ea_ss_marker_set(v_src, v_marker, jsonb_build_object('action', (m->'action') || jsonb_build_object('delivery', 'sending')));
+    RETURN jsonb_build_object('outcome', 'reserved', 'recipient', d->>'recipient', 'customer_name', d->>'customer_name', 'number', d->>'number',
+      'gross_minor', d->'price'->'gross_minor', 'expires_at', m->'action'->>'expires_at');
+  ELSIF p_action = 'finish' AND p_state IN ('sent', 'failed', 'uncertain') THEN
+    IF m->'action'->>'delivery' = 'sending' THEN
+      PERFORM public.ea_ss_marker_set(v_src, v_marker, jsonb_build_object('action', (m->'action') || jsonb_build_object('delivery', p_state)));
+      IF NOT p_sandbox THEN
+        UPDATE public.email_send_log SET status = p_state, provider_message_id = coalesce(p_provider_id, provider_message_id), sent_at = CASE WHEN p_state = 'sent' THEN now() ELSE sent_at END
+         WHERE source_id = 'ea-ss-action-' || coalesce(m->'action'->>'payment_intent_id', p_hash) AND template = 'eanamnese-selfservice-action';
+      END IF;
+    END IF;
+    RETURN jsonb_build_object('outcome', 'ok');
+  END IF;
+  RAISE EXCEPTION 'EA_SS_INVALID_INPUT';
+END $$;
+
+-- 9) Kündigung -------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.ea_ss_cancel(p_event_id text, p_event_hash text, p_order_id text, p_end_date date, p_result jsonb, p_sandbox boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); e jsonb;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_event_id IS NULL OR p_event_hash IS NULL OR p_order_id IS NULL OR p_end_date IS NULL OR p_result IS NULL THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  IF NOT (public.ea_ss_settings()->'enabled')::boolean THEN RETURN jsonb_build_object('outcome', 'disabled'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT payload INTO e FROM public.integration_logs WHERE source = v_src AND event = 'event' AND external_id = p_event_id;
+  IF FOUND THEN
+    RETURN CASE WHEN e->>'hash' = p_event_hash THEN jsonb_build_object('outcome', 'replayed', 'result', e->'result') ELSE jsonb_build_object('outcome', 'idempotency_conflict') END;
+  END IF;
+  UPDATE public.integration_logs SET payload = payload || jsonb_build_object('status', 'cancelled', 'end_date', p_end_date)
+   WHERE source = v_src AND event = 'contract' AND external_id = p_order_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('outcome', 'contract_not_found'); END IF;
+  INSERT INTO public.integration_logs (source, event, external_id, status, message, payload)
+  VALUES (v_src, 'event', p_event_id, 'ok', 'contract.cancelled', jsonb_build_object('hash', p_event_hash, 'result', p_result));
+  RETURN jsonb_build_object('outcome', 'committed');
+END $$;
+
+-- 10) Manuelle Prüfliste (angemeldete Mitarbeiter): Lesen für Admins, Entscheiden nur Super Admin --
+CREATE OR REPLACE FUNCTION public.ea_ss_review_list(p_status text DEFAULT 'open') RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Keine Berechtigung für die eAnamnese-Prüfliste.' USING ERRCODE = '42501'; END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.external_id, 'status', l.status, 'kind', l.payload->>'kind', 'reason', l.payload->>'reason',
+      'opened_at', l.payload->>'opened_at', 'updated_at', l.payload->>'updated_at', 'studio_id', l.payload->>'studio_id', 'order_id', l.payload->>'order_id',
+      'period_start', l.payload->>'period_start', 'party', l.payload->'party', 'checks', l.payload->'checks', 'paid_first_rate', l.payload->'paid_first_rate',
+      'history', coalesce(l.payload->'history', '[]'::jsonb),
+      'candidates', coalesce((SELECT jsonb_agg(jsonb_build_object('customer_id', c.id, 'customer_number', c.external_customer_id, 'company', c.company_name,
+          'zip', c.billing_address->>'zip', 'city', c.billing_address->>'city', 'email', c.email) ORDER BY c.company_name)
+        FROM public.customers c WHERE c.id::text IN (SELECT jsonb_array_elements_text(coalesce(l.payload->'candidates', '[]'::jsonb)))), '[]'::jsonb))
+      ORDER BY l.payload->>'opened_at')
+    FROM public.integration_logs l WHERE l.source = 'eanamnese:selfservice' AND l.event = 'review' AND (p_status IS NULL OR l.status = p_status)), '[]'::jsonb);
+END $$;
+
+-- Entscheidungen: link_existing | create_new | reject (Kundenfall); close | retry_collection (Zahlungsfall).
+-- Nie wird ein bestehender Kunde überschrieben, ein Konto gesperrt oder eine Zahlung ausgelöst.
+CREATE OR REPLACE FUNCTION public.ea_ss_review_decide(p_review_id text, p_decision text, p_customer_id uuid DEFAULT NULL, p_note text DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE
+  v_src CONSTANT text := 'eanamnese:selfservice'; r public.integration_logs%ROWTYPE; f jsonb; v_new jsonb; v_cust uuid; v_num text; v_studio text; v_party jsonb; m jsonb; v_marker text;
+  v_note text := btrim(coalesce(p_note, ''));
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.has_role('Super Admin') THEN RAISE EXCEPTION 'Entscheidungen der eAnamnese-Prüfliste sind Super Admin vorbehalten.' USING ERRCODE = '42501'; END IF;
+  IF length(v_note) NOT BETWEEN 5 AND 1000 THEN RAISE EXCEPTION 'Begründung mit 5 bis 1000 Zeichen erforderlich.'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT * INTO r FROM public.integration_logs WHERE source = v_src AND event = 'review' AND external_id = p_review_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Prüffall nicht gefunden.'; END IF;
+  IF r.status <> 'open' THEN RAISE EXCEPTION 'Prüffall ist bereits entschieden.'; END IF;
+  v_studio := r.payload->>'studio_id'; v_party := r.payload->'party';
+
+  IF r.payload->>'kind' = 'customer' AND p_decision IN ('link_existing', 'create_new') THEN
+    IF EXISTS (SELECT 1 FROM public.integration_logs WHERE source = v_src AND event = 'customer_link' AND external_id = v_studio) THEN RAISE EXCEPTION 'Studio ist bereits einem Kunden zugeordnet.'; END IF;
+    IF p_decision = 'link_existing' THEN
+      IF p_customer_id IS NULL THEN RAISE EXCEPTION 'Kunde erforderlich.'; END IF;
+      v_cust := p_customer_id;
+    ELSE
+      -- Neuanlage trotz ähnlicher Treffer: nur mit nachgewiesener E-Mail-Prüfung.
+      IF r.payload->'checks'->>'email' IS DISTINCT FROM 'verified' THEN RAISE EXCEPTION 'Neuanlage nur mit nachgewiesener E-Mail-Prüfung.'; END IF;
+      IF upper(coalesce(v_party->>'country', '')) <> 'DE' THEN RAISE EXCEPTION 'Neuanlage nur für Firmen mit Sitz in Deutschland (steuerliche Prüfung erforderlich).'; END IF;
+      v_new := public.ea_ss_create_customer(v_party, v_studio, false, 'review');
+      IF v_new ? 'collision' THEN RAISE EXCEPTION 'Kundennummer % ist bereits vergeben.', v_new->>'collision'; END IF;
+      v_cust := (v_new->>'customer_id')::uuid;
+    END IF;
+    f := public.ea_ss_customer_facts(v_cust, false);
+    IF f->>'status' <> 'matched' THEN RAISE EXCEPTION 'Kunde nicht verwendbar (%).', f->>'status'; END IF;
+    IF NOT (f->'domestic')::boolean THEN RAISE EXCEPTION 'Kunde ist kein bestätigter Inlandskunde.'; END IF;
+    IF NOT (f->'recipient')::boolean THEN RAISE EXCEPTION 'Kunde hat keine gültige Rechnungsadresse (E-Mail).'; END IF;
+    v_num := f->>'customer_number';
+    IF public.ea_ss_legacy_bound(v_studio, v_num) THEN RAISE EXCEPTION 'Kunde oder Studio wird bereits im bestehenden Monatslauf abgerechnet.'; END IF;
+    IF EXISTS (SELECT 1 FROM public.integration_logs WHERE source = v_src AND event = 'customer_link' AND payload->>'customer_id' = v_cust::text) THEN RAISE EXCEPTION 'Kunde ist bereits einem anderen Studio zugeordnet.'; END IF;
+    INSERT INTO public.integration_logs (source, event, external_id, status, message, payload, user_id)
+    VALUES (v_src, 'customer_link', v_studio, 'ok', 'review', jsonb_build_object('customer_id', v_cust, 'customer_number', v_num,
+      'fingerprint_base', md5(public.ea_ss_norm_name(v_party->>'company_name') || '|' || lower(btrim(coalesce(v_party->>'invoice_email', ''))) || '|'
+        || public.ea_ss_norm_code(v_party->>'postal_code') || '|' || public.ea_ss_norm_code(v_party->>'vat_id')),
+      'created', p_decision = 'create_new', 'by', 'review', 'approved_by', auth.uid(), 'linked_at', now()), auth.uid());
+    -- Ein bereits gemeldeter Vertrag dieses Studios (bezahlte erste Rate gehalten) wird damit abrechenbar; der Lauf erstellt die Rechnung.
+    UPDATE public.integration_logs SET payload = payload || jsonb_build_object('customer', jsonb_build_object('state', 'matched', 'customer_id', v_cust, 'customer_number', v_num))
+     WHERE source = v_src AND event = 'contract' AND payload->>'studio_id' = v_studio AND payload->'customer'->>'state' = 'review_required';
+  ELSIF r.payload->>'kind' = 'customer' AND p_decision = 'reject' THEN NULL;
+  ELSIF r.payload->>'kind' = 'payment' AND p_decision = 'close' THEN NULL;
+  -- Vertragsfall (Rückstau, ungeklärter Vormonat): Schließen dokumentiert nur; die Sperre selbst endet erst, wenn der Vormonat bezahlt ist.
+  ELSIF r.payload->>'kind' = 'contract' AND p_decision = 'close' THEN NULL;
+  ELSIF r.payload->>'kind' = 'payment' AND p_decision = 'retry_collection' THEN
+    -- Nur nach lesender Abstimmung: dieselbe Zahlungsanforderung (gleiche collection_id) darf erneut gesendet werden; es entsteht nie eine neue Kennung.
+    v_marker := (r.payload->>'order_id') || ':' || (r.payload->>'period_start');
+    SELECT payload INTO m FROM public.integration_logs WHERE source = v_src AND event = 'period' AND external_id = v_marker FOR UPDATE;
+    IF NOT FOUND OR m->>'collection' <> 'hold' OR m->>'payment' <> 'open' THEN RAISE EXCEPTION 'Zahlungsanforderung ist nicht gehalten oder die Rechnung ist nicht offen.'; END IF;
+    PERFORM public.ea_ss_marker_set(v_src, v_marker, jsonb_build_object('collection', 'not_requested'));
+  ELSE
+    RAISE EXCEPTION 'Entscheidung % ist für diesen Prüffall nicht zulässig.', p_decision;
+  END IF;
+
+  UPDATE public.integration_logs SET status = CASE WHEN p_decision = 'reject' THEN 'rejected' ELSE 'resolved' END,
+    payload = payload || jsonb_build_object('updated_at', now(), 'history', coalesce(payload->'history', '[]'::jsonb)
+      || jsonb_build_object('at', now(), 'by', auth.uid(), 'decision', p_decision, 'customer_id', v_cust, 'note', v_note))
+   WHERE id = r.id;
+  INSERT INTO public.finance_audit_trail (module, entity_table, entity_id, action, new_data, user_id, accounting_region)
+  VALUES ('eanamnese_selfservice', 'integration_logs', r.id, 'review_' || p_decision,
+    jsonb_build_object('review_id', p_review_id, 'decision', p_decision, 'customer_id', v_cust, 'customer_number', v_num, 'note', v_note), auth.uid(), 'EU');
+  RETURN jsonb_build_object('ok', true, 'review_id', p_review_id, 'status', CASE WHEN p_decision = 'reject' THEN 'rejected' ELSE 'resolved' END, 'customer_id', v_cust, 'customer_number', v_num);
+END $$;
+
+-- Freigabe einer offenen Kartenrechnung für das reguläre Mahnwesen (nur Super Admin, mit Begründung).
+CREATE OR REPLACE FUNCTION public.ea_ss_release_hold(p_invoice_id uuid, p_note text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE inv public.zoho_invoices%ROWTYPE; v_note text := btrim(coalesce(p_note, ''));
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.has_role('Super Admin') THEN RAISE EXCEPTION 'Freigabe ist Super Admin vorbehalten.' USING ERRCODE = '42501'; END IF;
+  IF length(v_note) NOT BETWEEN 5 AND 1000 THEN RAISE EXCEPTION 'Begründung mit 5 bis 1000 Zeichen erforderlich.'; END IF;
+  SELECT * INTO inv FROM public.zoho_invoices WHERE id = p_invoice_id FOR UPDATE;
+  IF NOT FOUND OR inv.handed_over_to IS DISTINCT FROM 'karteneinzug' THEN RAISE EXCEPTION 'Rechnung trägt keine Kartensperre.'; END IF;
+  PERFORM set_config('ea_ss.hold_op', 'on', true);
+  UPDATE public.zoho_invoices SET handed_over_to = NULL, handed_over_at = NULL, handed_over_partner = NULL, handed_over_file_number = NULL WHERE id = inv.id;
+  PERFORM set_config('ea_ss.hold_op', 'off', true);
+  INSERT INTO public.finance_audit_trail (module, entity_table, entity_id, action, new_data, user_id, accounting_region)
+  VALUES ('eanamnese_selfservice', 'zoho_invoices', inv.id, 'release_hold', jsonb_build_object('number', inv.invoice_number, 'note', v_note), auth.uid(), inv.accounting_region);
+  RETURN jsonb_build_object('ok', true, 'invoice_id', inv.id);
+END $$;
+
+-- Prüffall zu einem Vertrag aus dem täglichen Lauf (z. B. Rückstau mehrerer Vertragsmonate): nur festgelegte Gründe, legt nichts anderes an.
+CREATE OR REPLACE FUNCTION public.ea_ss_flag(p_order_id text, p_reason text, p_sandbox boolean) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src text := public.ea_ss_src(p_sandbox); v jsonb;
+BEGIN
+  PERFORM public.ea_ss_service_only();
+  IF p_order_id IS NULL OR length(p_order_id) > 64 OR p_reason IS NULL OR p_reason NOT IN ('BACKLOG_REVIEW') THEN RAISE EXCEPTION 'EA_SS_INVALID_INPUT'; END IF;
+  SELECT payload INTO v FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = p_order_id;
+  IF NOT FOUND THEN RETURN 'contract_not_found'; END IF;
+  RETURN public.ea_ss_review_open(v_src, 'ctr:' || p_order_id, 'contract', p_reason, jsonb_build_object('order_id', p_order_id, 'studio_id', v->>'studio_id'));
+END $$;
+
+-- Manuelle Sperre weiterer Einzüge eines Vertrags (z. B. nach Erstattung, Rückbelastung, Streitfall, Kündigungsklärung): nur Super Admin, mit Begründung
+-- und Protokoll. Die Sperre verhindert neue Rechnungen und neue Zahlungsanforderungen; sie erstattet nichts, storniert nichts, sperrt kein Konto
+-- und verändert weder bestehende Rechnungen noch Buchungen. Bereits bezahlte Beträge werden weiterhin ihrer Rechnung zugeordnet.
+CREATE OR REPLACE FUNCTION public.ea_ss_hold(p_order_id text, p_action text, p_note text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_src CONSTANT text := 'eanamnese:selfservice'; r public.integration_logs%ROWTYPE; v_note text := btrim(coalesce(p_note, '')); v_held boolean;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.has_role('Super Admin') THEN RAISE EXCEPTION 'Die Einzugssperre ist Super Admin vorbehalten.' USING ERRCODE = '42501'; END IF;
+  IF length(v_note) NOT BETWEEN 5 AND 1000 THEN RAISE EXCEPTION 'Begründung mit 5 bis 1000 Zeichen erforderlich.'; END IF;
+  IF p_action IS NULL OR p_action NOT IN ('set', 'release') THEN RAISE EXCEPTION 'Aktion % ist nicht zulässig.', p_action; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(v_src));
+  SELECT * INTO r FROM public.integration_logs WHERE source = v_src AND event = 'contract' AND external_id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Vertrag nicht gefunden.'; END IF;
+  v_held := coalesce(jsonb_typeof(r.payload->'collection_hold') = 'object', false);
+  IF p_action = 'set' AND v_held THEN RAISE EXCEPTION 'Vertrag ist bereits gesperrt.'; END IF;
+  IF p_action = 'release' AND NOT v_held THEN RAISE EXCEPTION 'Vertrag ist nicht gesperrt.'; END IF;
+  UPDATE public.integration_logs SET payload = CASE WHEN p_action = 'set'
+      THEN payload || jsonb_build_object('collection_hold', jsonb_build_object('at', now(), 'by', auth.uid(), 'note', v_note))
+      ELSE payload - 'collection_hold' END
+      || jsonb_build_object('hold_history', coalesce(payload->'hold_history', '[]'::jsonb) || jsonb_build_object('at', now(), 'by', auth.uid(), 'action', p_action, 'note', v_note))
+   WHERE id = r.id;
+  INSERT INTO public.finance_audit_trail (module, entity_table, entity_id, action, new_data, user_id, accounting_region)
+  VALUES ('eanamnese_selfservice', 'integration_logs', r.id, 'collection_hold_' || p_action, jsonb_build_object('order_id', p_order_id, 'note', v_note), auth.uid(), 'EU');
+  RETURN jsonb_build_object('ok', true, 'order_id', p_order_id, 'collection_hold', p_action = 'set');
+END $$;
+
+-- 11) Harte Ausschlussregeln (B2/B5) ---------------------------------------------------------------
+-- Die Kartensperre gilt nur für Selfservice-Rechnungen und kann nur über die Funktionen dieses Kanals gesetzt oder gelöst werden.
+CREATE OR REPLACE FUNCTION public.ea_ss_hold_guard() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $$
+DECLARE v_op boolean := coalesce(nullif(current_setting('ea_ss.hold_op', true), ''), 'off') = 'on';
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.handed_over_to = 'karteneinzug' AND (NOT v_op OR NEW.raw_data->>'payment_channel' IS DISTINCT FROM 'stripe_selfservice') THEN
+      RAISE EXCEPTION 'Kartensperre ist eAnamnese-Selfservice-Rechnungen vorbehalten.'; END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.handed_over_to IS DISTINCT FROM OLD.handed_over_to AND 'karteneinzug' IN (coalesce(OLD.handed_over_to, ''), coalesce(NEW.handed_over_to, '')) AND NOT v_op THEN
+    RAISE EXCEPTION 'Kartensperre der eAnamnese-Selfservice-Rechnung kann nur über die Freigabe (Super Admin) gelöst werden.';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_ea_ss_hold_guard ON public.zoho_invoices;
+CREATE TRIGGER trg_ea_ss_hold_guard BEFORE INSERT OR UPDATE OF handed_over_to ON public.zoho_invoices FOR EACH ROW EXECUTE FUNCTION public.ea_ss_hold_guard();
+
+-- Zweite Sicherung: kein Mahn-, Mahnprotokoll- oder SEPA-Eintrag zu einer Rechnung mit Kartensperre – auch wenn ein Weg den Filter umginge.
+CREATE OR REPLACE FUNCTION public.ea_ss_block_dunning() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE j jsonb := to_jsonb(NEW);
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.zoho_invoices i WHERE i.handed_over_to = 'karteneinzug'
+      AND (i.id::text = j->>'invoice_id' OR i.invoice_number IN (j->>'invoice_number', j->>'reference') OR i.legal_invoice_number IN (j->>'invoice_number', j->>'reference')
+        -- Buchungsbezug des täglichen Finanzabgleichs (zoho:invoice:<quelle>:<kennung>), direkt oder über die verknüpfte Buchung
+        OR j->>'reference' = 'zoho:invoice:' || i.source_system || ':' || i.zoho_invoice_id
+        OR EXISTS (SELECT 1 FROM public.finance_transactions t WHERE t.id::text = j->>'transaction_id'
+             AND t.reference IN ('zoho:invoice:' || i.source_system || ':' || i.zoho_invoice_id, i.invoice_number, i.legal_invoice_number)))) THEN
+    RAISE EXCEPTION 'EA_SS_CARD_COLLECTION_HOLD: Rechnung wird ausschließlich per Karte über eAnamnese eingezogen (keine Mahnung, kein SEPA-Einzug ohne Freigabe).';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_ea_ss_block_dunning ON public.finance_reminder_items;
+CREATE TRIGGER trg_ea_ss_block_dunning BEFORE INSERT ON public.finance_reminder_items FOR EACH ROW EXECUTE FUNCTION public.ea_ss_block_dunning();
+DROP TRIGGER IF EXISTS trg_ea_ss_block_dunning ON public.op_light_dunning_log;
+CREATE TRIGGER trg_ea_ss_block_dunning BEFORE INSERT ON public.op_light_dunning_log FOR EACH ROW EXECUTE FUNCTION public.ea_ss_block_dunning();
+DROP TRIGGER IF EXISTS trg_ea_ss_block_dunning ON public.finance_sepa_run_items;
+CREATE TRIGGER trg_ea_ss_block_dunning BEFORE INSERT ON public.finance_sepa_run_items FOR EACH ROW EXECUTE FUNCTION public.ea_ss_block_dunning();
+
+-- Gegenrichtung der Kanaltrennung: der bestehende Kalendermonatslauf kann kein Studio und keine Kundennummer binden,
+-- die einen laufenden Selfservice-Vertrag haben. Bestehende Bindungen und Verträge werden nicht verändert.
+CREATE OR REPLACE FUNCTION public.ea_ss_legacy_binding_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.integration_logs c WHERE c.source = 'eanamnese:selfservice' AND c.event = 'contract'
+      AND (c.payload->>'end_date' IS NULL OR (c.payload->>'end_date')::date > (now() AT TIME ZONE 'Europe/Berlin')::date)
+      AND (c.payload->>'studio_id' = NEW.external_id OR c.payload->'customer'->>'customer_number' = NEW.payload->>'customer_number')) THEN
+    RAISE EXCEPTION 'EA_SELFSERVICE_CONTRACT_EXISTS: Studio oder Kunde wird bereits über den Selfservice-Kanal abgerechnet.';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_ea_ss_legacy_binding_guard ON public.integration_logs;
+CREATE TRIGGER trg_ea_ss_legacy_binding_guard BEFORE INSERT ON public.integration_logs FOR EACH ROW
+  WHEN (NEW.source = 'eanamnese:production' AND NEW.event = 'binding') EXECUTE FUNCTION public.ea_ss_legacy_binding_guard();
+
+-- 12) Rechte ---------------------------------------------------------------------------------------
+DO $$
+DECLARE fn record;
+BEGIN
+  FOR fn IN SELECT p.oid::regprocedure AS sig, p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'ea\_ss\_%' LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', fn.sig);
+    IF fn.proname IN ('ea_ss_review_list', 'ea_ss_review_decide', 'ea_ss_release_hold', 'ea_ss_hold') THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', fn.sig);
+    ELSIF fn.proname NOT IN ('ea_ss_create_customer', 'ea_ss_review_open', 'ea_ss_preflight_store', 'ea_ss_book', 'ea_ss_marker_set', 'ea_ss_hold_guard', 'ea_ss_block_dunning', 'ea_ss_legacy_binding_guard') THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', fn.sig);
+    END IF;
+  END LOOP;
+END $$;
+
+-- 13) Kein Zeitplan und kein Schalter in dieser Datei. Der spätere tägliche Aufruf ist ein EIGENER Job
+--     (POST /v1/selfservice/internal/run); der bestehende Job eanamnese-monthly-billing bleibt unverändert.

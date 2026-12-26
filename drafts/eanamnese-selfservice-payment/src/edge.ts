@@ -2,7 +2,7 @@
 // In diesem Ordner wird die Datei von keinem Werkzeug gebaut oder bereitgestellt; sie ruft nichts auf, solange niemand serveSelfservice() startet.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handle, type HandlerDeps } from './handler.ts';
-import { selfserviceRun, type Deps } from './core.ts';
+import { selfserviceRun, type Deps, type InvoiceDocument, type Verifier } from './core.ts';
 import { liveOutbound, simulatedMail, viesVerifier, type MailTransport } from './outbound.ts';
 import { rpcStore, type Rpc } from './rpc_store.ts';
 import { BASE } from './wire.ts';
@@ -32,17 +32,18 @@ export function resendTransport(env: Env, fetcher: typeof fetch): MailTransport 
   };
 }
 
-export function buildDeps(env: Env, rpc: Rpc, fetcher: typeof fetch, mail: MailTransport): HandlerDeps {
+/** `opts` nur für die isolierte Testumgebung (testbranch/entry.ts): eigene Firmenprüfung und PDF ohne Abruf des Briefbogens. */
+export function buildDeps(env: Env, rpc: Rpc, fetcher: typeof fetch, mail: MailTransport, opts: { verify?: Verifier; renderPdf?: (d: InvoiceDocument) => Promise<Uint8Array> } = {}): HandlerDeps {
   const eaOrigin = env('EANAMNESE_SS_EA_ORIGIN') ?? '';
   const make = (sandbox: boolean): Deps => {
     const store = rpcStore(rpc, sandbox);
     const keyId = sandbox ? 'ss-out-sandbox-v1' as const : 'ss-out-production-v1' as const;
     return {
-      store, eaOrigin, now: () => new Date(), verify: viesVerifier(fetcher),
+      store, eaOrigin, now: () => new Date(), verify: opts.verify ?? viesVerifier(fetcher),
       out: liveOutbound({
         store, fetch: fetcher, mail: sandbox ? simulatedMail : mail, eaOrigin, keyId,
         secret: env(sandbox ? 'EANAMNESE_SS_OUT_SANDBOX_HMAC_SECRET' : 'EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET') ?? '',
-        now: () => Math.floor(Date.now() / 1000), nonce: () => crypto.randomUUID(),
+        now: () => Math.floor(Date.now() / 1000), nonce: () => crypto.randomUUID(), renderPdf: opts.renderPdf,
       }),
     };
   };

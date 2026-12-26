@@ -16,7 +16,7 @@ export type ContractInput = {
   order_id: string; studio_id: string; tariff_code: string; checkout_mode: Mode;
   contract_start: string; first_paid_day: string; min_term_end: string; cancel_by: string; billing_party: BillingParty;
 };
-export type Contract = ContractInput & { env: 'sandbox' | 'production'; customer: CustomerState; status: 'active' | 'cancelled'; end_date: string | null };
+export type Contract = ContractInput & { env: 'sandbox' | 'production'; customer: CustomerState; status: 'active' | 'cancelled'; end_date: string | null; /** manuelle Sperre weiterer Einzüge (Super Admin) */ collection_hold?: boolean };
 export type PaymentState = 'open' | 'paid' | 'failed' | 'requires_action' | 'hold' | 'refund_review' | 'dispute_open' | 'dispute_lost';
 export type CollectionState = 'not_requested' | 'requested' | 'accepted' | 'rejected' | 'uncertain' | 'hold';
 export type DeliveryState = 'not_sent' | 'sending' | 'sent' | 'failed' | 'uncertain';
@@ -37,7 +37,12 @@ export type Checks = { email: 'verified' | 'missing' | 'mismatch' | 'stale'; com
 export type ResolveOutcome =
   | { outcome: 'allowed'; customer_id: string; customer_number: string; created: boolean }
   | { outcome: 'blocked'; reason: string; review_id: string | null }
-  | { outcome: 'disabled' };
+  | { outcome: 'disabled' } | { outcome: 'idempotency_conflict' };
+/** Gespeicherter Stand einer Vorabprüfung; rein lesend. */
+export type PreflightState =
+  | { outcome: 'allowed'; studio_id: string; checks: Checks; evaluated_at: string; customer_id: string; customer_number: string; created: boolean }
+  | { outcome: 'blocked'; studio_id: string; checks: Checks; evaluated_at: string; reason: string; review_id: string | null }
+  | { outcome: 'not_found' | 'disabled' };
 export type IssueArgs = { order_id: string; period_start: string; today: string; expected_gross_minor: number };
 export type IssueResult = { outcome: 'created' | 'existing' | 'blocked'; reason?: string; invoice_id?: string; number?: string; paid?: boolean };
 export type PaymentArgs = {
@@ -56,12 +61,16 @@ export type AcceptOutcome = {
 export type ActionReservation =
   | { outcome: 'reserved'; recipient: string; customer_name: string; number: string; gross_minor: number; expires_at: string }
   | { outcome: 'already' | 'blocked'; reason?: string };
+export type ContractFlag = 'BACKLOG_REVIEW';
 
 /** Jede Methode entspricht einem atomaren, nur dem Dienstkonto zugänglichen Datenbankaufruf (sql/001_ea_selfservice.sql.txt, src/rpc_store.ts). */
 export interface Store {
   settings(): Promise<Settings>;
   claimNonce(keyId: string, nonce: string): Promise<boolean>;
   resolveCustomer(a: { event_id: string; studio_id: string; party: BillingParty; checks: Checks }): Promise<ResolveOutcome>;
+  preflightStatus(eventId: string): Promise<PreflightState>;
+  /** Prüffall zum Vertrag (manuelle Klärung); löst nichts aus. */
+  flag(orderId: string, reason: ContractFlag): Promise<void>;
   getEvent(eventId: string): Promise<{ hash: string; result: Record<string, unknown> } | null>;
   acceptContract(a: { event_id: string; event_hash: string; contract: ContractInput; first_payment: { payment_intent_id: string; amount_minor: number; occurred_at: string } | null; result: Record<string, unknown> }): Promise<AcceptOutcome>;
   getContract(orderId: string): Promise<Contract | null>;
@@ -188,8 +197,12 @@ export async function processContract(deps: Deps, orderId: string, today: string
     const start = paidPeriod(c.checkout_mode, c.contract_start, i).period_start;
     if (!have.has(start) && !(c.end_date && start >= c.end_date)) missing.push(i);
   }
-  // Nie mehrere Vertragsmonate auf einmal nachberechnen.
-  if (missing.length > 1) return { ...item, result: 'blocked', reason: 'BACKLOG_REVIEW' };
+  // Nie mehrere Vertragsmonate auf einmal nachberechnen: Rückstau geht als Prüffall in die manuelle Klärung.
+  if (missing.length > 1) {
+    if (!dryRun) await deps.store.flag(orderId, 'BACKLOG_REVIEW').catch(() => {});
+    return { ...item, result: 'blocked', reason: 'BACKLOG_REVIEW' };
+  }
+  let held: string | null = null;
 
   if (missing.length === 1) {
     const span = paidPeriod(c.checkout_mode, c.contract_start, missing[0]);
@@ -198,9 +211,15 @@ export async function processContract(deps: Deps, orderId: string, today: string
     const prepaid = await deps.store.hasParkedPayment(orderId, span.period_start);
     // Ohne freigegebene Zahlungsanforderung entstünde eine Forderung ohne Einzug: dann keine Rechnung.
     if (!prepaid && !s.collection_enabled) return { ...item, result: 'blocked', reason: 'COLLECTION_SWITCH_OFF' };
-    if (dryRun) return { ...item, result: 'would_create' };
+    // Kein Folgeeinzug bei manueller Sperre oder solange ein früherer Vertragsmonat nicht eindeutig bezahlt ist (die Datenbank erzwingt dasselbe).
+    const unresolved = !prepaid && (c.collection_hold ? 'CONTRACT_HOLD' : existing.some((p) => p.payment !== 'paid') ? 'PREDECESSOR_UNRESOLVED' : null);
+    if (dryRun) return unresolved ? { ...item, result: 'blocked', reason: unresolved } : { ...item, result: 'would_create' };
     const issued = await deps.store.issue({ order_id: orderId, period_start: span.period_start, today, expected_gross_minor: price.gross_minor });
-    if (issued.outcome === 'blocked') return { ...item, result: 'blocked', reason: issued.reason ?? null };
+    if (issued.outcome === 'blocked') {
+      // Gesperrter Folgemonat: die vorhandenen Vertragsmonate werden weiter abgestimmt (Versand, lesender Abgleich), aber nichts Neues entsteht.
+      if (issued.reason !== 'PREDECESSOR_UNRESOLVED' && issued.reason !== 'CONTRACT_HOLD') return { ...item, result: 'blocked', reason: issued.reason ?? null };
+      held = issued.reason;
+    }
     item.result = issued.outcome;
   } else item.result = existing.length ? 'existing' : 'ended';
   if (dryRun) return item;
@@ -226,6 +245,7 @@ export async function processContract(deps: Deps, orderId: string, today: string
     }
     Object.assign(item, { period_start: period.period_start, number: period.number, gross_minor: period.price.gross_minor, payment: period.payment, collection, delivery });
   }
+  if (held) Object.assign(item, { result: 'blocked', reason: held });
   return item;
 }
 
@@ -267,12 +287,28 @@ export async function preflight(deps: Deps, p: PreflightRequest) {
   const checks = await evaluateVerification(deps, p.billing_party, p.verification);
   const r = await deps.store.resolveCustomer({ event_id: p.event_id, studio_id: p.studio_id, party: p.billing_party, checks });
   if (r.outcome === 'disabled') fail(403, 'ENVIRONMENT_DISABLED');
-  const base = { ok: true, version: VERSION, event_id: p.event_id, studio_id: p.studio_id };
+  if (r.outcome === 'idempotency_conflict') fail(409, 'IDEMPOTENCY_CONFLICT', ['event_id']);
+  // preflight_id ist stabil gleich der event_id; verification = Ergebnis der serverseitigen Auswertung (nie eine Angabe des Absenders).
+  const base = { ok: true, version: VERSION, event_id: p.event_id, preflight_id: p.event_id, studio_id: p.studio_id, verification: checks };
   if (r.outcome === 'allowed') {
     return { status: 200, body: { ...base, payment_release: 'allowed', reason: null, customer_id: r.customer_id, alixwork_customer_number: r.customer_number, customer_created: r.created, review_id: null } };
   }
   const blocked = r as Extract<ResolveOutcome, { outcome: 'blocked' }>;
   return { status: 200, body: { ...base, payment_release: 'blocked', reason: blocked.reason, customer_id: null, alixwork_customer_number: null, customer_created: false, review_id: blocked.review_id } };
+}
+
+/** GET …/preflights/{preflight_id}: gespeicherter Stand, rein lesend. Legt nie einen Kunden oder Prüffall an; jede Unklarheit bleibt 'blocked'. */
+export async function preflightStatus(deps: Deps, preflightId: string) {
+  if (!(await deps.store.settings()).enabled) fail(403, 'ENVIRONMENT_DISABLED');
+  const s = await deps.store.preflightStatus(preflightId);
+  if (s.outcome === 'disabled') fail(403, 'ENVIRONMENT_DISABLED');
+  if (s.outcome === 'not_found') fail(404, 'PREFLIGHT_NOT_FOUND', ['preflight_id']);
+  const st = s as Extract<PreflightState, { outcome: 'allowed' | 'blocked' }>;
+  const base = { ok: true, version: VERSION, event_id: preflightId, preflight_id: preflightId, studio_id: st.studio_id, verification: st.checks, evaluated_at: st.evaluated_at };
+  if (st.outcome === 'allowed') {
+    return { status: 200, body: { ...base, payment_release: 'allowed', reason: null, customer_id: st.customer_id, alixwork_customer_number: st.customer_number, customer_created: st.created, review_id: null } };
+  }
+  return { status: 200, body: { ...base, payment_release: 'blocked', reason: st.reason, customer_id: null, alixwork_customer_number: null, customer_created: false, review_id: st.review_id } };
 }
 
 /** contract.accepted: einmalige Vertragsübernahme; beim Direktstart zusätzlich die bezahlte erste Rate. */
@@ -376,7 +412,8 @@ export async function receivePayment(deps: Deps, p: PaymentEvent, today: string)
   }
   return {
     status: outcome === 'parked' ? 202 : 200,
-    body: { ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, period_start: p.period_start, outcome, reason: done.reason ?? null, invoice, action },
+    // customer_action: gleichbedeutender Feldname für die eAnamnese-Seite (identischer Inhalt wie action).
+    body: { ok: true, version: VERSION, event_id: p.event_id, replayed: false, order_id: p.order_id, period_start: p.period_start, outcome, reason: done.reason ?? null, invoice, action, customer_action: action },
   };
 }
 

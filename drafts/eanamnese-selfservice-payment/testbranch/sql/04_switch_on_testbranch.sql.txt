@@ -1,0 +1,35 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – Testbranch-Markierung, Test-Nummernkreise und Schalter des Selfservice-Kanals.
+-- Voraussetzung: Dateien 02 und 03. Wiederholbar. Im echten Projekt gibt es diese Datei nicht: dort bleiben alle Schalter aus.
+-- ============================================================================================
+DO $guard$
+DECLARE n bigint := 0;
+BEGIN
+  IF to_regclass('public.customers') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.customers' INTO n; END IF;
+  IF n > 50 THEN RAISE EXCEPTION 'ABBRUCH: % Kunden vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+  IF to_regclass('public.zoho_invoices') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.zoho_invoices' INTO n; END IF;
+  IF n > 200 THEN RAISE EXCEPTION 'ABBRUCH: % Rechnungen vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+END $guard$;
+
+-- Zeilenschutz auf allen Tabellen der Testumgebung: ohne Richtlinie erreicht sie nur das Dienstkonto.
+DO $rls$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t.tablename); END LOOP;
+END $rls$;
+
+-- Markierung: die Testbranch-Funktion arbeitet nur, wenn diese Zeile vorhanden ist.
+INSERT INTO public.app_settings (key, value) VALUES ('ea_ss_testbranch', '{"ref": "uyxxbimnwujctqdjjneg", "purpose": "gemeinsamer Systemtest ea-selfservice-v1"}')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+
+-- Erkennbar getrennte Nummernkreise: Kunden TB-KD-…, Rechnungen RE-JJJJ-MM-9xxxxx (nur solange noch keine Nummer vergeben wurde).
+UPDATE public.number_ranges SET prefix = 'TB-KD' WHERE code = 'customer' AND prefix = 'KD' AND NOT EXISTS (SELECT 1 FROM public.customers);
+INSERT INTO public.invoice_number_ranges (period, start_value, digits)
+SELECT to_char(d, 'YYYY-MM'), 900001, 6 FROM generate_series(date '2026-12-01', date '2029-12-01', interval '1 month') d
+ON CONFLICT (period) DO NOTHING;
+
+-- Schalter des Kanals NUR in dieser Testumgebung. earliest_contract_start bleibt leer.
+INSERT INTO public.app_settings (key, value) VALUES ('eanamnese_selfservice', '{"enabled": true, "collection_enabled": true}')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+
+SELECT public.ea_ss_settings() AS settings, (SELECT value FROM public.app_settings WHERE key = 'ea_ss_testbranch') AS marker;

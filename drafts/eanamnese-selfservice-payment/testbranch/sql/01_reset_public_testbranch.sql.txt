@@ -1,0 +1,30 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – „Weg B“: Reste teilweise eingespielter Anwendungs-Migrationen entfernen.
+-- NUR ausführen, wenn Datei 00 Zeitpläne (D), Aufrufe nach außen (E) oder fremde Tabellen (I) zeigt. LÖSCHT das Schema public dieses
+-- Testbranchs vollständig. Niemals im echten Projekt ausführen: die Sperre unten bricht ab, sobald Kundendaten vorhanden sind.
+-- Ergebnis: leeres Schema public ohne Zeitpläne; angemeldete und anonyme Aufrufer erhalten KEINE Tabellenrechte (nur das Dienstkonto).
+-- ============================================================================================
+DO $guard$
+DECLARE n bigint := 0;
+BEGIN
+  IF to_regclass('public.customers') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.customers' INTO n; END IF;
+  IF n > 50 THEN RAISE EXCEPTION 'ABBRUCH: % Kunden vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+  IF to_regclass('public.zoho_invoices') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.zoho_invoices' INTO n; END IF;
+  IF n > 200 THEN RAISE EXCEPTION 'ABBRUCH: % Rechnungen vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+END $guard$;
+
+-- 1) Zeitpläne dieses Testbranchs entfernen (falls pg_cron vorhanden). Im Test wird der Lauf nur von Hand ausgelöst.
+DO $cron$
+BEGIN
+  IF to_regclass('cron.job') IS NOT NULL THEN EXECUTE 'SELECT cron.unschedule(jobid) FROM cron.job'; END IF;
+END $cron$;
+
+-- 2) Schema public neu anlegen.
+DROP SCHEMA IF EXISTS public CASCADE;
+CREATE SCHEMA public;
+GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
+GRANT ALL ON SCHEMA public TO postgres, service_role;
+-- Neue Tabellen sind nur für das Dienstkonto erreichbar; Datei 02 vergibt die wenigen nötigen Rechte ausdrücklich.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO postgres, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO postgres, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;

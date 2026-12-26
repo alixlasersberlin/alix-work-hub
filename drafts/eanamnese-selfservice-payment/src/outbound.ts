@@ -63,7 +63,9 @@ export function liveOutbound(cfg: OutboundConfig): Outbound {
       } catch { return 'failed'; }
       const m = invoiceMailText(d);
       try {
-        await cfg.mail({ to: d.recipient, subject: m.subject, text: m.text, idempotency_key: `ea-ss-invoice-${invoiceId}`, attachments: [{ filename: `Rechnung_${d.number}.pdf`, content: pdf, content_type: 'application/pdf' }] });
+        const accepted = await cfg.mail({ to: d.recipient, subject: m.subject, text: m.text, idempotency_key: `ea-ss-invoice-${invoiceId}`, attachments: [{ filename: `Rechnung_${d.number}.pdf`, content: pdf, content_type: 'application/pdf' }] });
+        // Kennung des Versands im Mailprotokoll festhalten (der Abschluss durch den Aufrufer ändert danach nichts mehr).
+        await cfg.store.finishMail(invoiceId, 'sent', { provider_id: accepted.id }).catch(() => {});
         return 'sent';
       } catch (e) { return (e as { definite?: boolean })?.definite === true ? 'failed' : 'uncertain'; }
     },

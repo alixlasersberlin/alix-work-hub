@@ -13,7 +13,7 @@ const ON = { enabled: true, collection_enabled: true };
 Deno.test('Referenz: neun Signaturzeilen, vier Schlüssel und beide realen Basispfade ergeben genau die festgehaltenen Signaturen', async () => {
   assertEquals(Object.keys(ref.fake_secrets).sort(), Object.keys(wire.KEYS).sort());
   assertEquals([wire.BASE, wire.EA_BASE], ['/functions/v1/eanamnese-api/v1/selfservice', '/functions/v1/selfservice-alixwork-collect']);
-  assertEquals(ref.vectors.length, 10);
+  assertEquals(ref.vectors.length, 12);
   for (const v of ref.vectors) {
     const h = v.headers, body = new TextEncoder().encode(v.body);
     assertEquals(v.signing_lines.length, 9, v.name);
@@ -30,6 +30,11 @@ Deno.test('Referenz: neun Signaturzeilen, vier Schlüssel und beide realen Basis
   }
   const status = ref.vectors.find((v: { name: string }) => v.name === 'collection_status');
   assertEquals([status.method, status.body, status.path], ['GET', '', '/functions/v1/selfservice-alixwork-collect/payment-collections/col%3Aord-ref-direct-0001%3A2027-02-28']);
+  // Nachtrag 3: gespeicherter Stand der Vorabprüfung – GET ohne Rumpf, leere Idempotenz-Zeile; customer_action gleichbedeutend mit action.
+  const pre = ref.vectors.find((v: { name: string }) => v.name === 'preflight_status');
+  assertEquals([pre.method, pre.body, pre.headers['Idempotency-Key'], pre.signing_lines[7], pre.path], ['GET', '', '', '', '/functions/v1/eanamnese-api/v1/selfservice/preflights/00000000-0000-4000-8000-000000000110']);
+  const alias = wire.parsePaymentEvent(JSON.parse(ref.vectors.find((v: { name: string }) => v.name === 'payment_requires_action_customer_action').body));
+  assertEquals(alias.ok && alias.data.action, { url: 'https://eanamnese.example.invalid/pay/confirm/Zk3vQ9xT2mN8pL5rW1yB7cD4fH6jK0aS-ref', expires_at: '2027-03-02T09:00:00Z' });
 });
 
 Deno.test('payment.result ohne Zahlungskennung: nur bei failed + not_created, sonst abgelehnt; kein zweiter Einzug, keine Buchung', async () => {

@@ -1,0 +1,95 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – REIN LESENDE Prüfabfragen (kein Schreibzugriff, beliebig oft ausführbar).
+-- ERZEUGTE DATEI (testbranch/gen_check.py). Jede Abfrage einzeln ausführen und das Ergebnis festhalten.
+-- ============================================================================================
+
+-- A) Umfang des Schemas public. Erwartung in einer frischen/leeren Testumgebung: 0 Tabellen oder nur die 26 Tabellen der Grundlage.
+--    Deutlich mehr Tabellen = teilweise eingespielte Anwendungs-Migrationen (Status MIGRATIONS_FAILED) → Abschnitt „Weg B“ im Runbook.
+SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS public_tables,
+       (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) AS public_functions,
+       (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace) AS public_triggers,
+       (SELECT count(DISTINCT proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'ea\_ss\_%') AS ea_ss_functions;
+
+-- B) Datenmenge (geschätzt). Erwartung: keine oder nur künstliche Testzeilen. Echte Kundendaten dürfen hier NIE liegen.
+SELECT relname AS table_name, n_live_tup AS rows_estimated FROM pg_stat_user_tables WHERE schemaname = 'public' AND n_live_tup > 0 ORDER BY n_live_tup DESC LIMIT 25;
+
+-- C) Erweiterungen, über die eine Datenbank selbstständig nach außen ruft oder zeitgesteuert arbeitet.
+SELECT extname, extnamespace::regnamespace AS schema FROM pg_extension WHERE extname IN ('pg_cron', 'pg_net', 'http', 'supabase_vault', 'pgmq') ORDER BY 1;
+
+-- D) NUR wenn C) pg_cron zeigt: Zeitpläne. Erwartung: 0 Zeilen. Jede Zeile ist ein Risiko (die Anwendungs-Migrationen enthalten Zeitpläne,
+--    die Funktionen des ECHTEN Projekts aufrufen) → sofort Datei 01 ausführen.
+-- SELECT jobid, jobname, schedule, active, left(command, 300) AS command FROM cron.job ORDER BY jobid;
+
+-- E) Funktionen in public, die das echte Projekt nennen oder HTTP-Aufrufe absetzen. Erwartung: 0 Zeilen.
+SELECT p.oid::regprocedure AS function, p.prosrc ~ 'xmrmkgfgpoundfwhnxfs' AS names_live_project, p.prosrc ~* '(net\.http_|http_post|http_get|extensions\.http)' AS makes_http_calls
+  FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind IN ('f', 'p')
+   AND (p.prosrc ~ 'xmrmkgfgpoundfwhnxfs' OR p.prosrc ~* '(net\.http_|http_post|http_get|extensions\.http)') ORDER BY 1;
+
+-- F) Auslöser auf den Tabellen, in die der Selfservice-Kanal schreibt. Erwartung nach Datei 02/03: nur die dort angelegten
+--    (trg_customers_set_created_by, trg_00_tenant_document_lock, trg_gobd_invoice_guard, trg_guard_invoice_legal_number,
+--     trg_collect_realtime_invoices, trg_collect_realtime_invoices_handover, trg_ea_ss_hold_guard, trg_ea_ss_block_dunning, trg_ea_ss_legacy_binding_guard).
+SELECT c.relname AS table_name, t.tgname AS trigger_name, p.proname AS function FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+ WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace
+   AND c.relname IN ('customers', 'zoho_invoices', 'finance_transactions', 'finance_audit_trail', 'integration_logs', 'email_send_log', 'app_settings', 'number_ranges', 'invoice_number_ranges',
+                     'finance_reminder_items', 'op_light_dunning_log', 'finance_sepa_run_items') ORDER BY 1, 2;
+
+-- G) Benötigte Spalten, die fehlen. Erwartung nach Datei 02: 0 Zeilen. (Vor Datei 02 in einer leeren Umgebung: alle 256 Zeilen.)
+SELECT r.table_name, r.column_name FROM (VALUES
+  ('app_settings', 'id'), ('app_settings', 'key'), ('app_settings', 'updated_at'), ('app_settings', 'updated_by'), ('app_settings', 'value'), ('collect_case_items', 'balance'),
+  ('collect_case_items', 'case_id'), ('collect_case_items', 'currency'), ('collect_case_items', 'days_overdue'), ('collect_case_items', 'due_date'), ('collect_case_items', 'id'), ('collect_case_items', 'invoice_date'),
+  ('collect_case_items', 'invoice_id'), ('collect_case_items', 'invoice_number'), ('collect_case_items', 'is_deposit'), ('collect_case_items', 'source'), ('collect_case_items', 'total'), ('collect_cases', 'ampel'),
+  ('collect_cases', 'currency'), ('collect_cases', 'customer_id'), ('collect_cases', 'customer_key'), ('collect_cases', 'customer_name'), ('collect_cases', 'fee_amount'), ('collect_cases', 'id'),
+  ('collect_cases', 'interest_amount'), ('collect_cases', 'max_days_overdue'), ('collect_cases', 'oldest_due_date'), ('collect_cases', 'open_amount'), ('collect_cases', 'overdue_amount'), ('collect_cases', 'stage_code'),
+  ('collect_cases', 'stage_day'), ('collect_cases', 'status'), ('collect_stage_config', 'active'), ('collect_stage_config', 'ampel'), ('collect_stage_config', 'code'), ('collect_stage_config', 'day_offset'),
+  ('collect_stage_config', 'fee_amount'), ('collect_stage_config', 'interest_rate_pct'), ('customers', 'accounting_region'), ('customers', 'billing_address'), ('customers', 'birth_date'), ('customers', 'company_name'),
+  ('customers', 'contact_name'), ('customers', 'contact_tenant_id'), ('customers', 'created_at'), ('customers', 'created_by'), ('customers', 'email'), ('customers', 'external_customer_id'),
+  ('customers', 'id'), ('customers', 'is_vip'), ('customers', 'phone'), ('customers', 'raw_data'), ('customers', 'shipping_address'), ('customers', 'source_system'),
+  ('customers', 'supplier_tenant_id'), ('customers', 'updated_at'), ('customers', 'user_id'), ('email_send_log', 'created_at'), ('email_send_log', 'id'), ('email_send_log', 'metadata'),
+  ('email_send_log', 'provider_message_id'), ('email_send_log', 'recipient_email'), ('email_send_log', 'sent_at'), ('email_send_log', 'source_id'), ('email_send_log', 'source_system'), ('email_send_log', 'status'),
+  ('email_send_log', 'subject'), ('email_send_log', 'template'), ('finance_accounts', 'accounting_region'), ('finance_accounts', 'customer_id'), ('finance_accounts', 'id'), ('finance_accounts', 'tenant_id'),
+  ('finance_audit_trail', 'accounting_region'), ('finance_audit_trail', 'action'), ('finance_audit_trail', 'created_at'), ('finance_audit_trail', 'entity_id'), ('finance_audit_trail', 'entity_table'), ('finance_audit_trail', 'id'),
+  ('finance_audit_trail', 'module'), ('finance_audit_trail', 'new_data'), ('finance_audit_trail', 'old_data'), ('finance_audit_trail', 'user_id'), ('finance_reminder_items', 'amount'), ('finance_reminder_items', 'days_overdue'),
+  ('finance_reminder_items', 'due_date'), ('finance_reminder_items', 'id'), ('finance_reminder_items', 'invoice_number'), ('finance_reminder_items', 'reminder_id'), ('finance_reminder_items', 'transaction_id'), ('finance_sepa_run_items', 'amount'),
+  ('finance_sepa_run_items', 'customer_id'), ('finance_sepa_run_items', 'id'), ('finance_sepa_run_items', 'mandate_id'), ('finance_sepa_run_items', 'reference'), ('finance_sepa_run_items', 'run_id'), ('finance_sepa_run_items', 'transaction_id'),
+  ('finance_transactions', 'accounting_region'), ('finance_transactions', 'amount'), ('finance_transactions', 'booking_date'), ('finance_transactions', 'contract_id'), ('finance_transactions', 'counterparty_tenant_id'), ('finance_transactions', 'created_at'),
+  ('finance_transactions', 'currency'), ('finance_transactions', 'customer_id'), ('finance_transactions', 'device_id'), ('finance_transactions', 'id'), ('finance_transactions', 'is_intercompany'), ('finance_transactions', 'line_category'),
+  ('finance_transactions', 'notes'), ('finance_transactions', 'order_id'), ('finance_transactions', 'reference'), ('finance_transactions', 'tenant_id'), ('finance_transactions', 'transaction_type'), ('gobd_sync_conflicts', 'external_value'),
+  ('gobd_sync_conflicts', 'field'), ('gobd_sync_conflicts', 'id'), ('gobd_sync_conflicts', 'invoice_id'), ('gobd_sync_conflicts', 'invoice_number'), ('gobd_sync_conflicts', 'local_value'), ('gobd_sync_conflicts', 'source'),
+  ('gobd_sync_conflicts', 'status'), ('gobd_sync_conflicts', 'tenant_id'), ('gobd_sync_conflicts', 'zoho_reference'), ('integration_logs', 'created_at'), ('integration_logs', 'event'), ('integration_logs', 'external_id'),
+  ('integration_logs', 'id'), ('integration_logs', 'message'), ('integration_logs', 'payload'), ('integration_logs', 'source'), ('integration_logs', 'status'), ('integration_logs', 'tenant_id'),
+  ('integration_logs', 'user_id'), ('invoice_audit_log', 'action'), ('invoice_audit_log', 'created_at'), ('invoice_audit_log', 'fields'), ('invoice_audit_log', 'id'), ('invoice_audit_log', 'invoice_id'),
+  ('invoice_audit_log', 'invoice_number'), ('invoice_audit_log', 'metadata'), ('invoice_audit_log', 'reason'), ('invoice_audit_log', 'tenant_id'), ('invoice_audit_log', 'user_id'), ('invoice_number_audit', 'action'),
+  ('invoice_number_audit', 'actor'), ('invoice_number_audit', 'beleg_id'), ('invoice_number_audit', 'created_at'), ('invoice_number_audit', 'id'), ('invoice_number_audit', 'invoice_id'), ('invoice_number_audit', 'new_number'),
+  ('invoice_number_audit', 'old_number'), ('invoice_number_audit', 'reason'), ('invoice_number_ranges', 'created_at'), ('invoice_number_ranges', 'digits'), ('invoice_number_ranges', 'last_value'), ('invoice_number_ranges', 'period'),
+  ('invoice_number_ranges', 'start_value'), ('invoice_number_ranges', 'status'), ('invoice_number_ranges', 'updated_at'), ('number_ranges', 'active'), ('number_ranges', 'code'), ('number_ranges', 'created_at'),
+  ('number_ranges', 'current_value'), ('number_ranges', 'include_year'), ('number_ranges', 'inherit_case'), ('number_ranges', 'label'), ('number_ranges', 'last_reset_year'), ('number_ranges', 'notes'),
+  ('number_ranges', 'padding'), ('number_ranges', 'prefix'), ('number_ranges', 'reset_yearly'), ('number_ranges', 'separator'), ('number_ranges', 'start_value'), ('number_ranges', 'updated_at'),
+  ('number_ranges', 'updated_by'), ('op_light_dunning_log', 'id'), ('op_light_dunning_log', 'invoice_id'), ('op_light_dunning_log', 'invoice_number'), ('op_light_dunning_log', 'level'), ('op_light_dunning_log', 'recipient_email'),
+  ('orders', 'id'), ('orders', 'order_number'), ('roles', 'id'), ('roles', 'name'), ('tenants', 'code'), ('tenants', 'id'),
+  ('tenants', 'is_active'), ('tenants', 'name'), ('tenants', 'zoho_source_system'), ('user_profiles', 'account_status'), ('user_profiles', 'id'), ('user_profiles', 'invitation_status'),
+  ('user_profiles', 'is_active'), ('user_profiles', 'password_reset_required'), ('user_roles', 'id'), ('user_roles', 'role_id'), ('user_roles', 'user_id'), ('zoho_invoices', 'accounting_region'),
+  ('zoho_invoices', 'balance'), ('zoho_invoices', 'beleg_id'), ('zoho_invoices', 'billing_address'), ('zoho_invoices', 'city'), ('zoho_invoices', 'created_at'), ('zoho_invoices', 'currency'),
+  ('zoho_invoices', 'customer_id'), ('zoho_invoices', 'customer_name'), ('zoho_invoices', 'deposit_id'), ('zoho_invoices', 'due_date'), ('zoho_invoices', 'handed_over_at'), ('zoho_invoices', 'handed_over_file_number'),
+  ('zoho_invoices', 'handed_over_partner'), ('zoho_invoices', 'handed_over_to'), ('zoho_invoices', 'id'), ('zoho_invoices', 'invoice_date'), ('zoho_invoices', 'invoice_number'), ('zoho_invoices', 'is_deposit'),
+  ('zoho_invoices', 'is_mietkauf'), ('zoho_invoices', 'last_payment_date'), ('zoho_invoices', 'legal_invoice_number'), ('zoho_invoices', 'legal_number_assigned_at'), ('zoho_invoices', 'legal_number_locked'), ('zoho_invoices', 'mietkauf_booked_at'),
+  ('zoho_invoices', 'mietkauf_booked_by'), ('zoho_invoices', 'payment_status'), ('zoho_invoices', 'raw_data'), ('zoho_invoices', 'reference_number'), ('zoho_invoices', 'source_system'), ('zoho_invoices', 'status'),
+  ('zoho_invoices', 'synced_at'), ('zoho_invoices', 'tenant_id'), ('zoho_invoices', 'total'), ('zoho_invoices', 'updated_at'), ('zoho_invoices', 'zoho_invoice_id'), ('zoho_items', 'id'),
+  ('zoho_items', 'name'), ('zoho_items', 'rate'), ('zoho_items', 'sku'), ('zoho_items', 'source_system'), ('zoho_items', 'status'), ('zoho_items', 'unit'),
+  ('zoho_items', 'zoho_item_id'), ('zoho_recurring_invoices', 'accounting_region'), ('zoho_recurring_invoices', 'balance'), ('zoho_recurring_invoices', 'currency'), ('zoho_recurring_invoices', 'customer_id'), ('zoho_recurring_invoices', 'customer_name'),
+  ('zoho_recurring_invoices', 'due_date'), ('zoho_recurring_invoices', 'handed_over_to'), ('zoho_recurring_invoices', 'id'), ('zoho_recurring_invoices', 'invoice_date'), ('zoho_recurring_invoices', 'invoice_number'), ('zoho_recurring_invoices', 'is_deposit'),
+  ('zoho_recurring_invoices', 'source_system'), ('zoho_recurring_invoices', 'status'), ('zoho_recurring_invoices', 'tenant_id'), ('zoho_recurring_invoices', 'total')
+) r(table_name, column_name)
+ WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = r.table_name AND c.column_name = r.column_name) ORDER BY 1, 2;
+
+-- H) Benötigte bestehende Funktionen, die fehlen. Erwartung nach Datei 02: 0 Zeilen.
+SELECT r.name AS missing_function FROM (VALUES ('assign_invoice_number'), ('can_use_fibu_light'), ('collect_invoice_realtime_sync'), ('collect_sync_customer'), ('customers_set_created_by'), ('ea_settings'), ('ea_tariffs'), ('finance_overdue_items'), ('format_document_number'), ('gobd_invoice_guard'), ('gobd_invoice_is_final'), ('gobd_is_service_context'), ('gobd_period_state'), ('guard_invoice_legal_number'), ('has_role'), ('has_tenant_access'), ('is_admin'), ('next_case_number'), ('next_document_number'), ('next_invoice_number'), ('source_to_tenant_code'), ('tenant_document_lock_guard'), ('tenant_scope_id_ok'), ('tenant_source_locked'), ('user_tenant_codes')) r(name)
+ WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = r.name)
+UNION ALL SELECT 'auth.' || r.name FROM (VALUES ('uid'), ('role')) r(name)
+ WHERE NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'auth' AND p.proname = r.name) ORDER BY 1;
+
+-- I) Tabellen in public, die NICHT zur Grundlage gehören (Reste teilweise eingespielter Migrationen). Erwartung: 0 Zeilen.
+SELECT table_name AS not_part_of_baseline FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('app_settings', 'collect_case_items', 'collect_cases', 'collect_stage_config', 'customers', 'email_send_log', 'finance_accounts', 'finance_audit_trail', 'finance_reminder_items', 'finance_sepa_run_items', 'finance_transactions', 'gobd_sync_conflicts', 'integration_logs', 'invoice_audit_log', 'invoice_number_audit', 'invoice_number_ranges', 'number_ranges', 'op_light_dunning_log', 'orders', 'roles', 'tenants', 'user_profiles', 'user_roles', 'zoho_invoices', 'zoho_items', 'zoho_recurring_invoices') ORDER BY 1 LIMIT 200;
+
+-- J) Stand des Selfservice-Kanals. Erwartung nach Datei 03: 40 Funktionen ea_ss_*, 3 Tarifartikel, Mandant DE; Schalter erst nach Datei 04.
+SELECT (SELECT count(DISTINCT proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'ea\_ss\_%') AS ea_ss_functions,
+       to_regclass('public.zoho_items') IS NOT NULL AS has_items, to_regclass('public.app_settings') IS NOT NULL AS has_settings;

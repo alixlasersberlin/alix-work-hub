@@ -49,6 +49,10 @@ Erstlaufzeit 15 Monate. Verlängerung 12 Monate, Kündigungsfrist 3 Monate. Kata
 | **B5 Kanaltrennung** | Beide Richtungen: Selfservice weist Studio/Kunde aus dem Bestand ab (Vorabprüfung, Vertrag, Rechnung); ein Auslöser verhindert neue Bestandsbindungen für Studio/Kunde mit laufendem Selfservice-Vertrag. Bestehende Bindungen und Verträge bleiben unverändert. | Test „Kanaltrennung“ |
 | **B1 Rechnungs-PDF** | `src/pdf_card.ts`: Listenpreis, ausgewiesener Rabatt, USt, Aussteller, Leistungszeitraum, „BEZAHLT per Karte am …“ bzw. „ZAHLUNG AUSSTEHEND – Einzug per Karte“; nie Überweisungsaufforderung oder Bankverbindung. | `tests/pdf_card_test.ts`, zwei Muster visuell geprüft |
 | **Kartenbestätigung** | `payment.result` mit `requires_action` und `action {url, expires_at}`: nur https auf der festen eAnamnese-Origin, unerratbarer Anteil, höchstens 168 h; genau eine Mail an den bestätigten Kunden; gespeichert wird nur der Hash; kein neuer Einzug. | Test „Kartenbestätigung“ |
+| **Gespeicherter Stand der Vorabprüfung** | `GET /preflights/{preflight_id}` (signiert, leere Idempotenz-Zeile): rein lesend, `preflight_id = event_id`, Antwort wie beim POST plus `verification` und `evaluated_at`; nach 24 h, bei geänderten Firmendaten oder offener/abgelehnter Prüfung `blocked`. Fehlender Firmennachweis nur über die Prüfliste ersetzbar. | Tests „Vorabprüfung Antwortfelder und gespeicherter Stand“, „Gespeicherter Stand bei Prüffall“ |
+| **Kein Folgeeinzug bei ungeklärtem Vormonat** | `ea_ss_issue` und `ea_ss_collection` sperren neue Rechnung und Anforderung, solange ein früherer Vertragsmonat nicht bezahlt ist; Prüffall `ctr:<order>`. Rückstau (`BACKLOG_REVIEW`) ist jetzt ebenfalls ein Prüffall. | Tests „Kein Folgeeinzug …“ (mit und ohne Datenbank), „Rückstau“ |
+| **Manuelle Einzugssperre** | `ea_ss_hold(order, set|release, Begründung)`: nur Super Admin, protokolliert; sperrt neue Rechnungen und Anforderungen, ändert keine Rechnung, Buchung oder Kunden, erstattet nichts. | Test „Manuelle Einzugssperre“ |
+| **Ein Zahlungslink je Zahlung** | weiterer Link zur selben `payment_intent_id` → keine zweite Mail, Prüffall `ACTION_LINK_REPEATED`; Feldname `customer_action` gleichbedeutend mit `action`. | Test „Ein Zahlungslink je Zahlung“ |
 | **Unklarer Ausgang** | `result: uncertain` bzw. unklare Zahlungsanforderung → gehalten + Prüffall; keine erneute Abbuchung, keine Mahnung, keine Kontosperre; erneute Anforderung nur nach Entscheidung, immer mit derselben `collection_id`. | Test „Unklarer Ausgang“ |
 
 ## Dateien
@@ -56,8 +60,11 @@ Erstlaufzeit 15 Monate. Verlängerung 12 Monate, Kündigungsfrist 3 Monate. Kata
 | Datei | Inhalt |
 |---|---|
 | `SCHNITTSTELLE.md` | Schnittstellenvertrag `ea-selfservice-v1` samt additivem Nachtrag 2 – kanonisch für beide Projekte |
-| `reference/vectors.json` | 10 feste Referenzbeispiele (Rümpfe, neun Signaturzeilen, Signaturen, Antwortbeispiele), nur künstliche Schlüssel und `example.invalid` |
-| `TESTBRANCH_RUNBOOK.md` | Schritte für die gemeinsame, isolierte Testumgebung |
+| `reference/vectors.json` | 12 feste Referenzbeispiele (Rümpfe, neun Signaturzeilen, Signaturen, Antwortbeispiele), nur künstliche Schlüssel und `example.invalid` |
+| `TESTBRANCH_RUNBOOK.md` | Schritte für den Testbranch `uyxxbimnwujctqdjjneg`: Bestandsaufnahme, Reihenfolge der Dateien, Geheimnisse, Bereitstellung, Testfälle |
+| `testbranch/sql/00…99_*.sql.txt` | Dateien für den Operator des Testbranchs (Prüfabfragen, Leeren, Grundlage, Kanal, Schalter, Prüfer, Nachweise, Rückbau) |
+| `testbranch/function/eanamnese-api/index.ts` | **eine** bereitstellbare, eigenständige Funktionsdatei nur für den Testbranch (erzeugt aus `testbranch/entry.ts` + `src/*` durch `testbranch/build.sh`) |
+| `testbranch/verify.sh`, `gen_sql.py`, `gen_check.py` | erzeugen die Testbranch-Dateien und prüfen sie lokal gegen eine leere, Supabase-ähnliche Wegwerf-Datenbank |
 | `RUNBOOK.md` | spätere Aktivierung, Betrieb, Störfälle |
 | `sql/001_ea_selfservice.sql.txt` | migrationsfähiges SQL (wiederholbar einspielbar); `.sql.txt`, damit kein Werkzeug es gegen Live ausführt |
 | `src/wire.ts`, `src/schedule.ts`, `src/pricing.ts` | Signatur und Eingabeprüfung, Stichtage, Preise |
@@ -67,7 +74,7 @@ Erstlaufzeit 15 Monate. Verlängerung 12 Monate, Kündigungsfrist 3 Monate. Kata
 | `src/pdf_card.ts` | Kartenrechnung als PDF |
 | `src/handler.ts`, `src/edge.ts` | HTTP-Schicht und Einstieg (`serveSelfservice`), interner Lauf `POST …/v1/selfservice/internal/run` |
 | `ui/SelfserviceReview.tsx` | minimale Prüfliste (nicht eingebunden) |
-| `tests/pg/*` | Tests gegen echte lokale PostgreSQL: `fixture.sql.txt` (Nachbildung der Live-Objekte), `run.sh`, `pg_world.ts`, `pg_test.ts` |
+| `tests/pg/*` | Tests gegen echte lokale PostgreSQL: `fixture.sql.txt` (Nachbildung der Live-Objekte), `run.sh`, `pg_world.ts`, `pg_test.ts`, `pg_qa_test.ts` (Nachtrag QA), `testbranch_pg_test.ts` (Testbranch-Funktion Ende zu Ende) |
 | `tests/*.ts` | schnelle Tests ohne Datenbank (Stichtage, Preise, Signatur, Abläufe mit Arbeitsspeicher-Attrappe, PDF) |
 
 ## Tests ausführen
@@ -75,10 +82,12 @@ Erstlaufzeit 15 Monate. Verlängerung 12 Monate, Kündigungsfrist 3 Monate. Kata
 ```
 cd drafts/eanamnese-selfservice-payment
 tests/pg/run.sh                      # echte lokale PostgreSQL 16 (Wegwerf), kein Netz nach außen
-deno test --node-modules-dir=none --allow-read --allow-env=EA_SS_WRITE_SAMPLE --allow-net=alixwork.de tests/*.ts
+deno test --node-modules-dir=none --allow-read --allow-env --allow-net=alixwork.de tests/*.ts
+testbranch/verify.sh                 # Testbranch-Dateien 00 → 99 und alle Datenbanktests gegen die Testbranch-Grundlage
+testbranch/build.sh                  # Funktionsdatei für den Testbranch neu erzeugen
 ```
 
-Ergebnis 26.12.2026 (nach unabhängiger Prüfung, drei Befunde behoben): **23 von 23** Datenbanktests, **40 von 40** Tests ohne Datenbank, bestehende Schnittstellentests unverändert **83 von 83**. Kein Test fehlgeschlagen.
+Ergebnis 26.12.2026, Stand gemeinsame QA: **30 von 30** Datenbanktests (gegen die Schema-Nachbildung und ebenso gegen die Testbranch-Grundlage), **45 von 45** Tests ohne Datenbank, bestehende Schnittstellentests unverändert **83 von 83**. Kein Test fehlgeschlagen. (Stand davor: 23 / 40 / 83.)
 
 ### Was echt ist und was Attrappe
 
@@ -89,7 +98,8 @@ Ergebnis 26.12.2026 (nach unabhängiger Prüfung, drei Befunde behoben): **23 vo
 | Bestehende Funktionen (`assign_invoice_number`, `next_case_number`, `next_document_number`, `gobd_invoice_guard`, `finance_overdue_items`, `collect_sync_customer`, `has_role`, …) | **wortgleiche Kopien** der Live-Rümpfe; als STUB markiert: `gobd_period_state`, `user_tenant_codes`, `has_tenant_access`, `can_use_fibu_light`, `tenant_scope_id_ok` |
 | HTTP-Schicht, Signatur, Ablauf, Datenbankanbindung, PDF, Mailtexte | echter Entwurfscode |
 | eAnamnese-Gegenstelle, Stripe, Mailanbieter, VIES | **Attrappen** (die Gegenstellen-Attrappe prüft die Signatur); kein Netz |
-| `src/edge.ts` (Verdrahtung mit `supabase.rpc`, Resend, VIES) | nur typgeprüft, **nicht ausgeführt** |
+| `src/edge.ts` (Verdrahtung mit `supabase.rpc`, Resend, VIES) | Aufbau der Abhängigkeiten über die Testbranch-Funktion ausgeführt; Resend- und VIES-Aufruf selbst **nicht ausgeführt** |
+| Testbranch-Funktion (`testbranch/entry.ts`, gebündelte Datei) | Quelle Ende zu Ende gegen lokale PostgreSQL getestet; gebündelte Datei lokal gestartet (Sicherungen greifen); **im Testbranch selbst nicht bereitgestellt und nicht ausgeführt** – kein Zugriff aus diesem Projekt |
 | Prüflisten-Oberfläche | geschrieben, **nicht eingebunden und nicht im Browser geprüft** |
 
 ## Verbleibende Risiken, offene Freigaben und Grenzen
@@ -99,12 +109,12 @@ Ergebnis 26.12.2026 (nach unabhängiger Prüfung, drei Befunde behoben): **23 vo
 3. **Abgabesperre `karteneinzug`**: erweitert die Prüfbedingung von `zoho_invoices.handed_over_to`. Offene Kartenrechnungen erscheinen damit in bestehenden Ansichten als „abgegeben an eAnamnese Kartenzahlung (Stripe)“. Ob jede Oberfläche die neue Art sauber benennt, ist nicht geprüft.
 4. **Bestand antwortet bei Kanalkonflikt mit einem Fehler der Datenbank** (`EA_SELFSERVICE_CONTRACT_EXISTS`), nicht mit einem eigenen Antwortcode – der bestehende Code bleibt unverändert. Eine saubere Meldung wäre eine kleine, eigens freizugebende Änderung.
 5. **Kundenanlage von Hand parallel zur Vorabprüfung** wird nicht gesperrt: legt ein Mitarbeiter im selben Augenblick dieselbe Firma an, kann eine Dublette entstehen. Weitere Live-Auslöser auf `customers` (Protokoll) sind nicht nachgebildet.
-6. **Folgerechnung trotz offener Vorrate:** Der Lauf erstellt am nächsten Stichtag die nächste Rechnung, auch wenn die vorige Kartenzahlung gescheitert ist (keine Mahnung, keine Sperre). Ob das gewollt ist, ist zu entscheiden.
+6. **Kein Weg aus einer dauerhaft ungeklärten Rate:** Bleibt ein Vertragsmonat endgültig unbezahlt (Karte dauerhaft abgelehnt, Erstattung, verlorene Rückbelastung), entsteht bewusst keine weitere Rechnung und kein weiterer Einzug. Wie ein solcher Vertrag beendet, gutgeschrieben oder ins Mahnwesen überführt wird, ist eine Entscheidung nach E6 – technisch gibt es dafür nur die Freigabe der einzelnen Rechnung (`ea_ss_release_hold`) und die Kündigung.
 7. **Erstattung/Rückbelastung** bleiben Prüffälle ohne Gutschrift (E6). **Tarifwechsel, Pause, Preisänderung** sind nicht Teil von v1 (E8).
 8. **Rechtliches** (AGB, Rabattausweis „5 %“ bei gerundet 5,01 %, Kündigungstermin, sofortige Fälligkeit, B2B-Nachweis) ist nicht geprüft: E1–E4 unten.
 9. **Hart gesperrte Buchungsperiode:** fällt das Zahlungsdatum in eine gesperrte Periode, scheitert die Buchung; das Ereignis bleibt bei eAnamnese zur Wiederholung offen.
-11. **Zahlungslink je Link, nicht je Zahlung:** liefert eAnamnese zu derselben Zahlung einen neuen Link, geht eine weitere Mail hinaus. Soll die Grenze je Vertragsmonat gelten, ist das zu entscheiden.
-12. **`BACKLOG_REVIEW` ohne Prüffall:** fehlen zwei oder mehr Vertragsmonate (z. B. Kunde erst nach über einem Monat bestätigt), rechnet der Lauf bewusst nichts nach; dafür gibt es noch keinen Eintrag in der Prüfliste und keinen Entscheidungsweg – die bezahlte erste Rate bliebe gehalten.
+11. **Feldname `customer_action`** ist als gleichbedeutendes Feld zu `action` umgesetzt (Annahme aus dem Auftrag; der eAnamnese-Entwurf lag hier nicht vor). Meint eAnamnese damit etwas anderes (z. B. einen eigenen Ergebniswert), ist das vor dem Test zu klären.
+12. **Testuhr:** Folgemonate entstehen im Test über ein vorgegebenes Datum im Lauf; die Rechnung trägt dann dieses Datum, die Zahlung den echten Zeitpunkt. Im Betrieb gibt es diese Möglichkeit nicht.
 13. **Schalter:** `eanamnese_selfservice` kann kein angemeldeter Benutzer setzen (auch kein Super Admin); er wird nur per Migration bzw. Dienstkonto gesetzt. Eine Oberfläche dafür gibt es nicht.
 10. PostgreSQL-Version der Tests (16) weicht von Live (17.6) ab; verwendet werden nur Funktionen, die es in beiden gibt.
 

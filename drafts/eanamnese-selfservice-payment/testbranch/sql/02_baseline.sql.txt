@@ -1,0 +1,836 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – Grundlage (Baseline) für den gemeinsamen Systemtest ea-selfservice-v1.
+-- ERZEUGTE DATEI (testbranch/gen_sql.py aus tests/pg/fixture.sql.txt). Wiederholbar. Niemals im echten Projekt ausführen.
+-- Enthält: die vom Selfservice-Kanal benötigten Tabellen, Auslöser, Richtlinien und Funktionen (Funktionsrümpfe wortgleich zum Stand
+-- der echten Datenbank vom 26.12.2026) sowie künstliche Stammdaten. Enthält NICHT: Kundendaten, Zeitpläne (pg_cron), Aufrufe nach
+-- außen (pg_net), Mailanbieter, Geheimnisse, die übrigen rund 950 Tabellen der Anwendung.
+-- ============================================================================================
+DO $guard$
+DECLARE n bigint := 0;
+BEGIN
+  IF to_regclass('public.customers') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.customers' INTO n; END IF;
+  IF n > 50 THEN RAISE EXCEPTION 'ABBRUCH: % Kunden vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+  IF to_regclass('public.zoho_invoices') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.zoho_invoices' INTO n; END IF;
+  IF n > 200 THEN RAISE EXCEPTION 'ABBRUCH: % Rechnungen vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+END $guard$;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+DO $do$ BEGIN IF to_regtype('public.accounting_region') IS NULL THEN CREATE TYPE public.accounting_region AS ENUM ('EU', 'CH'); END IF; END $do$;
+
+CREATE TABLE IF NOT EXISTS public.app_settings (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), key text NOT NULL UNIQUE, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid);
+CREATE TABLE IF NOT EXISTS public.tenants (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), code text NOT NULL, name text NOT NULL, zoho_source_system text, is_active boolean NOT NULL DEFAULT true);
+CREATE TABLE IF NOT EXISTS public.customers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), external_customer_id text, source_system text NOT NULL, company_name text, contact_name text, email text, phone text,
+  billing_address jsonb, shipping_address jsonb, raw_data jsonb, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), user_id uuid, created_by uuid,
+  is_vip boolean NOT NULL DEFAULT false, birth_date date, contact_tenant_id uuid, supplier_tenant_id uuid, accounting_region public.accounting_region NOT NULL DEFAULT 'EU');
+CREATE UNIQUE INDEX IF NOT EXISTS customers_external_customer_id_source_system_key ON public.customers (external_customer_id, source_system);
+CREATE TABLE IF NOT EXISTS public.zoho_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_system text NOT NULL DEFAULT 'zoho_books_eu', zoho_item_id text NOT NULL, name text, sku text, unit text, rate numeric, status text,
+  UNIQUE (source_system, zoho_item_id));
+CREATE TABLE IF NOT EXISTS public.zoho_invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_system text NOT NULL, zoho_invoice_id text NOT NULL, invoice_number text, reference_number text, customer_id text,
+  customer_name text, city text, billing_address jsonb, invoice_date date, due_date date, currency text, total numeric, balance numeric, status text, payment_status text, last_payment_date date, raw_data jsonb,
+  synced_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), tenant_id uuid,
+  accounting_region public.accounting_region NOT NULL DEFAULT 'EU', is_mietkauf boolean NOT NULL DEFAULT false, mietkauf_booked_at timestamptz, mietkauf_booked_by uuid, is_deposit boolean NOT NULL DEFAULT false,
+  deposit_id uuid, beleg_id text, legal_invoice_number text, legal_number_assigned_at timestamptz, legal_number_locked boolean NOT NULL DEFAULT false,
+  handed_over_to text, handed_over_at date, handed_over_partner text, handed_over_file_number text,
+  CONSTRAINT zoho_invoices_source_system_zoho_invoice_id_key UNIQUE (source_system, zoho_invoice_id),
+  CONSTRAINT zoho_invoices_handover_date_chk CHECK (handed_over_to IS NULL OR handed_over_at IS NOT NULL),
+  CONSTRAINT zoho_invoices_handover_kind_chk CHECK (handed_over_to IS NULL OR handed_over_to = ANY (ARRAY['inkasso'::text, 'anwalt'::text, 'insolvenzverwalter'::text])));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_zoho_invoices_legal_number ON public.zoho_invoices (legal_invoice_number) WHERE legal_invoice_number IS NOT NULL;
+CREATE TABLE IF NOT EXISTS public.zoho_recurring_invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_system text, customer_id text, customer_name text, currency text, balance numeric, total numeric,
+  invoice_number text, invoice_date date, due_date date, status text, is_deposit boolean DEFAULT false, handed_over_to text, tenant_id uuid, accounting_region public.accounting_region DEFAULT 'EU');
+CREATE TABLE IF NOT EXISTS public.finance_transactions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_id uuid, order_id uuid, device_id uuid, contract_id uuid, amount numeric NOT NULL DEFAULT 0,
+  currency text NOT NULL DEFAULT 'EUR', booking_date date NOT NULL DEFAULT CURRENT_DATE, reference text, transaction_type text NOT NULL DEFAULT 'Sonstiges', notes text, created_at timestamptz NOT NULL DEFAULT now(),
+  tenant_id uuid, counterparty_tenant_id uuid, is_intercompany boolean NOT NULL DEFAULT false, accounting_region public.accounting_region NOT NULL DEFAULT 'EU', line_category text);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_finance_tx_reference ON public.finance_transactions (reference) WHERE reference IS NOT NULL;
+CREATE TABLE IF NOT EXISTS public.finance_audit_trail (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), module text NOT NULL, entity_table text NOT NULL, entity_id uuid, action text NOT NULL, old_data jsonb, new_data jsonb,
+  user_id uuid, created_at timestamptz NOT NULL DEFAULT now(), accounting_region public.accounting_region NOT NULL DEFAULT 'EU');
+CREATE TABLE IF NOT EXISTS public.finance_accounts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_id uuid, tenant_id uuid, accounting_region public.accounting_region);
+CREATE TABLE IF NOT EXISTS public.integration_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(), source text NOT NULL, event text NOT NULL, external_id text,
+  status text NOT NULL DEFAULT 'ok', message text, payload jsonb, user_id uuid, tenant_id uuid);
+CREATE UNIQUE INDEX IF NOT EXISTS ea_production_identity ON public.integration_logs (source, event, external_id) WHERE source = 'eanamnese:production' AND event = ANY (ARRAY['event', 'binding', 'contract', 'invoice']);
+CREATE UNIQUE INDEX IF NOT EXISTS ea_sandbox_identity ON public.integration_logs (source, event, external_id) WHERE source = 'eanamnese:sandbox' AND event = ANY (ARRAY['nonce', 'event', 'binding', 'contract']);
+CREATE TABLE IF NOT EXISTS public.email_send_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text, recipient_email text, subject text, template text, status text, provider_message_id text, source_system text,
+  sent_at timestamptz, metadata jsonb DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX IF NOT EXISTS email_send_log_eanamnese_once ON public.email_send_log (source_id) WHERE template = 'eanamnese-invoice';
+CREATE UNIQUE INDEX IF NOT EXISTS email_send_log_source_id_recipient_key ON public.email_send_log (source_id, recipient_email);
+CREATE TABLE IF NOT EXISTS public.invoice_number_ranges (period text PRIMARY KEY, start_value integer NOT NULL DEFAULT 1, digits integer NOT NULL DEFAULT 4, last_value integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'active',
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.invoice_number_audit (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), invoice_id uuid, beleg_id text, old_number text, new_number text, action text NOT NULL, reason text, actor uuid, created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.invoice_audit_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), invoice_id uuid, invoice_number text, tenant_id uuid, user_id uuid, action text NOT NULL, reason text, fields text[], metadata jsonb, created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.gobd_sync_conflicts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), invoice_id uuid, invoice_number text, tenant_id uuid, source text, zoho_reference text, field text, local_value text, external_value text, status text DEFAULT 'OFFEN');
+CREATE TABLE IF NOT EXISTS public.number_ranges (code text PRIMARY KEY, label text NOT NULL, prefix text NOT NULL DEFAULT '', separator text NOT NULL DEFAULT '-', include_year boolean NOT NULL DEFAULT true, padding integer NOT NULL DEFAULT 5,
+  start_value bigint NOT NULL DEFAULT 1, current_value bigint NOT NULL DEFAULT 0, reset_yearly boolean NOT NULL DEFAULT true, last_reset_year integer, active boolean NOT NULL DEFAULT false, notes text,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid, inherit_case boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS public.orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_number text);
+CREATE TABLE IF NOT EXISTS public.roles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL);
+CREATE TABLE IF NOT EXISTS public.user_profiles (id uuid PRIMARY KEY, is_active boolean NOT NULL DEFAULT true, account_status text NOT NULL DEFAULT 'active', invitation_status text NOT NULL DEFAULT 'pending', password_reset_required boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS public.user_roles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, role_id uuid NOT NULL);
+CREATE TABLE IF NOT EXISTS public.collect_cases (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_key text UNIQUE, customer_id uuid, customer_name text, currency text, open_amount numeric, overdue_amount numeric, oldest_due_date date,
+  max_days_overdue integer, status text, ampel text, stage_code text, stage_day integer, fee_amount numeric, interest_amount numeric);
+CREATE TABLE IF NOT EXISTS public.collect_case_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), case_id uuid NOT NULL, invoice_id uuid, invoice_number text, invoice_date date, due_date date, total numeric, balance numeric, currency text,
+  days_overdue integer, is_deposit boolean, source text);
+CREATE TABLE IF NOT EXISTS public.collect_stage_config (code text, day_offset integer, ampel text, interest_rate_pct numeric, fee_amount numeric, active boolean DEFAULT true);
+CREATE TABLE IF NOT EXISTS public.finance_reminder_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reminder_id uuid NOT NULL, transaction_id uuid, invoice_number text, amount numeric, due_date date, days_overdue integer);
+CREATE TABLE IF NOT EXISTS public.finance_sepa_run_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), run_id uuid NOT NULL, mandate_id uuid NOT NULL, customer_id uuid NOT NULL, transaction_id uuid, reference text, amount numeric NOT NULL);
+CREATE TABLE IF NOT EXISTS public.op_light_dunning_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), invoice_id uuid NOT NULL, invoice_number text, recipient_email text NOT NULL, level smallint NOT NULL);
+
+-- STUB: hier nicht benötigte Abhängigkeiten
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'gobd_period_state') THEN EXECUTE $f$CREATE FUNCTION public.gobd_period_state(_region public.accounting_region, _dt date) RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'open'::text $$$f$; END IF; END $do$;
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'user_tenant_codes') THEN EXECUTE $f$CREATE FUNCTION public.user_tenant_codes() RETURNS text[] LANGUAGE sql STABLE AS $$ SELECT ARRAY[]::text[] $$$f$; END IF; END $do$;
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'has_tenant_access') THEN EXECUTE $f$CREATE FUNCTION public.has_tenant_access(_t uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$$f$; END IF; END $do$;
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'can_use_fibu_light') THEN EXECUTE $f$CREATE FUNCTION public.can_use_fibu_light() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$$f$; END IF; END $do$;
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'tenant_scope_id_ok') THEN EXECUTE $f$CREATE FUNCTION public.tenant_scope_id_ok(_t uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$$f$; END IF; END $do$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.format_document_number(_prefix text, _separator text, _include_year boolean, _padding integer, _value bigint, _year integer)
+ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $function$
+  SELECT CASE WHEN _prefix IS NULL OR length(_prefix) = 0 THEN '' ELSE _prefix || COALESCE(_separator,'-') END
+  || CASE WHEN _include_year THEN _year::text || COALESCE(_separator,'-') ELSE '' END
+  || lpad(_value::text, GREATEST(_padding,1), '0');
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.gobd_invoice_is_final(_status text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT coalesce(lower(btrim(_status)), 'draft') NOT IN ('draft','entwurf','');
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.gobd_is_service_context()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT coalesce(
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', ''
+  ) = 'service_role' OR current_user = 'service_role';
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.source_to_tenant_code(_source text)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT COALESCE(
+    (SELECT t.code FROM public.tenants t WHERE t.zoho_source_system = _source LIMIT 1),
+    CASE _source
+      WHEN 'zoho_eu_1' THEN 'DE'
+      WHEN 'zoho_eu_2' THEN 'AT'
+      ELSE 'DE'
+    END
+  );
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.next_case_number()
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  r        public.number_ranges%ROWTYPE;
+  cur_year int := EXTRACT(YEAR FROM (now() AT TIME ZONE 'Europe/Berlin'))::int;
+  next_val bigint;
+  candidate text;
+  guard int := 0;
+BEGIN
+  SELECT * INTO r FROM public.number_ranges WHERE code = 'case' FOR UPDATE;
+  IF NOT FOUND OR r.active = false THEN
+    RETURN NULL;
+  END IF;
+
+  IF r.reset_yearly AND (r.last_reset_year IS NULL OR r.last_reset_year <> cur_year) THEN
+    next_val := GREATEST(r.start_value, 1);
+  ELSE
+    next_val := GREATEST(r.current_value + 1, r.start_value);
+  END IF;
+
+  LOOP
+    guard := guard + 1;
+    candidate := public.format_document_number(r.prefix, r.separator, r.include_year, r.padding, next_val, cur_year);
+
+    -- Kollisionsschutz: beide Schreibweisen prüfen (mit und ohne AB-Präfix)
+    EXIT WHEN guard > 1000 OR NOT EXISTS (
+      SELECT 1 FROM public.orders o
+       WHERE o.order_number = candidate
+          OR o.order_number = 'AB-' || candidate
+          OR 'AB-' || o.order_number = candidate
+    );
+
+    next_val := next_val + 1;
+  END LOOP;
+
+  IF r.reset_yearly AND (r.last_reset_year IS NULL OR r.last_reset_year <> cur_year) THEN
+    UPDATE public.number_ranges
+       SET current_value = next_val, last_reset_year = cur_year, updated_at = now()
+     WHERE code = 'case';
+  ELSE
+    UPDATE public.number_ranges
+       SET current_value = next_val, updated_at = now()
+     WHERE code = 'case';
+  END IF;
+
+  RETURN candidate;
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.next_document_number(p_code text, p_case_number text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  r        public.number_ranges%ROWTYPE;
+  cur_year int := EXTRACT(YEAR FROM (now() AT TIME ZONE 'Europe/Berlin'))::int;
+  next_val bigint;
+BEGIN
+  SELECT * INTO r FROM public.number_ranges WHERE code = p_code FOR UPDATE;
+  IF NOT FOUND OR r.active = false THEN
+    RETURN NULL;
+  END IF;
+
+  -- Suffix-Modus: an Vorgangsnummer koppeln
+  IF r.inherit_case = true AND p_case_number IS NOT NULL AND length(trim(p_case_number)) > 0 THEN
+    RETURN COALESCE(NULLIF(r.prefix,''), '')
+           || CASE WHEN r.prefix IS NOT NULL AND length(r.prefix) > 0 THEN r.separator ELSE '' END
+           || p_case_number;
+  END IF;
+
+  IF r.reset_yearly AND (r.last_reset_year IS NULL OR r.last_reset_year <> cur_year) THEN
+    next_val := GREATEST(r.start_value, 1);
+    UPDATE public.number_ranges
+       SET current_value = next_val, last_reset_year = cur_year, updated_at = now()
+     WHERE code = p_code;
+  ELSE
+    next_val := GREATEST(r.current_value + 1, r.start_value);
+    UPDATE public.number_ranges
+       SET current_value = next_val, updated_at = now()
+     WHERE code = p_code;
+  END IF;
+
+  RETURN public.format_document_number(r.prefix, r.separator, r.include_year, r.padding, next_val, cur_year);
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.next_invoice_number(p_date date DEFAULT CURRENT_DATE)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_period text := to_char(coalesce(p_date, current_date), 'YYYY-MM');
+  v_row public.invoice_number_ranges%ROWTYPE;
+  v_next integer;
+BEGIN
+  INSERT INTO public.invoice_number_ranges (period)
+  VALUES (v_period)
+  ON CONFLICT (period) DO NOTHING;
+
+  SELECT * INTO v_row FROM public.invoice_number_ranges
+  WHERE period = v_period FOR UPDATE;
+
+  IF v_row.status = 'closed' THEN
+    RAISE EXCEPTION 'Nummernkreis % ist geschlossen', v_period;
+  END IF;
+
+  v_next := GREATEST(v_row.last_value + 1, v_row.start_value);
+
+  UPDATE public.invoice_number_ranges
+  SET last_value = v_next, updated_at = now()
+  WHERE period = v_period;
+
+  RETURN v_period || '-' || lpad(v_next::text, v_row.digits, '0');
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.has_role(check_role text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+ SELECT EXISTS (SELECT 1 FROM public.user_roles ur JOIN public.roles r ON r.id=ur.role_id JOIN public.user_profiles p ON p.id=ur.user_id WHERE ur.user_id=(SELECT auth.uid()) AND r.name=check_role AND p.is_active IS TRUE AND p.account_status='active' AND p.invitation_status='accepted' AND p.password_reset_required IS FALSE);
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.is_admin()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select
+    public.has_role('Super Admin')
+    or public.has_role('Admin');
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.tenant_source_locked(_source text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT COALESCE(_source = ANY (ARRAY['zoho_eu_2']), false);
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.ea_tariffs()
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT jsonb_build_object(
+    'booking', jsonb_build_object('sku', 'EA-TERM-PLUS', 'name', 'Online Terminplaner Studio Plus',
+      'net_minor', 1995, 'tax_minor', 379, 'gross_minor', 2374, 'modules', jsonb_build_array('booking')),
+    'anamnesis', jsonb_build_object('sku', 'EA-ANAM-PLUS', 'name', 'eAnamnese Plus',
+      'net_minor', 1995, 'tax_minor', 379, 'gross_minor', 2374, 'modules', jsonb_build_array('anamnesis')),
+    'booking-anamnesis', jsonb_build_object('sku', 'EA-PRO', 'name', 'PRO Paket – Online Terminplaner Studio & eAnamnese Plus',
+      'net_minor', 2995, 'tax_minor', 569, 'gross_minor', 3564, 'modules', jsonb_build_array('booking', 'anamnesis')));
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.ea_settings()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v jsonb;
+BEGIN
+  BEGIN
+    SELECT value::jsonb INTO v FROM public.app_settings WHERE key = 'eanamnese';
+  EXCEPTION WHEN OTHERS THEN v := NULL; END;
+  IF v IS NULL OR jsonb_typeof(v) <> 'object' THEN RETURN '{}'::jsonb; END IF;
+  RETURN v;
+END $function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.assign_invoice_number(p_invoice_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_inv public.zoho_invoices%ROWTYPE;
+  v_num text;
+BEGIN
+
+  IF auth.role() IS DISTINCT FROM 'service_role' AND NOT (auth.uid() IS NULL AND coalesce(auth.role(),'') NOT IN ('anon','authenticated') AND session_user IN ('postgres','supabase_admin')) THEN
+   IF NOT coalesce(public.is_admin() AND cardinality(public.user_tenant_codes())>0,false) THEN RAISE EXCEPTION 'Keine Berechtigung zur Rechnungsnummernvergabe' USING ERRCODE='42501'; END IF;
+  END IF;
+  SELECT * INTO v_inv FROM public.zoho_invoices WHERE id = p_invoice_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Rechnung % nicht gefunden', p_invoice_id;
+  END IF;
+
+
+  IF auth.role() IS DISTINCT FROM 'service_role' AND NOT (auth.uid() IS NULL AND coalesce(auth.role(),'') NOT IN ('anon','authenticated') AND session_user IN ('postgres','supabase_admin')) THEN
+   IF NOT coalesce(public.source_to_tenant_code(v_inv.source_system)=ANY(public.user_tenant_codes()),false) OR (v_inv.tenant_id IS NOT NULL AND NOT coalesce(public.has_tenant_access(v_inv.tenant_id),false)) THEN RAISE EXCEPTION 'Rechnung außerhalb der freigegebenen Firma' USING ERRCODE='42501'; END IF;
+  END IF;
+
+  IF v_inv.legal_invoice_number IS NOT NULL THEN
+    RETURN v_inv.legal_invoice_number;
+  END IF;
+
+  v_num := public.next_invoice_number(coalesce(v_inv.invoice_date, current_date));
+
+  PERFORM set_config('gobd.number_op', 'on', true);
+  UPDATE public.zoho_invoices
+  SET beleg_id = coalesce(beleg_id, invoice_number),
+      legal_invoice_number = v_num,
+      legal_number_assigned_at = now(),
+      legal_number_locked = true
+  WHERE id = p_invoice_id;
+  PERFORM set_config('gobd.number_op', 'off', true);
+
+  INSERT INTO public.invoice_number_audit (invoice_id, beleg_id, old_number, new_number, action, actor)
+  VALUES (p_invoice_id, coalesce(v_inv.beleg_id, v_inv.invoice_number), v_inv.invoice_number, v_num, 'assign', auth.uid());
+
+  RETURN v_num;
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.customers_set_created_by()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NEW.created_by IS NULL THEN NEW.created_by := auth.uid(); END IF;
+  RETURN NEW;
+END $function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.tenant_document_lock_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  j jsonb := to_jsonb(NEW);
+  v_source text := j->>'source_system';
+  v_own boolean := public.tenant_source_locked(j->>'source_system');
+  v_locked boolean := public.tenant_source_locked(j->>'source_system');
+  v_ext text;
+  v_exists boolean := false;
+  v_role text := COALESCE(auth.role(), '');
+BEGIN
+  IF NOT v_locked AND (j->>'tenant_id') IS NOT NULL THEN
+    SELECT COALESCE(bool_or(public.tenant_source_locked(t.zoho_source_system)), false)
+      INTO v_locked FROM public.tenants t WHERE t.id = (j->>'tenant_id')::uuid;
+  END IF;
+  IF NOT v_locked AND TG_TABLE_NAME IN ('orders', 'offers')
+     AND (j->>'customer_id') ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
+    SELECT COALESCE(bool_or(public.tenant_source_locked(c.source_system)), false)
+      INTO v_locked FROM public.customers c WHERE c.id = (j->>'customer_id')::uuid;
+  END IF;
+  IF NOT v_locked THEN RETURN NEW; END IF;
+
+  -- Bestehende Zeilen (Abgleich per Upsert) bleiben aktualisierbar.
+  IF TG_TABLE_NAME = 'orders' THEN
+    v_ext := j->>'external_order_id';
+    SELECT EXISTS (SELECT 1 FROM public.orders o WHERE o.source_system = v_source AND o.order_number = j->>'order_number') INTO v_exists;
+  ELSIF TG_TABLE_NAME = 'zoho_invoices' THEN
+    v_ext := j->>'zoho_invoice_id';
+    SELECT EXISTS (SELECT 1 FROM public.zoho_invoices i WHERE i.source_system = v_source AND i.zoho_invoice_id = v_ext) INTO v_exists;
+  ELSIF TG_TABLE_NAME = 'zoho_recurring_invoices' THEN
+    v_ext := j->>'zoho_invoice_id';
+    SELECT EXISTS (SELECT 1 FROM public.zoho_recurring_invoices i WHERE i.source_system = v_source AND i.zoho_invoice_id = v_ext) INTO v_exists;
+  ELSIF TG_TABLE_NAME = 'zoho_recurring_profiles' THEN
+    v_ext := j->>'zoho_recurring_invoice_id';
+    SELECT EXISTS (SELECT 1 FROM public.zoho_recurring_profiles p WHERE p.source_system = v_source AND p.zoho_recurring_invoice_id = v_ext) INTO v_exists;
+  ELSIF TG_TABLE_NAME = 'zoho_credit_notes' THEN
+    v_ext := j->>'zoho_creditnote_id';
+    SELECT EXISTS (SELECT 1 FROM public.zoho_credit_notes n WHERE n.source_system = v_source AND n.zoho_creditnote_id = v_ext) INTO v_exists;
+  END IF;
+  IF v_exists THEN RETURN NEW; END IF;
+
+  -- Reine Spiegelung aus Zoho (numerische Zoho-Kennung, kein Benutzeraufruf).
+  IF v_own AND v_ext ~ '^[0-9]+$' AND v_role NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Alix Austria ist für neue Aufträge, Rechnungen und Belege gesperrt. Bestandsdaten bleiben lesbar.'
+    USING ERRCODE = 'P0001';
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.guard_invoice_legal_number()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF OLD.legal_number_locked AND OLD.legal_invoice_number IS NOT NULL
+     AND NEW.legal_invoice_number IS DISTINCT FROM OLD.legal_invoice_number THEN
+    RAISE EXCEPTION 'Rechnungsnummer ist gesperrt – Änderung nur über correct_invoice_number()';
+  END IF;
+  IF OLD.beleg_id IS NOT NULL AND NEW.beleg_id IS DISTINCT FROM OLD.beleg_id THEN
+    RAISE EXCEPTION 'Beleg-ID darf nicht geändert werden';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.gobd_invoice_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_service boolean := public.gobd_is_service_context();
+  v_final boolean;
+  v_changed text[] := '{}';
+  v_locked boolean;
+  v_patch jsonb := '{}'::jsonb;
+  v_old jsonb;
+  v_new jsonb;
+  v_ref text;
+  v_numop boolean := coalesce(nullif(current_setting('gobd.number_op', true), ''), 'off') = 'on';
+  v_only_num boolean;
+  f text;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.invoice_date IS NOT NULL AND NOT v_service
+       AND public.gobd_period_state(NEW.accounting_region, NEW.invoice_date) = 'hard_locked' THEN
+      RAISE EXCEPTION 'GoBD: Periode % (%) ist hart gesperrt. Keine neue Rechnung in dieser Periode.',
+        to_char(NEW.invoice_date, 'YYYY-MM'), NEW.accounting_region;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF public.gobd_invoice_is_final(OLD.status) THEN
+      RAISE EXCEPTION 'GoBD: Finalisierte Rechnung % darf nicht geloescht werden. Bitte Storno/Gutschrift verwenden.',
+        coalesce(OLD.legal_invoice_number, OLD.invoice_number, OLD.id::text);
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  v_final := public.gobd_invoice_is_final(OLD.status);
+  IF NOT v_final THEN
+    RETURN NEW;
+  END IF;
+
+  v_old := to_jsonb(OLD);
+  v_new := to_jsonb(NEW);
+
+  FOREACH f IN ARRAY ARRAY['invoice_number','legal_invoice_number','beleg_id','invoice_date',
+                           'customer_id','customer_name','billing_address','city','currency',
+                           'total','due_date','raw_data','accounting_region','is_deposit',
+                           'reference_number'] LOOP
+    IF v_new -> f IS DISTINCT FROM v_old -> f THEN
+      v_changed := v_changed || f;
+    END IF;
+  END LOOP;
+
+  IF NOT public.gobd_invoice_is_final(NEW.status) THEN
+    v_changed := array_append(v_changed, 'status (final -> Entwurf)'::text);
+  END IF;
+
+  v_locked := OLD.invoice_date IS NOT NULL
+              AND public.gobd_period_state(OLD.accounting_region, OLD.invoice_date) = 'hard_locked';
+
+  IF v_locked AND NOT v_service AND NEW.status IS DISTINCT FROM OLD.status THEN
+    v_changed := array_append(v_changed, 'status (gesperrte Periode)'::text);
+  END IF;
+
+  IF array_length(v_changed, 1) IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+
+  IF v_changed = ARRAY['due_date']::text[] AND NOT v_locked
+     AND current_setting('fibu.due_date_op',true)='on'
+     AND auth.uid() IS NOT NULL AND public.can_use_fibu_light()
+     AND public.tenant_scope_id_ok(OLD.tenant_id)
+     AND EXISTS(SELECT 1 FROM public.user_profiles WHERE id=auth.uid() AND is_active AND account_status='active')
+  THEN RETURN NEW; END IF;
+  -- Kontrollierte Vergabe/Korrektur der gesetzlichen Rechnungsnummer
+  IF v_numop THEN
+    v_only_num := true;
+    FOREACH f IN ARRAY v_changed LOOP
+      IF f NOT IN ('legal_invoice_number','beleg_id') THEN
+        v_only_num := false;
+      END IF;
+    END LOOP;
+
+    IF v_only_num THEN
+      INSERT INTO public.invoice_audit_log(invoice_id, invoice_number, tenant_id, user_id, action, fields, metadata)
+      VALUES (OLD.id, coalesce(NEW.legal_invoice_number, OLD.invoice_number), OLD.tenant_id, auth.uid(),
+              'NUMBER_ASSIGN', v_changed,
+              jsonb_build_object('old_legal_number', v_old ->> 'legal_invoice_number',
+                                 'new_legal_number', v_new ->> 'legal_invoice_number'));
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  IF v_service THEN
+    v_ref := coalesce(v_new ->> 'zoho_invoice_id', v_old ->> 'zoho_invoice_id',
+                      v_new ->> 'source_system', v_old ->> 'source_system');
+
+    FOREACH f IN ARRAY v_changed LOOP
+      IF f NOT IN ('invoice_number','legal_invoice_number','beleg_id','invoice_date',
+                   'customer_id','customer_name','billing_address','city','currency',
+                   'total','due_date','raw_data','accounting_region','is_deposit',
+                   'reference_number') THEN
+        CONTINUE;
+      END IF;
+      v_patch := v_patch || jsonb_build_object(f, v_old -> f);
+
+      IF NOT EXISTS (
+        SELECT 1 FROM public.gobd_sync_conflicts c
+        WHERE c.invoice_id = OLD.id AND c.field = f AND c.status = 'OFFEN'
+          AND coalesce(c.external_value,'') = coalesce(left(v_new ->> f, 4000),'')
+      ) THEN
+        INSERT INTO public.gobd_sync_conflicts(invoice_id, invoice_number, tenant_id, source,
+          zoho_reference, field, local_value, external_value)
+        VALUES (OLD.id, coalesce(OLD.legal_invoice_number, OLD.invoice_number), OLD.tenant_id,
+          'zoho', v_ref, f, left(v_old ->> f, 4000), left(v_new ->> f, 4000));
+      END IF;
+    END LOOP;
+
+    IF NOT public.gobd_invoice_is_final(NEW.status) THEN
+      v_patch := v_patch || jsonb_build_object('status', v_old -> 'status');
+      INSERT INTO public.gobd_sync_conflicts(invoice_id, invoice_number, tenant_id, source,
+        zoho_reference, field, local_value, external_value)
+      VALUES (OLD.id, coalesce(OLD.legal_invoice_number, OLD.invoice_number), OLD.tenant_id,
+        'zoho', v_ref, 'status', v_old ->> 'status', v_new ->> 'status');
+    END IF;
+
+    IF v_patch <> '{}'::jsonb THEN
+      NEW := jsonb_populate_record(NEW, v_patch);
+      INSERT INTO public.invoice_audit_log(invoice_id, invoice_number, tenant_id, user_id, action, fields, metadata)
+      VALUES (OLD.id, coalesce(OLD.legal_invoice_number, OLD.invoice_number), OLD.tenant_id, auth.uid(),
+              'ZOHO_SYNC_CONFLICT', ARRAY(SELECT jsonb_object_keys(v_patch)),
+              jsonb_build_object('source','service','zoho_reference', v_ref));
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF v_locked THEN
+    RAISE EXCEPTION 'GoBD: Periode % ist hart gesperrt. Aenderung der Rechnung % abgewiesen (Felder: %).',
+      to_char(OLD.invoice_date, 'YYYY-MM'),
+      coalesce(OLD.legal_invoice_number, OLD.invoice_number, OLD.id::text),
+      array_to_string(v_changed, ', ');
+  END IF;
+
+  RAISE EXCEPTION 'GoBD: Rechnung % ist finalisiert. Gesperrte Felder: %. Korrektur nur per Storno/Gutschrift/Berichtigung.',
+    coalesce(OLD.legal_invoice_number, OLD.invoice_number, OLD.id::text),
+    array_to_string(v_changed, ', ');
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.finance_overdue_items(p_customer_ids uuid[] DEFAULT NULL::uuid[])
+ RETURNS TABLE(invoice_ref text, source_table text, invoice_id uuid, invoice_number text, source_system text, customer_id uuid, source_customer_id text, customer_name text, currency text, balance numeric, due_date date, days_overdue integer, tenant_id uuid, accounting_region accounting_region, has_account boolean)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  WITH inv AS (
+    -- Quelle 1: Rechnungen (führend)
+    SELECT 'zoho_invoices'::text AS tbl, i.id, i.invoice_number, i.source_system, i.customer_id, i.customer_name,
+           i.currency, i.balance, i.due_date, i.tenant_id, i.accounting_region
+      FROM public.zoho_invoices i
+     WHERE i.balance > 0.009
+       AND i.due_date < CURRENT_DATE
+       AND i.handed_over_to IS NULL
+       AND lower(COALESCE(i.status, '')) NOT IN ('draft', 'entwurf', 'void', 'cancelled', 'storniert')
+    UNION ALL
+    -- Quelle 2: periodische Rechnungen und Ratenplan-Raten, nur wenn die Forderung nicht schon in Quelle 1 steht
+    SELECT 'zoho_recurring_invoices', r.id, r.invoice_number, r.source_system, r.customer_id, r.customer_name,
+           r.currency, r.balance, r.due_date, r.tenant_id, r.accounting_region
+      FROM public.zoho_recurring_invoices r
+     WHERE r.balance > 0.009
+       AND r.due_date < CURRENT_DATE
+       AND r.handed_over_to IS NULL
+       AND lower(COALESCE(r.status, '')) NOT IN ('draft', 'entwurf', 'void', 'cancelled', 'storniert')
+       -- dieselbe Rechnung steht bereits in den Rechnungen: dort gilt Saldo, Status und Abgabe
+       AND NOT EXISTS (
+         SELECT 1 FROM public.zoho_invoices z
+          WHERE z.invoice_number = r.invoice_number
+            AND z.source_system IS NOT DISTINCT FROM r.source_system)
+       -- Ratenplan-Rate, für die es im selben Monat eine Rechnung desselben Kunden über denselben Betrag gibt
+       AND NOT (r.source_system = 'alixwork' AND EXISTS (
+         SELECT 1 FROM public.zoho_invoices z
+          WHERE z.source_system IS DISTINCT FROM 'alixwork'
+            AND (z.customer_id = r.customer_id
+                 OR z.customer_id IN (SELECT c.id::text FROM public.customers c WHERE c.external_customer_id = r.customer_id))
+            AND abs(COALESCE(z.total, 0) - COALESCE(r.total, 0)) < 0.01
+            AND date_trunc('month', z.invoice_date) = date_trunc('month', r.invoice_date)
+            AND lower(COALESCE(z.status, '')) NOT IN ('draft', 'entwurf', 'void', 'cancelled', 'storniert')))
+  ), m AS (
+    SELECT o.*, COALESCE(
+      (SELECT c.id FROM public.customers c
+        WHERE c.external_customer_id = o.customer_id AND c.source_system IS NOT DISTINCT FROM o.source_system LIMIT 1),
+      (SELECT min(c.id::text)::uuid FROM public.customers c
+        WHERE c.external_customer_id = o.customer_id HAVING count(*) = 1),
+      (SELECT c.id FROM public.customers c
+        WHERE c.id = CASE WHEN o.customer_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                          THEN o.customer_id::uuid END)
+    ) AS cid
+    FROM inv o
+  )
+  SELECT (CASE m.tbl WHEN 'zoho_invoices' THEN 'zi:' ELSE 'zri:' END) || m.id::text,
+         m.tbl, m.id, m.invoice_number, m.source_system,
+         m.cid, m.customer_id, m.customer_name,
+         COALESCE(NULLIF(upper(btrim(m.currency)), ''), 'EUR'),
+         m.balance, m.due_date, (CURRENT_DATE - m.due_date)::integer,
+         COALESCE(fa.tenant_id, m.tenant_id),
+         COALESCE(fa.accounting_region, c.accounting_region, m.accounting_region, 'EU'::public.accounting_region),
+         (fa.id IS NOT NULL)
+    FROM m
+    LEFT JOIN public.customers c ON c.id = m.cid
+    LEFT JOIN public.finance_accounts fa ON fa.customer_id = m.cid
+   WHERE p_customer_ids IS NULL OR m.cid = ANY (p_customer_ids)
+   ORDER BY m.cid NULLS LAST, m.due_date, m.id;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.collect_sync_customer(p_key text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_case_id uuid;
+  v_name text; v_currency text; v_open numeric; v_overdue numeric;
+  v_oldest date; v_days int;
+BEGIN
+  IF p_key IS NULL OR p_key = '' THEN RETURN; END IF;
+
+  DROP TABLE IF EXISTS pg_temp._inv_one; CREATE TEMP TABLE _inv_one ON COMMIT DROP AS
+  SELECT i.id, i.customer_name, i.currency, i.balance, i.total, i.invoice_number,
+         i.invoice_date, i.due_date, i.status, COALESCE(i.is_deposit,false) AS is_deposit,
+         'zoho'::text AS source
+    FROM public.zoho_invoices i
+   WHERE COALESCE(NULLIF(i.customer_id,''), i.customer_name) = p_key
+     AND i.handed_over_to IS NULL
+  UNION ALL
+  SELECT r.id, r.customer_name, r.currency, r.balance, r.total, r.invoice_number,
+         r.invoice_date, r.due_date, r.status, COALESCE(r.is_deposit,false),
+         'zoho_recurring'::text
+    FROM public.zoho_recurring_invoices r
+   WHERE COALESCE(NULLIF(r.customer_id,''), r.customer_name) = p_key
+     AND r.handed_over_to IS NULL;
+
+  SELECT MAX(customer_name), MAX(COALESCE(currency,'EUR')),
+         SUM(COALESCE(balance,0)),
+         SUM(CASE WHEN due_date < CURRENT_DATE THEN COALESCE(balance,0) ELSE 0 END),
+         MIN(due_date),
+         GREATEST(0, COALESCE(MAX(CURRENT_DATE - due_date),0))::int
+    INTO v_name, v_currency, v_open, v_overdue, v_oldest, v_days
+    FROM _inv_one
+   WHERE COALESCE(balance,0) > 0.009
+     AND COALESCE(status,'') NOT IN ('void','draft','cancelled')
+     AND COALESCE(customer_name,'') <> '';
+
+  IF v_name IS NULL THEN
+    UPDATE public.collect_cases
+       SET status = 'closed', open_amount = 0, overdue_amount = 0, ampel = 'gruen',
+           stage_code = 'pre_due', max_days_overdue = 0
+     WHERE customer_key = p_key AND status <> 'closed'
+     RETURNING id INTO v_case_id;
+    IF v_case_id IS NOT NULL THEN
+      DELETE FROM public.collect_case_items WHERE case_id = v_case_id;
+    END IF;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.collect_cases (customer_key, customer_name, currency, open_amount,
+    overdue_amount, oldest_due_date, max_days_overdue, status)
+  VALUES (p_key, v_name, v_currency, v_open, v_overdue, v_oldest, v_days, 'active')
+  ON CONFLICT (customer_key) DO UPDATE SET
+    customer_name = EXCLUDED.customer_name,
+    currency = EXCLUDED.currency,
+    open_amount = EXCLUDED.open_amount,
+    overdue_amount = EXCLUDED.overdue_amount,
+    oldest_due_date = EXCLUDED.oldest_due_date,
+    max_days_overdue = EXCLUDED.max_days_overdue,
+    status = CASE WHEN public.collect_cases.status IN ('inkasso','anwalt','insolvenz','kulanz','payment_plan')
+                  THEN public.collect_cases.status ELSE 'active' END
+  RETURNING id INTO v_case_id;
+
+  UPDATE public.collect_cases c
+     SET customer_id = cu.id
+    FROM public.customers cu
+   WHERE c.id = v_case_id AND c.customer_id IS NULL AND cu.company_name = c.customer_name;
+
+  DELETE FROM public.collect_case_items WHERE case_id = v_case_id;
+
+  INSERT INTO public.collect_case_items (case_id, invoice_id, invoice_number, invoice_date,
+    due_date, total, balance, currency, days_overdue, is_deposit, source)
+  SELECT DISTINCT ON (COALESCE(i.invoice_number,''))
+         v_case_id, i.id, i.invoice_number, i.invoice_date, i.due_date,
+         COALESCE(i.total,0), COALESCE(i.balance,0), COALESCE(i.currency,'EUR'),
+         GREATEST(0, COALESCE(CURRENT_DATE - i.due_date, 0))::int, i.is_deposit, i.source
+    FROM _inv_one i
+   WHERE COALESCE(i.balance,0) > 0.009
+     AND COALESCE(i.status,'') NOT IN ('void','draft','cancelled')
+   ORDER BY COALESCE(i.invoice_number,''), i.due_date ASC NULLS LAST, i.balance DESC;
+
+  UPDATE public.collect_cases c
+     SET stage_code = st.code,
+         stage_day = st.day_offset,
+         ampel = CASE WHEN c.status IN ('inkasso','anwalt','insolvenz') THEN 'schwarz' ELSE st.ampel END,
+         fee_amount = COALESCE((SELECT SUM(x.fee_amount) FROM public.collect_stage_config x
+                                 WHERE x.active AND x.day_offset <= c.max_days_overdue),0),
+         interest_amount = ROUND(COALESCE(c.overdue_amount,0) * (COALESCE(st.interest_rate_pct,0)/100.0) * (GREATEST(c.max_days_overdue,0)/365.0), 2)
+    FROM LATERAL (
+      SELECT sc.code, sc.day_offset, sc.ampel, sc.interest_rate_pct
+        FROM public.collect_stage_config sc
+       WHERE sc.active AND sc.day_offset <= GREATEST(v_days, -7)
+       ORDER BY sc.day_offset DESC LIMIT 1
+    ) st
+   WHERE c.id = v_case_id AND c.status <> 'closed';
+
+  DROP TABLE IF EXISTS _inv_one;
+END;
+$function$;
+-- LIVE (wortgleich)
+CREATE OR REPLACE FUNCTION public.collect_invoice_realtime_sync()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_old_key text;
+  v_new_key text;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    v_old_key := COALESCE(NULLIF(OLD.customer_id,''), OLD.customer_name);
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    v_new_key := COALESCE(NULLIF(NEW.customer_id,''), NEW.customer_name);
+  END IF;
+
+  IF v_new_key IS NOT NULL THEN
+    PERFORM public.collect_sync_customer(v_new_key);
+  END IF;
+  IF v_old_key IS NOT NULL AND v_old_key IS DISTINCT FROM v_new_key THEN
+    PERFORM public.collect_sync_customer(v_old_key);
+  END IF;
+
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  RETURN NULL;
+END;
+$function$;
+
+-- LIVE: Auslöser der betroffenen Tabellen (Auswahl mit Wirkung auf diesen Kanal)
+DROP TRIGGER IF EXISTS trg_customers_set_created_by ON public.customers;
+CREATE TRIGGER trg_customers_set_created_by BEFORE INSERT ON public.customers FOR EACH ROW EXECUTE FUNCTION customers_set_created_by();
+DROP TRIGGER IF EXISTS trg_00_tenant_document_lock ON public.zoho_invoices;
+CREATE TRIGGER trg_00_tenant_document_lock BEFORE INSERT ON public.zoho_invoices FOR EACH ROW EXECUTE FUNCTION tenant_document_lock_guard();
+DROP TRIGGER IF EXISTS trg_gobd_invoice_guard ON public.zoho_invoices;
+CREATE TRIGGER trg_gobd_invoice_guard BEFORE INSERT OR DELETE OR UPDATE ON public.zoho_invoices FOR EACH ROW EXECUTE FUNCTION gobd_invoice_guard();
+DROP TRIGGER IF EXISTS trg_guard_invoice_legal_number ON public.zoho_invoices;
+CREATE TRIGGER trg_guard_invoice_legal_number BEFORE UPDATE ON public.zoho_invoices FOR EACH ROW EXECUTE FUNCTION guard_invoice_legal_number();
+DROP TRIGGER IF EXISTS trg_collect_realtime_invoices ON public.zoho_invoices;
+CREATE TRIGGER trg_collect_realtime_invoices AFTER INSERT OR DELETE OR UPDATE OF balance, total, status, due_date, customer_id, customer_name, invoice_number, is_deposit ON public.zoho_invoices FOR EACH ROW EXECUTE FUNCTION collect_invoice_realtime_sync();
+DROP TRIGGER IF EXISTS trg_collect_realtime_invoices_handover ON public.zoho_invoices;
+CREATE TRIGGER trg_collect_realtime_invoices_handover AFTER UPDATE OF handed_over_to ON public.zoho_invoices FOR EACH ROW WHEN ((old.handed_over_to IS DISTINCT FROM new.handed_over_to)) EXECUTE FUNCTION collect_invoice_realtime_sync();
+
+-- LIVE: Zeilenschutz von integration_logs (Richtlinien wortgleich); Tabellenrechte wie Supabase-Standard
+ALTER TABLE public.integration_logs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ea_logs_scope ON public.integration_logs;
+CREATE POLICY ea_logs_scope ON public.integration_logs AS RESTRICTIVE FOR ALL TO authenticated USING ((source !~~ 'eanamnese%'::text) OR (SELECT is_admin() AS is_admin)) WITH CHECK (source !~~ 'eanamnese%'::text);
+DROP POLICY IF EXISTS integration_logs_delete ON public.integration_logs;
+CREATE POLICY integration_logs_delete ON public.integration_logs FOR DELETE TO authenticated USING (has_role('Super Admin'::text));
+DROP POLICY IF EXISTS integration_logs_insert ON public.integration_logs;
+CREATE POLICY integration_logs_insert ON public.integration_logs FOR INSERT TO authenticated WITH CHECK (is_admin());
+DROP POLICY IF EXISTS integration_logs_select ON public.integration_logs;
+CREATE POLICY integration_logs_select ON public.integration_logs FOR SELECT TO authenticated USING (is_admin() OR has_role('Vertriebsleitung'::text));
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.integration_logs TO anon, authenticated;
+-- LIVE (sinngleich): Zeilenschutz von app_settings – Admins dürfen Einstellungen anlegen und ändern, Super Admin löschen
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admins can insert app settings" ON public.app_settings;
+CREATE POLICY "admins can insert app settings" ON public.app_settings FOR INSERT TO authenticated WITH CHECK (is_admin());
+DROP POLICY IF EXISTS "admins can update app settings" ON public.app_settings;
+CREATE POLICY "admins can update app settings" ON public.app_settings FOR UPDATE TO authenticated USING (is_admin()) WITH CHECK (is_admin());
+DROP POLICY IF EXISTS "internal staff can read app settings" ON public.app_settings;
+CREATE POLICY "internal staff can read app settings" ON public.app_settings FOR SELECT TO authenticated USING (is_admin());
+DROP POLICY IF EXISTS "only super admin can delete" ON public.app_settings;
+CREATE POLICY "only super admin can delete" ON public.app_settings FOR DELETE TO authenticated USING (has_role('Super Admin'::text));
+DROP POLICY IF EXISTS ea_settings_scope ON public.app_settings;
+CREATE POLICY ea_settings_scope ON public.app_settings AS RESTRICTIVE FOR ALL TO authenticated USING ((key <> 'eanamnese'::text) OR (SELECT is_admin() AS is_admin)) WITH CHECK ((key <> 'eanamnese'::text) OR (SELECT has_role('Super Admin'::text) AS has_role));
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO authenticated;
+-- Übrige Tabellen: Zeilenschutz an, hier ohne Richtlinie (strenger als live; angemeldete Benutzer erreichen sie in den Tests nie direkt).
+ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY; ALTER TABLE public.zoho_invoices ENABLE ROW LEVEL SECURITY; ALTER TABLE public.finance_transactions ENABLE ROW LEVEL SECURITY;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+
+-- Künstliche Stammdaten (keine echten Kunden); jede Zeile nur, wenn sie fehlt.
+INSERT INTO public.tenants (code, name, zoho_source_system) SELECT v.* FROM (VALUES ('DE', 'Alix Deutschland', 'zoho_eu_1'), ('AT', 'Alix Austria', 'zoho_eu_2')) v(code, name, src)
+ WHERE NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.code = v.code);
+INSERT INTO public.zoho_items (source_system, zoho_item_id, name, sku, unit, rate, status) SELECT 'manual', v.sku, v.name, v.sku, 'Monat', v.rate, 'active' FROM (VALUES
+  ('EA-TERM-PLUS', 'Online Terminplaner Studio Plus', 19.95), ('EA-ANAM-PLUS', 'eAnamnese Plus', 19.95), ('EA-PRO', 'PRO Paket – Online Terminplaner Studio & eAnamnese Plus', 29.95)) v(sku, name, rate)
+ WHERE NOT EXISTS (SELECT 1 FROM public.zoho_items i WHERE i.source_system = 'manual' AND i.zoho_item_id = v.sku);
+INSERT INTO public.number_ranges (code, label, prefix, separator, include_year, padding, active, inherit_case) VALUES
+  ('case', 'Vorgang', '', '-', true, 5, true, false), ('customer', 'Kunde', 'KD', '-', false, 5, true, true) ON CONFLICT (code) DO NOTHING;
+INSERT INTO public.collect_stage_config (code, day_offset, ampel, interest_rate_pct, fee_amount) SELECT v.* FROM (VALUES ('pre_due', -7, 'gruen', 0::numeric, 0::numeric), ('m1', 7, 'gelb', 5, 5)) v(code, d, a, i, f)
+ WHERE NOT EXISTS (SELECT 1 FROM public.collect_stage_config c WHERE c.code = v.code);
+INSERT INTO public.roles (name) SELECT v.name FROM (VALUES ('Super Admin'), ('Admin'), ('Vertrieb')) v(name) WHERE NOT EXISTS (SELECT 1 FROM public.roles r WHERE r.name = v.name);

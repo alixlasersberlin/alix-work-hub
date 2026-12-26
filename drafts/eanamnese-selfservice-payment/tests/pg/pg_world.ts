@@ -67,10 +67,11 @@ export async function pgWorld(switches: Switches | null = { enabled: true, colle
   const deps: HandlerDeps = { origin: ORIGIN, now: () => Math.floor(clock.now / 1000), today: () => clock.today, secret: (n) => SECRETS[n], env: { sandbox: make(true), production: make(false) } };
 
   /** Signierte Anfrage wie vom eAnamnese-Server. */
-  const send = async (path: string, body: Record<string, unknown> | null, opt: { key?: string; tamper?: boolean; runtimePath?: boolean; nonce?: string } = {}) => {
+  const send = async (path: string, body: Record<string, unknown> | null, opt: { key?: string; tamper?: boolean; runtimePath?: boolean; nonce?: string; noIdempotencyHeader?: boolean } = {}) => {
     const keyId = opt.key ?? 'ss-in-production-v1', full = `${BASE}${path}`, bytes = body ? new TextEncoder().encode(JSON.stringify(body)) : new Uint8Array();
     const headers = await signedHeaders(SECRETS[KEYS[keyId].secret], { keyId, method: body ? 'POST' : 'GET', origin: ORIGIN, path: full, timestamp: String(Math.floor(clock.now / 1000)), nonce: opt.nonce ?? crypto.randomUUID(), eventId: body ? String(body.event_id) : '', body: bytes });
     if (opt.tamper) headers['X-EA-SS-Signature'] = `v1=${'0'.repeat(64)}`;
+    if (opt.noIdempotencyHeader) delete headers['Idempotency-Key'];
     const res = await handle(new Request(`${ORIGIN}${opt.runtimePath ? full.replace('/functions/v1', '') : full}`, { method: body ? 'POST' : 'GET', headers, body: body ? bytes : undefined }), deps);
     return { status: res.status, body: await res.json() as Record<string, any> };
   };

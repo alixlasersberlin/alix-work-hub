@@ -1,0 +1,29 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – künstlicher Prüfer (Super Admin) und künstlicher Admin für die manuelle Prüfliste im Test.
+-- Es entsteht KEIN Anmeldekonto: die Kennungen werden nur in den Beispielen unten als Aufrufer gesetzt (so wie Supabase es bei einer
+-- angemeldeten Anfrage tut). Wiederholbar. Voraussetzung: Dateien 02–04.
+-- ============================================================================================
+INSERT INTO public.user_profiles (id, invitation_status) VALUES
+  ('00000000-0000-4000-8000-0000000000a1', 'accepted'), ('00000000-0000-4000-8000-0000000000a2', 'accepted') ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.user_roles (user_id, role_id)
+SELECT v.uid::uuid, r.id FROM (VALUES ('00000000-0000-4000-8000-0000000000a1', 'Super Admin'), ('00000000-0000-4000-8000-0000000000a2', 'Admin')) v(uid, role)
+  JOIN public.roles r ON r.name = v.role
+ WHERE NOT EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id = v.uid::uuid AND ur.role_id = r.id);
+
+-- ---- Beispiele (einzeln ausführen; jeweils als EINE Transaktion) -----------------------------------------------------------------
+-- Prüfliste lesen (Admin oder Super Admin):
+--   BEGIN; SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000a2"}', true);
+--   SET LOCAL ROLE authenticated; SELECT jsonb_pretty(public.ea_ss_review_list('open')); COMMIT;
+--
+-- Entscheidung (nur Super Admin, Begründung 5–1000 Zeichen): link_existing | create_new | reject (Kundenfall), close | retry_collection (Zahlungsfall), close (Vertragsfall)
+--   BEGIN; SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000a1"}', true);
+--   SET LOCAL ROLE authenticated; SELECT public.ea_ss_review_decide('cust:<studio_id>', 'create_new', NULL, 'Handelsregister geprüft (Test)'); COMMIT;
+--
+-- Manuelle Einzugssperre eines Vertrags setzen / lösen (nur Super Admin, mit Protokoll):
+--   BEGIN; SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000a1"}', true);
+--   SET LOCAL ROLE authenticated; SELECT public.ea_ss_hold('<order_id>', 'set', 'Rückbelastung gemeldet (Test)'); COMMIT;
+--   … 'release' entsprechend.
+--
+-- Kartensperre einer offenen Rechnung für das reguläre Mahnwesen lösen (nur Super Admin; im Test nur für T19):
+--   BEGIN; SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000a1"}', true);
+--   SET LOCAL ROLE authenticated; SELECT public.ea_ss_release_hold('<invoice_id>'::uuid, 'Test der Freigabe'); COMMIT;

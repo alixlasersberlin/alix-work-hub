@@ -576,6 +576,8 @@
 ## eAnamnese: Selfservice-Zahlung (26.12.2026, im gesperrten Entwurfsordner umgesetzt, nicht aktiv)
 - [x] AlixWork-Seite vollständig umgesetzt unter drafts/eanamnese-selfservice-payment: Kundenprüfung mit Zuordnung/Neuanlage und Prüfliste, Zahlungsbuchung, Ausschluss aus Mahnung/COLLECT/SEPA, Kanaltrennung, Kartenrechnung als PDF, Zahlungslink, gehaltene unklare Zahlungen
 - [x] Lokal gegen echte PostgreSQL getestet (23 Datenbanktests), 40 Tests ohne Datenbank, bestehende 83 Schnittstellentests unverändert; nichts bereitgestellt, keine Migration, keine Live-Daten verändert
-- [ ] Wartet auf den Nutzer: isolierter Testbranch und gemeinsamer Systemtest nach TESTBRANCH_RUNBOOK.md
+- [x] 26.12.2026 (gemeinsame QA vorbereitet): gespeicherter Stand der Vorabprüfung per GET, Vormonatsregel, manuelle Einzugssperre, Rückstau als Prüffall, ein Zahlungslink je Zahlung, Feldname customer_action; Testbranch-Paket (Dateien 00–99, eigenständige Funktionsdatei, Runbook); 30 Datenbanktests, 45 Tests ohne Datenbank
+- [ ] Wartet auf den Operator des Testbranchs uyxxbimnwujctqdjjneg: Bestandsaufnahme (Zeitpläne!), Dateien 02–05 einspielen, Funktion bereitstellen, gemeinsamer Systemtest mit eAnamnese (Stripe TEST) nach TESTBRANCH_RUNBOOK.md – aus diesem Projekt kein Zugriff auf den Testbranch
+- [ ] Wartet auf den Nutzer: freigegebene AGB-/Mandatstexte; Live-Schalter bleibt bis bestandenem gemeinsamen Test und diesen Texten geschlossen
 - [ ] Wartet auf Nutzerentscheidung: E1–E4, E6–E8 und die in der Übersicht genannten Risiken (u. a. Abgabesperre „karteneinzug“, Folgerechnung trotz offener Vorrate, Firmennachweis ohne USt-IdNr.)
 - [ ] Wartet auf Freigabe: Migration, Übernahme in die Schnittstelle, Schalter, eigener Zeitplan in der echten Umgebung

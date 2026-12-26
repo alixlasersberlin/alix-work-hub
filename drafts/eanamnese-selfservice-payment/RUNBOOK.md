@@ -77,6 +77,11 @@ Der bestehende Zeitplan `eanamnese-monthly-billing` und die Einstellung `eanamne
 | Prüfvermerk `DUPLICATE_PAYMENT` | zweite Zahlung zur bezahlten Rechnung | keine Buchung | eAnamnese erstattet die zweite Zahlung |
 | Prüfvermerk `AMOUNT_MISMATCH` / `PAYMENT_INTENT_REUSED` | Zahlung passt nicht | keine Buchung | mit eAnamnese klären |
 | `refund_review` / `dispute_open` / `dispute_lost` | Geld zurück oder strittig | Rechnung unverändert | Buchhaltung: Gutschrift/Storno nach E6 |
+| Lauf `blocked / PREDECESSOR_UNRESOLVED` | ein früherer Vertragsmonat ist nicht bezahlt | keine neue Rechnung, keine neue Anforderung; Prüffall `ctr:<Bestellung>` | Vormonat klären; nach dessen Zahlung läuft der Vertrag von selbst weiter |
+| Lauf `blocked / BACKLOG_REVIEW` | zwei oder mehr Vertragsmonate fehlen | nichts wird nachberechnet; Prüffall | mit eAnamnese klären; keine Nachberechnung ohne Entscheidung |
+| Lauf `blocked / CONTRACT_HOLD` | Vertrag manuell gesperrt | keine neue Rechnung, keine neue Anforderung | Super Admin löst die Sperre mit Begründung (`ea_ss_hold … 'release'`) |
+| Prüfvermerk `ACTION_LINK_REPEATED` | weiterer Zahlungslink zur selben Zahlung | keine zweite Mail | Kunden bei Bedarf von Hand informieren |
+| Erstattung, Rückbelastung, Streitfall, Kündigungsklärung | weitere Einzüge sollen sicher unterbleiben | Vormonatsregel greift bei `refund_review`/`dispute_*` von selbst | Super Admin setzt zusätzlich die Einzugssperre (`ea_ss_hold … 'set'`, protokolliert); keine automatische Erstattung |
 | Versand `uncertain` | Mailanbieter-Antwort unklar | **nie** erneut | Postausgang prüfen, ggf. von Hand senden |
 | Versand `failed` | endgültig abgelehnt | nächster Lauf versucht es erneut | Adresse prüfen |
 | `INVOICE_WITHOUT_MARKER` | Rechnung ohne Vertragsmonat | gesperrt | technische Prüfung, nichts von Hand anlegen |

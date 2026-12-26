@@ -161,6 +161,10 @@ Deno.test('Doppelter Monatslauf: nacheinander und parallel entsteht je Vertragsm
   await selfserviceRun(w.deps, '2027-02-16', false);
   assertEquals([w.invoices().length, w.sent.mails.length, w.sent.collections.length, new Set(w.sent.collections.map((c) => c.collection_id)).size], [6, 6, 3, 3]);
   assert(numbersUnique(w));
+  // Solange der Februar nicht bezahlt ist, entsteht im März nichts Neues (Vorschau und echter Lauf).
+  const blockedDry = await selfserviceRun(w.deps, '2027-03-15', true);
+  assertEquals(blockedDry.items.map((i) => [i.result, i.reason]), [['blocked', 'PREDECESSOR_UNRESOLVED'], ['blocked', 'PREDECESSOR_UNRESOLVED'], ['blocked', 'PREDECESSOR_UNRESOLVED']]);
+  for (const t of TARIFF_CODES) await receivePayment(w.deps, paymentEvent(`run-${t}`, t, 'direct', start, 1, 'succeeded'), '2027-02-15');
   const dry = await selfserviceRun(w.deps, '2027-03-15', true);
   assertEquals([dry.created, dry.items.map((i) => i.result), w.invoices().length], [0, ['would_create', 'would_create', 'would_create'], 6]);
 });
@@ -329,7 +333,10 @@ Deno.test('Kündigung: nur zur Laufzeitgrenze und fristgerecht; danach keine wei
   assertEquals(await code(receiveCancellation(w.deps, ev('2028-04-15', '2028-01-15'))), 'CHANGE_REQUIRES_REVIEW'); // einen Tag zu spät
   assertEquals((await receiveCancellation(w.deps, ev('2028-04-15', '2028-01-14'))).status, 200);
   assertEquals(((await receiveCancellation(w.deps, ev('2028-04-15', '2028-01-14'))).body as any).replayed, true);
-  for (let k = 0; k < 12; k++) await selfserviceRun(w.deps, paidPeriod('free_start', start, k).period_start, false);
+  for (let k = 0; k < 12; k++) {
+    await selfserviceRun(w.deps, paidPeriod('free_start', start, k).period_start, false);
+    await receivePayment(w.deps, paymentEvent(order, 'booking', 'free_start', start, k, 'succeeded'), paidPeriod('free_start', start, k).period_start);
+  }
   const after = await selfserviceRun(w.deps, '2028-04-15', false);
   await selfserviceRun(w.deps, '2028-05-15', false);
   assertEquals([after.created, w.invoices().length, w.invoices().map((p) => p.period_start).sort().at(-1)], [0, 12, '2028-03-15']);
@@ -338,7 +345,10 @@ Deno.test('Kündigung: nur zur Laufzeitgrenze und fristgerecht; danach keine wei
 Deno.test('Verlängerung: ohne Kündigung läuft der Vertrag nach der Erstlaufzeit zum regulären Preis weiter', async () => {
   const w = world(ON, CUSTOMERS), order = 'renew', start = '2027-01-15';
   await receiveContract(w.deps, contractEvent(order, 'booking-anamnesis', 'direct', start), 'production', start);
-  for (let k = 1; k <= 14; k++) await selfserviceRun(w.deps, paidPeriod('direct', start, k).period_start, false);
+  for (let k = 1; k <= 14; k++) {
+    await selfserviceRun(w.deps, paidPeriod('direct', start, k).period_start, false);
+    await receivePayment(w.deps, paymentEvent(order, 'booking-anamnesis', 'direct', start, k, 'succeeded'), paidPeriod('direct', start, k).period_start);
+  }
   assertEquals([w.invoices().length, w.period(order, '2028-01-15')!.price.gross_minor, w.period(order, '2028-03-15')!.price.gross_minor, w.period(order, '2027-12-15')!.price.gross_minor], [15, 3564, 3564, 3386]);
 });
 
@@ -346,4 +356,44 @@ Deno.test('Kanaltrennung: ein Studio aus dem bestehenden Kalendermonatslauf erh�
   const w = world(ON, CUSTOMERS, ['studio-legacy']);
   assertEquals(await code(receiveContract(w.deps, contractEvent('legacy', 'booking', 'direct', '2027-01-15'), 'production', '2027-01-15')), 'LEGACY_CONTRACT_EXISTS');
   assertEquals([w.state.contracts.size, w.state.parked.size, w.invoices().length], [0, 0, 0]);
+});
+
+Deno.test('Kein Folgeeinzug bei ungeklärtem Vormonat: offen, fehlgeschlagen, Kartenbestätigung, unklar, Erstattung und Rückbelastung sperren jede neue Rechnung und Anforderung', async () => {
+  for (const [result, over] of [[null, {}], ['failed', {}], ['requires_action', {}], ['uncertain', { payment_intent_id: null }]] as const) {
+    const w = world(ON, CUSTOMERS), order = `pre-${result}`, start = '2027-01-15';
+    await receiveContract(w.deps, contractEvent(order, 'booking', 'direct', start), 'production', start);
+    await selfserviceRun(w.deps, '2027-02-15', false);
+    if (result) await receivePayment(w.deps, paymentEvent(order, 'booking', 'direct', start, 1, result, over), '2027-02-15');
+    for (let i = 0; i < 3; i++) {
+      const run = await selfserviceRun(w.deps, '2027-03-15', false);
+      assertEquals([run.created, run.items[0].result, run.items[0].reason], [0, 'blocked', 'PREDECESSOR_UNRESOLVED']);
+    }
+    assertEquals([w.invoices().length, w.sent.collections.length, w.state.ledger.length], [2, 1, 1]);
+    assert(w.state.reviews.some((r) => r.reason === 'PREDECESSOR_UNRESOLVED'));
+    // Nach der (verspäteten) Zahlung des Vormonats läuft der Vertrag ohne Rückstau weiter: genau eine neue Rechnung.
+    assertEquals((await receivePayment(w.deps, paymentEvent(order, 'booking', 'direct', start, 1, 'succeeded', { event_id: `late-${result}` }), '2027-03-15')).body.outcome, 'booked');
+    const next = await selfserviceRun(w.deps, '2027-03-15', false);
+    assertEquals([next.created, w.invoices().length, w.sent.collections.length], [1, 3, 2]);
+  }
+  // Erstattung bzw. Rückbelastung einer bezahlten Rate: keine weitere Rechnung, keine weitere Anforderung, nichts wird storniert oder erstattet.
+  for (const result of ['refunded', 'disputed'] as const) {
+    const w = world(ON, CUSTOMERS), order = `ref-${result}`, start = '2027-01-15';
+    await receiveContract(w.deps, contractEvent(order, 'booking', 'direct', start), 'production', start);
+    await receivePayment(w.deps, paymentEvent(order, 'booking', 'direct', start, 0, result), '2027-02-01');
+    const run = await selfserviceRun(w.deps, '2027-02-15', false);
+    assertEquals([run.created, run.items[0].reason, w.invoices().length, w.sent.collections.length, w.state.ledger.length], [0, 'PREDECESSOR_UNRESOLVED', 1, 0, 1]);
+  }
+});
+
+Deno.test('Manuelle Einzugssperre und Rückstau: gesperrter Vertrag erhält keine neue Rechnung; mehrere fehlende Monate werden nie nachberechnet, sondern Prüffall', async () => {
+  const w = world(ON, CUSTOMERS), order = 'hold', start = '2027-01-15';
+  await receiveContract(w.deps, contractEvent(order, 'booking', 'direct', start), 'production', start);
+  w.hold(order, true);
+  const held = await selfserviceRun(w.deps, '2027-02-15', false);
+  assertEquals([held.created, held.items[0].result, held.items[0].reason, w.invoices().length, w.sent.collections.length], [0, 'blocked', 'CONTRACT_HOLD', 1, 0]);
+  w.hold(order, false);
+  // Zwei Monate später: Rückstau → nichts wird nachberechnet.
+  const late = await selfserviceRun(w.deps, '2027-04-15', false);
+  assertEquals([late.created, late.items[0].reason, w.invoices().length, w.sent.collections.length], [0, 'BACKLOG_REVIEW', 1, 0]);
+  assert(w.state.reviews.some((r) => r.order_id === order && r.reason === 'BACKLOG_REVIEW'));
 });

@@ -14,6 +14,8 @@ export const PATHS = {
 };
 /** Signiert wird der Pfad genau so, wie er gesendet wird: collection_id mit encodeURIComponent kodiert (':' → '%3A'). */
 export const collectionStatusPath = (collectionId: string) => `${PATHS.collections}/${encodeURIComponent(collectionId)}`;
+/** Lesestand einer Vorabprüfung (eAnamnese → AlixWork, GET): preflight_id ist die event_id der Vorabprüfung. */
+export const preflightStatusPath = (preflightId: string) => `${PATHS.preflights}/${encodeURIComponent(preflightId)}`;
 
 export type Direction = 'inbound' | 'outbound'; // inbound: eAnamnese → AlixWork; outbound: AlixWork → eAnamnese
 export type KeyConfig = { env: 'sandbox' | 'production'; direction: Direction; secret: string };
@@ -170,18 +172,27 @@ export type PaymentEvent = {
   amount_minor: number; currency: 'EUR'; occurred_at: string; failure_code: string | null;
   /** Additiv: nur bei requires_action – sicherer, befristeter Link auf die eAnamnese-Zahlungsseite zum bestehenden PaymentIntent. */
   action?: { url: string; expires_at: string } | null;
+  /** Gleichbedeutender Feldname der eAnamnese-Seite; ausgewertet wird immer `action`. Beide Felder zugleich nur mit identischem Inhalt. */
+  customer_action?: { url: string; expires_at: string } | null;
 };
 /** Einziger Fall ohne Zahlungskennung: eindeutig fehlgeschlagen, weil bei Stripe nachweislich kein PaymentIntent entstanden ist. */
 export const NOT_CREATED = 'not_created';
+const actionLink: Shape = { url: (v) => typeof v === 'string' && v.length <= 1024 && /^https:\/\/[^\s]+$/.test(v), expires_at: instant };
 export function parsePaymentEvent(raw: unknown): Parsed<PaymentEvent> {
   const parsed = parse<PaymentEvent>(raw, {
     version: oneOf(VERSION), event_type: oneOf('payment.result'), event_id: id, order_id: orderId, period_start: validDate, period_end: validDate,
     collection_id: nullable(id), invoice_id: nullable((v) => typeof v === 'string' && /^[0-9a-f-]{8,64}$/i.test(v)),
     payment_intent_id: nullable((v) => typeof v === 'string' && PAYMENT_INTENT.test(v)), result: oneOf(...PAYMENT_RESULTS),
     amount_minor: cents, currency: oneOf('EUR'), occurred_at: instant, failure_code: nullable((v) => typeof v === 'string' && /^[a-z0-9_]{1,64}$/.test(v)),
-    action: { optional: { url: (v) => typeof v === 'string' && v.length <= 1024 && /^https:\/\/[^\s]+$/.test(v), expires_at: instant } },
+    action: { optional: actionLink }, customer_action: { optional: actionLink },
   });
   if (!parsed.ok) return parsed;
+  {
+    const d = parsed.data;
+    if (d.action && d.customer_action && (d.action.url !== d.customer_action.url || d.action.expires_at !== d.customer_action.expires_at)) return { ok: false, code: 'INVALID_INPUT', fields: ['action'] };
+    // Der gemeldete Rumpf bleibt unverändert (Idempotenz-Hash); ausgewertet wird das vereinheitlichte Feld.
+    if (!d.action && d.customer_action) parsed.data = { ...d, action: d.customer_action };
+  }
   const p = parsed.data, notCreated = p.result === 'failed' && p.failure_code === NOT_CREATED;
   // Ohne Kennung nur bei failed + not_created. Ein unklarer Ausgang (Zeitüberschreitung, Antwort verloren) darf nie so gemeldet werden:
   // er bleibt beim Absender offen, bis Stripe den Stand bestätigt.

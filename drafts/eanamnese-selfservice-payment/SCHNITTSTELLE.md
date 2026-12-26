@@ -1,4 +1,4 @@
-# Schnittstellenvertrag `ea-selfservice-v1` (26.12.2026, mit additivem Nachtrag 2)
+# Schnittstellenvertrag `ea-selfservice-v1` (26.12.2026, mit additiven Nachträgen 2 und 3)
 
 Gegenstück: eAnamnese-Agent (ebenfalls als Entwurf). **Dieses Dokument und `src/wire.ts` sind kanonisch**; eAnamnese passt Rumpf, Kopfzeilen
 und Signatur daran an. Regeln: `src/core.ts`, Datenbank: `sql/001_ea_selfservice.sql.txt`. Kein Endpunkt dieses Vertrags existiert bisher live.
@@ -268,4 +268,64 @@ Standard ist die Vorschau; nur `dry_run: false` erstellt Rechnungen. Rechnet aus
 - Genau ein Buchungssatz je `payment_intent_id`; eine Rechnung wird nie zweimal ausgeglichen.
 - Offene Kartenrechnungen werden ohne ausdrückliche Freigabe nicht gemahnt, nicht in ALIX COLLECT geführt und nicht per SEPA eingezogen.
 - Mit Sandbox-Schlüssel entsteht nie ein echter Kunde, eine echte Rechnung, Buchung, Mail oder Nummer (Nummern `SBX-KD-…`, `SBX-RE-…`).
+
+## 7. Nachtrag 3 (26.12.2026, gemeinsame QA) – additive Ergänzungen zu v1
+
+Version, Kopfzeilen, Signatur, Pfade und alle bisherigen Felder bleiben unverändert. Beispiele samt Signatur: `reference/vectors.json`
+(`preflight_with_verification`, `preflight_status`, `payment_requires_action_customer_action`, `verification_values`, `run_block_reasons`).
+
+### 7.1 Antwort auf `POST /preflights` (zusätzliche Felder)
+
+| Feld | Inhalt |
+|---|---|
+| `preflight_id` | stabil **gleich** `event_id` der Vorabprüfung. Eine Kennung gehört zu genau einem Studio; dieselbe Kennung für ein anderes Studio → `409 IDEMPOTENCY_CONFLICT`. |
+| `verification` | Ergebnis der Auswertung **durch AlixWork**: `{ "email": "verified" \| "missing" \| "mismatch" \| "stale", "company": "verified" \| "missing" \| "stale" \| "unconfirmed" \| "invalid" \| "unavailable" }`. Nur `verified` in beiden Feldern erlaubt eine Freigabe. Nie eine Angabe des Absenders oder des Browsers. |
+
+Unverändert: `payment_release` (`allowed` \| `blocked`), `reason`, `customer_id`, `alixwork_customer_number`, `customer_created`, `review_id`, `event_id`, `studio_id`.
+Ein nicht belegter Firmenstatus (`company ≠ verified`) führt immer in die manuelle Prüfliste; nur die dort von Super Admin bestätigte Zuordnung
+ersetzt ihn. Der E-Mail-Nachweis ist nie ersetzbar.
+
+### 7.2 `GET /preflights/{preflight_id}` – gespeicherter Stand (neu)
+
+Signiert wie jede Anfrage (`ss-in-*`), **ohne Rumpf**; die Idempotenz-Zeile der Signatur ist leer – die Kopfzeile `Idempotency-Key` darf leer sein
+oder fehlen. `preflight_id` wird mit `encodeURIComponent` kodiert und genau so signiert.
+
+- Antwort `200` mit denselben Feldern wie 7.1 plus `evaluated_at` (Zeitpunkt der letzten Auswertung).
+- **Rein lesend:** legt nie einen Kunden, eine Zuordnung oder einen Prüffall an und ändert nichts.
+- `allowed` nur, solange (a) beide Nachweise bestanden waren bzw. der Firmennachweis durch die Prüfliste ersetzt wurde, (b) die bestätigte
+  Zuordnung des Studios zu **genau den geprüften Firmendaten** besteht, (c) der Kunde weiterhin verwendbar ist (Inland, Empfänger, Mandant, kein
+  Bestandsvertrag) und (d) die Auswertung höchstens **24 Stunden** alt ist. Sonst `blocked` mit `reason`
+  (zusätzlich möglich: `PREFLIGHT_EXPIRED`, `CUSTOMER_NOT_CONFIRMED`). Bei `blocked` gibt eAnamnese keine Zahlung frei.
+- Nach einer Entscheidung der Prüfliste zeigt der GET den neuen Stand (`allowed` mit der entschiedenen Kundennummer bzw. `blocked / REVIEW_REJECTED`).
+- Unbekannte Kennung → `404 PREFLIGHT_NOT_FOUND`. Kennungen der Sandbox und der echten Umgebung sind getrennt.
+
+### 7.3 `payment.result`: Feldname `customer_action`
+
+`customer_action { url, expires_at }` wird **gleichbedeutend** mit `action` angenommen (dieselben Regeln aus 6.2). Beide Felder zugleich nur mit
+identischem Inhalt, sonst `400 INVALID_INPUT [action]`. Die Antwort trägt `action` **und** `customer_action` mit gleichem Inhalt
+(`{ "delivery": "sent" \| "failed" \| "uncertain" \| "already" \| "not_sent", "reason"? }` bzw. `null`). Kanonisch bleibt `action`.
+
+**Ein Zahlungslink je Zahlung:** zu derselben `payment_intent_id` versendet AlixWork höchstens eine Mail. Ein weiterer, anderer Link zur selben
+Zahlung wird angenommen (`outcome: recorded`, `reason: ACTION_LINK_REPEATED`, `action.delivery: already`), aber nicht versendet; es entsteht ein
+Prüffall. Nur wenn der erste Versand endgültig abgelehnt wurde (`failed`), ersetzt ein neuer Link den alten.
+
+### 7.4 Stichtage – Bestätigung der Referenz (unverändert)
+
+Gerechnet wird immer vom ursprünglichen `contract_start`. Gratisstart 30.11.2026: `first_paid_day` 28.02.2027, Vertragsmonate 28.02. / 30.03. /
+30.04., `min_term_end` (exklusiv) **29.02.2028**, `cancel_by` (letzter Zugangstag) **29.11.2027** = Tag vor (`contract_start` + 12 Monate) –
+**nicht** `min_term_end` − 3 Monate − 1 Tag (das wäre der 28.11.2027). Direktstart 31.01.2027: `min_term_end` 31.01.2028, `cancel_by` 30.10.2027.
+
+### 7.5 Kein Folgeeinzug bei ungeklärtem Vormonat, Rückstau, manuelle Sperre
+
+- AlixWork stellt für einen Vertrag **keine** neue Rechnung aus und sendet **keine** neue Zahlungsanforderung, solange ein früherer Vertragsmonat
+  nicht eindeutig bezahlt ist (`open`, `failed`, `requires_action`, `hold`, `refund_review`, `dispute_open`, `dispute_lost`) oder der Vertrag manuell
+  gesperrt ist. Lauf-Ergebnis `blocked` mit `PREDECESSOR_UNRESOLVED` bzw. `CONTRACT_HOLD`; Prüffall `ctr:<order_id>`.
+- Fehlen zwei oder mehr Vertragsmonate, wird nichts nachberechnet: `BACKLOG_REVIEW`, Prüffall.
+- Eine bereits bezahlte, gemeldete Zahlung wird trotzdem ihrer Rechnung zugeordnet (kein neuer Einzug).
+- `GET /contracts/{order_id}` trägt zusätzlich `contract.collection_hold` (boolean).
+- Erstattung, Rückbelastung und Kündigungsklärung lösen bei AlixWork nie automatisch eine Erstattung, Gutschrift, Mahnung oder Kontosperre aus.
+
+### 7.6 Nur Testbranch (kein Teil des Vertrags)
+
+`GET …/testbranch/health`, `POST …/internal/run` mit `today`, `POST …/internal/pdf` – siehe `TESTBRANCH_RUNBOOK.md`.
 

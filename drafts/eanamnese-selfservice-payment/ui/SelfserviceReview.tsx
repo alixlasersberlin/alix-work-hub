@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 
 type Candidate = { customer_id: string; customer_number: string | null; company: string | null; zip: string | null; city: string | null; email: string | null };
 type Review = {
-  id: string; status: string; kind: 'customer' | 'payment'; reason: string; opened_at: string; studio_id?: string; order_id?: string; period_start?: string;
+  id: string; status: string; kind: 'customer' | 'payment' | 'contract'; reason: string; opened_at: string; studio_id?: string; order_id?: string; period_start?: string;
   party?: { company_name: string; street: string; postal_code: string; city: string; invoice_email: string; vat_id: string | null }; paid_first_rate?: boolean;
   candidates: Candidate[]; history: { at: string; decision: string; note?: string }[];
 };
@@ -23,6 +23,7 @@ const REASONS: Record<string, string> = {
   CUSTOMER_NONE: 'Kundennummer unbekannt', CUSTOMER_NOT_CONFIRMED: 'Vertrag ohne bestätigten Kunden', CUSTOMER_LINKED_TO_OTHER_STUDIO: 'Kunde gehört zu anderem Studio', LEGACY_CONTRACT_EXISTS: 'Wird im Monatslauf abgerechnet',
   PAYMENT_OUTCOME_UNCERTAIN: 'Zahlungsausgang unklar', COLLECTION_OUTCOME_UNCERTAIN: 'Zahlungsanforderung unklar', AMOUNT_MISMATCH: 'Betrag weicht ab', DUPLICATE_PAYMENT: 'Zweite Zahlung zum selben Monat',
   INVOICE_BALANCE_MISMATCH: 'Rechnung bereits anders ausgeglichen', REFUNDED: 'Erstattung', DISPUTED: 'Rückbelastung offen', DISPUTE_LOST: 'Rückbelastung verloren',
+  PREDECESSOR_UNRESOLVED: 'Vormonat nicht bezahlt – kein Folgeeinzug', BACKLOG_REVIEW: 'Rückstau mehrerer Vertragsmonate', ACTION_LINK_REPEATED: 'Weiterer Zahlungslink zur selben Zahlung',
 };
 
 export default function SelfserviceReview() {
@@ -54,14 +55,14 @@ export default function SelfserviceReview() {
           <Card key={r.id}>
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                <Badge variant="outline">{r.kind === 'customer' ? 'Kunde' : 'Zahlung'}</Badge>
+                <Badge variant="outline">{r.kind === 'customer' ? 'Kunde' : r.kind === 'contract' ? 'Vertrag' : 'Zahlung'}</Badge>
                 {REASONS[r.reason] ?? r.reason}
                 {r.paid_first_rate && <Badge>Erste Rate bezahlt, gehalten</Badge>}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               {r.party && <p>{r.party.company_name} · {r.party.street}, {r.party.postal_code} {r.party.city} · {r.party.invoice_email}{r.party.vat_id ? ` · ${r.party.vat_id}` : ''}</p>}
-              {r.kind === 'payment' && <p>Bestellung {r.order_id} · Vertragsmonat ab {r.period_start}</p>}
+              {r.kind !== 'customer' && <p>Bestellung {r.order_id}{r.period_start ? ` · Vertragsmonat ab ${r.period_start}` : ''}</p>}
               <Textarea placeholder="Begründung (Pflicht, mindestens 5 Zeichen)" value={note[r.id] ?? ''} onChange={(e) => setNote((n) => ({ ...n, [r.id]: e.target.value }))} />
               {r.kind === 'customer' ? (
                 <div className="space-y-2">

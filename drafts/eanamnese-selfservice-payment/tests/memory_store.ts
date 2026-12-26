@@ -66,6 +66,8 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       const c = check(a.party);
       return c.state === 'matched' ? { outcome: 'allowed', customer_id: c.customer_id, customer_number: c.customer_number!, created: false } : { outcome: 'blocked', reason: c.reason, review_id: `cust:${a.studio_id}` };
     },
+    preflightStatus: async () => ({ outcome: 'not_found' }),
+    flag: async (id, reason) => { state.reviews.push({ order_id: id, period_start: '', reason }); },
     getEvent: async (id) => state.events.get(id) ?? null,
     acceptContract: async (a) => tx('accept', (): AcceptOutcome => {
       if (!settings.enabled) return { outcome: 'disabled' };
@@ -117,6 +119,11 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       const paid = state.parked.get(key);
       if (paid && paid.amount_minor !== price.gross_minor) return blocked('PAYMENT_AMOUNT_REVIEW');
       if (!paid && !settings.collection_enabled) return blocked('COLLECTION_SWITCH_OFF');
+      if (!paid && c.collection_hold) return blocked('CONTRACT_HOLD');
+      if (!paid && [...state.periods.values()].some((x) => x.order_id === a.order_id && x.payment !== 'paid')) {
+        state.reviews.push({ order_id: a.order_id, period_start: a.period_start, reason: 'PREDECESSOR_UNRESOLVED' });
+        return blocked('PREDECESSOR_UNRESOLVED');
+      }
       const number = `RE-MOCK-${String(++state.seq).padStart(4, '0')}`;
       const invoice_id = `inv-${state.seq}`;
       state.periods.set(key, {
@@ -187,6 +194,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
     reserveCollection: async (id, start) => {
       const p = state.periods.get(invoiceKey(id, start));
       if (!p || !settings.collection_enabled || p.payment !== 'open') return 'blocked';
+      if (state.contracts.get(id)?.collection_hold || [...state.periods.values()].some((x) => x.order_id === id && x.period_start < start && x.payment !== 'paid')) return 'blocked';
       if (p.collection !== 'not_requested') return 'already';
       p.collection = 'requested'; return 'reserved';
     },
@@ -241,6 +249,8 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
       return 'linked';
     },
     get state() { return state; },
+    /** Attrappe der manuellen Einzugssperre (echt: ea_ss_hold, nur Super Admin). */
+    hold(orderId: string, on: boolean) { const c = state.contracts.get(orderId); if (c) c.collection_hold = on; },
     invoices: () => [...state.periods.values()],
     period: (orderId: string, start: string) => state.periods.get(invoiceKey(orderId, start)),
   };

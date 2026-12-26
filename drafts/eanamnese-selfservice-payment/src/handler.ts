@@ -1,6 +1,6 @@
 // NICHT BEREITGESTELLT und an keine Live-Route angeschlossen. HTTP-Schicht für ea-selfservice-v1 (Einstieg: src/edge.ts).
 // Sandbox- und Produktionsschlüssel führen zu getrennten Speichern: ein Sandbox-Schlüssel erreicht nie echte Kunden, Rechnungen oder Nummernkreise.
-import { preflight, receiveCancellation, receiveContract, receivePayment, type Deps } from './core.ts';
+import { preflight, preflightStatus, receiveCancellation, receiveContract, receivePayment, type Deps } from './core.ts';
 import { ApiError, authenticate, MAX_BODY_BYTES, parseCancellationEvent, parseContractEvent, parsePaymentEvent, parsePreflightRequest, PATHS, VERSION, type Parsed } from './wire.ts';
 
 export type HandlerDeps = {
@@ -17,7 +17,8 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   const at = url.pathname.indexOf('/eanamnese-api/');
   const path = at >= 0 ? `/functions/v1${url.pathname.slice(at)}` : url.pathname;
   const route = req.method === 'POST' && path === PATHS.contracts ? 'contract' : req.method === 'POST' && path === PATHS.payments ? 'payment'
-    : req.method === 'POST' && path === PATHS.cancellations ? 'cancellation' : req.method === 'POST' && path === PATHS.preflights ? 'preflight' : req.method === 'GET' && path.startsWith(`${PATHS.contracts}/`) ? 'status' : null;
+    : req.method === 'POST' && path === PATHS.cancellations ? 'cancellation' : req.method === 'POST' && path === PATHS.preflights ? 'preflight' : req.method === 'GET' && path.startsWith(`${PATHS.contracts}/`) ? 'status'
+    : req.method === 'GET' && path.startsWith(`${PATHS.preflights}/`) ? 'preflight_status' : null;
   if (!route) return error(404, 'NOT_FOUND');
   const body = new Uint8Array(await req.arrayBuffer());
   if (body.byteLength > MAX_BODY_BYTES) return error(413, 'BODY_TOO_LARGE');
@@ -29,6 +30,14 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   if (!auth.ok) return error(auth.status, auth.code);
   const d = deps.env[auth.env];
   try {
+    if (route === 'preflight_status') {
+      // Lesender Abruf: die Idempotenz-Zeile der Signatur darf leer sein; es entsteht nie ein Kunde oder Prüffall.
+      let id: string;
+      try { id = decodeURIComponent(path.slice(PATHS.preflights.length + 1)); } catch { throw new ApiError(400, 'INVALID_INPUT', ['preflight_id']); }
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(id)) throw new ApiError(400, 'INVALID_INPUT', ['preflight_id']);
+      const out = await preflightStatus(d, id);
+      return json(out.status, out.body);
+    }
     if (route === 'status') {
       const orderId = decodeURIComponent(path.slice(PATHS.contracts.length + 1));
       if (!(await d.store.settings()).enabled) throw new ApiError(403, 'ENVIRONMENT_DISABLED');
@@ -39,7 +48,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
         net_minor: p.price.net_minor, tax_minor: p.price.tax_minor, gross_minor: p.price.gross_minor, discounted: p.price.discounted,
         payment: p.payment, collection: p.collection, delivery: p.delivery, review: p.review,
       }));
-      return json(200, { ok: true, version: VERSION, order_id: orderId, service_channel: 'selfservice', contract: { status: c.status, end_date: c.end_date, customer_match: c.customer.state, alixwork_customer_number: c.customer.state === 'matched' ? c.customer.customer_number ?? null : null }, periods });
+      return json(200, { ok: true, version: VERSION, order_id: orderId, service_channel: 'selfservice', contract: { status: c.status, end_date: c.end_date, collection_hold: c.collection_hold === true, customer_match: c.customer.state, alixwork_customer_number: c.customer.state === 'matched' ? c.customer.customer_number ?? null : null }, periods });
     }
     let raw: unknown;
     try { raw = JSON.parse(new TextDecoder().decode(body)); } catch { throw new ApiError(400, 'INVALID_INPUT'); }

@@ -1,0 +1,46 @@
+-- ============================================================================================
+-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – REIN LESENDE Nachweise vor und nach jedem Testblock (jede Abfrage einzeln ausführen).
+-- ============================================================================================
+
+-- 1) Zähler. Vor und nach jedem Testblock festhalten.
+SELECT (SELECT count(*) FROM public.customers) AS customers, (SELECT count(*) FROM public.zoho_invoices) AS invoices,
+       (SELECT count(*) FROM public.finance_transactions) AS bookings, (SELECT count(*) FROM public.email_send_log) AS mail_log,
+       (SELECT count(*) FROM public.email_send_log WHERE coalesce(provider_message_id, '') <> '' AND provider_message_id NOT LIKE 'testbranch-fake-%') AS mails_not_fake,
+       (SELECT coalesce(sum(last_value - start_value + 1) FILTER (WHERE last_value >= start_value), 0) FROM public.invoice_number_ranges) AS invoice_numbers_used,
+       (SELECT count(*) FROM public.integration_logs WHERE source = 'eanamnese:selfservice' AND event = 'contract') AS contracts,
+       (SELECT count(*) FROM public.integration_logs WHERE source = 'eanamnese:selfservice' AND event = 'period') AS periods,
+       (SELECT count(*) FROM public.integration_logs WHERE source = 'eanamnese:selfservice' AND event = 'review' AND status = 'open') AS open_reviews,
+       (SELECT count(*) FROM public.integration_logs WHERE source = 'eanamnese:selfservice:sandbox' AND event <> 'nonce') AS sandbox_rows;
+
+-- 2) „Genau 1“: je Vertragsmonat genau eine Rechnung und höchstens ein Zahlungseingang. Erwartung: 0 Zeilen.
+SELECT p.external_id AS period, (SELECT count(*) FROM public.zoho_invoices i WHERE i.source_system = 'internal' AND i.zoho_invoice_id = 'ea-ss-' || (p.payload->>'order_id') || '-' || (p.payload->>'period_start')) AS invoices,
+       (SELECT count(*) FROM public.finance_transactions t WHERE t.reference = 'ea-ss:' || (p.payload->>'payment_intent_id')) AS bookings, p.payload->>'payment' AS payment
+  FROM public.integration_logs p WHERE p.source = 'eanamnese:selfservice' AND p.event = 'period'
+   AND ((SELECT count(*) FROM public.zoho_invoices i WHERE i.source_system = 'internal' AND i.zoho_invoice_id = 'ea-ss-' || (p.payload->>'order_id') || '-' || (p.payload->>'period_start')) <> 1
+     OR (SELECT count(*) FROM public.finance_transactions t WHERE t.reference = 'ea-ss:' || (p.payload->>'payment_intent_id')) <> CASE WHEN p.payload->>'payment' IN ('paid', 'refund_review', 'dispute_open', 'dispute_lost') THEN 1 ELSE 0 END);
+
+-- 3) Keine Zahlung auf zwei Rechnungen, keine Rechnung mit zwei Zahlungen, keine doppelte Rechnungsnummer. Erwartung: 0 Zeilen.
+SELECT 'payment_intent mehrfach' AS problem, payload->>'payment_intent_id' AS ref, count(*) FROM public.integration_logs
+ WHERE source = 'eanamnese:selfservice' AND event = 'period' AND payload->>'payment_intent_id' IS NOT NULL GROUP BY 2 HAVING count(*) > 1
+UNION ALL SELECT 'Rechnungsnummer mehrfach', invoice_number, count(*) FROM public.zoho_invoices WHERE invoice_number IS NOT NULL GROUP BY 2 HAVING count(*) > 1
+UNION ALL SELECT 'Buchungsbezug mehrfach', reference, count(*) FROM public.finance_transactions WHERE reference LIKE 'ea-ss:%' GROUP BY 2 HAVING count(*) > 1;
+
+-- 4) Vertragsmonate mit Beträgen, Zahlungs-, Einzugs- und Versandstand (Sichtprüfung gegen die eAnamnese-Seite und Stripe-TEST).
+SELECT p.payload->>'order_id' AS order_id, p.payload->>'period_start' AS period_start, p.payload->>'installment_no' AS rate, p.payload->>'number' AS invoice_number,
+       i.total, i.balance, i.status, i.handed_over_to, p.payload->>'payment' AS payment, p.payload->>'collection' AS collection, p.payload->>'delivery' AS delivery,
+       p.payload->>'payment_intent_id' AS payment_intent, p.payload->'review' AS review
+  FROM public.integration_logs p LEFT JOIN public.zoho_invoices i ON i.id::text = p.payload->>'invoice_id'
+ WHERE p.source = 'eanamnese:selfservice' AND p.event = 'period' ORDER BY 1, 2;
+
+-- 5) Kanaltrennung: offene Kartenrechnungen dürfen in keinem Mahn-, Mahnprotokoll- oder SEPA-Eintrag stehen. Erwartung: 0 Zeilen.
+SELECT 'Mahnposition' AS kind, r.id::text FROM public.finance_reminder_items r JOIN public.zoho_invoices i ON i.invoice_number = r.invoice_number WHERE i.handed_over_to = 'karteneinzug'
+UNION ALL SELECT 'Mahnprotokoll', d.id::text FROM public.op_light_dunning_log d JOIN public.zoho_invoices i ON i.id = d.invoice_id WHERE i.handed_over_to = 'karteneinzug';
+
+-- 6) Offene Prüffälle und gesperrte Verträge.
+SELECT external_id AS review_id, payload->>'kind' AS kind, payload->>'reason' AS reason, payload->>'order_id' AS order_id, payload->>'period_start' AS period_start, payload->>'opened_at' AS opened_at
+  FROM public.integration_logs WHERE source = 'eanamnese:selfservice' AND event = 'review' AND status = 'open' ORDER BY 6;
+SELECT external_id AS order_id, payload->'collection_hold' AS collection_hold, payload->>'status' AS status, payload->>'end_date' AS end_date
+  FROM public.integration_logs WHERE source = 'eanamnese:selfservice' AND event = 'contract' ORDER BY 1;
+
+-- 7) Protokoll des Kanals (Anlage, Rechnung, Zahlung, Entscheidungen, Sperren).
+SELECT created_at, entity_table, action, new_data FROM public.finance_audit_trail WHERE module = 'eanamnese_selfservice' ORDER BY created_at DESC LIMIT 100;
