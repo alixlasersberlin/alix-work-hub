@@ -116,7 +116,9 @@ export interface Outbound {
 }
 /** Eigene Prüfung der USt-IdNr. durch AlixWork (z. B. VIES); 'unavailable' führt in die manuelle Prüfung, nie zur Freigabe. */
 export interface Verifier { vat(vatId: string): Promise<'valid' | 'invalid' | 'unavailable'> }
-export type Deps = { store: Store; out: Outbound; verify?: Verifier; now?: () => Date; /** feste eAnamnese-Origin: nur dorthin dürfen Zahlungslinks zeigen */ eaOrigin?: string };
+export type Deps = { store: Store; out: Outbound; verify?: Verifier; now?: () => Date; /** feste eAnamnese-Origin: nur dorthin dürfen Zahlungslinks zeigen */ eaOrigin?: string;
+  /** Öffentliche Zahlungsseite, getrennt von der API-Origin. Gesetzt = strenge Prüfung: genau diese Origin, genau dieser Pfad, Kennung nur im Fragment `#z=<uuid>.<token>`. */
+  actionLink?: { origin: string; path: string } };
 
 const fail = (status: number, code: string, fields: string[] = []): never => { throw new ApiError(status, code, fields); };
 const DAY = 86_400_000;
@@ -400,12 +402,22 @@ export async function receiveContract(deps: Deps, p: ContractEvent, _env: 'sandb
   return { status: 201, body };
 }
 
+/** Fragment der öffentlichen Zahlungsseite: `#z=<uuid>.<token>`, Token URL-sicher und mindestens 32 Zeichen. */
+export const ACTION_LINK_FRAGMENT = /^#z=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9_-]{32,512}$/i;
 /** Zahlungslink: nur https auf der festen eAnamnese-Origin, ohne Zugangsdaten, mit unerratbarem Anteil, befristet. */
 export function actionLinkProblem(deps: Deps, url: string, expiresAt: string): string | null {
   let u: URL;
   try { u = new URL(url); } catch { return 'url'; }
-  if (!deps.eaOrigin || u.protocol !== 'https:' || u.origin !== deps.eaOrigin || u.username || u.password) return 'origin';
-  if (!/[A-Za-z0-9_-]{32,}/.test(u.pathname + u.search)) return 'token';
+  if (deps.actionLink) {
+    // Die API-Origin der Gegenstelle ist nie ein zulässiger Host für Zahlungslinks.
+    const l = deps.actionLink;
+    if (!l.origin || l.origin === deps.eaOrigin || u.protocol !== 'https:' || u.origin !== l.origin || u.username || u.password || u.port) return 'origin';
+    if (u.pathname !== l.path || u.search) return 'path';
+    if (!ACTION_LINK_FRAGMENT.test(u.hash)) return 'token';
+  } else {
+    if (!deps.eaOrigin || u.protocol !== 'https:' || u.origin !== deps.eaOrigin || u.username || u.password) return 'origin';
+    if (!/[A-Za-z0-9_-]{32,}/.test(u.pathname + u.search)) return 'token';
+  }
   const now = (deps.now?.() ?? new Date()).getTime(), exp = Date.parse(expiresAt);
   if (!(exp > now) || exp - now > ACTION_LINK_MAX_HOURS * 3_600_000) return 'expires_at';
   return null;

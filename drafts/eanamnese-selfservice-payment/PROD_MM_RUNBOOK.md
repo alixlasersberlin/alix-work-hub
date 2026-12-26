@@ -119,3 +119,20 @@ Hinweis: 98 von 100 Geheimnisplätzen sind belegt – genau diese zwei passen no
 Offen: Kontierung/DATEV (Buchhaltung), Steuernummer, Archivierung des Rechnungs-PDF im Belegarchiv (der Versand hängt das PDF an, legt es aber noch nicht ab).
 
 Hinweis zu anderen Umgebungen: die Migration `20261226213310…` setzt voraus, dass 001, P1 und P2 dort bereits von Hand eingespielt sind, und bricht sonst ab; die Folgemigration ist tolerant.
+
+## 7. Gegenstelle, Zahlungsseite, Versand und täglicher Lauf (26.12.2026, 22:10–22:30 UTC) – ausgeführt, Kanal und Einzug weiterhin AUS
+
+| Was | Wert / Stand |
+|---|---|
+| API der Gegenstelle (`ea_origin`) | `https://miimguxbfmzbayledlrm.supabase.co`, Pfad fest im Code `/functions/v1/selfservice-alixwork-collect/payment-collections[/{collection_id}]` |
+| Öffentliche Zahlungsseite (`payment_link_origin`, `payment_link_path`) | `https://www.eanamnese.de` + `/studio-zahlung`, Kennung nur im Fragment `#z=<uuid>.<token>` (Token URL-sicher, 32–512 Zeichen) |
+| Trennung | Die API-Origin, jede Supabase- und jede Lovable-Adresse werden als Zahlungslink-Host abgelehnt; kein Port, keine Zugangsdaten, keine Query |
+| Versand (`mail.MM`) | automatisch als `Medi Metropole GmbH <support@medi-metropole.de>`, Antwortadresse gleich, ohne Alix-Kopie (Entscheidung des Betreibers; ersetzt P6) |
+| Täglicher Lauf | Zeitplan `eanamnese-selfservice-daily` (`0 3,4 * * *` UTC, Bedingung Stunde 05 Europe/Berlin und Kanal eingeschaltet) → `…/selfservice/internal/run` mit `dry_run:false`. Bei ausgeschaltetem Kanal kein Aufruf; die Funktion antwortet zusätzlich mit `skipped`. Kein Probeaufruf erfolgt. |
+| Schalter | `enabled = false`, `collection_enabled = false`, `documents_required = true` – unverändert |
+
+Dateien: `prod/P4_ea_origin.sql.txt` (ausgeführt), `prod/P7_daily_run.sql.txt` (ausgeführt), `prod/P6_mail_decision.sql.txt` (nur noch für eine spätere Änderung).
+`P5_switch_on.sql.txt` verlangt jetzt zusätzlich die eingetragene Zahlungsseite.
+
+Noch fehlend (Bereitschaft `missing`): `EANAMNESE_SS_IN_PRODUCTION_HMAC_SECRET`, `EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET` (Abschnitt 6.2). Danach 6.3 Punkt 3–6.
+Nicht von AlixWork prüfbar: Verifizierung der Absenderdomain medi-metropole.de beim Mailanbieter (vom Betreiber bestätigt), SCA und Stripe-Live-Webhook auf der eAnamnese-Seite.

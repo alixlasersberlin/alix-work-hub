@@ -1,0 +1,16 @@
+-- P7 – Täglicher Lauf des Selfservice-Kanals, 05:00 Europe/Berlin. AUSGEFÜHRT am 26.12.2026 (22:2x UTC). Ändert keinen bestehenden Zeitplan.
+-- pg_cron rechnet in UTC: der Eintrag feuert um 03:00 und 04:00 UTC, die Bedingung lässt nur die Stunde 05 Berliner Zeit durch (Sommer-/Winterzeit).
+-- Solange der Kanalschalter aus ist, wird die Funktion gar nicht aufgerufen (Bedingung im Zeitplan); die Funktion prüft dasselbe noch einmal
+-- und antwortet sonst mit skipped. Kein Probeaufruf, keine Vorschau.
+-- <ANON_KEY> = öffentlicher Projektschlüssel (wie im bestehenden Eintrag eanamnese-monthly-billing); das Zeitplan-Geheimnis kommt aus dem Tresor.
+SELECT cron.schedule('eanamnese-selfservice-daily', '0 3,4 * * *', $job$
+  SELECT net.http_post(
+    url := 'https://xmrmkgfgpoundfwhnxfs.supabase.co/functions/v1/eanamnese-api/v1/selfservice/internal/run',
+    headers := jsonb_build_object('Content-Type','application/json','apikey','<ANON_KEY>',
+      'Authorization','Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'CRON_SECRET' LIMIT 1)),
+    body := '{"dry_run": false}'::jsonb, timeout_milliseconds := 120000)
+  WHERE extract(hour FROM now() AT TIME ZONE 'Europe/Berlin') = 5
+    AND COALESCE((SELECT value::jsonb->'enabled' = 'true'::jsonb FROM public.app_settings WHERE key = 'eanamnese_selfservice'), false);
+$job$);
+-- Kontrolle (lesend):  SELECT jobid, jobname, schedule, active FROM cron.job WHERE jobname = 'eanamnese-selfservice-daily';
+-- Rücknahme:           SELECT cron.unschedule('eanamnese-selfservice-daily');

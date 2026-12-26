@@ -5,7 +5,7 @@ DO $$
 DECLARE v jsonb; k text := '<<KANAL>>'; e text := '<<EINZUG>>';
 BEGIN
   SELECT value::jsonb INTO v FROM public.app_settings WHERE key = 'eanamnese_selfservice' FOR UPDATE;
-  IF v IS NULL OR v->'documents_required' IS DISTINCT FROM 'true'::jsonb OR NOT (v ? 'ea_origin')
+  IF v IS NULL OR v->'documents_required' IS DISTINCT FROM 'true'::jsonb OR NOT (v ? 'ea_origin') OR NOT (v ? 'payment_link_origin') OR NOT (v ? 'payment_link_path')
      OR NOT (public.ea_ss_issuer('MM', false)->'configured')::boolean THEN RAISE EXCEPTION 'Voraussetzungen fehlen – Abbruch ohne Änderung'; END IF;
   IF k = 'SELFSERVICE-KANAL-EIN' THEN v := v || '{"enabled": true}'::jsonb; ELSIF k NOT IN ('', '<<' || 'KANAL>>') THEN RAISE EXCEPTION 'Bestätigung Kanal falsch'; END IF;
   IF e = 'SELFSERVICE-EINZUG-EIN' THEN

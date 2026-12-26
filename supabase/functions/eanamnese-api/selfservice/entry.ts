@@ -11,7 +11,10 @@
 //  5. Mail: ausschließlich Absender der Medi Metropole GmbH, ohne die systemweite Archivkopie an eine Alix-Adresse; ohne ausdrückliche
 //     Versandfreigabe wird nichts versendet (Zustellung bleibt „fehlgeschlagen“ = manuell).
 //  6. Ausgehende Aufrufe nur an die bestätigte eAnamnese-Origin und den öffentlichen EU-Dienst VIES.
-//  7. Der Lauf rechnet standardmäßig nur vor (dry_run); ein Zeitplan wird hier nicht angelegt.
+//  7. Zahlungslinks: ausschließlich die öffentliche Zahlungsseite (eigene Einstellung, nie die API-Origin der Gegenstelle, nie eine
+//     Supabase-Adresse), fester Pfad, Kennung nur im Fragment.
+//  8. Der Lauf rechnet standardmäßig nur vor (dry_run). Der tägliche Zeitplan (05:00 Europe/Berlin) ruft mit dry_run:false; bei
+//     ausgeschaltetem Kanal wird dabei nichts gelesen, gerechnet oder erstellt (skipped).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildDeps, type Env } from './edge.ts';
 import { handle } from './handler.ts';
@@ -34,7 +37,7 @@ const FOREIGN_SECRETS = ['EANAMNESE_PRODUCTION_HMAC_SECRET', 'EANAMNESE_SANDBOX_
 const VIES_ORIGIN = 'https://ec.europa.eu';
 const SETTINGS_KEY = 'eanamnese_selfservice';
 
-export type ChannelConfig = { eaOrigin: string | null; mail: 'released' | 'manual' | 'undecided' };
+export type ChannelConfig = { eaOrigin: string | null; link: { origin: string; path: string } | null; mail: 'released' | 'manual' | 'undecided' };
 /** Liest Gegenstelle und Versandentscheidung aus der geschützten Einstellung; alles Unklare gilt als nicht eingerichtet. */
 export function parseChannelConfig(value: unknown): ChannelConfig {
   let v: Record<string, unknown> | null = null;
@@ -47,9 +50,19 @@ export function parseChannelConfig(value: unknown): ChannelConfig {
       if (u.protocol === 'https:' && u.origin === raw && !u.host.includes(LIVE_REF) && !u.host.includes(TESTBRANCH_REF) && u.hostname.includes('.')) eaOrigin = raw;
     } catch { eaOrigin = null; }
   }
+  // Öffentliche Zahlungsseite: getrennt von der API-Origin, keine Supabase-Adresse, fester einfacher Pfad.
+  let link: ChannelConfig['link'] = null;
+  const lo = v?.payment_link_origin, lp = v?.payment_link_path;
+  if (typeof lo === 'string' && typeof lp === 'string' && /^\/[a-z0-9-]{1,64}$/.test(lp)) {
+    try {
+      const u = new URL(lo);
+      if (u.protocol === 'https:' && u.origin === lo && !u.port && u.hostname.includes('.') && lo !== eaOrigin && lo !== OWN_ORIGIN
+        && !/(^|\.)supabase\.(co|in|net)$/i.test(u.hostname) && !/(^|\.)lovable\.(app|dev)$/i.test(u.hostname)) link = { origin: lo, path: lp };
+    } catch { link = null; }
+  }
   const mm = (v?.mail as Record<string, unknown> | undefined)?.MM as Record<string, unknown> | undefined;
   const mail = mm && typeof mm === 'object' && mm.released === true && mm.sender === ISSUERS.MM.email ? 'released' : mm && typeof mm === 'object' && mm.manual_delivery === true ? 'manual' : 'undecided';
-  return { eaOrigin, mail };
+  return { eaOrigin, link, mail };
 }
 
 export type Readiness = { ready: boolean; missing: string[] };
@@ -65,6 +78,7 @@ export function readiness(env: Env, cfg: ChannelConfig, documentsRequired: boole
   const foreign = FOREIGN_SECRETS.map((n) => env(n)).filter((s): s is string => !!s);
   if ((inbound && inbound === outbound) || foreign.some((s) => s === inbound || s === outbound)) missing.push('SECRETS_NOT_DISTINCT');
   if (!cfg.eaOrigin) missing.push('EA_ORIGIN');
+  if (!cfg.link) missing.push('PAYMENT_LINK_ORIGIN');
   if (!documentsRequired) missing.push('DOCUMENTS_REQUIRED');
   if (cfg.mail === 'undecided') missing.push('MAIL_DELIVERY_DECISION');
   return { ready: missing.length === 0, missing };
@@ -130,14 +144,23 @@ export function createSelfservice(env: Env = (n) => Deno.env.get(n)): (req: Requ
           inbound: { name: SECRET_IN, key_id: 'ss-in-production-v1', set: (env(SECRET_IN) ?? '').length >= 32 },
           outbound: { name: SECRET_OUT, key_id: 'ss-out-production-v1', set: (env(SECRET_OUT) ?? '').length >= 32 },
         },
-        ea_origin_configured: cfg.eaOrigin !== null, mail: cfg.mail,
+        ea_origin_configured: cfg.eaOrigin !== null, payment_link_configured: cfg.link !== null, mail: cfg.mail,
         switches: { enabled: switches.enabled === true, collection_enabled: switches.collection_enabled === true, documents_required: switches.documents_required === true },
       });
     }
+    let runBody: { dry_run?: boolean } = {};
+    if (internal === 'run') {
+      runBody = await req.json().catch(() => ({})) as { dry_run?: boolean };
+      // Echter Lauf (Zeitplan): ohne technische Bereitschaft oder bei ausgeschaltetem Kanal passiert nichts – keine Vorschau, kein Datenbankzugriff des Kanals.
+      if (runBody?.dry_run === false && (!ready.ready || switches.enabled !== true)) {
+        return json(200, { ok: true, version: VERSION, skipped: true, reason: !ready.ready ? 'NOT_CONFIGURED' : 'CHANNEL_DISABLED' });
+      }
+    }
     if (!ready.ready) return error(503, 'NOT_CONFIGURED');
 
-    const eaOrigin = cfg.eaOrigin!;
+    const eaOrigin = cfg.eaOrigin!, link = cfg.link!;
     const scoped: Env = (name) => name === 'EANAMNESE_SS_OWN_ORIGIN' ? OWN_ORIGIN : name === 'EANAMNESE_SS_EA_ORIGIN' ? eaOrigin
+      : name === 'EANAMNESE_SS_LINK_ORIGIN' ? link.origin : name === 'EANAMNESE_SS_LINK_PATH' ? link.path
       : name === SECRET_IN || name === SECRET_OUT ? env(name) : undefined;
     const guarded = ((input: string | URL | Request, init?: RequestInit) => {
       const origin = new URL(input instanceof Request ? input.url : String(input)).origin;
@@ -147,9 +170,8 @@ export function createSelfservice(env: Env = (n) => Deno.env.get(n)): (req: Requ
     const deps = buildDeps(scoped, rpc, guarded, productionMail(env, (input, init) => fetch(input, init), cfg));
 
     if (internal === 'run') {
-      const body = await req.json().catch(() => ({})) as { dry_run?: boolean };
       // Standard ist die Vorschau; nur ein ausdrückliches dry_run:false erstellt Rechnungen – und nur bei eingeschaltetem Kanal.
-      return json(200, await selfserviceRun(deps.env.production, berlinToday(), body.dry_run !== false));
+      return json(200, await selfserviceRun(deps.env.production, berlinToday(), runBody?.dry_run !== false));
     }
     return handle(req, deps);
   };

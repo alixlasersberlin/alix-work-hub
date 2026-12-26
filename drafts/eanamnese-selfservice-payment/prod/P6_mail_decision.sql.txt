@@ -1,4 +1,4 @@
--- P6 – Versandentscheidung für Belege der Medi Metropole GmbH. NICHT AUSGEFÜHRT. Ohne diese Entscheidung bleibt die Schnittstelle geschlossen.
+-- P6 – Versandentscheidung für Belege der Medi Metropole GmbH. ERLEDIGT über P4 (26.12.2026: automatisch, vom Betreiber bestätigt); diese Datei nur noch für eine spätere Änderung der Entscheidung. Ohne diese Entscheidung bleibt die Schnittstelle geschlossen.
 -- <<VERSAND>> ersetzen durch genau eine Bestätigung:
 --   MM-VERSAND-AUTOMATISCH  = Rechnungen und Zahlungslinks automatisch als "Medi Metropole GmbH <support@medi-metropole.de>" (ohne Alix-Kopie)
 --   MM-ZUSTELLUNG-MANUELL   = nichts wird automatisch versendet; Zustellung bleibt als „fehlgeschlagen“ offen und erfolgt von Hand

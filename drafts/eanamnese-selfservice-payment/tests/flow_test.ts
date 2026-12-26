@@ -520,3 +520,20 @@ Deno.test('Mandantentrennung in der Vorabprüfung: Kunden der Alix Lasers GmbH s
   assertEquals(await code(receiveContract(w.deps, contractEvent('neun-1', 'booking', 'direct', '2027-01-15'), 'production', '2027-01-15')), 'ISSUER_NOT_CONFIGURED');
   assertEquals([w.state.contracts.size, w.invoices().length], [0, 0]);
 });
+
+Deno.test('Zahlungslink Produktion: nur öffentliche Zahlungsseite, Kennung im Fragment, nie die API-Origin', async () => {
+  const { actionLinkProblem } = await import('../src/core.ts');
+  const now = new Date('2026-12-26T22:00:00Z'), exp = '2026-12-27T10:00:00Z';
+  const deps = { eaOrigin: 'https://miimguxbfmzbayledlrm.supabase.co', actionLink: { origin: 'https://www.eanamnese.de', path: '/studio-zahlung' }, now: () => now } as never;
+  const frag = '#z=3f2b8a1c-9d4e-4f6a-8b7c-1a2b3c4d5e6f.' + 'A'.repeat(43);
+  assertEquals(actionLinkProblem(deps, 'https://www.eanamnese.de/studio-zahlung' + frag, exp), null);
+  assertEquals(actionLinkProblem(deps, 'https://miimguxbfmzbayledlrm.supabase.co/studio-zahlung' + frag, exp), 'origin');
+  assertEquals(actionLinkProblem(deps, 'https://eanamnese.de/studio-zahlung' + frag, exp), 'origin');
+  assertEquals(actionLinkProblem(deps, 'https://www.eanamnese.de.evil.example/studio-zahlung' + frag, exp), 'origin');
+  assertEquals(actionLinkProblem(deps, 'https://user@www.eanamnese.de/studio-zahlung' + frag, exp), 'origin');
+  assertEquals(actionLinkProblem(deps, 'https://www.eanamnese.de/andere-seite' + frag, exp), 'path');
+  assertEquals(actionLinkProblem(deps, 'https://www.eanamnese.de/studio-zahlung?next=https://x.example' + frag, exp), 'path');
+  assertEquals(actionLinkProblem(deps, 'https://www.eanamnese.de/studio-zahlung#z=kurz', exp), 'token');
+  assertEquals(actionLinkProblem(deps, 'https://www.eanamnese.de/studio-zahlung', exp), 'token');
+  assertEquals(actionLinkProblem({ ...(deps as object), actionLink: { origin: 'https://miimguxbfmzbayledlrm.supabase.co', path: '/studio-zahlung' } } as never, 'https://miimguxbfmzbayledlrm.supabase.co/studio-zahlung' + frag, exp), 'origin');
+});

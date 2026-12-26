@@ -34,11 +34,13 @@ export function resendTransport(env: Env, fetcher: typeof fetch): MailTransport 
 /** `opts` nur für die isolierte Testumgebung (testbranch/entry.ts): eigene Firmenprüfung und PDF ohne Abruf des Briefbogens. */
 export function buildDeps(env: Env, rpc: Rpc, fetcher: typeof fetch, mail: MailTransport, opts: { verify?: Verifier; renderPdf?: (d: InvoiceDocument) => Promise<Uint8Array> } = {}): HandlerDeps {
   const eaOrigin = env('EANAMNESE_SS_EA_ORIGIN') ?? '';
+  const linkOrigin = env('EANAMNESE_SS_LINK_ORIGIN'), linkPath = env('EANAMNESE_SS_LINK_PATH');
+  const actionLink = linkOrigin && linkPath ? { origin: linkOrigin, path: linkPath } : undefined;
   const make = (sandbox: boolean): Deps => {
     const store = rpcStore(rpc, sandbox);
     const keyId = sandbox ? 'ss-out-sandbox-v1' as const : 'ss-out-production-v1' as const;
     return {
-      store, eaOrigin, now: () => new Date(), verify: opts.verify ?? viesVerifier(fetcher),
+      store, eaOrigin, actionLink, now: () => new Date(), verify: opts.verify ?? viesVerifier(fetcher),
       out: liveOutbound({
         store, fetch: fetcher, mail: sandbox ? simulatedMail : mail, eaOrigin, keyId,
         secret: env(sandbox ? 'EANAMNESE_SS_OUT_SANDBOX_HMAC_SECRET' : 'EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET') ?? '',
