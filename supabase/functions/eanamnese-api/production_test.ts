@@ -3,6 +3,7 @@ import { FUNCTION_PATH, parseSync, type Snapshot } from './contract.ts';
 import { signRequest } from './auth.ts';
 import { handle, type Deps } from './handler.ts';
 import { allContractIds, billingRun, noteText, type BillingDeps, type Delivery, type Facts, type InvoiceInfo, type IssueArgs, type ProdCommitArgs, type ProdContract, type ProdStore } from './prod.ts';
+import { TARIFFS } from './tariffs.ts';
 
 // Ausschließlich künstliche Kunden; der Speicher bildet Schalter, Kundenfreigabe und die Datenbankregeln im Arbeitsspeicher nach.
 const SANDBOX = 'unit-test-sandbox-secret-not-a-real-key-0123456789';
@@ -85,6 +86,15 @@ function world() {
       if (!c) return { outcome: 'blocked', reason: 'CONTRACT_NOT_FOUND' };
       if (c.version !== a.expected_version) return { outcome: 'stale' };
       if (today.slice(0, 7) !== a.month) return { outcome: 'blocked', reason: 'NOT_CURRENT_MONTH' };
+      // Spiegelt die Datenbankprüfung: Standardartikel nur bei passendem Paket, Modulen, Preis und anteiligem Betrag.
+      if (a.article_sku) {
+        const t = Object.values(TARIFFS).find((x) => x.sku === a.article_sku);
+        if (!t) return { outcome: 'blocked', reason: 'ARTICLE_UNKNOWN' };
+        if (!c.versions.some((v) => v.package.code === t.code && v.price_basis === 'net' && v.monthly_price_minor === t.net_minor && [...v.modules].sort().join() === [...t.modules].sort().join())) return { outcome: 'blocked', reason: 'ARTICLE_MISMATCH' };
+        const dim = new Date(Date.UTC(Number(a.month.slice(0, 4)), Number(a.month.slice(5, 7)), 0)).getUTCDate();
+        const expected = a.billable_days === dim ? t.net_minor : Math.floor((2 * t.net_minor * a.billable_days + dim) / (2 * dim));
+        if (a.net_minor !== expected) return { outcome: 'blocked', reason: 'AMOUNT_INVALID' };
+      } else if (!c.versions.some((v) => Object.hasOwn(TARIFFS, v.package.code))) return { outcome: 'blocked', reason: 'PACKAGE_UNKNOWN' };
       const inv = { id: `inv-${invoices.size + 1}`, number: `RE-TEST-${invoices.size + 1}`, args: a, date: today };
       invoices.set(key, inv);
       return { outcome: 'created', invoice_id: inv.id, number: inv.number };
@@ -517,4 +527,96 @@ Deno.test('Freigabe für alle Studios: ausdrückliche Einzelsperre hat Vorrang',
   w.settings.customers['KD-TEST-1001'] = { notes: false, invoices: false };
   const res = await sync(w);
   assertEquals([res.status, res.data.error.code, w.notes.size], [403, 'CUSTOMER_NOT_AUTHORIZED', 0]);
+});
+
+// ---- Tarifartikel „Termine & eAnamnese“ ----
+const STANDARD: [string, string[], number, string, string, number, number][] = [
+  ['booking', ['booking'], 1995, 'EA-TERM-PLUS', 'Online Terminplaner Studio Plus', 379, 2374],
+  ['anamnesis', ['anamnesis'], 1995, 'EA-ANAM-PLUS', 'eAnamnese Plus', 379, 2374],
+  ['booking-anamnesis', ['booking', 'anamnesis'], 2995, 'EA-PRO', 'PRO Paket – Online Terminplaner Studio & eAnamnese Plus', 569, 3564],
+];
+for (const [code, modules, net, sku, name, tax, gross] of STANDARD) {
+  Deno.test(`Tarif ${code}: genau eine Position ${sku} zu ${net} Cent netto`, async () => {
+    const w = live();
+    const res = await sync(w, { modules, package: { code, name: 'Anzeige aus eAnamnese' }, monthly_price_minor: net });
+    assertEquals([res.status, res.data.tariff.kind, res.data.tariff.article_number, res.data.tariff.unit], [201, 'standard', sku, 'Monat']);
+    const out = await w.run();
+    assertEquals([out.created, out.items[0].article_number, w.invoices.size], [1, sku, 1]);
+    const a = w.invoices.get(`${CONTRACT}:2027-01`)!.args;
+    assertEquals([a.article_sku, a.package, a.net_minor, a.tax_minor, a.gross_minor, a.billable_days], [sku, name, net, tax, gross, 31]);
+    // Wiederholung am selben und am nächsten Tag: keine zweite Rechnung, keine zweite E-Mail.
+    await w.run(); w.setToday('2027-01-02'); await w.run();
+    assertEquals([w.invoices.size, w.mails.length], [1, 1]);
+  });
+}
+
+Deno.test('Tarifkatalog: Steuer und Brutto stimmen, PRO ist 9,95 EUR günstiger als zwei Einzeltarife', () => {
+  for (const t of Object.values(TARIFFS)) assertEquals([Math.round(t.net_minor * 0.19), t.net_minor + t.tax_minor], [t.tax_minor, t.gross_minor]);
+  assertEquals(TARIFFS.booking.net_minor + TARIFFS.anamnesis.net_minor - TARIFFS['booking-anamnesis'].net_minor, 995);
+  assertEquals(new Set(Object.values(TARIFFS).map((t) => t.sku)).size, 3);
+});
+
+Deno.test('PRO: beide Module, aber nur eine Rechnung und kein Einzelartikel zusätzlich', async () => {
+  const w = live();
+  await sync(w, { modules: ['anamnesis', 'booking'], package: { code: 'booking-anamnesis', name: 'PRO' }, monthly_price_minor: 2995 });
+  await w.run();
+  assertEquals(w.invoices.size, 1);
+  const a = [...w.invoices.values()][0].args;
+  assertEquals([a.article_sku, a.net_minor], ['EA-PRO', 2995]);
+});
+
+Deno.test('Tarif: Teilmonat anteilig nach Kalendertagen mit Artikel', async () => {
+  const w = live();
+  await sync(w, { modules: ['booking'], package: { code: 'booking', name: 'x' }, monthly_price_minor: 1995, contract_start: '2027-01-20', effective_from: '2027-01-20' });
+  w.setToday('2027-01-20');
+  await w.run();
+  const a = w.invoices.get(`${CONTRACT}:2027-01`)!.args;
+  // 12 von 31 Tagen: 1995 * 12 / 31 = 772,26 -> 772
+  assertEquals([a.article_sku, a.billable_days, a.net_minor, a.tax_minor, a.gross_minor], ['EA-TERM-PLUS', 12, 772, 147, 919]);
+});
+
+Deno.test('Altvertrag: individueller Preis bleibt, kein Standardartikel, keine Umschreibung', async () => {
+  const w = live();
+  const res = await sync(w); // booking-anamnesis zu 49,00 EUR netto
+  assertEquals([res.data.tariff.kind, res.data.simulation.net_minor], ['individual', 4900]);
+  await w.run();
+  const a = w.invoices.get(`${CONTRACT}:2027-01`)!.args;
+  assertEquals([a.article_sku, a.package, a.net_minor, a.gross_minor], [null, 'Termine & Anamnese', 4900, 5831]);
+  assertEquals(w.contracts.get(CONTRACT)!.versions[0].monthly_price_minor, 4900);
+});
+
+Deno.test('Tarif: unbekanntes Paket und widersprüchliche Module sperren die Rechnung', async () => {
+  for (const [over, reason] of [
+    [{ modules: ['booking'], package: { code: 'gold', name: 'x' }, monthly_price_minor: 1995 }, 'PACKAGE_UNKNOWN'],
+    [{ modules: ['booking'], package: { code: 'booking-anamnesis', name: 'x' }, monthly_price_minor: 2995 }, 'PACKAGE_MODULES_MISMATCH'],
+    [{ modules: ['booking', 'anamnesis'], package: { code: 'booking', name: 'x' }, monthly_price_minor: 1995 }, 'PACKAGE_MODULES_MISMATCH'],
+  ] as [Record<string, unknown>, string][]) {
+    const w = live();
+    const res = await sync(w, over);
+    assertEquals([res.status, res.data.billing.status, res.data.billing.reason, res.data.tariff.kind], [201, 'blocked', reason, 'blocked']);
+    const out = await w.run();
+    assertEquals([out.created, out.items[0].result, out.items[0].reason, w.invoices.size, w.mails.length], [0, 'blocked', reason, 0, 0]);
+  }
+});
+
+Deno.test('Tarif: manipulierter Artikel oder Betrag wird vor der Rechnung abgelehnt', async () => {
+  const w = live();
+  await sync(w); // Altvertrag 49,00 EUR
+  const args = { contract_id: CONTRACT, month: '2027-01', expected_version: 1, net_minor: 2995, tax_minor: 569, gross_minor: 3564, period_start: '2027-01-01', period_end: '2027-01-31', package: 'x', billable_days: 31 };
+  assertEquals((await w.billing.issue({ ...args, article_sku: 'EA-PRO' })).reason, 'ARTICLE_MISMATCH');
+  assertEquals((await w.billing.issue({ ...args, article_sku: 'EA-GOLD' })).reason, 'ARTICLE_UNKNOWN');
+  const s = live();
+  await sync(s, { modules: ['booking', 'anamnesis'], package: { code: 'booking-anamnesis', name: 'x' }, monthly_price_minor: 2995 });
+  assertEquals((await s.billing.issue({ ...args, article_sku: 'EA-PRO', net_minor: 1995, tax_minor: 379, gross_minor: 2374 })).reason, 'AMOUNT_INVALID');
+  assertEquals([w.invoices.size, s.invoices.size], [0, 0]);
+});
+
+Deno.test('Tarifwechsel zum Monatsersten: Einzel -> PRO ergibt je Monat genau eine Position', async () => {
+  const w = live();
+  await sync(w, { modules: ['booking'], package: { code: 'booking', name: 'x' }, monthly_price_minor: 1995 });
+  await sync(w, { event_id: 'evt-prod-0002', contract_version: 2, effective_from: '2027-02-01', modules: ['booking', 'anamnesis'], package: { code: 'booking-anamnesis', name: 'x' }, monthly_price_minor: 2995 });
+  await w.run();
+  w.setToday('2027-02-01');
+  await w.run();
+  assertEquals([w.invoices.size, w.invoices.get(`${CONTRACT}:2027-01`)!.args.article_sku, w.invoices.get(`${CONTRACT}:2027-02`)!.args.article_sku, w.invoices.get(`${CONTRACT}:2027-02`)!.args.net_minor], [2, 'EA-TERM-PLUS', 'EA-PRO', 2995]);
 });

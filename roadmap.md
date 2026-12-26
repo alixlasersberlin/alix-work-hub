@@ -559,3 +559,8 @@
 - [x] Eigener Produktionsschlüssel geschützt eingerichtet und wirksam: signierte Produktionssperren 12/12, Sandbox Regression 23/23 + 7/7
 - [x] Rein lesende Verwaltungsanzeige (beide Schalter AUS, 0 Kunden, kein Zeitplan), isoliert im Browser geprüft; 56 Servertests, künstliches PDF geprüft; Prüfbericht und Beschreibung V7
 - [ ] Aktivierung: bleibt ausdrücklich gesperrt, wartet auf Nutzerfreigabe für genau einen Kunden
+
+## eAnamnese: Tarifartikel (26.12.2026)
+- [x] Drei Artikel EA-TERM-PLUS, EA-ANAM-PLUS, EA-PRO in der Artikelliste angelegt (einmalig, ohne Dubletten)
+- [x] Paketcode fest mit Artikel verknüpft; eine Position je Rechnung, PRO nie doppelt; Altverträge behalten ihren Preis; unbekanntes Paket gesperrt
+- [x] 76 Tests, signierter Sandbox-Lauf 8/8, zurückgerollter Prüflauf der Rechnungserzeugung; Schalter, Kunden, Rechnungen, E-Mails unverändert

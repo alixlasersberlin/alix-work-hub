@@ -3,6 +3,7 @@
 import { ApiError, canonicalJson, sha256Hex, type Snapshot } from './contract.ts';
 import { defaultMonth, invalidFields, simulateMonth, termsFor, type Simulation } from './rules.ts';
 import { decideVersion, type ContractState } from './service.ts';
+import { resolveTariff, tariffView } from './tariffs.ts';
 
 export type Facts =
   | { status: 'disabled' | 'not_authorized' | 'unknown' | 'ambiguous' | 'tenant_blocked' }
@@ -62,14 +63,16 @@ export function noteText(p: Snapshot, reportedOn: string): string {
 /** Rechenregeln wie in der Sandbox; zusätzlich gilt 19 % nur für bestätigte deutsche Inlandskunden. */
 export function prodSimulation(versions: Snapshot[], month: string, facts: Matched): Simulation {
   const sim = simulateMonth(versions, month, facts.recipient);
-  if (!facts.domestic && sim.simulated_status === 'ready') {
-    return { ...sim, simulated_status: 'blocked', reason: 'TAX_REVIEW_REQUIRED', billable: false, net_minor: null, tax_minor: null, gross_minor: null, invoice_date: null, due_date: null };
-  }
-  return sim;
+  if (sim.simulated_status !== 'ready') return sim;
+  const block = (reason: string): Simulation => ({ ...sim, simulated_status: 'blocked', reason, billable: false, net_minor: null, tax_minor: null, gross_minor: null, invoice_date: null, due_date: null });
+  if (!facts.domestic) return block('TAX_REVIEW_REQUIRED');
+  // Unbekanntes Paket oder widersprüchliche Module: keine Rechnung, bis der Vertrag eindeutig ist.
+  const tariff = resolveTariff(termsFor(versions, month));
+  return tariff.kind === 'blocked' ? block(tariff.reason) : sim;
 }
 
 function view(customerNumber: string, contract: { id: string; version: number; status: string }, sim: Simulation, facts: Matched,
-  note: Record<string, unknown>, invoice: InvoiceInfo | null, changed: boolean) {
+  note: Record<string, unknown>, invoice: InvoiceInfo | null, changed: boolean, versions: Snapshot[]) {
   const notDue = sim.simulated_status === 'ready' || sim.simulated_status === 'paused' || sim.simulated_status === 'ended';
   return {
     ok: true,
@@ -83,6 +86,7 @@ function view(customerNumber: string, contract: { id: string; version: number; s
     invoice: invoice ? { status: 'issued', billing_month: sim.billing_month, number: invoice.number }
       : { status: !facts.invoices ? 'not_created' : sim.billable ? 'pending' : notDue ? 'not_due' : 'blocked', billing_month: sim.billing_month },
     delivery: { status: invoice ? invoice.delivery : facts.recipient ? 'not_sent' : 'no_recipient' },
+    tariff: tariffView(resolveTariff(termsFor(versions, sim.billing_month))),
     simulation: sim,
     effects: { customer_records_changed: changed, real_invoices_created: 0, customer_emails_sent: 0 },
   };
@@ -119,7 +123,7 @@ export async function syncProduction(store: ProdStore, payload: Snapshot, now: (
     const sim = prodSimulation(versions, month, matched);
     const invoice = await store.invoice(payload.contract_id, month);
     const note = matched.write_note ? { status: 'written', action: current ? 'updated' : 'created' } : { status: 'disabled', reason: 'NOTES_NOT_RELEASED' };
-    const result = view(payload.alixwork_customer_number, { id: payload.contract_id, version: payload.contract_version, status: payload.status }, sim, matched, note, invoice, matched.write_note);
+    const result = view(payload.alixwork_customer_number, { id: payload.contract_id, version: payload.contract_version, status: payload.status }, sim, matched, note, invoice, matched.write_note, versions);
 
     const committed = await store.commit({
       event_id: payload.event_id, event_hash: eventHash, studio_id: payload.studio_id, customer_number: payload.alixwork_customer_number,
@@ -149,7 +153,7 @@ export async function statusProduction(store: ProdStore, contractId: string, mon
   const note = matched.write_note ? { status: 'written' } : { status: 'disabled', reason: 'NOTES_NOT_RELEASED' };
   return {
     status: 200,
-    body: { ...view(state.customer_number, { id: contractId, version: state.version, status: latest.status }, sim, matched, note, await store.invoice(contractId, m), false), last_synced_at: state.updated_at },
+    body: { ...view(state.customer_number, { id: contractId, version: state.version, status: latest.status }, sim, matched, note, await store.invoice(contractId, m), false, state.versions), last_synced_at: state.updated_at },
   };
 }
 
@@ -157,6 +161,8 @@ export async function statusProduction(store: ProdStore, contractId: string, mon
 export type IssueArgs = {
   contract_id: string; month: string; expected_version: number; net_minor: number; tax_minor: number; gross_minor: number;
   period_start: string; period_end: string; package: string;
+  /** Artikelnummer nur beim Standardtarif; sonst bleibt es die bisherige Position zum bestätigten Vertragspreis. */
+  article_sku: string | null; billable_days: number;
 };
 export type IssueResult = { outcome: 'created' | 'existing' | 'stale' | 'blocked'; reason?: string; invoice_id?: string; number?: string };
 export type Delivery = 'sent' | 'already' | 'failed' | 'uncertain' | 'no_recipient' | 'switched_off';
@@ -169,7 +175,7 @@ export interface BillingDeps {
   issue(args: IssueArgs): Promise<IssueResult>;
   deliver(invoiceId: string): Promise<Delivery>;
 }
-export type RunItem = { contract_id: string; result: string; reason?: string | null; number?: string; delivery?: string; net_minor?: number | null; gross_minor?: number | null; period_start?: string | null; period_end?: string | null };
+export type RunItem = { contract_id: string; result: string; reason?: string | null; number?: string; delivery?: string; article_number?: string | null; net_minor?: number | null; gross_minor?: number | null; period_start?: string | null; period_end?: string | null };
 
 /** Page size is not a total limit: every released studio must remain eligible. */
 export async function allContractIds(page: (offset: number, size: number) => Promise<string[]>, size = 200): Promise<string[]> {
@@ -209,10 +215,14 @@ export async function billingRun(deps: BillingDeps, today: string, dryRun: boole
           Object.assign(item, { net_minor: sim.net_minor, gross_minor: sim.gross_minor, period_start: sim.period_start, period_end: sim.period_end });
           if (!sim.billable) { item.result = sim.simulated_status === 'blocked' || sim.simulated_status === 'pending_configuration' ? 'blocked' : 'not_due'; item.reason = sim.reason; break; }
           if (today < sim.invoice_date!) { item.result = 'not_due'; item.reason = 'BEFORE_FIRST_BILLABLE_DAY'; break; }
+          const tariff = resolveTariff(termsFor(state.versions, month));
+          const article = tariff.kind === 'standard' ? tariff.tariff : null;
+          item.article_number = article?.sku ?? null;
           if (dryRun) { item.result = 'would_create'; break; }
           const issued = await deps.issue({
             contract_id: id, month, expected_version: state.version, net_minor: sim.net_minor!, tax_minor: sim.tax_minor!, gross_minor: sim.gross_minor!,
-            period_start: sim.period_start!, period_end: sim.period_end!, package: termsFor(state.versions, month).package.name,
+            period_start: sim.period_start!, period_end: sim.period_end!, package: article?.name ?? termsFor(state.versions, month).package.name,
+            article_sku: article?.sku ?? null, billable_days: sim.billable_days,
           });
           if (issued.outcome === 'stale') { item.reason = 'CHANGED_DURING_RUN'; continue; }
           if (issued.outcome === 'blocked') { item.result = 'blocked'; item.reason = issued.reason ?? null; break; }

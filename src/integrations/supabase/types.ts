@@ -59815,6 +59815,8 @@ export type Database = {
       ea_prod_facts: { Args: { p_customer_number: string }; Returns: Json }
       ea_prod_issue: {
         Args: {
+          p_article_sku?: string
+          p_billable_days?: number
           p_contract_id: string
           p_expected_version: number
           p_gross_minor: number
@@ -59829,6 +59831,8 @@ export type Database = {
       }
       ea_prod_issue_at: {
         Args: {
+          p_article_sku?: string
+          p_billable_days?: number
           p_contract_id: string
           p_expected_version: number
           p_gross_minor: number
@@ -59871,6 +59875,7 @@ export type Database = {
       }
       ea_schedule_status: { Args: Record<PropertyKey, never>; Returns: Json }
       ea_settings: { Args: Record<PropertyKey, never>; Returns: Json }
+      ea_tariffs: { Args: Record<PropertyKey, never>; Returns: Json }
       esc_event_tenant_ok: { Args: { _event_id: string }; Returns: boolean }
       esc_generate_token: { Args: Record<PropertyKey, never>; Returns: string }
       esc_is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }

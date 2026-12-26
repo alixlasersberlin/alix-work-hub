@@ -189,6 +189,7 @@ function billingDeps(client: any): BillingDeps {
       const { data, error } = await client.rpc('ea_prod_issue', {
         p_contract_id: a.contract_id, p_month: a.month, p_expected_version: a.expected_version, p_net_minor: a.net_minor, p_tax_minor: a.tax_minor,
         p_gross_minor: a.gross_minor, p_period_start: a.period_start, p_period_end: a.period_end, p_package: a.package,
+        p_article_sku: a.article_sku, p_billable_days: a.billable_days,
       });
       if (error || !data?.outcome) throw new Error('issue_failed');
       return data;
@@ -255,6 +256,36 @@ async function selfTest(suite: string): Promise<{ ok: boolean; configured: boole
   const c: Record<string, boolean> = {};
   const sync = '/v1/sandbox/contracts/sync';
   const statusPath = `/v1/sandbox/contracts/selftest-${run}-contract/status`;
+
+  if (suite === 'tariffs') {
+    // Drei Standardtarife, Altvertrag und unbekanntes Paket – ausschließlich künstliche Sandbox-Verträge.
+    const t = (n: string, over: Record<string, unknown>) => contract(`tariff-${n}`, { studio_id: `selftest-${run}-studio-${n}`, contract_id: `selftest-${run}-contract-${n}`, ...over });
+    const cases: [string, Record<string, unknown>][] = [
+      ['booking', { modules: ['booking'], package: { code: 'booking', name: 'Online Terminplaner Studio Plus' }, monthly_price_minor: 1995 }],
+      ['anamnesis', { modules: ['anamnesis'], package: { code: 'anamnesis', name: 'eAnamnese Plus' }, monthly_price_minor: 1995 }],
+      ['pro', { modules: ['booking', 'anamnesis'], package: { code: 'booking-anamnesis', name: 'PRO Paket' }, monthly_price_minor: 2995 }],
+      ['legacy', { modules: ['booking', 'anamnesis'], package: { code: 'booking-anamnesis', name: 'Altvertrag' }, monthly_price_minor: 4900 }],
+      ['unknown', { modules: ['booking'], package: { code: 'demo-standard', name: 'Testpaket' }, monthly_price_minor: 1995 }],
+      ['mismatch', { modules: ['booking'], package: { code: 'booking-anamnesis', name: 'PRO Paket' }, monthly_price_minor: 2995 }],
+    ];
+    const r: Record<string, any> = {};
+    for (const [n, over] of cases) r[n] = await call('POST', sync, t(n, over));
+    const amounts = (x: any) => [x.data?.simulation?.net_minor, x.data?.simulation?.tax_minor, x.data?.simulation?.gross_minor].join('/');
+    const art = (x: any) => `${x.data?.tariff?.kind}:${x.data?.tariff?.article_number ?? x.data?.tariff?.reason}`;
+    c.booking_article_and_price = r.booking.status === 201 && art(r.booking) === 'standard:EA-TERM-PLUS' && amounts(r.booking) === '1995/379/2374';
+    c.anamnesis_article_and_price = r.anamnesis.status === 201 && art(r.anamnesis) === 'standard:EA-ANAM-PLUS' && amounts(r.anamnesis) === '1995/379/2374';
+    c.pro_single_article_not_doubled = r.pro.status === 201 && art(r.pro) === 'standard:EA-PRO' && amounts(r.pro) === '2995/569/3564';
+    c.legacy_contract_keeps_price = r.legacy.status === 201 && art(r.legacy) === 'individual:CONFIRMED_CONTRACT_PRICE' && amounts(r.legacy) === '4900/931/5831';
+    c.unknown_package_flagged = art(r.unknown) === 'blocked:PACKAGE_UNKNOWN';
+    c.module_contradiction_flagged = art(r.mismatch) === 'blocked:PACKAGE_MODULES_MISMATCH';
+    const again = await call('POST', sync, t('pro', cases[2][1]));
+    c.repeat_replayed = again.status === 200 && again.data?.replayed === true && amounts(again) === '2995/569/3564';
+    c.no_business_effects = [...Object.values(r), again].every((x) => noEffects(x.data));
+    const observed = Object.fromEntries(Object.entries(r).map(([n, x]) => [n, { http_status: x.status, tariff: x.data?.tariff ?? null, net_minor: x.data?.simulation?.net_minor ?? null, tax_minor: x.data?.simulation?.tax_minor ?? null, gross_minor: x.data?.simulation?.gross_minor ?? null }]));
+    const ok = Object.values(c).every(Boolean);
+    await db().from('integration_logs').insert({ source: 'eanamnese:admin', event: 'self_test', external_id: `tariffs-${run}`, status: ok ? 'ok' : 'error', message: ok ? 'Sandbox-Tarifartikel bestätigt' : 'Sandbox-Tarifartikel nicht bestätigt', payload: { suite, checks: c, observed } });
+    return { ok, configured: true, checks: c, observed };
+  }
 
   if (suite === 'month-status') {
     const p = (n: string, version: number, over: Record<string, unknown> = {}) => contract(n, { monthly_price_minor: 3900, contract_version: version, ...over });
@@ -504,7 +535,7 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED' } }), { status: 401, headers });
     }
     const requested = new URL(req.url).searchParams.get('suite');
-    const suite = requested === 'month-status' ? 'month-status' : requested === 'lifecycle' ? 'lifecycle' : 'core';
+    const suite = requested === 'tariffs' ? 'tariffs' : requested === 'month-status' ? 'month-status' : requested === 'lifecycle' ? 'lifecycle' : 'core';
     if (requested === 'production') {
       try { return new Response(JSON.stringify({ suite: 'production', ...(await productionSelfTest()) }), { headers }); }
       catch (e) { console.error('eAnamnese production self-test failed', e instanceof Error ? e.name : 'unknown'); return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL_ERROR' } }), { status: 500, headers }); }

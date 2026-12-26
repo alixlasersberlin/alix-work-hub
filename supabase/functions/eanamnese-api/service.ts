@@ -1,5 +1,6 @@
 import { ApiError, canonicalJson, EFFECTS, FIXTURES, sha256Hex, type Snapshot } from './contract.ts';
-import { defaultMonth, invalidFields, simulateMonth, type Simulation } from './rules.ts';
+import { defaultMonth, invalidFields, simulateMonth, termsFor, type Simulation } from './rules.ts';
+import { resolveTariff, tariffView } from './tariffs.ts';
 
 export type ContractState = {
   version: number; content_hash: string; studio_id: string; customer_number: string;
@@ -40,7 +41,7 @@ function sandboxResult(result: Record<string, unknown>): Record<string, unknown>
 const MAX_VERSIONS = 50;
 const PRICE_FIELDS = (s: Snapshot) => canonicalJson({ p: s.monthly_price_minor, c: s.currency, b: s.price_basis, billing: s.billing });
 
-function view(customerNumber: string, contract: { id: string; version: number; status: string }, sim: SandboxSimulation, recipient: boolean, noteAction: string | null) {
+function view(customerNumber: string, contract: { id: string; version: number; status: string }, sim: SandboxSimulation, recipient: boolean, noteAction: string | null, versions: Snapshot[]) {
   return {
     ok: true,
     mode: 'sandbox',
@@ -50,6 +51,8 @@ function view(customerNumber: string, contract: { id: string; version: number; s
     billing: { status: 'disabled', reason: 'SANDBOX_ONLY', simulated_status: sim.simulated_status, simulated_reason: sim.reason, missing_fields: sim.missing_fields },
     invoice: { status: sim.billable ? 'not_created' : sim.simulated_status === 'ready' || sim.simulated_status === 'paused' || sim.simulated_status === 'ended' || sim.simulated_status === 'not_billable' ? 'not_due' : 'blocked', billing_month: sim.billing_month },
     delivery: { status: recipient ? 'not_sent' : 'no_recipient' },
+    // Nur Auskunft: welcher Artikel im Echtbetrieb berechnet würde. Der Sandbox-Status bleibt davon unberührt.
+    tariff: tariffView(resolveTariff(termsFor(versions, sim.billing_month))),
     simulation: sim,
     effects: EFFECTS,
   };
@@ -107,7 +110,7 @@ export async function syncContract(store: Store, payload: Snapshot, now: () => s
 
     const versions = (next ?? current!).versions as Snapshot[];
     const sim = sandboxSimulation(simulateMonth(versions, defaultMonth(payload), fixture.recipient));
-    const result = view(payload.alixwork_customer_number, { id: payload.contract_id, version: payload.contract_version, status: payload.status }, sim, fixture.recipient, action);
+    const result = view(payload.alixwork_customer_number, { id: payload.contract_id, version: payload.contract_version, status: payload.status }, sim, fixture.recipient, action, versions);
 
     const committed = await store.commit({
       event_id: payload.event_id, event_hash: eventHash, studio_id: payload.studio_id, customer_number: payload.alixwork_customer_number,
@@ -130,6 +133,6 @@ export async function contractStatus(store: Store, contractId: string, month: st
   const sim = sandboxSimulation(simulateMonth(state.versions, month ?? defaultMonth(latest), fixture?.recipient ?? false));
   return {
     status: 200,
-    body: { ...view(state.customer_number, { id: contractId, version: state.version, status: latest.status }, sim, fixture?.recipient ?? false, null), last_synced_at: state.updated_at },
+    body: { ...view(state.customer_number, { id: contractId, version: state.version, status: latest.status }, sim, fixture?.recipient ?? false, null, state.versions), last_synced_at: state.updated_at },
   };
 }
