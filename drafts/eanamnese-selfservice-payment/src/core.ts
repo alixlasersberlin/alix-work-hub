@@ -3,7 +3,7 @@
 // liegen unter einer eigenen Quelle und können dort nicht abgerechnet werden.
 import { contractTerms, dueIndex, noticeDeadline, paidIndexOf, paidPeriod, berlinDate, type Mode } from './schedule.ts';
 import { periodPrice, tariffOf, type PeriodPrice } from './pricing.ts';
-import { ApiError, canonicalJson, collectionId, sha256Hex, VERSION, type BillingParty, type CancellationEvent, type CollectionRequest, type ContractEvent, type PaymentEvent, type PaymentResult } from './wire.ts';
+import { ApiError, canonicalJson, collectionId, sha256Hex, VERSION, type BillingParty, type CancellationEvent, type CollectionRequest, type ContractEvent, type PaymentEvent, type PaymentResult, type PreflightRequest } from './wire.ts';
 
 export const SELFSERVICE_SOURCE = 'eanamnese:selfservice';
 /** Rechnungsschlüssel: genau eine Rechnung je Bestellung und Vertragsmonat. Endet auf ein Tagesdatum und kann deshalb nie mit dem Bestandsschlüssel ea-<Vertrag>-<JJJJ-MM> zusammenfallen. */
@@ -32,7 +32,7 @@ export type Period = {
 
 export type IssueArgs = { order_id: string; period_start: string; today: string; expected_gross_minor: number };
 export type IssueResult = { outcome: 'created' | 'existing' | 'blocked'; reason?: string; invoice_id?: string; number?: string; paid?: boolean };
-export type PaymentArgs = { event_id: string; event_hash: string; order_id: string; period_start: string; payment_intent_id: string; result: PaymentResult; amount_minor: number; occurred_at: string };
+export type PaymentArgs = { event_id: string; event_hash: string; order_id: string; period_start: string; payment_intent_id: string | null; result: PaymentResult; amount_minor: number; occurred_at: string };
 export type PaymentOutcome = {
   outcome: 'booked' | 'parked' | 'recorded' | 'already' | 'ignored' | 'review' | 'replayed' | 'idempotency_conflict' | 'contract_not_found' | 'period_invalid' | 'disabled';
   reason?: string; result?: Record<string, unknown>;
@@ -203,6 +203,33 @@ const contractView = (c: Contract, invoice: Record<string, unknown>, replayed: b
   invoice,
 });
 
+/**
+ * Kundenzuordnung: nur eindeutige, verifizierte Firmendaten. Nichts wird blind angelegt.
+ * Das Kennzeichen company_verified des Absenders ist notwendig, aber nie hinreichend: maßgeblich ist der Abgleich mit den AlixWork-Kundendaten.
+ */
+export async function customerCheck(deps: Deps, party: BillingParty): Promise<CustomerState> {
+  if (!party.company_verified) return { state: 'review_required', reason: 'COMPANY_NOT_VERIFIED' };
+  if (party.country !== 'DE') return { state: 'review_required', reason: 'TAX_REVIEW_REQUIRED' };
+  const m = await deps.store.matchCustomer(party);
+  return m.status !== 'matched' ? { state: 'review_required', reason: `CUSTOMER_${m.status.toUpperCase()}` }
+    : !m.domestic ? { state: 'review_required', reason: 'TAX_REVIEW_REQUIRED' }
+    : !m.recipient ? { state: 'review_required', reason: 'NO_RECIPIENT' }
+    : { state: 'matched', customer_id: m.customer_id };
+}
+
+/**
+ * customer.preflight: harte Sperre VOR jeder Zahlungsfreigabe. Rein lesend, speichert nichts und legt keinen Kunden an.
+ * Ohne eindeutig zugeordnete AlixWork-Kundennummer lautet die Antwort immer 'blocked' – auch für neue Selbstbucher,
+ * solange die Art der Kundenneuanlage nicht entschieden ist (Blocker B3).
+ */
+export async function preflight(deps: Deps, p: PreflightRequest) {
+  if (!(await deps.store.settings()).enabled) fail(403, 'ENVIRONMENT_DISABLED');
+  if (!tariffOf(p.tariff_code)) fail(422, 'CONTRACT_TERMS_MISMATCH', ['tariff_code']);
+  const customer = await customerCheck(deps, p.billing_party);
+  const allowed = customer.state === 'matched';
+  return { status: 200, body: { ok: true, version: VERSION, event_id: p.event_id, payment_release: allowed ? 'allowed' : 'blocked', reason: allowed ? null : (customer as { reason: string }).reason } };
+}
+
 /** contract.accepted: einmalige Vertragsübernahme; beim Direktstart zusätzlich die bezahlte erste Rate. */
 export async function receiveContract(deps: Deps, p: ContractEvent, env: 'sandbox' | 'production', today: string) {
   const s = await deps.store.settings();
@@ -218,17 +245,8 @@ export async function receiveContract(deps: Deps, p: ContractEvent, env: 'sandbo
   if (p.contract_start > today) fail(422, 'CONTRACT_TERMS_MISMATCH', ['contract_start']);
   if (s.earliest_contract_start && p.contract_start < s.earliest_contract_start) fail(422, 'BEFORE_GO_LIVE', ['contract_start']);
 
-  // Kundenzuordnung: nur eindeutige, verifizierte Firmendaten. Nichts wird blind angelegt.
-  let customer: CustomerState;
-  if (!p.billing_party.company_verified) customer = { state: 'review_required', reason: 'COMPANY_NOT_VERIFIED' };
-  else if (p.billing_party.country !== 'DE') customer = { state: 'review_required', reason: 'TAX_REVIEW_REQUIRED' };
-  else {
-    const m = await deps.store.matchCustomer(p.billing_party);
-    customer = m.status !== 'matched' ? { state: 'review_required', reason: `CUSTOMER_${m.status.toUpperCase()}` }
-      : !m.domestic ? { state: 'review_required', reason: 'TAX_REVIEW_REQUIRED' }
-      : !m.recipient ? { state: 'review_required', reason: 'NO_RECIPIENT' }
-      : { state: 'matched', customer_id: m.customer_id };
-  }
+  // Dieselbe serverseitige Prüfung wie in der Vorabprüfung: eine Meldung ohne bestandene Prüfung führt nie zu einer Rechnung.
+  const customer = await customerCheck(deps, p.billing_party);
   const contract: Contract = {
     order_id: p.order_id, studio_id: p.studio_id, env, tariff_code: p.tariff_code, checkout_mode: p.checkout_mode, contract_start: p.contract_start,
     first_paid_day: p.first_paid_day, min_term_end: p.min_term_end, cancel_by: p.cancel_by, billing_party: p.billing_party, customer, status: 'active', end_date: null,

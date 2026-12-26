@@ -42,7 +42,8 @@ Der Entwurf ändert weder Katalog noch Artikel: die Rechnungsposition trägt den
 
 | Datei | Inhalt |
 |---|---|
-| `SCHNITTSTELLE.md` | Schnittstellenvertrag `ea-selfservice-v1` (für das Gegenstück bei eAnamnese) |
+| `SCHNITTSTELLE.md` | Schnittstellenvertrag `ea-selfservice-v1` – **kanonisch** für beide Projekte |
+| `reference/vectors.json` | feste Referenzbeispiele (Rümpfe, neun Signaturzeilen, Signaturen) mit künstlichen Schlüsseln und `example.invalid` |
 | `RUNBOOK.md` | Aktivierungsschritte, Betrieb, Störfälle, Rückbau |
 | `sql/ea_selfservice_ENTWURF.sql.txt` | Entwurf der Datenbankaufrufe – **keine Migration, nie ausgeführt** |
 | `src/schedule.ts` | Vertragsstichtage, Laufzeiten, Berliner Kalendertag |
@@ -60,7 +61,7 @@ deno test --node-modules-dir=none --allow-read --allow-env=EA_SS_WRITE_SAMPLE --
 ```
 `--allow-net=alixwork.de` braucht nur der Muster-PDF-Test: der bestehende Renderer lädt den öffentlichen Briefbogen (lesend).
 
-Ergebnis 26.12.2026: **33 von 33 bestanden**. Bestehende Schnittstellentests unverändert **83 von 83 bestanden**.
+Ergebnis 26.12.2026 (nach Kompatibilitätsnachtrag): **37 von 37 bestanden** (33 bisherige + 4 Referenztests). Bestehende Schnittstellentests unverändert **83 von 83 bestanden**.
 
 ### Was gemockt ist und was nicht
 
@@ -78,6 +79,16 @@ doppeltes Ereignis, doppelter und paralleler Lauf; Abbruch vor/nach dem Datenban
 Versandfehler; Kundenzuordnung; Erstattung/Rückbelastung; Schalter AUS; Monatsende, Schaltjahr, Berliner Tagesgrenze; Kündigung und Verlängerung;
 Kanaltrennung zum Bestand.
 
+## Kompatibilitätsnachtrag 26.12.2026 (Abgleich mit dem eAnamnese-Gegenstück)
+
+- eAnamnese-Basis ist der reale Funktionspfad `/functions/v1/selfservice-alixwork-collect` (`POST /payment-collections`, `GET /payment-collections/{collection_id}`); AlixWork-Basis unverändert.
+- Einheitlich neun Signaturzeilen und vier Key-Ids in beiden Richtungen.
+- `payment.result`: `payment_intent_id` darf nur bei `failed` + `failure_code = not_created` `null` sein; sonst Pflicht.
+- Neue rein lesende Vorabprüfung `POST /preflights`: harte Sperre vor jeder Zahlungsfreigabe bei unklaren Firmendaten oder fehlender/nicht eindeutiger Kundennummer.
+- `reference/vectors.json` als gemeinsame, nachrechenbare Referenz. Integration beider Seiten: dieselbe Datei laden, Signatur aus `signing_lines` und dem künstlichen Schlüssel bilden, mit `X-EA-SS-Signature` vergleichen.
+
+Weiterhin **nicht** gelöst und Blocker: Kundenneuanlage (B3, Entscheidung des Betreibers steht aus), SQL-Zahlungsbuchung (B6), Sperre gegen doppelten Einzug/Mahnung in den bestehenden Wegen (B2), Rechnungs-PDF (B1).
+
 ## GO-LIVE-BLOCKER (vor jeder Aktivierung zu lösen)
 
 - **B1 Rechnungs-PDF:** Der bestehende Renderer kennt keine Rabattspalte und im Normalmodus nur „Bitte überweisen Sie …“ samt Bankverbindung.
@@ -87,9 +98,10 @@ Kanaltrennung zum Bestand.
   Der Entwurf setzt nur die Kennzeichen `payment_channel` / `collection_hold`; dass alle bestehenden Wege sie beachten, ist **nicht geprüft**.
 - **B3 Kundenzuordnung:** Zugeordnet wird nur über die exakte AlixWork-Kundennummer (nie über Namen, nie automatische Neuanlage).
   Neue Selbstbucher haben meist keine Nummer → Vertrag landet in der Prüfung, beim Direktstart ist dann **bezahlt, aber noch keine Rechnung**.
-  Es fehlt der entschiedene Ablauf: wer legt den Kunden an, wie schnell, und meldet eAnamnese danach die Nummer.
+  Die Vorabprüfung (`POST /preflights`) sperrt deshalb die Zahlungsfreigabe, solange keine eindeutige Kundennummer vorliegt.
+  Es fehlt der entschiedene Ablauf: wer legt den Kunden an, wie schnell, und meldet eAnamnese danach die Nummer. Der Entwurf erfindet dafür keine Freigabe.
 - **B4 Stichtag-Konflikt:** „3 Kalendermonate gratis“ widerspricht „Laufzeit nach individuellen Vertragsmonaten“. Umgesetzt sind
-  **3 Vertragsmonate ab Vertragsbeginn** (Beginn 30.11. → erster Zahltag 29.02.). Bei echten Kalendermonaten wären Stichtag und Laufzeitende neu zu rechnen.
+  **3 Vertragsmonate ab Vertragsbeginn** (Beginn 30.11.2026 → erster Zahltag 28.02.2027 → nächster Stichtag 30.03.2027, immer vom ursprünglichen Vertragsbeginn). Bei echten Kalendermonaten wären Stichtag und Laufzeitende neu zu rechnen.
 - **B5 Gegenrichtung der Kanaltrennung:** Der Entwurf weist Selfservice für ein Studio aus dem Bestand ab. Der bestehende Vertragseingang
   prüft umgekehrt nicht, ob ein Studio schon Selfservice hat – das erfordert eine kleine, eigens freizugebende Änderung am Bestand.
 - **B6 Zahlungsbuchung und SQL:** Der Rumpf für das Zahlungsergebnis ist im SQL-Entwurf nur beschrieben; Buchungsstruktur

@@ -1,7 +1,10 @@
 # Schnittstellenvertrag `ea-selfservice-v1` – ENTWURF (26.12.2026)
 
-Gegenstück: eAnamnese-Agent (ebenfalls als Entwurf). Verbindliche Quelle der Feldprüfung ist `src/wire.ts`, der Regeln `src/core.ts`.
-Kein Endpunkt dieses Vertrags existiert bisher live.
+Gegenstück: eAnamnese-Agent (ebenfalls als Entwurf). **Dieses Dokument und `src/wire.ts` sind kanonisch**; eAnamnese passt Rumpf, Kopfzeilen
+und Signatur daran an. Regeln: `src/core.ts`. Kein Endpunkt dieses Vertrags existiert bisher live.
+
+**Gemeinsame Referenz für Integrationstests:** `reference/vectors.json` – feste Kennungen, Zeitstempel, Rümpfe, die neun Signaturzeilen und
+die erwartete Signatur je Beispiel, ausschließlich mit künstlichen Schlüsseln und `example.invalid`. `tests/reference_test.ts` rechnet sie nach.
 
 ## 1. Transport und Signatur
 
@@ -18,8 +21,21 @@ Kein Endpunkt dieses Vertrags existiert bisher live.
 | `Idempotency-Key` | gleich `event_id` im Rumpf (bei GET leer) |
 | `X-EA-SS-Signature` | `v1=` + HMAC-SHA256 (hex) |
 
-Signiert wird, mit Zeilenumbruch verbunden:
-`Version, Key-Id, METHODE, Ziel-Origin, Pfad samt Abfrageteil, Timestamp, Nonce, event_id, SHA-256(Rumpf)`.
+Signiert werden **genau neun Zeilen**, mit `\n` verbunden (kein Zeilenumbruch am Ende):
+
+```
+1 ea-selfservice-v1
+2 Key-Id
+3 METHODE (Großbuchstaben)
+4 Ziel-Origin (Schema + Host, ohne Schrägstrich am Ende)
+5 Pfad samt Abfrageteil, genau wie gesendet
+6 Timestamp
+7 Nonce
+8 event_id (bei GET leere Zeile)
+9 SHA-256 des Rumpfs als Hex (bei GET der Hash des leeren Rumpfs)
+```
+
+Der Rumpf wird **byteweise so signiert, wie er gesendet wird** – keine Umsortierung der Felder nötig. Beide Richtungen verwenden dasselbe Verfahren.
 
 Die **Ziel-Origin ist fest konfiguriert** (nie aus dem Host der Anfrage): AlixWork-Projekt-Origin für eingehende,
 die eAnamnese-Origin für ausgehende Aufrufe. Beide Werte werden vor Aktivierung gegenseitig schriftlich bestätigt.
@@ -73,7 +89,12 @@ Regeln:
 - `free_start`: `payment` muss `null` sein; `first_paid_day = contract_start + 3 Monate`; `min_term_end = contract_start + 15 Monate`;
   `discounted_paid_periods = 0`; **keine Rechnung vor `first_paid_day`**.
 - Monatsrechnung: Tag des Vertragsbeginns, begrenzt auf das Monatsende, immer vom Vertragsbeginn gerechnet (31.01. → 28.02. → 31.03.).
-- `cancel_by` = Tag vor (`min_term_end` − 3 Monate).
+- `min_term_end` ist **exklusiv** (erster Tag nach der Erstlaufzeit). `cancel_by` ist **inklusiv**: letzter Tag, an dem die Kündigung zugehen kann
+  = Tag vor (`min_term_end` − 3 Monate, gerechnet vom ursprünglichen `contract_start`).
+- Alle Stichtage werden vom **ursprünglichen `contract_start`** gerechnet, auch wenn `first_paid_day` begrenzt wurde:
+  Gratisstart 30.11.2026 → `first_paid_day` 28.02.2027 → nächster Stichtag 30.03.2027 (nicht 28.03.). Die Gratiszeit sind 3 Vertragsmonate ab Beginn.
+- Direktstart: erst Einzug der ersten Rate bei eAnamnese, dann meldet eAnamnese den Vertrag, AlixWork erstellt die Rechnung als bezahlt.
+  Folgemonate: AlixWork erstellt zuerst die Rechnung, danach genau eine Zahlungsanforderung (4.1) und damit genau ein Stripe-Einzug.
 - `order_id` höchstens 64 Zeichen, je Bestellung genau ein Vertrag; je Studio höchstens ein laufender Selfservice-Vertrag;
   ein Studio aus dem bestehenden Kalendermonatslauf wird abgewiesen (`409 LEGACY_CONTRACT_EXISTS`).
 - Dieselbe `payment_intent_id` darf nie zu zwei Vertragsmonaten gehören.
@@ -91,6 +112,22 @@ Antwort `201` (bzw. `200` bei Wiederholung):
 
 **Wichtig:** Auch bei `blocked` ist die bezahlte erste Rate dauerhaft gespeichert. eAnamnese sendet nichts erneut außer derselben `event_id`.
 
+### 3.0 `POST /preflights` – `customer.preflight` (vor jeder Zahlungsfreigabe)
+
+```json
+{ "version": "ea-selfservice-v1", "event_type": "customer.preflight", "event_id": "<uuid>", "studio_id": "…",
+  "tariff_code": "booking-anamnesis", "checkout_mode": "direct", "billing_party": { … wie in 3.1 … } }
+```
+Antwort `200 { "ok": true, "payment_release": "allowed" | "blocked", "reason": null | "CUSTOMER_NONE" | "CUSTOMER_AMBIGUOUS" | "CUSTOMER_TENANT_BLOCKED" | "NO_RECIPIENT" | "TAX_REVIEW_REQUIRED" | "COMPANY_NOT_VERIFIED" }`.
+
+- Rein lesend: speichert nichts, legt keinen Kunden an, erzeugt keine Rechnung.
+- **Harte Sperre:** eAnamnese gibt weder Zahlung noch Vertragsabschluss frei, solange die Antwort nicht `allowed` lautet. Jede andere Antwort
+  (auch Fehler, Zeitüberschreitung, `403`) gilt als `blocked`.
+- `company_verified` des Absenders ist notwendig, aber nie hinreichend: AlixWork entscheidet anhand der eigenen Kundendaten
+  (exakte Kundennummer, passende Postleitzahl, Inland, Rechnungsempfänger vorhanden).
+- Ohne `alixwork_customer_number` ist das Ergebnis immer `blocked`. Wie neue Selbstbucher zu einer Kundennummer kommen, ist **noch nicht entschieden** (Blocker B3).
+- `contract.accepted` (3.1) wiederholt dieselbe Prüfung serverseitig; eine Meldung ohne bestandene Prüfung führt nie zu einer Rechnung.
+
 ### 3.2 `POST /payments` – `payment.result` (aus dem verifizierten Stripe-Ereignis)
 
 ```json
@@ -100,6 +137,11 @@ Antwort `201` (bzw. `200` bei Wiederholung):
   "result": "succeeded | failed | requires_action | refunded | disputed | dispute_won | dispute_lost",
   "amount_minor": 2255, "currency": "EUR", "occurred_at": "…Z", "failure_code": null }
 ```
+
+`payment_intent_id` ist Pflicht (auch bei `succeeded`, `requires_action`, Erstattung und Rückbelastung). **Einzige Ausnahme:**
+`"result": "failed"` zusammen mit `"failure_code": "not_created"` und `"payment_intent_id": null` – wenn bei Stripe **nachweislich** kein PaymentIntent entstanden ist.
+Ein unklarer Ausgang (Zeitüberschreitung, verlorene Antwort) darf **nie** so gemeldet werden; er bleibt bei eAnamnese offen, bis der Stand bei Stripe bestätigt ist.
+Jede andere Kombination wird mit `400 INVALID_INPUT` abgelehnt (`payment_intent_id` bzw. `failure_code`); Beispiele in `reference/vectors.json` → `invalid_payment_results`.
 
 Antwortfeld `outcome`:
 
@@ -112,6 +154,7 @@ Antwortfeld `outcome`:
 | succeeded | Betrag ≠ Rechnungsbetrag | `review` / `AMOUNT_MISMATCH` | keine Buchung |
 | beliebig | Zahlung gehört zu anderem Vertragsmonat | `review` / `PAYMENT_INTENT_REUSED` | keine Buchung |
 | failed, requires_action | Rechnung offen | `recorded` | nur Zustand; kein zweiter Einzug, keine Mahnung |
+| failed + `not_created` | Rechnung offen | `recorded` | wie `failed`; es wird keine Zahlungskennung gespeichert, keine automatische neue Anforderung |
 | failed, requires_action | älter als letzter Stand oder schon bezahlt | `ignored` / `STALE` | nichts |
 | refunded, disputed, dispute_lost | zur gebuchten Zahlung | `recorded` | nur Prüfvermerk; Rechnung, Saldo und Forderung unverändert |
 | dispute_won | nach `disputed` | `recorded` / `paid` | Prüfzustand aufgehoben |
@@ -127,7 +170,7 @@ Vertragsstatus, Kundenzuordnung und je Vertragsmonat: Zeitraum, Rate, Rechnungsn
 
 ## 4. AlixWork → eAnamnese
 
-Basis: `{eAnamnese-Origin}/v1/selfservice` (Schlüssel `ss-out-*`)
+Basis: `{eAnamnese-Origin}/functions/v1/selfservice-alixwork-collect` (Schlüssel `ss-out-*`, dieselben Kopfzeilen und neun Signaturzeilen wie in Abschnitt 1)
 
 ### 4.1 `POST /payment-collections` – `payment.collection_requested`
 Je Folgemonat genau einmal, **nachdem** AlixWork die Rechnung erstellt hat. Nie für die beim Abschluss bezahlte erste Rate.
@@ -147,6 +190,7 @@ Pflichten eAnamnese:
 4. `requires_action` (SCA/3DS): Kunde wird auf die sichere eAnamnese-Zahlungsseite geführt (erneute Anmeldung); AlixWork versendet keine Zahlungslinks.
 
 ### 4.2 `GET /payment-collections/{collection_id}` – Abgleich
+`collection_id` steht prozentkodiert im Pfad (`col%3A<order_id>%3A<period_start>`); signiert wird der Pfad genau in dieser Form, mit leerer `event_id`-Zeile.
 `200 { "status": "accepted" }` oder `404` (nachweislich unbekannt). AlixWork fragt nur lesend ab, wenn eine Anforderung unklar blieb
 (Zeitüberschreitung, 5xx). Erst nach `404` wird dieselbe `collection_id` erneut gesendet; nie eine neue Kennung für denselben Vertragsmonat.
 

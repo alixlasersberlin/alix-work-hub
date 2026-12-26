@@ -6,7 +6,14 @@ export const VERSION = 'ea-selfservice-v1' as const;
 export const WINDOW_SECONDS = 300;
 export const MAX_BODY_BYTES = 16 * 1024;
 export const BASE = '/functions/v1/eanamnese-api/v1/selfservice';
-export const PATHS = { contracts: `${BASE}/contracts`, payments: `${BASE}/payments`, cancellations: `${BASE}/cancellations`, collections: '/v1/selfservice/payment-collections' };
+/** Gegenstelle eAnamnese (AlixWork → eAnamnese): realer Funktionspfad. */
+export const EA_BASE = '/functions/v1/selfservice-alixwork-collect';
+export const PATHS = {
+  contracts: `${BASE}/contracts`, payments: `${BASE}/payments`, cancellations: `${BASE}/cancellations`, preflights: `${BASE}/preflights`,
+  collections: `${EA_BASE}/payment-collections`,
+};
+/** Signiert wird der Pfad genau so, wie er gesendet wird: collection_id mit encodeURIComponent kodiert (':' → '%3A'). */
+export const collectionStatusPath = (collectionId: string) => `${PATHS.collections}/${encodeURIComponent(collectionId)}`;
 
 export type Direction = 'inbound' | 'outbound'; // inbound: eAnamnese → AlixWork; outbound: AlixWork → eAnamnese
 export type KeyConfig = { env: 'sandbox' | 'production'; direction: Direction; secret: string };
@@ -134,6 +141,11 @@ export type ContractEvent = {
   payment: { payment_intent_id: string; status: 'succeeded'; amount_minor: number; paid_at: string } | null;
   billing_party: BillingParty; accepted_at: string;
 };
+const billingParty: Shape = {
+  company_name: text(200), street: text(200), postal_code: text(12), city: text(100), country: (v) => typeof v === 'string' && /^[A-Z]{2}$/.test(v),
+  vat_id: nullable(text(20)), invoice_email: (v) => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+  alixwork_customer_number: nullable(text(64)), company_verified: (v) => typeof v === 'boolean',
+};
 export function parseContractEvent(raw: unknown): Parsed<ContractEvent> {
   return parse<ContractEvent>(raw, {
     version: oneOf(VERSION), event_type: oneOf('contract.accepted'), event_id: id, order_id: orderId, studio_id: id,
@@ -143,11 +155,7 @@ export function parseContractEvent(raw: unknown): Parsed<ContractEvent> {
     discounted_paid_periods: oneOf(0, 12), currency: oneOf('EUR'), list_net_minor: cents, regular: amounts,
     first_paid_period: { ...amounts, period_start: validDate, period_end: validDate },
     payment: { nullable: { payment_intent_id: (v) => typeof v === 'string' && PAYMENT_INTENT.test(v), status: oneOf('succeeded'), amount_minor: cents, paid_at: instant } },
-    billing_party: {
-      company_name: text(200), street: text(200), postal_code: text(12), city: text(100), country: (v) => typeof v === 'string' && /^[A-Z]{2}$/.test(v),
-      vat_id: nullable(text(20)), invoice_email: (v) => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
-      alixwork_customer_number: nullable(text(64)), company_verified: (v) => typeof v === 'boolean',
-    },
+    billing_party: billingParty,
     accepted_at: instant,
   });
 }
@@ -156,15 +164,36 @@ export const PAYMENT_RESULTS = ['succeeded', 'failed', 'requires_action', 'refun
 export type PaymentResult = (typeof PAYMENT_RESULTS)[number];
 export type PaymentEvent = {
   version: typeof VERSION; event_type: 'payment.result'; event_id: string; order_id: string; period_start: string; period_end: string;
-  collection_id: string | null; invoice_id: string | null; payment_intent_id: string; result: PaymentResult;
+  collection_id: string | null; invoice_id: string | null; payment_intent_id: string | null; result: PaymentResult;
   amount_minor: number; currency: 'EUR'; occurred_at: string; failure_code: string | null;
 };
+/** Einziger Fall ohne Zahlungskennung: eindeutig fehlgeschlagen, weil bei Stripe nachweislich kein PaymentIntent entstanden ist. */
+export const NOT_CREATED = 'not_created';
 export function parsePaymentEvent(raw: unknown): Parsed<PaymentEvent> {
-  return parse<PaymentEvent>(raw, {
+  const parsed = parse<PaymentEvent>(raw, {
     version: oneOf(VERSION), event_type: oneOf('payment.result'), event_id: id, order_id: orderId, period_start: validDate, period_end: validDate,
     collection_id: nullable(id), invoice_id: nullable((v) => typeof v === 'string' && /^[0-9a-f-]{8,64}$/i.test(v)),
-    payment_intent_id: (v) => typeof v === 'string' && PAYMENT_INTENT.test(v), result: oneOf(...PAYMENT_RESULTS),
+    payment_intent_id: nullable((v) => typeof v === 'string' && PAYMENT_INTENT.test(v)), result: oneOf(...PAYMENT_RESULTS),
     amount_minor: cents, currency: oneOf('EUR'), occurred_at: instant, failure_code: nullable((v) => typeof v === 'string' && /^[a-z0-9_]{1,64}$/.test(v)),
+  });
+  if (!parsed.ok) return parsed;
+  const p = parsed.data, notCreated = p.result === 'failed' && p.failure_code === NOT_CREATED;
+  // Ohne Kennung nur bei failed + not_created. Ein unklarer Ausgang (Zeitüberschreitung, Antwort verloren) darf nie so gemeldet werden:
+  // er bleibt beim Absender offen, bis Stripe den Stand bestätigt.
+  if (p.payment_intent_id === null && !notCreated) return { ok: false, code: 'INVALID_INPUT', fields: ['payment_intent_id'] };
+  // not_created mit Kennung oder mit anderem Ergebnis widerspricht sich.
+  if (p.failure_code === NOT_CREATED && (p.payment_intent_id !== null || p.result !== 'failed')) return { ok: false, code: 'INVALID_INPUT', fields: ['failure_code'] };
+  return parsed;
+}
+
+/** Vorabprüfung VOR jeder Zahlungsfreigabe: eAnamnese fragt, AlixWork entscheidet serverseitig anhand der eigenen Kundendaten. */
+export type PreflightRequest = {
+  version: typeof VERSION; event_type: 'customer.preflight'; event_id: string; studio_id: string; tariff_code: string; checkout_mode: Mode; billing_party: BillingParty;
+};
+export function parsePreflightRequest(raw: unknown): Parsed<PreflightRequest> {
+  return parse<PreflightRequest>(raw, {
+    version: oneOf(VERSION), event_type: oneOf('customer.preflight'), event_id: id, studio_id: id,
+    tariff_code: (v) => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,49}$/.test(v), checkout_mode: oneOf('direct', 'free_start'), billing_party: billingParty,
   });
 }
 

@@ -207,6 +207,8 @@ BEGIN
 END $$;
 
 -- 7) Zahlungsergebnis (payment.result) – atomar; Regeln exakt wie recordPayment in tests/memory_store.ts:
+--    p_payment_intent_id darf NULL nur bei result='failed' UND failure_code='not_created' sein (Eingabeprüfung in wire.ts erzwingt das);
+--    in diesem Fall kein Eintrag event='payment_intent', nur Zustand 'failed'. Für jedes andere Ergebnis mit NULL: Prüffall PAYMENT_INTENT_MISSING.
 --    succeeded: Betrag = berechneter Bruttobetrag, sonst Prüffall AMOUNT_MISMATCH; payment_intent_id über event='payment_intent'
 --    weltweit einmalig; Rechnung offen → finance_transactions + balance 0 (FOR UPDATE auf zoho_invoices); Rechnung fehlt →
 --    'parked_payment'; bereits bezahlt mit anderer Zahlung → Prüffall DUPLICATE_PAYMENT (keine Buchung).

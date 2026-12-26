@@ -1,7 +1,7 @@
 // ENTWURF – nicht bereitgestellt und an keine Route angeschlossen. HTTP-Schicht für ea-selfservice-v1.
 // Sandbox- und Produktionsschlüssel führen zu getrennten Speichern: ein Sandbox-Schlüssel erreicht nie echte Kunden, Rechnungen oder Nummernkreise.
-import { receiveCancellation, receiveContract, receivePayment, type Deps } from './core.ts';
-import { ApiError, authenticate, MAX_BODY_BYTES, parseCancellationEvent, parseContractEvent, parsePaymentEvent, PATHS, VERSION, type Parsed } from './wire.ts';
+import { preflight, receiveCancellation, receiveContract, receivePayment, type Deps } from './core.ts';
+import { ApiError, authenticate, MAX_BODY_BYTES, parseCancellationEvent, parseContractEvent, parsePaymentEvent, parsePreflightRequest, PATHS, VERSION, type Parsed } from './wire.ts';
 
 export type HandlerDeps = {
   /** Feste eigene Origin aus der Serverkonfiguration. */
@@ -15,7 +15,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   const url = new URL(req.url);
   const path = url.pathname;
   const route = req.method === 'POST' && path === PATHS.contracts ? 'contract' : req.method === 'POST' && path === PATHS.payments ? 'payment'
-    : req.method === 'POST' && path === PATHS.cancellations ? 'cancellation' : req.method === 'GET' && path.startsWith(`${PATHS.contracts}/`) ? 'status' : null;
+    : req.method === 'POST' && path === PATHS.cancellations ? 'cancellation' : req.method === 'POST' && path === PATHS.preflights ? 'preflight' : req.method === 'GET' && path.startsWith(`${PATHS.contracts}/`) ? 'status' : null;
   if (!route) return error(404, 'NOT_FOUND');
   const body = new Uint8Array(await req.arrayBuffer());
   if (body.byteLength > MAX_BODY_BYTES) return error(413, 'BODY_TOO_LARGE');
@@ -41,11 +41,12 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
     }
     let raw: unknown;
     try { raw = JSON.parse(new TextDecoder().decode(body)); } catch { throw new ApiError(400, 'INVALID_INPUT'); }
-    const parsed: Parsed<{ event_id: string }> = route === 'contract' ? parseContractEvent(raw) : route === 'payment' ? parsePaymentEvent(raw) : parseCancellationEvent(raw);
+    const parsed: Parsed<{ event_id: string }> = route === 'contract' ? parseContractEvent(raw) : route === 'payment' ? parsePaymentEvent(raw) : route === 'preflight' ? parsePreflightRequest(raw) : parseCancellationEvent(raw);
     if (!parsed.ok) throw new ApiError(400, parsed.code, parsed.fields);
     if (parsed.data.event_id !== auth.eventId) throw new ApiError(400, 'INVALID_INPUT', ['event_id']);
     const out = route === 'contract' ? await receiveContract(d, parsed.data as never, auth.env, deps.today())
-      : route === 'payment' ? await receivePayment(d, parsed.data as never, deps.today()) : await receiveCancellation(d, parsed.data as never);
+      : route === 'payment' ? await receivePayment(d, parsed.data as never, deps.today()) : route === 'preflight' ? await preflight(d, parsed.data as never)
+      : await receiveCancellation(d, parsed.data as never);
     return json(out.status, out.body);
   } catch (e) {
     if (e instanceof ApiError) return error(e.status, e.code, e.fields, e.retryable);

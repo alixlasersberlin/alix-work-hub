@@ -1,0 +1,385 @@
+{
+  "_hinweis": "ENTWURF ea-selfservice-v1 – Referenzbeispiele für beide Projekte. Alle Schlüssel, Kennungen, Firmen und Adressen sind künstlich (example.invalid); nichts davon ist ein Zugangsdatum.",
+  "version": "ea-selfservice-v1",
+  "signing": "HMAC-SHA256(secret, signing_lines mit \\n verbunden) als Hex, Präfix \"v1=\"; der Rumpf wird byteweise so signiert, wie er gesendet wird.",
+  "fake_secrets": {
+    "ss-in-sandbox-v1": "FAKE-REFERENCE-ONLY-ss-in-sandbox-0000000000000001",
+    "ss-in-production-v1": "FAKE-REFERENCE-ONLY-ss-in-production-00000000002",
+    "ss-out-sandbox-v1": "FAKE-REFERENCE-ONLY-ss-out-sandbox-000000000000003",
+    "ss-out-production-v1": "FAKE-REFERENCE-ONLY-ss-out-production-0000000004"
+  },
+  "origins": {
+    "alixwork": "https://alixwork.example.invalid",
+    "eanamnese": "https://eanamnese.example.invalid"
+  },
+  "vectors": [
+    {
+      "name": "preflight",
+      "note": "Vorabprüfung vor jeder Zahlungsfreigabe; rein lesend.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/preflights",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000001",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000100",
+        "X-EA-SS-Signature": "v1=dac877a0bb01ca8419ff37a25613ea25416fc973d03011d2d15b980b69696d01"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"customer.preflight\",\"event_id\":\"00000000-0000-4000-8000-000000000100\",\"studio_id\":\"studio-ref-0001\",\"tariff_code\":\"booking-anamnesis\",\"checkout_mode\":\"direct\",\"billing_party\":{\"company_name\":\"Musterstudio (Test) GmbH\",\"street\":\"Teststraße 1\",\"postal_code\":\"00001\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@musterstudio.example.invalid\",\"alixwork_customer_number\":\"KD-TEST-2001\",\"company_verified\":true}}",
+      "body_sha256": "8cf1677cdfb1e976d9e6e55214dc683a58986dbf6507492a8849a8fb06dd6b62",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/preflights",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000100",
+        "8cf1677cdfb1e976d9e6e55214dc683a58986dbf6507492a8849a8fb06dd6b62"
+      ],
+      "expect": {
+        "parser": "parsePreflightRequest",
+        "ok": true
+      }
+    },
+    {
+      "name": "contract_direct_month_end",
+      "note": "Direktstart am 31.01.: erste rabattierte Rate sofort bezahlt; Vertragsmonat 31.01.–28.02. (exklusiv).",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000002",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000101",
+        "X-EA-SS-Signature": "v1=624aad863e4c37e17424c6662262b7563463ebf62f292c8cb1f52049ca6908bd"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"contract.accepted\",\"event_id\":\"00000000-0000-4000-8000-000000000101\",\"order_id\":\"ord-ref-direct-0001\",\"studio_id\":\"studio-ref-0001\",\"service_channel\":\"selfservice\",\"tariff_code\":\"booking-anamnesis\",\"checkout_mode\":\"direct\",\"status\":\"active\",\"contract_start\":\"2027-01-31\",\"first_paid_day\":\"2027-01-31\",\"min_term_end\":\"2028-01-31\",\"cancel_by\":\"2027-10-30\",\"discounted_paid_periods\":12,\"currency\":\"EUR\",\"list_net_minor\":2995,\"regular\":{\"net_minor\":2995,\"tax_minor\":569,\"gross_minor\":3564},\"first_paid_period\":{\"period_start\":\"2027-01-31\",\"period_end\":\"2027-02-28\",\"net_minor\":2845,\"tax_minor\":541,\"gross_minor\":3386},\"payment\":{\"payment_intent_id\":\"pi_test_REFERENCE0001\",\"status\":\"succeeded\",\"amount_minor\":3386,\"paid_at\":\"2027-01-31T11:00:00Z\"},\"billing_party\":{\"company_name\":\"Musterstudio (Test) GmbH\",\"street\":\"Teststraße 1\",\"postal_code\":\"00001\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@musterstudio.example.invalid\",\"alixwork_customer_number\":\"KD-TEST-2001\",\"company_verified\":true},\"accepted_at\":\"2027-01-31T11:00:00Z\"}",
+      "body_sha256": "67b63d9022574802190856541238c8838ebd9faa4819a8b530c4a36087432080",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000101",
+        "67b63d9022574802190856541238c8838ebd9faa4819a8b530c4a36087432080"
+      ],
+      "expect": {
+        "parser": "parseContractEvent",
+        "ok": true,
+        "terms_ok": true
+      }
+    },
+    {
+      "name": "contract_free_start_clamped",
+      "note": "Gratisstart am 30.11.2026: first_paid_day 28.02.2027 (begrenzt), nächster Stichtag wieder 30.03.2027 – immer vom ursprünglichen contract_start.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000003",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000102",
+        "X-EA-SS-Signature": "v1=4ba54a90ab7183f2c90f2be9e2c6190df53fbbca60ff45a54e15873ea180309e"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"contract.accepted\",\"event_id\":\"00000000-0000-4000-8000-000000000102\",\"order_id\":\"ord-ref-free-0002\",\"studio_id\":\"studio-ref-0002\",\"service_channel\":\"selfservice\",\"tariff_code\":\"booking\",\"checkout_mode\":\"free_start\",\"status\":\"active\",\"contract_start\":\"2026-11-30\",\"first_paid_day\":\"2027-02-28\",\"min_term_end\":\"2028-02-29\",\"cancel_by\":\"2027-11-29\",\"discounted_paid_periods\":0,\"currency\":\"EUR\",\"list_net_minor\":1995,\"regular\":{\"net_minor\":1995,\"tax_minor\":379,\"gross_minor\":2374},\"first_paid_period\":{\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-30\",\"net_minor\":1995,\"tax_minor\":379,\"gross_minor\":2374},\"payment\":null,\"billing_party\":{\"company_name\":\"Musterstudio (Test) GmbH\",\"street\":\"Teststraße 1\",\"postal_code\":\"00002\",\"city\":\"Teststadt\",\"country\":\"DE\",\"vat_id\":null,\"invoice_email\":\"rechnung@musterstudio.example.invalid\",\"alixwork_customer_number\":\"KD-TEST-2002\",\"company_verified\":true},\"accepted_at\":\"2026-11-30T11:00:00Z\"}",
+      "body_sha256": "47ed77e9eaf93967638461f811e43862162c8e0232d862f6adeef6a7d2c3f3d5",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/contracts",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000102",
+        "47ed77e9eaf93967638461f811e43862162c8e0232d862f6adeef6a7d2c3f3d5"
+      ],
+      "expect": {
+        "parser": "parseContractEvent",
+        "ok": true,
+        "terms_ok": true
+      }
+    },
+    {
+      "name": "payment_succeeded",
+      "note": "Folgemonat bezahlt; payment_intent_id Pflicht.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/payments",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000004",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000201",
+        "X-EA-SS-Signature": "v1=b27e64a96bd9dc743c8d440343183c23b7c0be4ac93a911bc3496d28d307287d"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"payment.result\",\"event_id\":\"00000000-0000-4000-8000-000000000201\",\"order_id\":\"ord-ref-direct-0001\",\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-31\",\"collection_id\":\"col:ord-ref-direct-0001:2027-02-28\",\"invoice_id\":\"00000000-0000-4000-8000-000000000900\",\"payment_intent_id\":\"pi_test_REFERENCE0002\",\"result\":\"succeeded\",\"amount_minor\":3386,\"currency\":\"EUR\",\"occurred_at\":\"2027-02-28T11:00:00Z\",\"failure_code\":null}",
+      "body_sha256": "6c5b16a5cb538f4c309d606dee6a4156afd7b7dfa5dccc422e6511bde3d0c352",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/payments",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000201",
+        "6c5b16a5cb538f4c309d606dee6a4156afd7b7dfa5dccc422e6511bde3d0c352"
+      ],
+      "expect": {
+        "parser": "parsePaymentEvent",
+        "ok": true
+      }
+    },
+    {
+      "name": "payment_failed_not_created",
+      "note": "Einziger Fall mit payment_intent_id = null: eindeutig fehlgeschlagen, bei Stripe ist nachweislich kein PaymentIntent entstanden.",
+      "direction": "eAnamnese → AlixWork",
+      "method": "POST",
+      "origin": "https://alixwork.example.invalid",
+      "path": "/functions/v1/eanamnese-api/v1/selfservice/payments",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-in-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000005",
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000202",
+        "X-EA-SS-Signature": "v1=a6c6d9e215bd0befcac403e0dae24c183d609266e508995857e434f15bf2f0bc"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"payment.result\",\"event_id\":\"00000000-0000-4000-8000-000000000202\",\"order_id\":\"ord-ref-direct-0001\",\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-31\",\"collection_id\":\"col:ord-ref-direct-0001:2027-02-28\",\"invoice_id\":\"00000000-0000-4000-8000-000000000900\",\"payment_intent_id\":null,\"result\":\"failed\",\"amount_minor\":3386,\"currency\":\"EUR\",\"occurred_at\":\"2027-02-28T11:00:00Z\",\"failure_code\":\"not_created\"}",
+      "body_sha256": "1e24a70fe051e92b38c6d847433288305a4341cb4f1d9aa297650f18a26f3077",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-in-sandbox-v1",
+        "POST",
+        "https://alixwork.example.invalid",
+        "/functions/v1/eanamnese-api/v1/selfservice/payments",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000202",
+        "1e24a70fe051e92b38c6d847433288305a4341cb4f1d9aa297650f18a26f3077"
+      ],
+      "expect": {
+        "parser": "parsePaymentEvent",
+        "ok": true
+      }
+    },
+    {
+      "name": "collection_request",
+      "note": "Folgemonat: Rechnung besteht bereits, danach genau eine Zahlungsanforderung.",
+      "direction": "AlixWork → eAnamnese",
+      "method": "POST",
+      "origin": "https://eanamnese.example.invalid",
+      "path": "/functions/v1/selfservice-alixwork-collect/payment-collections",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-out-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000006",
+        "Idempotency-Key": "col:ord-ref-direct-0001:2027-02-28",
+        "X-EA-SS-Signature": "v1=74ac908acbc8fa910ba1e2cfe7a6e51e3b7226adab29c3457d2b7ad1073b7dd9"
+      },
+      "body": "{\"version\":\"ea-selfservice-v1\",\"event_type\":\"payment.collection_requested\",\"event_id\":\"col:ord-ref-direct-0001:2027-02-28\",\"collection_id\":\"col:ord-ref-direct-0001:2027-02-28\",\"order_id\":\"ord-ref-direct-0001\",\"studio_id\":\"studio-ref-0001\",\"invoice_id\":\"00000000-0000-4000-8000-000000000900\",\"invoice_number\":\"RE-MOCK-0002\",\"installment_no\":2,\"period_start\":\"2027-02-28\",\"period_end\":\"2027-03-31\",\"net_minor\":2845,\"tax_minor\":541,\"gross_minor\":3386,\"currency\":\"EUR\"}",
+      "body_sha256": "09f5922247ce0195c206ec0fc72f36041a24c5d414517b3f97a644c41d62da39",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-out-sandbox-v1",
+        "POST",
+        "https://eanamnese.example.invalid",
+        "/functions/v1/selfservice-alixwork-collect/payment-collections",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000006",
+        "col:ord-ref-direct-0001:2027-02-28",
+        "09f5922247ce0195c206ec0fc72f36041a24c5d414517b3f97a644c41d62da39"
+      ],
+      "expect": {
+        "parser": "parseCollectionRequest",
+        "ok": true
+      }
+    },
+    {
+      "name": "collection_status",
+      "note": "Lesender Abgleich; leerer Rumpf, event_id leer, collection_id im Pfad prozentkodiert.",
+      "direction": "AlixWork → eAnamnese",
+      "method": "GET",
+      "origin": "https://eanamnese.example.invalid",
+      "path": "/functions/v1/selfservice-alixwork-collect/payment-collections/col%3Aord-ref-direct-0001%3A2027-02-28",
+      "headers": {
+        "X-EA-SS-Version": "ea-selfservice-v1",
+        "X-EA-SS-Key-Id": "ss-out-sandbox-v1",
+        "X-EA-SS-Timestamp": "1800000000",
+        "X-EA-SS-Nonce": "00000000-0000-4000-8000-000000000007",
+        "Idempotency-Key": "",
+        "X-EA-SS-Signature": "v1=c64c013c76b40d4fb648cbc61dd29974a29f37a3b3cb80e95ad21e2b69c15577"
+      },
+      "body": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signing_lines": [
+        "ea-selfservice-v1",
+        "ss-out-sandbox-v1",
+        "GET",
+        "https://eanamnese.example.invalid",
+        "/functions/v1/selfservice-alixwork-collect/payment-collections/col%3Aord-ref-direct-0001%3A2027-02-28",
+        "1800000000",
+        "00000000-0000-4000-8000-000000000007",
+        "",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "expect": {}
+    }
+  ],
+  "invalid_payment_results": [
+    {
+      "name": "pi_null_bei_succeeded",
+      "payload": {
+        "version": "ea-selfservice-v1",
+        "event_type": "payment.result",
+        "event_id": "00000000-0000-4000-8000-000000000300",
+        "order_id": "ord-ref-direct-0001",
+        "period_start": "2027-02-28",
+        "period_end": "2027-03-31",
+        "collection_id": "col:ord-ref-direct-0001:2027-02-28",
+        "invoice_id": "00000000-0000-4000-8000-000000000900",
+        "payment_intent_id": null,
+        "result": "succeeded",
+        "amount_minor": 3386,
+        "currency": "EUR",
+        "occurred_at": "2027-02-28T11:00:00Z",
+        "failure_code": null
+      },
+      "expect_fields": [
+        "payment_intent_id"
+      ]
+    },
+    {
+      "name": "pi_null_bei_anderem_fehlercode",
+      "payload": {
+        "version": "ea-selfservice-v1",
+        "event_type": "payment.result",
+        "event_id": "00000000-0000-4000-8000-000000000300",
+        "order_id": "ord-ref-direct-0001",
+        "period_start": "2027-02-28",
+        "period_end": "2027-03-31",
+        "collection_id": "col:ord-ref-direct-0001:2027-02-28",
+        "invoice_id": "00000000-0000-4000-8000-000000000900",
+        "payment_intent_id": null,
+        "result": "failed",
+        "amount_minor": 3386,
+        "currency": "EUR",
+        "occurred_at": "2027-02-28T11:00:00Z",
+        "failure_code": "card_declined"
+      },
+      "expect_fields": [
+        "payment_intent_id"
+      ]
+    },
+    {
+      "name": "pi_null_bei_requires_action",
+      "payload": {
+        "version": "ea-selfservice-v1",
+        "event_type": "payment.result",
+        "event_id": "00000000-0000-4000-8000-000000000300",
+        "order_id": "ord-ref-direct-0001",
+        "period_start": "2027-02-28",
+        "period_end": "2027-03-31",
+        "collection_id": "col:ord-ref-direct-0001:2027-02-28",
+        "invoice_id": "00000000-0000-4000-8000-000000000900",
+        "payment_intent_id": null,
+        "result": "requires_action",
+        "amount_minor": 3386,
+        "currency": "EUR",
+        "occurred_at": "2027-02-28T11:00:00Z",
+        "failure_code": "not_created"
+      },
+      "expect_fields": [
+        "payment_intent_id"
+      ]
+    },
+    {
+      "name": "pi_null_ohne_fehlercode",
+      "payload": {
+        "version": "ea-selfservice-v1",
+        "event_type": "payment.result",
+        "event_id": "00000000-0000-4000-8000-000000000300",
+        "order_id": "ord-ref-direct-0001",
+        "period_start": "2027-02-28",
+        "period_end": "2027-03-31",
+        "collection_id": "col:ord-ref-direct-0001:2027-02-28",
+        "invoice_id": "00000000-0000-4000-8000-000000000900",
+        "payment_intent_id": null,
+        "result": "failed",
+        "amount_minor": 3386,
+        "currency": "EUR",
+        "occurred_at": "2027-02-28T11:00:00Z",
+        "failure_code": null
+      },
+      "expect_fields": [
+        "payment_intent_id"
+      ]
+    },
+    {
+      "name": "not_created_mit_pi",
+      "payload": {
+        "version": "ea-selfservice-v1",
+        "event_type": "payment.result",
+        "event_id": "00000000-0000-4000-8000-000000000300",
+        "order_id": "ord-ref-direct-0001",
+        "period_start": "2027-02-28",
+        "period_end": "2027-03-31",
+        "collection_id": "col:ord-ref-direct-0001:2027-02-28",
+        "invoice_id": "00000000-0000-4000-8000-000000000900",
+        "payment_intent_id": "pi_test_REFERENCE0003",
+        "result": "failed",
+        "amount_minor": 3386,
+        "currency": "EUR",
+        "occurred_at": "2027-02-28T11:00:00Z",
+        "failure_code": "not_created"
+      },
+      "expect_fields": [
+        "failure_code"
+      ]
+    }
+  ],
+  "schedule": [
+    {
+      "checkout_mode": "free_start",
+      "contract_start": "2026-11-30",
+      "first_paid_day": "2027-02-28",
+      "paid_period_starts": [
+        "2027-02-28",
+        "2027-03-30",
+        "2027-04-30"
+      ],
+      "min_term_end_exclusive": "2028-02-29",
+      "cancel_by_last_day": "2027-11-29"
+    },
+    {
+      "checkout_mode": "direct",
+      "contract_start": "2027-01-31",
+      "first_paid_day": "2027-01-31",
+      "paid_period_starts": [
+        "2027-01-31",
+        "2027-02-28",
+        "2027-03-31"
+      ],
+      "min_term_end_exclusive": "2028-01-31",
+      "cancel_by_last_day": "2027-10-30"
+    }
+  ]
+}

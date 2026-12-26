@@ -6,7 +6,9 @@ Dieses Runbook beschreibt die **spätere** Aktivierung. Heute ist nichts davon a
 
 1. Go-Live-Blocker B1–B6 und Entscheidungen E1–E8 aus `README.md` schriftlich entschieden.
 2. Gegenstück bei eAnamnese nach `SCHNITTSTELLE.md` umgesetzt; beide festen Origins gegenseitig bestätigt.
-3. Vier neue Schlüssel erzeugt und auf beiden Seiten als Geheimnis hinterlegt (nie im Chat, nie im Code).
+3. Vier neue Schlüssel erzeugt und auf beiden Seiten als Geheimnis hinterlegt (nie im Chat, nie im Code). Die Werte in `reference/vectors.json` sind künstlich und dürfen nie als echte Schlüssel verwendet werden.
+4. Beide Seiten rechnen alle Beispiele aus `reference/vectors.json` lokal nach (AlixWork: `tests/reference_test.ts`) – ohne Netz, vor jedem Sandbox-Schritt.
+5. Entscheidung zur Kundenneuanlage (B3) liegt vor; bis dahin antwortet die Vorabprüfung für Studios ohne Kundennummer immer `blocked`.
 
 ## 1. Reihenfolge der Aktivierung
 
@@ -35,6 +37,8 @@ Der bestehende Zeitplan `eanamnese-monthly-billing` und die Einstellung `eanamne
 
 | Zustand | Bedeutung | Automatisch | Mensch |
 |---|---|---|---|
+| Vorabprüfung `blocked` | Firmendaten oder Kundennummer unklar | eAnamnese gibt keine Zahlung frei; nichts gespeichert | Kunden klären; keine Freigabe von Hand am System vorbei |
+| Zahlung `failed` mit `not_created` | bei Stripe ist nachweislich kein Einzug entstanden | nichts: keine neue Anforderung | wie `failed`; nie für unklare Ausgänge verwenden |
 | Vertrag `review_required` | Kunde nicht eindeutig, kein Empfänger, Ausland, Mandant gesperrt, Firma nicht verifiziert | nichts; Zahlung bleibt gehalten | Kunden prüfen/anlegen, dann verknüpfen (Super Admin, protokolliert) |
 | `invoice pending` | Rechnung nach Abbruch noch nicht erstellt | nächster Lauf erstellt sie und bucht die gehaltene Zahlung | – |
 | Zahlung `open`, Anforderung `accepted` | Einzug läuft | wartet auf `payment.result` | nach 3 Tagen ohne Ergebnis bei eAnamnese nachfragen |

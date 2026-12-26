@@ -122,19 +122,26 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
         return o;
       };
       const review = (reason: string) => { state.reviews.push({ order_id: a.order_id, period_start: a.period_start, reason }); if (p) p.review.push(reason); return done({ outcome: 'review', reason }); };
-      const usedBy = state.intents.get(a.payment_intent_id);
-      if (usedBy && usedBy !== key) return review('PAYMENT_INTENT_REUSED');
+      // Ohne Zahlungskennung ist nur „eindeutig fehlgeschlagen, kein PaymentIntent entstanden“ zulässig (die Eingabeprüfung erzwingt das bereits).
+      const intent = a.payment_intent_id;
+      if (intent === null) {
+        if (a.result !== 'failed') return review('PAYMENT_INTENT_MISSING');
+      } else {
+        const usedBy = state.intents.get(intent);
+        if (usedBy && usedBy !== key) return review('PAYMENT_INTENT_REUSED');
+      }
 
       if (a.result === 'succeeded') {
+        if (intent === null) return review('PAYMENT_INTENT_MISSING');
         if (a.amount_minor !== price.gross_minor) return review('AMOUNT_MISMATCH');
         const parked = state.parked.get(key);
-        if (p?.payment_intent_id === a.payment_intent_id && p.payment !== 'open' && p.payment !== 'failed' && p.payment !== 'requires_action') return done({ outcome: 'already' });
-        if (parked) return parked.payment_intent_id === a.payment_intent_id ? done({ outcome: 'already' }) : review('DUPLICATE_PAYMENT');
+        if (p?.payment_intent_id === intent && p.payment !== 'open' && p.payment !== 'failed' && p.payment !== 'requires_action') return done({ outcome: 'already' });
+        if (parked) return parked.payment_intent_id === intent ? done({ outcome: 'already' }) : review('DUPLICATE_PAYMENT');
         if (p && p.payment !== 'open' && p.payment !== 'failed' && p.payment !== 'requires_action') return review('DUPLICATE_PAYMENT');
-        state.intents.set(a.payment_intent_id, key); state.lastEvent.set(key, a.occurred_at);
-        if (!p) { state.parked.set(key, { payment_intent_id: a.payment_intent_id, amount_minor: a.amount_minor, occurred_at: a.occurred_at }); return done({ outcome: 'parked' }); }
-        p.payment = 'paid'; p.payment_intent_id = a.payment_intent_id;
-        state.ledger.push({ invoice_id: p.invoice_id, payment_intent_id: a.payment_intent_id, amount_minor: a.amount_minor });
+        state.intents.set(intent, key); state.lastEvent.set(key, a.occurred_at);
+        if (!p) { state.parked.set(key, { payment_intent_id: intent, amount_minor: a.amount_minor, occurred_at: a.occurred_at }); return done({ outcome: 'parked' }); }
+        p.payment = 'paid'; p.payment_intent_id = intent;
+        state.ledger.push({ invoice_id: p.invoice_id, payment_intent_id: intent, amount_minor: a.amount_minor });
         return done({ outcome: 'booked' });
       }
       if (a.result === 'failed' || a.result === 'requires_action') {
@@ -145,7 +152,7 @@ export function world(initial: Partial<Settings> = {}, customers: TestCustomer[]
         return done({ outcome: 'recorded' });
       }
       // Erstattung und Rückbelastung: nur zur gebuchten Zahlung; die Rechnung bleibt unverändert, es entsteht keine zweite Forderung und keine automatische Gutschrift.
-      if (!p || p.payment_intent_id !== a.payment_intent_id) return review('UNKNOWN_PAYMENT');
+      if (!p || intent === null || p.payment_intent_id !== intent) return review('UNKNOWN_PAYMENT');
       const next = a.result === 'refunded' ? 'refund_review' : a.result === 'disputed' ? 'dispute_open' : a.result === 'dispute_won' ? 'paid' : 'dispute_lost';
       if (a.result === 'dispute_won' && p.payment !== 'dispute_open') return review('UNEXPECTED_DISPUTE_RESULT');
       p.payment = next; state.lastEvent.set(key, a.occurred_at);
