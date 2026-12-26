@@ -1,4 +1,4 @@
-import { FIXED_CAMPAIGN } from '../_shared/fixed-messages.ts';
+import { campaignVariants, campaignEmailHtml } from './content.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { knownEmailRecipient, knownPhoneRecipient } from '../_shared/known-recipient.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
@@ -36,7 +36,7 @@ async function sendSms(to: string, body: string) {
 }
 async function sendEmail(to: string, subject: string, body: string) {
   const { error } = await admin.functions.invoke('send-email', {
-    body: { to, subject: subject || '(kein Betreff)', html: body.replace(/\n/g, '<br/>') },
+    body: { to, subject: subject || '(kein Betreff)', html: campaignEmailHtml(body) },
   });
   if (error) throw new Error(`send-email: ${error.message}`);
 }
@@ -53,14 +53,14 @@ Deno.serve(async (req) => {
     if (!camp) return json({ error: 'campaign not found' }, 404);
     if (!['draft', 'scheduled', 'failed'].includes(camp.status)) return json({ error: `status ${camp.status}` }, 400);
 
+    let variants: ReturnType<typeof campaignVariants>;
+    try { variants = campaignVariants(camp); }
+    catch (error) { return json({ error: (error as Error).message }, 400); }
     await admin.from('ac_campaigns').update({ status: 'running', started_at: new Date().toISOString() }).eq('id', campaign_id);
-
-    // Fixed campaign copy, not caller-editable campaign text or variants.
-    const variants = [{ label: 'A', subject: 'Alix Lasers', body: FIXED_CAMPAIGN, weight: 1 }];
     const totalWeight = variants.reduce((s, v) => s + (Number(v.weight) || 1), 0);
     function pickVariant() {
       let r = Math.random() * totalWeight;
-      for (const v of variants) { r -= (Number(v.weight) || 1); if (r <= 0) return v; }
+      for (const v of variants) { r -= v.weight; if (r <= 0) return v; }
       return variants[0];
     }
 

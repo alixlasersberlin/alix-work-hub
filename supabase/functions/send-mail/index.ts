@@ -12,6 +12,7 @@ import { invoiceMailSource, pdfBytes, type InvoiceTable } from '../_shared/invoi
 import { preserveInvoicePdf, readInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
 import { inaccessibleParent } from "./parent-access.ts";
 import { isSenderAuthorized } from './sender-authorization.ts';
+import { isTicketReply, ticketReplyContent } from './ticket-content.ts';
 
 // Map from-email -> allowed roles (Super Admin/Admin always allowed)
 const SENDER_ROLE_MAP: Record<string, string[]> = {
@@ -76,6 +77,14 @@ serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    const freeTicketReply = isTicketReply(body);
+    if (freeTicketReply) {
+      try {
+        Object.assign(body, await ticketReplyContent(authClient, body));
+      } catch (error) {
+        return jsonResponse({ error: (error as Error).message }, 400);
+      }
+    }
     // Templates are server-loaded. Clients cannot inject text via template variables.
     body.subject_variables = {};
     body.body_variables = {};
@@ -88,11 +97,11 @@ serve(async (req) => {
       body.body_text = FIXED_ORDER_MAIL.text;
       body.body_html = null;
       body.template_id = null;
-    } else if (!body.template_id) {
+    } else if (!body.template_id && !freeTicketReply) {
       // Preserve all existing invoice/quote/ticket/repair callers with a server-owned standard template.
       const fixed = body.invoice_id ? FIXED_INVOICE_MAIL : FIXED_CORRESPONDENCE_MAIL;
       body.subject = fixed.subject; body.body_text = fixed.text; body.body_html = null;
-    } else {
+    } else if (body.template_id) {
       body.subject = null; body.body_html = null; body.body_text = null;
     }
     const { data: memberships, error: membershipError } = await authClient.from('user_tenant_access').select('tenant_id').eq('user_id', userData.user.id);
@@ -310,9 +319,9 @@ serve(async (req) => {
       });
     };
 
-    const finalSubject = replaceVariables(baseSubject);
-    let finalHtml = replaceVariables(baseHtml);
-    let finalText = replaceVariables(baseText);
+    const finalSubject = freeTicketReply ? baseSubject : replaceVariables(baseSubject);
+    let finalHtml = freeTicketReply ? baseHtml : replaceVariables(baseHtml);
+    let finalText = freeTicketReply ? baseText : replaceVariables(baseText);
 
     // Login-Name für die Signatur ermitteln (nur Klarname – niemals E-Mail-Adresse in der Signatur)
     const { data: senderProfile } = await supabase

@@ -564,3 +564,11 @@
 - [x] Drei Artikel EA-TERM-PLUS, EA-ANAM-PLUS, EA-PRO in der Artikelliste angelegt (einmalig, ohne Dubletten)
 - [x] Paketcode fest mit Artikel verknüpft; eine Position je Rechnung, PRO nie doppelt; Altverträge behalten ihren Preis; unbekanntes Paket gesperrt
 - [x] 77 Tests, signierter Sandbox-Lauf 8/8, zurückgerollter Prüflauf der Rechnungserzeugung; Schalter, Kunden, Rechnungen, E-Mails unverändert
+
+## Freie Ticketantworten und Kampagnen (26.12.2026, 10:34 UTC)
+- [x] Nutzerfreigabe: nur Tickets und AlixConnect-Kampagnen frei, übrige Mails weiter fest.
+- [x] Tickettext nur für zugängliches Ticket und dessen gespeicherte Kundenadresse; keine Freigabe über Rechnungs-/Auftrags-/Reparaturbezüge.
+- [x] Kampagnen verwenden Originalinhalte und A/B-Varianten beider bestehenden Eingabeformate; HTML sicher als Text.
+- [x] 22 isolierte Tests bestanden, beide Versandfunktionen typgeprüft; kein echter Versand für Tests.
+- [x] Nur send-mail und ac-campaign-run erfolgreich bereitgestellt; beide weisen ungültige Anmeldung live mit 401 ab. Unabhängige Prüfung: 0 kritische/hohe Befunde. Kein App-Publish, keine tatsächliche Mail/Kampagne gestartet.
+- Project monitoring liefert aktuell keine offenen Befund-IDs; kein formeller Abschluss der früher genannten Meldungen möglich.
