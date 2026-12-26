@@ -157,6 +157,20 @@ const live = (opts: { notes?: boolean; invoices?: boolean } = { notes: true, inv
   return w;
 };
 
+Deno.test('Täglicher Fälligkeitslauf: Teilmonat ab 20. Januar wird erst dann genau einmal abgerechnet', async () => {
+  const w = live();
+  await sync(w, { monthly_price_minor: 3900, contract_start: '2027-01-20', effective_from: '2027-01-20' });
+  w.setToday('2027-01-01');
+  assertEquals((await w.run()).created, 0);
+  assertEquals(w.mails.length, 0);
+  w.setToday('2027-01-20');
+  const issued = await w.run();
+  assertEquals([issued.created, issued.sent], [1, 1]);
+  assertEquals([...w.invoices.values()][0].args.net_minor, 1510);
+  w.setToday('2027-01-21');
+  assertEquals([(await w.run()).created, w.invoices.size, w.mails.length], [0, 1, 1]);
+});
+
 // ---- Schlüssel und Umgebungstrennung ----
 Deno.test('Produktion: eigener Schlüssel; Sandbox-Schlüssel und fremde Umgebung werden abgewiesen', async () => {
   const w = world();
