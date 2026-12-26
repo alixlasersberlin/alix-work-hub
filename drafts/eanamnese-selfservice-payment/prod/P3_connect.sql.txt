@@ -121,8 +121,8 @@ BEGIN
     RAISE EXCEPTION 'Kanal- oder Einzugsschalter ist nicht AUS – Abbruch ohne Änderung'; END IF;
   IF EXISTS (SELECT 1 FROM public.integration_logs WHERE source LIKE 'eanamnese:selfservice%') THEN
     RAISE EXCEPTION 'Es gibt bereits Selfservice-Einträge – Abbruch ohne Änderung'; END IF;
-  n := v || jsonb_build_object('documents_required', true,
-    'mail', jsonb_build_object('MM', jsonb_build_object('released', true, 'sender', 'support@medi-metropole.de')));
+  -- Die Versandentscheidung gehört NICHT hierher (eigener Schritt P6). Die am 26.12.2026 zunächst mitgeschriebene Freigabe wurde per Folgemigration wieder entfernt.
+  n := v || jsonb_build_object('documents_required', true);
   UPDATE public.app_settings SET value = n::text WHERE key = 'eanamnese_selfservice';
   IF (public.ea_ss_settings()->>'enabled')::boolean OR (public.ea_ss_settings()->>'collection_enabled')::boolean
      OR NOT (public.ea_ss_settings()->>'documents_required')::boolean THEN RAISE EXCEPTION 'Schalterstand nach Änderung unerwartet'; END IF;

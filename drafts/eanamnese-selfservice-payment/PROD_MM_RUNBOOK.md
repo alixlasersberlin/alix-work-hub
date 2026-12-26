@@ -87,7 +87,7 @@ Lesend nachgeprüft: Mandant `MM` aktiv mit Quelle `mm_internal`; `ea_ss_issuer`
 | Teil | Stand |
 |---|---|
 | Route | `…/functions/v1/eanamnese-api/v1/selfservice/*` in der bestehenden Funktion `eanamnese-api` (Ordner `selfservice/`, Einstieg `entry.ts`); alle anderen Routen unverändert (unsignierter Aufruf `v1/production/health` → 401 wie zuvor) |
-| P3 (`prod/P3_connect.sql.txt`, als Migration ausgeführt) | Geschäftsführung „Huong Tran“ im Aussteller-Snapshot (`ea_ss_issuer`, `ea_ss_accept`); `documents_required = true`; Versandvermerk `mail.MM` (Absender `support@medi-metropole.de`); bricht ab, wenn ein Schalter nicht AUS ist |
+| P3 (`prod/P3_connect.sql.txt`, als Migration ausgeführt) | Geschäftsführung „Huong Tran“ im Aussteller-Snapshot (`ea_ss_issuer`, `ea_ss_accept`); `documents_required = true`; die zunächst mitgeschriebene Versandfreigabe wurde per Folgemigration wieder entfernt (Entscheidung nur über P6); bricht ab, wenn ein Schalter nicht AUS ist |
 | Schalter | `enabled = false`, `collection_enabled = false` – unverändert |
 | Antwort ohne vollständige Einrichtung | jede Selfservice-Route `503 NOT_CONFIGURED` (geprüft: unsignierter Aufruf → 503) |
 | Sandbox-Schlüssel | im echten Projekt nicht hinterlegbar (keine Simulation in der echten Datenbank) |
@@ -109,10 +109,13 @@ Hinweis: 98 von 100 Geheimnisplätzen sind belegt – genau diese zwei passen no
 ### 6.3 Reihenfolge bis zum Einschalten
 
 1. Beide Schlüssel auf beiden Seiten hinterlegen (6.2).
-2. `prod/P4_ea_origin.sql.txt` mit der von eAnamnese bestätigten Produktiv-Origin ausführen.
+2. `prod/P6_mail_decision.sql.txt` mit der ausdrücklichen Versandentscheidung (automatisch oder manuell) ausführen.
+2a. `prod/P4_ea_origin.sql.txt` mit der von eAnamnese bestätigten Produktiv-Origin ausführen.
 3. Bereitschaft lesen: `POST …/eanamnese-api/v1/selfservice/internal/readiness` mit dem Zeitplan-Geheimnis → `ready: true`, `missing: []` (liefert nur Namen und Ja/Nein).
 4. eAnamnese: SCA/SetupIntent, Stripe-Live-Webhook und Versand der Felder `issuer_code = "MM"` und `documents` bestätigt.
 5. Prüfliste: Seite `ui/SelfserviceReview.tsx` ist noch nicht in die Anwendung übernommen – ohne sie können Prüffälle nur über die Datenbankfunktionen entschieden werden.
 6. Erst dann `prod/P5_switch_on.sql.txt` (Kanal und Einzug getrennt bestätigt). Der tägliche Lauf braucht danach einen eigenen, ausdrücklich freigegebenen Zeitplan.
 
 Offen: Kontierung/DATEV (Buchhaltung), Steuernummer, Archivierung des Rechnungs-PDF im Belegarchiv (der Versand hängt das PDF an, legt es aber noch nicht ab).
+
+Hinweis zu anderen Umgebungen: die Migration `20261226213310…` setzt voraus, dass 001, P1 und P2 dort bereits von Hand eingespielt sind, und bricht sonst ab; die Folgemigration ist tolerant.

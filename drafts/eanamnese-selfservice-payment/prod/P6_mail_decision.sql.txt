@@ -1,0 +1,16 @@
+-- P6 – Versandentscheidung für Belege der Medi Metropole GmbH. NICHT AUSGEFÜHRT. Ohne diese Entscheidung bleibt die Schnittstelle geschlossen.
+-- <<VERSAND>> ersetzen durch genau eine Bestätigung:
+--   MM-VERSAND-AUTOMATISCH  = Rechnungen und Zahlungslinks automatisch als "Medi Metropole GmbH <support@medi-metropole.de>" (ohne Alix-Kopie)
+--   MM-ZUSTELLUNG-MANUELL   = nichts wird automatisch versendet; Zustellung bleibt als „fehlgeschlagen“ offen und erfolgt von Hand
+DO $$
+DECLARE v jsonb; c text := '<<VERSAND>>'; m jsonb;
+BEGIN
+  m := CASE c WHEN 'MM-VERSAND-AUTOMATISCH' THEN jsonb_build_object('released', true, 'sender', 'support@medi-metropole.de')
+              WHEN 'MM-ZUSTELLUNG-MANUELL' THEN jsonb_build_object('manual_delivery', true) END;
+  IF m IS NULL THEN RAISE EXCEPTION 'Bestätigung fehlt – Abbruch ohne Änderung'; END IF;
+  SELECT value::jsonb INTO v FROM public.app_settings WHERE key = 'eanamnese_selfservice' FOR UPDATE;
+  IF v IS NULL OR jsonb_typeof(v) <> 'object' THEN RAISE EXCEPTION 'Einstellung eanamnese_selfservice fehlt'; END IF;
+  IF v->'enabled' IS DISTINCT FROM 'false'::jsonb OR v->'collection_enabled' IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'Die Versandentscheidung wird nur bei ausgeschaltetem Kanal geändert – Abbruch ohne Änderung'; END IF;
+  UPDATE public.app_settings SET value = (v || jsonb_build_object('mail', jsonb_build_object('MM', m)))::text WHERE key = 'eanamnese_selfservice';
+END $$;

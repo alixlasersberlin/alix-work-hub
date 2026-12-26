@@ -98,7 +98,7 @@ export function productionMail(env: Env, fetcher: typeof fetch, cfg: ChannelConf
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const error = (status: number, code: string, retryable = false) => json(status, { ok: false, version: VERSION, error: { code, fields: [], retryable } });
-const same = (a: string, b: string) => { if (a.length !== b.length || a.length < 32) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+const same = (a: string, b: string) => { if (a.length !== b.length || !a) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const berlinToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
 
 export function createSelfservice(env: Env = (n) => Deno.env.get(n)): (req: Request) => Promise<Response> {
