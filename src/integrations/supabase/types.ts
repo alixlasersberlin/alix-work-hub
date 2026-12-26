@@ -59875,6 +59875,264 @@ export type Database = {
       }
       ea_schedule_status: { Args: Record<PropertyKey, never>; Returns: Json }
       ea_settings: { Args: Record<PropertyKey, never>; Returns: Json }
+      ea_ss_accept: {
+        Args: {
+          p_contract: Json
+          p_event_hash: string
+          p_event_id: string
+          p_first_payment: Json
+          p_result: Json
+          p_sandbox: boolean
+        }
+        Returns: Json
+      }
+      ea_ss_action: {
+        Args: {
+          p_action: string
+          p_hash: string
+          p_order_id: string
+          p_period_start: string
+          p_provider_id: string
+          p_sandbox: boolean
+          p_state: string
+        }
+        Returns: Json
+      }
+      ea_ss_add_months: {
+        Args: { p_n: number; p_start: string }
+        Returns: string
+      }
+      ea_ss_book: {
+        Args: {
+          p_amount_minor: number
+          p_invoice_id: string
+          p_occurred_at: string
+          p_order_id: string
+          p_payment_intent_id: string
+        }
+        Returns: Json
+      }
+      ea_ss_cancel: {
+        Args: {
+          p_end_date: string
+          p_event_hash: string
+          p_event_id: string
+          p_order_id: string
+          p_result: Json
+          p_sandbox: boolean
+        }
+        Returns: Json
+      }
+      ea_ss_candidates: {
+        Args: { p_issuer: string; p_sandbox: boolean }
+        Returns: {
+          city: string
+          company: string
+          contact: string
+          country: string
+          email: string
+          id: string
+          number: string
+          region: string
+          source_system: string
+          street: string
+          vat: string
+          zip: string
+        }[]
+      }
+      ea_ss_collection: {
+        Args: {
+          p_action: string
+          p_order_id: string
+          p_period_start: string
+          p_sandbox: boolean
+          p_state: string
+        }
+        Returns: string
+      }
+      ea_ss_contract_ids: {
+        Args: { p_offset: number; p_sandbox: boolean; p_size: number }
+        Returns: Json
+      }
+      ea_ss_create_customer: {
+        Args: {
+          p_by: string
+          p_issuer: string
+          p_party: Json
+          p_sandbox: boolean
+          p_studio_id: string
+        }
+        Returns: Json
+      }
+      ea_ss_customer_facts: {
+        Args: { p_customer_id: string; p_issuer: string; p_sandbox: boolean }
+        Returns: Json
+      }
+      ea_ss_document: {
+        Args: { p_invoice_id: string; p_sandbox: boolean }
+        Returns: Json
+      }
+      ea_ss_eur: { Args: { p_minor: number }; Returns: number }
+      ea_ss_event: {
+        Args: { p_event_id: string; p_sandbox: boolean }
+        Returns: Json
+      }
+      ea_ss_fingerprint: { Args: { p_party: Json }; Returns: string }
+      ea_ss_flag: {
+        Args: { p_order_id: string; p_reason: string; p_sandbox: boolean }
+        Returns: string
+      }
+      ea_ss_hold: {
+        Args: { p_action: string; p_note: string; p_order_id: string }
+        Returns: Json
+      }
+      ea_ss_issue: {
+        Args: {
+          p_expected_gross_minor: number
+          p_order_id: string
+          p_period_start: string
+          p_sandbox: boolean
+          p_today: string
+        }
+        Returns: Json
+      }
+      ea_ss_issuer: {
+        Args: { p_code: string; p_sandbox: boolean }
+        Returns: Json
+      }
+      ea_ss_key: {
+        Args: { p_issuer: string; p_studio_id: string }
+        Returns: string
+      }
+      ea_ss_legacy_bound: {
+        Args: { p_customer_number: string; p_studio_id: string }
+        Returns: boolean
+      }
+      ea_ss_mail: {
+        Args: {
+          p_action: string
+          p_error: string
+          p_invoice_id: string
+          p_provider_id: string
+          p_sandbox: boolean
+          p_state: string
+        }
+        Returns: Json
+      }
+      ea_ss_marker_set: {
+        Args: { p_marker: string; p_patch: Json; p_src: string }
+        Returns: undefined
+      }
+      ea_ss_mm_invoice_number: {
+        Args: { p_invoice_id: string; p_period: string }
+        Returns: string
+      }
+      ea_ss_nonce: {
+        Args: { p_key_id: string; p_nonce: string; p_sandbox: boolean }
+        Returns: boolean
+      }
+      ea_ss_norm_code: { Args: { p: string }; Returns: string }
+      ea_ss_norm_name: { Args: { p: string }; Returns: string }
+      ea_ss_norm_street: { Args: { p: string }; Returns: string }
+      ea_ss_preflight_status: {
+        Args: { p_event_id: string; p_sandbox: boolean }
+        Returns: Json
+      }
+      ea_ss_preflight_store: {
+        Args: {
+          p_base: string
+          p_checks: Json
+          p_event_id: string
+          p_out: Json
+          p_src: string
+          p_studio_id: string
+        }
+        Returns: undefined
+      }
+      ea_ss_price: {
+        Args: { p_index: number; p_mode: string; p_tariff_code: string }
+        Returns: Json
+      }
+      ea_ss_record_payment: {
+        Args: {
+          p_action: Json
+          p_amount_minor: number
+          p_collection_id: string
+          p_currency: string
+          p_event_hash: string
+          p_event_id: string
+          p_failure_code: string
+          p_invoice_id: string
+          p_occurred_at: string
+          p_order_id: string
+          p_payment_intent_id: string
+          p_period_end: string
+          p_period_start: string
+          p_result: string
+          p_sandbox: boolean
+        }
+        Returns: Json
+      }
+      ea_ss_release_hold: {
+        Args: { p_invoice_id: string; p_note: string }
+        Returns: Json
+      }
+      ea_ss_resolve_customer: {
+        Args: {
+          p_checks: Json
+          p_event_id: string
+          p_issuer: string
+          p_party: Json
+          p_sandbox: boolean
+          p_studio_id: string
+        }
+        Returns: Json
+      }
+      ea_ss_review_decide: {
+        Args: {
+          p_customer_id?: string
+          p_decision: string
+          p_note?: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
+      ea_ss_review_list: { Args: { p_status?: string }; Returns: Json }
+      ea_ss_review_open: {
+        Args: {
+          p_data: Json
+          p_id: string
+          p_kind: string
+          p_reason: string
+          p_src: string
+        }
+        Returns: string
+      }
+      ea_ss_revoke: {
+        Args: {
+          p_event_hash: string
+          p_event_id: string
+          p_order_id: string
+          p_result: Json
+          p_revoked_at: string
+          p_sandbox: boolean
+        }
+        Returns: Json
+      }
+      ea_ss_service_only: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      ea_ss_settings: { Args: Record<PropertyKey, never>; Returns: Json }
+      ea_ss_src: { Args: { p_sandbox: boolean }; Returns: string }
+      ea_ss_state: {
+        Args: { p_order_id: string; p_sandbox: boolean }
+        Returns: Json
+      }
+      ea_ss_studio_running: {
+        Args: { p_src: string; p_studio_id: string }
+        Returns: boolean
+      }
       ea_tariffs: { Args: Record<PropertyKey, never>; Returns: Json }
       esc_event_tenant_ok: { Args: { _event_id: string }; Returns: boolean }
       esc_generate_token: { Args: Record<PropertyKey, never>; Returns: string }
