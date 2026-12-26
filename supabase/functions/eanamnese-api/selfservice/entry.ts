@@ -13,6 +13,9 @@
 //  6. Ausgehende Aufrufe nur an die bestätigte eAnamnese-Origin und den öffentlichen EU-Dienst VIES.
 //  7. Zahlungslinks: ausschließlich die öffentliche Zahlungsseite (eigene Einstellung, nie die API-Origin der Gegenstelle, nie eine
 //     Supabase-Adresse), fester Pfad, Kennung nur im Fragment.
+//  9. Schlüssel: zuerst die Umgebung der Funktion; fehlen sie dort, liest der Dienst genau diese zwei Einträge über die nur für den
+//     Serverdienst freigegebene Funktion ea_ss_channel_secrets() aus dem Tresor. Die Werte leben nur für die Dauer der Anfrage
+//     (kein Zwischenspeicher), werden nie protokolliert und nie ausgegeben; alle Prüfungen (Länge, Verschiedenheit, fremde Schlüssel) gelten gleich.
 //  8. Der Lauf rechnet standardmäßig nur vor (dry_run). Der tägliche Zeitplan (05:00 Europe/Berlin) ruft mit dry_run:false; bei
 //     ausgeschaltetem Kanal wird dabei nichts gelesen, gerechnet oder erstellt (skipped).
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -115,17 +118,30 @@ const error = (status: number, code: string, retryable = false) => json(status, 
 const same = (a: string, b: string) => { if (a.length !== b.length || !a) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const berlinToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
 
-export function createSelfservice(env: Env = (n) => Deno.env.get(n)): (req: Request) => Promise<Response> {
+export function createSelfservice(outerEnv: Env = (n) => Deno.env.get(n)): (req: Request) => Promise<Response> {
+  const env = outerEnv;
   const client = createClient(env('SUPABASE_URL')!, env('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
   const rpc: Rpc = async (fn, args) => { const { data, error: e } = await client.rpc(fn, args); if (e) throw new Error(`rpc_failed:${fn}`); return data; };
   const load = async () => {
     const { data, error: e } = await client.from('app_settings').select('value').eq('key', SETTINGS_KEY).maybeSingle();
     if (e) throw new Error('settings_read_failed');
     const switches = (await rpc('ea_ss_settings', {})) as { enabled?: boolean; collection_enabled?: boolean; documents_required?: boolean } | null;
-    return { cfg: parseChannelConfig(data?.value ?? null), switches: switches ?? {} };
+    // Schlüssel aus dem Tresor nur, wenn die Umgebung sie nicht führt; ein Fehler hier lässt die Route geschlossen (Schlüssel fehlen).
+    const vault: Record<string, string> = {};
+    let source: 'env' | 'vault' = 'env';
+    if (!env(SECRET_IN) || !env(SECRET_OUT)) {
+      source = 'vault';
+      try {
+        const got = (await rpc('ea_ss_channel_secrets', {})) as { inbound?: unknown; outbound?: unknown } | null;
+        if (!env(SECRET_IN) && typeof got?.inbound === 'string') vault[SECRET_IN] = got.inbound;
+        if (!env(SECRET_OUT) && typeof got?.outbound === 'string') vault[SECRET_OUT] = got.outbound;
+      } catch { /* geschlossen */ }
+    }
+    return { cfg: parseChannelConfig(data?.value ?? null), switches: switches ?? {}, vault, source };
   };
 
   return async (req) => {
+    let env = outerEnv;
     const path = new URL(req.url).pathname;
     const internal = path.endsWith(`${SELF}internal/run`) ? 'run' : path.endsWith(`${SELF}internal/readiness`) ? 'readiness' : null;
     if (internal) {
@@ -134,15 +150,18 @@ export function createSelfservice(env: Env = (n) => Deno.env.get(n)): (req: Requ
     }
     let state: Awaited<ReturnType<typeof load>>;
     try { state = await load(); } catch { return error(503, 'TEMPORARILY_UNAVAILABLE', true); }
-    const { cfg, switches } = state;
+    const { cfg, switches, vault, source } = state;
+    // Ab hier gilt die Umgebung dieser einen Anfrage: Umgebungswert vor Tresorwert, sonst unverändert.
+    const base = env;
+    env = (name) => base(name) ?? vault[name];
     const ready = readiness(env, cfg, switches.documents_required === true);
     if (internal === 'readiness') {
       // Nur Namen und Ja/Nein – nie ein Schlüsselwert, nie die Adresse der Gegenstelle.
       return json(200, {
         ok: true, version: VERSION, ready: ready.ready, missing: ready.missing, own_origin: OWN_ORIGIN, new_contract_issuer: NEW_CONTRACT_ISSUER,
         secrets: {
-          inbound: { name: SECRET_IN, key_id: 'ss-in-production-v1', set: (env(SECRET_IN) ?? '').length >= 32 },
-          outbound: { name: SECRET_OUT, key_id: 'ss-out-production-v1', set: (env(SECRET_OUT) ?? '').length >= 32 },
+          inbound: { name: SECRET_IN, key_id: 'ss-in-production-v1', source: base(SECRET_IN) ? 'env' : source, set: (env(SECRET_IN) ?? '').length >= 32 },
+          outbound: { name: SECRET_OUT, key_id: 'ss-out-production-v1', source: base(SECRET_OUT) ? 'env' : source, set: (env(SECRET_OUT) ?? '').length >= 32 },
         },
         ea_origin_configured: cfg.eaOrigin !== null, payment_link_configured: cfg.link !== null, mail: cfg.mail,
         switches: { enabled: switches.enabled === true, collection_enabled: switches.collection_enabled === true, documents_required: switches.documents_required === true },

@@ -59940,6 +59940,7 @@ export type Database = {
           zip: string
         }[]
       }
+      ea_ss_channel_secrets: { Args: Record<PropertyKey, never>; Returns: Json }
       ea_ss_collection: {
         Args: {
           p_action: string

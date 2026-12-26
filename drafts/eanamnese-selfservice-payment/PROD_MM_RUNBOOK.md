@@ -136,3 +136,13 @@ Dateien: `prod/P4_ea_origin.sql.txt` (ausgeführt), `prod/P7_daily_run.sql.txt` 
 
 Noch fehlend (Bereitschaft `missing`): `EANAMNESE_SS_IN_PRODUCTION_HMAC_SECRET`, `EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET` (Abschnitt 6.2). Danach 6.3 Punkt 3–6.
 Nicht von AlixWork prüfbar: Verifizierung der Absenderdomain medi-metropole.de beim Mailanbieter (vom Betreiber bestätigt), SCA und Stripe-Live-Webhook auf der eAnamnese-Seite.
+
+## 8. Schlüssel aus dem Tresor (26.12.2026, 22:16–22:30 UTC) – ausgeführt, Kanal und Einzug weiterhin AUS
+
+Die 100 Geheimnisplätze der Funktionen sind belegt. Beide Kanalschlüssel liegen deshalb im Tresor (Supabase Vault) unter genau den Namen aus 6.2.
+- Migration `ea_ss_channel_secrets()`: liest nur diese zwei fest eingebauten Namen, ohne Parameter; `SECURITY DEFINER`, `search_path = ''`,
+  Ausführung nur `service_role` (PUBLIC, anon, authenticated entzogen), zusätzlich Rollenprüfung in der Funktion. Keine allgemeine Tresor-Lesefunktion.
+- `selfservice/entry.ts`: Umgebung vor Tresor; Tresorwerte nur für die Dauer einer Anfrage, kein Zwischenspeicher, nie in Ausgabe oder Protokoll.
+  Bereitschaft prüft wie bisher Länge (≥ 32), Verschiedenheit und Abgrenzung zu den Schlüsseln anderer Kanäle und nennt nur Namen, Quelle (`env`/`vault`) und Ja/Nein.
+- Statisch geprüft: beide Namen im Tresor vorhanden, Rechte der Funktion. Nicht geprüft (bewusst, ohne Auslesen nicht möglich): Länge und Verschiedenheit der Werte –
+  das zeigt erst die Bereitschaftsabfrage (6.3 Punkt 3).
