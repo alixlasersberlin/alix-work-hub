@@ -2,5 +2,13 @@
 -- NUR TESTBRANCH uyxxbimnwujctqdjjneg – Rückbau nach dem Test: Kanal aus, Markierung entfernen (die Testbranch-Funktion antwortet danach 503).
 -- Testdaten bleiben zur Auswertung erhalten; vollständiges Löschen = Datei 01 (Schema public neu anlegen).
 -- ============================================================================================
+DO $guard$
+DECLARE n bigint := 0;
+BEGIN
+  IF to_regclass('public.customers') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.customers' INTO n; END IF;
+  IF n > 50 THEN RAISE EXCEPTION 'ABBRUCH: % Kunden vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+  IF to_regclass('public.zoho_invoices') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.zoho_invoices' INTO n; END IF;
+  IF n > 200 THEN RAISE EXCEPTION 'ABBRUCH: % Rechnungen vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+END $guard$;
 DELETE FROM public.app_settings WHERE key IN ('eanamnese_selfservice', 'ea_ss_testbranch');
 SELECT public.ea_ss_settings() AS settings_after_teardown;

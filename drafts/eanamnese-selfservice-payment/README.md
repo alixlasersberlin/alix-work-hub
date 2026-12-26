@@ -87,7 +87,7 @@ testbranch/verify.sh                 # Testbranch-Dateien 00 → 99 und alle Dat
 testbranch/build.sh                  # Funktionsdatei für den Testbranch neu erzeugen
 ```
 
-Ergebnis 26.12.2026, Stand gemeinsame QA: **30 von 30** Datenbanktests (gegen die Schema-Nachbildung und ebenso gegen die Testbranch-Grundlage), **45 von 45** Tests ohne Datenbank, bestehende Schnittstellentests unverändert **83 von 83**. Kein Test fehlgeschlagen. (Stand davor: 23 / 40 / 83.)
+Ergebnis 26.12.2026, Stand gemeinsame QA: **30 von 30** Datenbanktests (gegen die Schema-Nachbildung und ebenso gegen die Testbranch-Grundlage), **45 von 45** Tests ohne Datenbank, bestehende Schnittstellentests unverändert **83 von 83**. Kein Test fehlgeschlagen. (Stand davor: 23 / 40 / 83.) Die unabhängige Prüfung dieses Stands meldete drei Befunde (gespeicherter Stand gab bei bestehender Zuordnung zu früh frei; Sperre gegen Echtdaten fehlte in drei Testbranch-Dateien; Tabellenrechte erst in Datei 04 entzogen) – alle drei behoben und mit Tests belegt.
 
 ### Was echt ist und was Attrappe
 

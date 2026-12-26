@@ -3,6 +3,14 @@
 -- Es entsteht KEIN Anmeldekonto: die Kennungen werden nur in den Beispielen unten als Aufrufer gesetzt (so wie Supabase es bei einer
 -- angemeldeten Anfrage tut). Wiederholbar. Voraussetzung: Dateien 02–04.
 -- ============================================================================================
+DO $guard$
+DECLARE n bigint := 0;
+BEGIN
+  IF to_regclass('public.customers') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.customers' INTO n; END IF;
+  IF n > 50 THEN RAISE EXCEPTION 'ABBRUCH: % Kunden vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+  IF to_regclass('public.zoho_invoices') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM public.zoho_invoices' INTO n; END IF;
+  IF n > 200 THEN RAISE EXCEPTION 'ABBRUCH: % Rechnungen vorhanden – das ist keine leere Testumgebung. Nichts wurde geändert.', n; END IF;
+END $guard$;
 INSERT INTO public.user_profiles (id, invitation_status) VALUES
   ('00000000-0000-4000-8000-0000000000a1', 'accepted'), ('00000000-0000-4000-8000-0000000000a2', 'accepted') ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.user_roles (user_id, role_id)

@@ -67,6 +67,13 @@ T('Gespeicherter Stand bei Prüffall: blocked bis zur Entscheidung (Super Admin)
   await decide(w, SUPER, 'cust:studio-dup', 'link_existing', idA, 'Geprüft: derselbe Kunde (QA)');
   const g2 = await w.send(`/preflights/${b1.event_id}`, null);
   assertEquals([g2.body.payment_release, g2.body.customer_id, g2.body.alixwork_customer_number, g2.body.customer_created, g2.body.review_id, await w.count('customers')], ['allowed', idA, 'KD-QA-A', false, null, 1]);
+  // Zuordnung besteht, aber eine neue Vorabprüfung nennt eine fremde Kundennummer bzw. Ausland: POST blocked – und der GET dieser Kennung ebenso.
+  for (const [over, reason] of [[{ alixwork_customer_number: 'KD-FREMD-1' }, 'CUSTOMER_DATA_CONFLICT'], [{ country: 'AT' }, 'TAX_REVIEW_REQUIRED']] as const) {
+    const b = preflightBody(w, 'studio-dup', { ...p1, ...over });
+    assertEquals((await w.send('/preflights', b)).body.reason, reason);
+    const g = await w.send(`/preflights/${b.event_id}`, null);
+    assertEquals([g.body.payment_release, g.body.reason, g.body.customer_id], ['blocked', reason, null]);
+  }
   // 2) Firmennachweis nicht belegt (USt-IdNr.-Dienst nicht erreichbar) → Prüffall; weder POST noch GET geben frei, bis Super Admin entscheidet.
   w.behaviour.vat = 'unavailable';
   const p2 = studioParty('vat', { vat_id: 'DE999999999' }), b2 = preflightBody(w, 'studio-vat', p2);

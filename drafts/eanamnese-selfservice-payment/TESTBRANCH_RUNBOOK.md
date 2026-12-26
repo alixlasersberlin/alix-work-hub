@@ -47,12 +47,14 @@ Der Branch versucht, alle 1.253 Migrationen der Anwendung nachzuspielen. Geprüf
 
 | # | Datei (`testbranch/sql/`) | Wirkung | Prüfung danach |
 |---|---|---|---|
-| 1 | `02_baseline.sql.txt` | 26 Tabellen, Auslöser, Richtlinien, 25 bestehende Funktionen, künstliche Stammdaten (Mandanten DE/AT, 3 Tarifartikel, Nummernkreise, Rollen) | Datei 00, Abfragen G und H → 0 Zeilen |
+| 1 | `02_baseline.sql.txt` | 26 Tabellen, Auslöser, Richtlinien, 25 bestehende Funktionen, künstliche Stammdaten (Mandanten DE/AT, 3 Tarifartikel, Nummernkreise, Rollen); Abriegelung aller Tabellen | Datei 00, Abfragen G und H → 0 Zeilen; `select count(*) from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon','authenticated')` → 0 |
 | 2 | `03_selfservice.sql.txt` | inhaltsgleiche Kopie von `sql/001_ea_selfservice.sql.txt`: 40 Funktionen `ea_ss_*`, 3 Auslöser, Richtlinien, 2 Indizes | Datei 00, Abfrage J → `ea_ss_functions = 40` |
 | 3 | `04_switch_on_testbranch.sql.txt` | Zeilenschutz auf allen Tabellen; Markierung `ea_ss_testbranch`; Test-Nummernkreise (Kunden `TB-KD-…`, Rechnungen `RE-JJJJ-MM-9xxxxx`); Schalter `enabled` + `collection_enabled` | Ausgabe: beide Schalter `true`, Markierung mit `ref` |
 | 4 | `05_test_operator.sql.txt` | künstlicher Super Admin und Admin (ohne Anmeldekonto) für die Prüfliste; enthält die Aufrufbeispiele | – |
 
-Alle vier Dateien sind wiederholbar. 02 und 04 tragen dieselbe Sperre gegen Echtdaten wie 01.
+Alle vier Dateien sind wiederholbar. **Jede schreibende Datei (01–05, 99) trägt dieselbe Sperre gegen Echtdaten** und bricht bei mehr als 50 Kunden
+oder 200 Rechnungen ab, ohne etwas zu ändern. Schon Datei 02 entzieht anonymen und angemeldeten Aufrufern alle Tabellenrechte und schaltet auf
+jeder Tabelle den Zeilenschutz ein (lokal nachgewiesen: 0 Tabellenrechte, 0 Tabellen ohne Zeilenschutz).
 Lokal nachgewiesen (`testbranch/verify.sh`): Reihenfolge 00 → 99 fehlerfrei, 02/03/04/05 zweimal hintereinander fehlerfrei, und alle 30 Datenbanktests
 laufen gegen die so aufgebaute Grundlage.
 

@@ -349,6 +349,11 @@ BEGIN
   SELECT status, payload->>'reason' INTO v_rstatus, v_rreason FROM public.integration_logs WHERE source = v_src AND event = 'review' AND external_id = v_rev;
   IF (p->>'evaluated_at')::timestamptz < now() - interval '24 hours' THEN v_reason := 'PREFLIGHT_EXPIRED';
   ELSIF p->'checks'->>'email' IS DISTINCT FROM 'verified' THEN v_reason := 'EMAIL_NOT_VERIFIED';
+  -- Ein als blocked gespeicherter Stand wird nur durch eine SPÄTERE Entscheidung der Prüfliste (Super Admin) freigegeben – nie allein dadurch,
+  -- dass das Studio schon eine Zuordnung hat (abweichende Kundennummer, Ausland, Bestandsvertrag bleiben gesperrt).
+  ELSIF p->>'outcome' IS DISTINCT FROM 'allowed'
+        AND NOT coalesce((v_link->>'by') = 'review' AND (v_link->>'linked_at')::timestamptz > (p->>'evaluated_at')::timestamptz, false) THEN
+    v_reason := CASE WHEN v_rstatus = 'rejected' THEN 'REVIEW_REJECTED' ELSE coalesce(p->>'reason', 'CUSTOMER_NOT_CONFIRMED') END;
   ELSIF p->'checks'->>'company' IS DISTINCT FROM 'verified' AND (v_link->>'by') IS DISTINCT FROM 'review' THEN v_reason := 'COMPANY_NOT_VERIFIED';
   ELSIF v_link IS NULL THEN
     v_reason := CASE WHEN v_rstatus = 'rejected' THEN 'REVIEW_REJECTED' WHEN v_rstatus = 'open' THEN coalesce(v_rreason, 'CUSTOMER_NOT_CONFIRMED')

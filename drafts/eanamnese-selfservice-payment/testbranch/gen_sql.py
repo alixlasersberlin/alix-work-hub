@@ -27,8 +27,8 @@ for l in lines[start:seed]:
     elif l.startswith('CREATE POLICY '):
         m = re.match(r'CREATE POLICY ("[^"]+"|\w+) ON (public\.\w+) ', l)
         l = f'DROP POLICY IF EXISTS {m.group(1)} ON {m.group(2)};\n' + l
-    elif l.startswith('GRANT EXECUTE ON ALL FUNCTIONS'):
-        continue
+    elif l.startswith('GRANT EXECUTE ON ALL FUNCTIONS') or (l.startswith('GRANT ') and ('anon' in l or 'authenticated' in l) and 'ON public.' in l):
+        continue  # keine Tabellenrechte für anonyme oder angemeldete Aufrufer
     out.append(l)
 head = '''-- ============================================================================================
 -- NUR TESTBRANCH uyxxbimnwujctqdjjneg – Grundlage (Baseline) für den gemeinsamen Systemtest ea-selfservice-v1.
@@ -59,9 +59,24 @@ INSERT INTO public.number_ranges (code, label, prefix, separator, include_year, 
 INSERT INTO public.collect_stage_config (code, day_offset, ampel, interest_rate_pct, fee_amount) SELECT v.* FROM (VALUES ('pre_due', -7, 'gruen', 0::numeric, 0::numeric), ('m1', 7, 'gelb', 5, 5)) v(code, d, a, i, f)
  WHERE NOT EXISTS (SELECT 1 FROM public.collect_stage_config c WHERE c.code = v.code);
 INSERT INTO public.roles (name) SELECT v.name FROM (VALUES ('Super Admin'), ('Admin'), ('Vertrieb')) v(name) WHERE NOT EXISTS (SELECT 1 FROM public.roles r WHERE r.name = v.name);
+
+-- Abriegelung: kein Tabellenzugriff für anonyme oder angemeldete Aufrufer; Zeilenschutz auf jeder Tabelle (ohne Richtlinie nur Dienstkonto).
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+DO $rls$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t.tablename); END LOOP;
+END $rls$;
 '''
+GUARD = head[head.index('DO $guard$'):head.index('GRANT USAGE')]
 (root / 'testbranch/sql/02_baseline.sql.txt').write_text(head + '\n'.join(out).rstrip() + '\n' + tail)
 src = (root / 'sql/001_ea_selfservice.sql.txt').read_text()
 (root / 'testbranch/sql/03_selfservice.sql.txt').write_text('-- NUR TESTBRANCH uyxxbimnwujctqdjjneg – ERZEUGTE, INHALTSGLEICHE KOPIE von sql/001_ea_selfservice.sql.txt (testbranch/gen_sql.py).\n'
-  '-- Voraussetzung: Datei 02. Wiederholbar. Setzt keinen Schalter und legt keinen Zeitplan an.\n' + src)
+  '-- Voraussetzung: Datei 02. Wiederholbar. Setzt keinen Schalter und legt keinen Zeitplan an.\n'
+  '-- Sperre gegen Echtdaten (nur in dieser Testbranch-Kopie; die spätere echte Migration sql/001 trägt sie nicht):\n' + GUARD + src)
+for name in ('05_test_operator.sql.txt', '99_teardown.sql.txt'):
+    f = root / 'testbranch/sql' / name; t = f.read_text()
+    if 'DO $guard$' not in t:
+        i = t.index('\n', t.rindex('-- ====')) + 1
+        f.write_text(t[:i] + GUARD + t[i:])
 print('02_baseline.sql.txt', len(out), 'Zeilen; 03_selfservice.sql.txt', src.count('\n'), 'Zeilen')
