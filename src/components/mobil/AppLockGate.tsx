@@ -84,7 +84,8 @@ export default function AppLockGate({ children }: { children: React.ReactNode })
 
   return (
     <>
-      {children}
+      {/* Locked: content is not rendered at all, so nothing loads or stays readable behind the lock. */}
+      {!locked && children}
 
       {hidden && !locked && (
         <div className="fixed inset-0 z-[90] bg-background/95 backdrop-blur-xl flex items-center justify-center pointer-events-none">

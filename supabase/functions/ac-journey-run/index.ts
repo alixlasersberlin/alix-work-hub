@@ -6,6 +6,7 @@ import {JourneyInput} from './input.ts';
 // Executes journey flow graphs (nodes/edges) for enrolled contacts.
 // Node kinds: trigger, action (email/sms/whatsapp/webhook/tag/notify), condition, wait, ab_split, end
 // Cron: every 5 minutes.
+import { assertPublicUrl } from '../_shared/outbound-url.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 
 
@@ -74,8 +75,11 @@ async function runAction(sb: any, cfg: any, ctx: any) {
     return { action: 'whatsapp', to: ctx.phone };
   }
   if (kind === 'webhook' && cfg.url) {
-    const r = await fetch(cfg.url, {
-      method: cfg.method ?? 'POST',
+    // Only public https destinations; never internal addresses or redirects.
+    const target = await assertPublicUrl(String(cfg.url));
+    const r = await fetch(target, {
+      method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...ctx, ...(cfg.payload ?? {}) }),
     });

@@ -19,6 +19,12 @@ Deno.serve(async (req) => {
     application_ids = [], app_role = 'user',
   } = body ?? {};
 
+  if (!['viewer', 'user', 'admin'].includes(app_role)) return json({ error: 'invalid_app_role' }, 400);
+  if (app_role === 'admin') {
+    const { data: roleRows, error: roleError } = await admin.from('user_roles').select('roles:role_id(name)').eq('user_id', adminUser.id);
+    if (roleError || !(roleRows ?? []).some((r: any) => r.roles?.name === 'Super Admin')) return json({ error: 'admin_access_requires_super_admin' }, 403);
+  }
+
   if (!email || !organization_id || !Array.isArray(application_ids) || application_ids.length === 0) {
     return json({ error: 'missing_parameters' }, 400);
   }

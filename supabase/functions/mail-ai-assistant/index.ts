@@ -3,6 +3,9 @@
 //        followup, template_review
 // Never sends mail. Returns suggestions only.
 
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { activeMessageAccount } from "../_shared/message-access.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -93,6 +96,20 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
+    // Only active internal accounts may use the metered assistant.
+    const deny = (status: number) => new Response(JSON.stringify({ error: status === 401 ? "Unauthorized" : "Forbidden" }), {
+      status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    const token = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+    const url = Deno.env.get("SUPABASE_URL") ?? "", anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "", service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    if (!token || !url || !anon || !service || token === anon) return deny(401);
+    const options = { auth: { persistSession: false, autoRefreshToken: false } };
+    const { data: identity, error: identityError } = await createClient(url, anon, options).auth.getUser(token);
+    if (identityError || !identity?.user) return deny(401);
+    const { data: profile, error: profileError } = await createClient(url, service, options).from("user_profiles")
+      .select("is_active,account_status,invitation_status,password_reset_required").eq("id", identity.user.id).maybeSingle();
+    if (profileError || !activeMessageAccount(profile)) return deny(403);
+
     if (!LOVABLE_API_KEY) {
       return new Response(JSON.stringify({ error: "LOVABLE_API_KEY missing" }), {
         status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },

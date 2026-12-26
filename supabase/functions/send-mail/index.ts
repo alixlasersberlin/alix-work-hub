@@ -7,6 +7,7 @@ import { bulkOrderMailSchema } from './order-bulk-validation.ts';
 import { providerSender, ORDER_SERVICE_ROLES } from './provider-sender.ts';
 import { invoiceMailSource, pdfBytes, type InvoiceTable } from '../_shared/invoice-document-rules.ts';
 import { preserveInvoicePdf, readInvoicePdf } from '../_shared/invoice-pdf-archive.ts';
+import { inaccessibleParent } from "./parent-access.ts";
 import { isSenderAuthorized } from './sender-authorization.ts';
 
 // Map from-email -> allowed roles (Super Admin/Admin always allowed)
@@ -128,6 +129,11 @@ serve(async (req) => {
           403,
         );
       }
+    }
+
+    if (body.order_bulk !== true) {
+      const denied = await inaccessibleParent(authClient, { customer_id, order_id, ticket_id, repair_id });
+      if (denied) return jsonResponse({ error: 'Zugeordneter Vorgang nicht zugänglich' }, 403);
     }
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {

@@ -56,6 +56,8 @@ Deno.serve(async (req) => {
     });
     const { data: userData, error: userErr } = await userClient.auth.getUser(auth.replace("Bearer ", ""));
     if (userErr || !userData?.user) return json({ error: "Unauthorized" }, 401);
+    const { data: staff, error: staffError } = await userClient.rpc("is_internal_staff");
+    if (staffError || staff !== true) return json({ error: "Forbidden" }, 403);
 
     const body = await req.json().catch(() => ({}));
     const {

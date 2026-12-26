@@ -52,7 +52,8 @@ Deno.serve(async (req) => {
     });
   }
   const { data: canSend } = await userClient.rpc('sig_can_send');
-  if (!canSend) {
+  const { data: isAdmin } = await userClient.rpc('is_admin');
+  if (!canSend || isAdmin !== true) {
     return new Response(JSON.stringify({ error: 'Forbidden' }), {
       status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

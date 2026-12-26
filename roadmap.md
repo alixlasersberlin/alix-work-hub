@@ -1,3 +1,6 @@
+## 59 blockierende Sicherheitsbefunde (26.12.2026)
+- [ ] Bereits behobene Befunde mit Nachweis schließen; technische Lücken korrigieren; vier freigegebene Rechteeinschränkungen (Freigaben getrennt, Provisionen, Inkasso nur Admin, Signatur/Alix-ID) umsetzen; freie Kundenanschreiben zur Entscheidung vorlegen. eAnamnese-Schalter AUS, keine echten Kunden/Rechnungen/E-Mails.
+
 ## Restbilder nachliefern (25.12.2026)
 - [x] Alle Originalbilder erhalten, Start mit 10, restliche Pakete nach bestätigtem Abschluss ans gleiche Projekt; Rechnung erst nach letzter Bestätigung.
 - [x] 41 Serverprüfungen, 6 Ansichtstests, Browserprüfung bei 1280/390/320 px mit künstlichen Daten; Build OK, unabhängige Sicherheitsprüfung ohne kritische/hohe Befunde. Gezielte Bereitstellung von mediapaket-website; kein echter Kundenauftrag für Tests gestartet.

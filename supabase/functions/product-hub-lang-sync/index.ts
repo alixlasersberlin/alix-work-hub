@@ -6,6 +6,7 @@
 //   dryrun    – vollstaendige Simulation, protokolliert als mode=dry_run
 //   publish   – produktiver Sprach-Sync (nur bei freigegebenem Ziel + Status)
 //   rollback  – exakte Ruecknahme genau einer Sync-ID, konfliktgeschuetzt
+import { writeTargetAllowed } from "./write-target.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
@@ -79,10 +80,12 @@ async function fetchComProduct(remoteId: string) {
 }
 
 async function writeCall(endpoint: string, secretName: string, body: Record<string, unknown>, dryRun: boolean) {
+  if (!writeTargetAllowed(endpoint, secretName)) return { status: 0, ok: false, body: { error: "Schreibziel ist nicht freigegeben" } };
   const key = Deno.env.get(secretName) || "";
   if (!key) return { status: 0, ok: false, body: { error: `${secretName} fehlt` } };
   const res = await fetch(endpoint, {
     method: "PATCH",
+    redirect: "error",
     headers: { "x-api-key": key, "Content-Type": "application/json", "User-Agent": UA },
     body: JSON.stringify({ publish_id: `alixwork-lang-${Date.now()}`, target: "product_hub", ...body, dry_run: dryRun }),
   });

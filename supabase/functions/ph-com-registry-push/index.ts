@@ -24,7 +24,7 @@ const CANDIDATE_PATHS = [
 ];
 const allowedPath = z.string().refine((path) => [...CANDIDATE_PATHS, '/api/public/product-hub/products', '/api/public/product-hub/export'].includes(path), 'Unapproved registry path');
 const RegistryBody = z.object({
-  action: z.enum(['discover', 'dryrun', 'register', 'raw', 'probe', 'resolve']).default('dryrun'),
+  action: z.enum(['discover', 'dryrun', 'register', 'probe', 'resolve']).default('dryrun'),
   endpoint: allowedPath.optional(), path: allowedPath.optional(), paths: z.array(allowedPath).max(8).optional(),
   method: z.enum(['GET', 'POST']).default('POST'), payload: z.record(z.unknown()).optional(),
 }).strict();
@@ -115,11 +115,6 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Sonderaktion: Ziel-IDs auf .com auslesen (GET), um Slug -> UUID aufzulösen
-    if (action === "raw") {
-      const res = await call(String(body.path ?? "/api/public/product-hub/mappings"), method, body.payload ?? {});
-      return json(200, { stage: "raw", ...res });
-    }
     if (action === "probe") {
       const paths: string[] = body.paths ?? [
         "/api/public/product-hub/mappings",

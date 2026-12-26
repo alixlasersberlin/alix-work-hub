@@ -53,7 +53,8 @@ Deno.serve(async (req) => {
     const allocs = (allAllocs ?? []).filter((a: any) => !handedSet.has(a))
 
     let customerName = ''
-    let recipient: string | null = body?.recipientEmail ?? null
+    const requestedRecipient = typeof body?.recipientEmail === 'string' ? body.recipientEmail.trim().toLowerCase() : ''
+    let recipient: string | null = null
     if (!recipient && rd.customer_id) {
       const { data: c } = await supabase.from('customers')
         .select('company_name, contact_name, email').eq('id', rd.customer_id).maybeSingle()
@@ -83,6 +84,12 @@ Deno.serve(async (req) => {
       }
     }
     if (!recipient) throw new Error('Kein E-Mail-Empfänger ermittelbar')
+    // A requested address is only a confirmation of the stored customer address.
+    if (requestedRecipient && recipient.trim().toLowerCase() !== requestedRecipient) {
+      return new Response(JSON.stringify({ error: 'Empfänger weicht von der hinterlegten Kundenadresse ab' }), {
+        status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     let bank: any = null
     if (rd.bank_account_id) {

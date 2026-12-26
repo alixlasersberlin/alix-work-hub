@@ -40,6 +40,12 @@ Deno.serve(async (req) => {
     });
   }
   const userId = userData.user.id;
+  const { data: isAdmin } = await userClient.rpc('is_admin');
+  if (isAdmin !== true) {
+    return new Response(JSON.stringify({ error: 'Forbidden' }), {
+      status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
 
   let body: any;
   try { body = await req.json(); } catch {

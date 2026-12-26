@@ -160,6 +160,18 @@ Deno.serve(async (req) => {
       updated_at: new Date().toISOString(),
     };
 
+    // Signed-in staff may add a lead but never overwrite an existing one.
+    if (authMethod === "user_jwt") {
+      const { data: existing, error: existingError } = await supabase.from("sales_leads")
+        .select("id").eq("source", "alixsales").eq("external_id", external_id).limit(1);
+      if (existingError) throw existingError;
+      if (existing?.length) {
+        return new Response(JSON.stringify({ error: "lead_exists" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
     const { data: upserted, error: upErr } = await supabase
       .from("sales_leads")
       .upsert(payload, { onConflict: "source,external_id" })

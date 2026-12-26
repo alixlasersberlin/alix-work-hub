@@ -160,6 +160,11 @@ Deno.serve(async (req) => {
 
   if (!requestId) return new Response('request_id required', { status: 400, headers: corsHeaders })
 
+  // The named request must be readable under the caller's own row-level rules.
+  const { data: visible, error: visibleError } = await userClient
+    .from('alix_sign_signatures').select('id').eq('sign_request_id', requestId).limit(1)
+  if (visibleError || !visible?.length) return new Response('Not found', { status: 404, headers: corsHeaders })
+
   const admin = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
