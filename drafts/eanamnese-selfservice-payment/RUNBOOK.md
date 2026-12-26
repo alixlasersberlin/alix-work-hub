@@ -8,7 +8,22 @@ Dieses Runbook beschreibt die **spätere** Aktivierung. Heute ist nichts davon a
 2. Gegenstück bei eAnamnese nach `SCHNITTSTELLE.md` umgesetzt; beide festen Origins gegenseitig bestätigt.
 3. Vier neue Schlüssel erzeugt und auf beiden Seiten als Geheimnis hinterlegt (nie im Chat, nie im Code). Die Werte in `reference/vectors.json` sind künstlich und dürfen nie als echte Schlüssel verwendet werden.
 4. Beide Seiten rechnen alle Beispiele aus `reference/vectors.json` lokal nach (AlixWork: `tests/reference_test.ts`) – ohne Netz, vor jedem Sandbox-Schritt.
-5. Entscheidung zur Kundenneuanlage (B3) liegt vor; bis dahin antwortet die Vorabprüfung für Studios ohne Kundennummer immer `blocked`.
+5. B3 ist am 26.12.2026 um 18:41 UTC fachlich entschieden: nach Firmen-/E-Mail-Prüfung eindeutige Bestandskunden wiederverwenden bzw. eindeutig verifizierte Neukunden automatisch anlegen; Dubletten/unklare Daten manuell vor Zahlung klären. Umsetzung und gemeinsame Abnahme fehlen; ohne bestätigte Kundennummer bleibt die unveränderte Vorabprüfung `blocked`.
+
+### Dokumentarischer Nachtrag: Umsetzung und gemeinsamer Co-Test separat
+
+Kein Schritt wird durch diesen Nachtrag aktiviert. AlixWork (Alix Lasers GmbH) stellt allein Rechnungen aus; Stripe zieht ausschließlich Zahlungen ein. Wire-v1, HMAC, Header, Referenzbeispiele und vorhandene Sperren bleiben unverändert. Vor jeder späteren Aktivierung sind folgende **noch nicht ausgeführte** gemeinsame Tests erforderlich:
+
+| Fall | Abnahmekriterium |
+|---|---|
+| Verifizierter Bestandskunde | Firmen-/E-Mail- und Identity-Nachweise serverseitig prüfen; genau den eindeutigen vorhandenen Kunden wiederverwenden, keine Neuanlage |
+| Verifizierter Neukunde, Wiederholung/Race | Atomare/idempotente Anlage: parallele Anfragen, Wiederholungen und Abbruch erzeugen höchstens einen Kunden; dieselbe bestätigte Kundennummer zurückgeben |
+| Dublette/unklare oder ungeprüfte Identität/E-Mail/Firma | Manuelle Prüfung vor Zahlung; kein blindes Anlegen, kein Einzug, kein Umgehen durch Client-Flag; ohne bestätigte Nummer `blocked` |
+| SCA-Link | Befristet, authentifiziert bzw. unerratbar; an berechtigten Kunden und bestehenden PaymentIntent gebunden. Abgelaufene/manipulierte/fremde Links abweisen; Bestätigung erzeugt keinen zweiten Einzug |
+| Unklarer Zahlungsausgang/Timeout | Manuelle Prüfung, nur lesender Abgleich; keine erneute automatische Abbuchung, kein falsches `not_created`, keine automatische Kontosperre |
+| Zahlung/Buchung, Duplicate/Race/Abbruch | Genau ein Zahlungseingang auf genau eine passende Rechnung; bezahlt vor Rechnung dauerhaft halten; keine zweite Forderung, Nummer oder Abbuchung; Abgleich mit eAnamnese/Stripe |
+
+Kundenanlage (B3), SQL-Zahlungsbuchung (B6), durchgängige Doppel-Einzug-/Mahn-Sperre (B2) und Karten-PDF (B1) bleiben technische Go-Live-Blocker. SCA-Linkverfahren und manuelle Prüfzuständigkeiten/Fristen müssen vor Aktivierung umgesetzt bzw. festgelegt werden. Keine Migration, Bereitstellung oder Zahlung in diesem Dokumentationsauftrag.
 
 ## 1. Reihenfolge der Aktivierung
 
@@ -42,10 +57,10 @@ Der bestehende Zeitplan `eanamnese-monthly-billing` und die Einstellung `eanamne
 | Vertrag `review_required` | Kunde nicht eindeutig, kein Empfänger, Ausland, Mandant gesperrt, Firma nicht verifiziert | nichts; Zahlung bleibt gehalten | Kunden prüfen/anlegen, dann verknüpfen (Super Admin, protokolliert) |
 | `invoice pending` | Rechnung nach Abbruch noch nicht erstellt | nächster Lauf erstellt sie und bucht die gehaltene Zahlung | – |
 | Zahlung `open`, Anforderung `accepted` | Einzug läuft | wartet auf `payment.result` | nach 3 Tagen ohne Ergebnis bei eAnamnese nachfragen |
-| Anforderung `uncertain` / `requested` | Antwort unklar | nur lesender Abgleich; erneutes Senden erst nach „unbekannt“ | bei Dauerzustand eAnamnese kontaktieren |
+| Anforderung `uncertain` / `requested` | Antwort unklar | nur lesender Abgleich; keine erneute automatische Abbuchung, keine automatische Kontosperre | manuell mit eAnamnese/Stripe klären; „Collection unbekannt“ allein ist kein Nachweis, dass kein Einzug entstand |
 | Anforderung `rejected` | eAnamnese-Vertrag weicht ab | nichts | Vertrag beider Seiten vergleichen; kein Einzug bis geklärt |
 | Zahlung `failed` | Karte abgelehnt | nichts: kein zweiter Einzug, **keine Mahnung** | Entscheidung nach E6 |
-| Zahlung `requires_action` | 3DS/SCA offen | wartet | Kunde bestätigt auf der eAnamnese-Seite |
+| Zahlung `requires_action` | 3DS/SCA offen | wartet; kein zweiter Einzug | Kunde erhält sicheren befristeten, authentifizierten bzw. unerratbaren Link auf die eAnamnese-Seite (Verfahren noch umzusetzen) |
 | Prüfvermerk `DUPLICATE_PAYMENT` | zweite Zahlung zur bezahlten Rechnung | keine Buchung | eAnamnese erstattet die zweite Zahlung |
 | Prüfvermerk `AMOUNT_MISMATCH` / `PAYMENT_INTENT_REUSED` | Zahlung passt nicht | keine Buchung | mit eAnamnese klären |
 | `refund_review` / `dispute_open` / `dispute_lost` | Geld zurück oder strittig | Rechnung unverändert | Buchhaltung: Gutschrift/Storno nach E6 |

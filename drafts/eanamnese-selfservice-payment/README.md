@@ -87,7 +87,17 @@ Kanaltrennung zum Bestand.
 - Neue rein lesende Vorabprüfung `POST /preflights`: harte Sperre vor jeder Zahlungsfreigabe bei unklaren Firmendaten oder fehlender/nicht eindeutiger Kundennummer.
 - `reference/vectors.json` als gemeinsame, nachrechenbare Referenz. Integration beider Seiten: dieselbe Datei laden, Signatur aus `signing_lines` und dem künstlichen Schlüssel bilden, mit `X-EA-SS-Signature` vergleichen.
 
-Weiterhin **nicht** gelöst und Blocker: Kundenneuanlage (B3, Entscheidung des Betreibers steht aus), SQL-Zahlungsbuchung (B6), Sperre gegen doppelten Einzug/Mahnung in den bestehenden Wegen (B2), Rechnungs-PDF (B1).
+Weiterhin **nicht implementiert** und Blocker: Kundenneuanlage (B3, fachlich jetzt entschieden), SQL-Zahlungsbuchung (B6), Sperre gegen doppelten Einzug/Mahnung in den bestehenden Wegen (B2), Rechnungs-PDF (B1).
+
+### Verbindlicher Anforderungsnachtrag 26.12.2026, 18:41 UTC
+
+Nur dokumentarisch; keine Implementierung oder Aktivierungsfreigabe. AlixWork bleibt alleiniger Rechnungsaussteller (Alix Lasers GmbH), Stripe ausschließlich Zahlungseinzug.
+- **B3 entschieden:** Nach erfolgreicher Firmen-/E-Mail-Prüfung einen eindeutig vorhandenen Kunden wiederverwenden; bei eindeutig verifiziertem Neukunden automatisch einen AlixWork-Kunden anlegen. Mögliche Dubletten oder unklare Daten vor Zahlung manuell prüfen. Keine Zahlung ohne bestätigte Kundennummer; ein Client-Flag genügt nicht.
+- **Kartenbestätigung:** Einen sicheren Zahlungslink auf der eAnamnese-Seite anbieten. Befristung, Authentifizierung bzw. unerratbarer Zugriff und Bindung an den berechtigten Kunden und bestehenden PaymentIntent sind noch umzusetzen und gemeinsam zu testen.
+- **Unklarer Zahlungsausgang:** Manuelle Prüfung, keine erneute automatische Abbuchung und keine automatische Kontosperre. Zahlungseingang mit genau einer AlixWork-Rechnung abgleichen; weitere Behandlung von Erstattung/Rückbelastung und Zuständigkeiten aus E6 bleiben offen.
+- **Umsetzung/Co-Test separat:** atomare/idempotente Kundenanlage, Race/Dublette, Identity-/E-Mail-Verifizierung, SCA-Link, unklarer Ausgang sowie Buchungsabgleich; gemeinsame Abnahmekriterien siehe `RUNBOOK.md`.
+
+Die vorhandene rein lesende Vorabprüfung bleibt unverändert: Ohne bestätigte Kundennummer weiterhin `blocked`. Kundenanlage muss später als gesonderter, autorisierter Schritt vor dieser Prüfung umgesetzt werden. Wire-v1, Header, HMAC, Referenzbeispiele und technische Sperren werden mit diesem Nachtrag nicht verändert.
 
 ## GO-LIVE-BLOCKER (vor jeder Aktivierung zu lösen)
 
@@ -96,10 +106,9 @@ Weiterhin **nicht** gelöst und Blocker: Kundenneuanlage (B3, Entscheidung des B
 - **B2 Mahnwesen, ALIX COLLECT, SEPA:** Jede Rechnung wird in Echtzeit in ALIX COLLECT übernommen und erscheint in überfälligen Posten.
   Eine offene Selfservice-Rechnung (Einzug läuft, fehlgeschlagen oder 3DS offen) darf dort ohne Freigabe weder gemahnt noch per SEPA eingezogen werden.
   Der Entwurf setzt nur die Kennzeichen `payment_channel` / `collection_hold`; dass alle bestehenden Wege sie beachten, ist **nicht geprüft**.
-- **B3 Kundenzuordnung:** Zugeordnet wird nur über die exakte AlixWork-Kundennummer (nie über Namen, nie automatische Neuanlage).
-  Neue Selbstbucher haben meist keine Nummer → Vertrag landet in der Prüfung, beim Direktstart ist dann **bezahlt, aber noch keine Rechnung**.
-  Die Vorabprüfung (`POST /preflights`) sperrt deshalb die Zahlungsfreigabe, solange keine eindeutige Kundennummer vorliegt.
-  Es fehlt der entschiedene Ablauf: wer legt den Kunden an, wie schnell, und meldet eAnamnese danach die Nummer. Der Entwurf erfindet dafür keine Freigabe.
+- **B3 Kundenzuordnung (fachlich entschieden, Umsetzung offen):** Bestehende eindeutige Kunden nach Firmen-/E-Mail-Prüfung wiederverwenden; eindeutig verifizierte Neukunden automatisch anlegen. Dubletten/Unklarheiten manuell vor Zahlung klären.
+  Der aktuelle Entwurf ordnet weiterhin nur über die exakte Kundennummer zu und legt keine Kunden an. Atomare/idempotente Anlage, verlässliche Verifizierungsnachweise und Rückgabe der bestätigten Nummer an eAnamnese fehlen.
+  `POST /preflights` bleibt rein lesend und sperrt ohne bestätigte Nummer. Bereits unerwartet eingegangene Zahlungen bleiben gehalten, ohne Rechnung oder erneuten Einzug.
 - **B4 Stichtag-Konflikt:** „3 Kalendermonate gratis“ widerspricht „Laufzeit nach individuellen Vertragsmonaten“. Umgesetzt sind
   **3 Vertragsmonate ab Vertragsbeginn** (Beginn 30.11.2026 → erster Zahltag 28.02.2027 → nächster Stichtag 30.03.2027, immer vom ursprünglichen Vertragsbeginn). Bei echten Kalendermonaten wären Stichtag und Laufzeitende neu zu rechnen.
 - **B5 Gegenrichtung der Kanaltrennung:** Der Entwurf weist Selfservice für ein Studio aus dem Bestand ab. Der bestehende Vertragseingang
@@ -114,6 +123,6 @@ Weiterhin **nicht** gelöst und Blocker: Kundenneuanlage (B3, Entscheidung des B
 - **E3 Kündigungstermin `cancel_by`:** umgesetzt als letzter Zugangstag = Tag vor (Laufzeitende − 3 Monate). Rechtlich bestätigen.
 - **E4 Rechnungsdatum und Fälligkeit:** Rechnung am Vertragsstichtag, sofort fällig (kein 14-Tage-Ziel).
 - **E5 Reihenfolge Folgemonat:** erst Rechnung, dann Zahlungsanforderung (umgesetzt) – oder erst Einzug, dann Rechnung.
-- **E6 Fehlgeschlagene Zahlung, Erstattung, Rückbelastung:** nur Prüfvermerk, keine automatische Mahnung, Gutschrift oder Zugangssperre. Wer entscheidet, nach wie vielen Tagen?
+- **E6 Fehlgeschlagene Zahlung, Erstattung, Rückbelastung:** Kartenbestätigung per sicherem Link und manuelle Prüfung unklarer Zahlungsausgänge sind entschieden; keine erneute automatische Abbuchung bei unklarem Ausgang, keine automatische Kontosperre. Weiter offen: Zuständigkeit/Fristen und Behandlung von Erstattung/Rückbelastung; keine automatische Mahnung oder Gutschrift.
 - **E7 Frühester Vertragsbeginn:** Einstellung `earliest_contract_start` (Bestand rechnet erst ab Januar 2027) – welches Datum?
 - **E8 Tarifwechsel, Pause, Preisänderung** in Selfservice-Verträgen: nicht Teil von v1; jede solche Meldung wird abgelehnt.

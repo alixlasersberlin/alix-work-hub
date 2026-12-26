@@ -125,7 +125,7 @@ Antwort `200 { "ok": true, "payment_release": "allowed" | "blocked", "reason": n
   (auch Fehler, Zeitüberschreitung, `403`) gilt als `blocked`.
 - `company_verified` des Absenders ist notwendig, aber nie hinreichend: AlixWork entscheidet anhand der eigenen Kundendaten
   (exakte Kundennummer, passende Postleitzahl, Inland, Rechnungsempfänger vorhanden).
-- Ohne `alixwork_customer_number` ist das Ergebnis immer `blocked`. Wie neue Selbstbucher zu einer Kundennummer kommen, ist **noch nicht entschieden** (Blocker B3).
+- Ohne `alixwork_customer_number` ist das Ergebnis immer `blocked`. **B3 ist fachlich entschieden (26.12.2026, 18:41 UTC), aber nicht implementiert:** Nach erfolgreicher Firmen-/E-Mail-Prüfung eindeutige Bestandskunden wiederverwenden bzw. eindeutig verifizierte Neukunden automatisch in AlixWork anlegen; mögliche Dubletten/unklare Daten manuell vor Zahlung klären. Die atomare/idempotente Anlage und bestätigte Nummernrückgabe sind ein gesonderter, noch zu autorisierender Umsetzungsschritt **vor** der rein lesenden Vorabprüfung, kein neuer Wire-v1-Endpunkt. Identity-/Verifizierungsnachweise dürfen nicht allein auf einem Client-Flag beruhen.
 - `contract.accepted` (3.1) wiederholt dieselbe Prüfung serverseitig; eine Meldung ohne bestandene Prüfung führt nie zu einer Rechnung.
 
 ### 3.2 `POST /payments` – `payment.result` (aus dem verifizierten Stripe-Ereignis)
@@ -187,7 +187,8 @@ Pflichten eAnamnese:
 1. Anforderung gegen den **eigenen unveränderlichen Vertrag** prüfen (Bestellung, Vertragsmonat, Rate, Betrag); bei Abweichung `rejected` – kein Einzug.
 2. `collection_id` als Stripe-Idempotenzschlüssel des PaymentIntent verwenden: dieselbe `collection_id` erzeugt nie einen zweiten Einzug.
 3. Antwort `200 { "status": "accepted" }` bzw. `422 { "status": "rejected", "reason": "…" }`. Das Zahlungsergebnis kommt **ausschließlich** über 3.2.
-4. `requires_action` (SCA/3DS): Kunde wird auf die sichere eAnamnese-Zahlungsseite geführt (erneute Anmeldung); AlixWork versendet keine Zahlungslinks.
+4. `requires_action` (SCA/3DS): Kunde erhält einen sicheren Link auf die eAnamnese-Zahlungsseite; AlixWork versendet keine Zahlungslinks. Verbindlicher Anforderungsnachtrag: befristeter, authentifizierter bzw. unerratbarer Zugriff, serverseitig an berechtigten Kunden und bestehenden PaymentIntent gebunden. Umsetzung und Co-Test stehen aus; kein neues Zahlungsobjekt durch Linkaufruf.
+5. Unklarer Zahlungsausgang: manuell prüfen, keine erneute automatische Abbuchung und keine automatische Kontosperre. Der lesende Statusabgleich bleibt erlaubt; ein unbekannter Collection-Status allein beweist nicht, dass bei Stripe kein Einzug entstanden ist. Die vorhandenen Wire-v1-Regeln bleiben unverändert, insbesondere `not_created` nur bei nachweislich nicht entstandenem PaymentIntent. Buchungsabgleich muss genau eine Zahlung auf genau eine AlixWork-Rechnung bestätigen.
 
 ### 4.2 `GET /payment-collections/{collection_id}` – Abgleich
 `collection_id` steht prozentkodiert im Pfad (`col%3A<order_id>%3A<period_start>`); signiert wird der Pfad genau in dieser Form, mit leerer `event_id`-Zeile.
