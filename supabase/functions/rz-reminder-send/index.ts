@@ -273,7 +273,7 @@ Deno.serve(async (req) => {
     try {
       const mail = await fetch(`${supabaseUrl}/functions/v1/send-invoice-mail`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: access.machine ? `Bearer ${serviceKey}` : authHeader, apikey: access.machine ? serviceKey : anonKey },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
         body: JSON.stringify({
           to_email: toEmail,
           to_name: r.customer_name,

@@ -330,10 +330,11 @@
       "component": "function:alixsales-import",
       "location": "supabase/functions/alixsales-import/index.ts",
       "category": "access_control",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_1625707491741b2e",
@@ -382,10 +383,11 @@
       "component": "src/pages/PLM/Aenderungsfreigabe.tsx",
       "location": "src/pages/PLM/Aenderungsfreigabe.tsx",
       "category": "access_control",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_18e595aa07a561bd",
@@ -1151,10 +1153,11 @@
       "component": "function:return-debit-dunning-resend",
       "location": "supabase/functions/return-debit-dunning-resend/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_2c6eeae643a145a5",
@@ -1599,10 +1602,11 @@
       "component": "function:send-mail",
       "location": "supabase/functions/send-mail/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_3e6f3a3c10a40230",
@@ -1631,10 +1635,11 @@
       "component": "function:esc-appointment-confirmation-mail",
       "location": "supabase/functions/esc-appointment-confirmation-mail/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_3ea021c1d0b82932",
@@ -1647,10 +1652,11 @@
       "component": "function:sms-config-test",
       "location": "supabase/functions/sms-config-test/handler.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_3f531b21758d8b2f",
@@ -2232,11 +2238,11 @@
       "category": "access_control",
       "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-12-24T00:38:01.321473+00:00",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; A2–A4 und unklare Altbestände unverändert; kein vollständiger neuer Tiefenscan.",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "package": "A1-2026-12-24",
       "fix": "Aktive exakte Super-Admin-Ausnahme, explizite Firmenzuordnung, Aufruferrechte und dokumentgebundene Dateiversionen; bestätigte Cloud/333 Dokumente DE.",
-      "evidence": "67 synthetische Server-/Handlerregressionen; 8 echte SQL-Dateipfadfälle; echte authenticated-Leerumfangprüfung für Dokumente/Versionen/Cloud/Storage; 20 Live-401 und öffentlicher synthetischer Link 404; Deno check/Build OK.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
       "deployedVersion": "source_sha256 57890f6ff736d1f59862c5e0e45c2182f5979b2573dd6f00a0cc3b4fd653fe17",
       "blocker": "Keine echte Mitarbeiter-Browsersitzung verfügbar; keine Vollsicherheitsfreigabe."
     },
@@ -2347,10 +2353,11 @@
       "component": "function:collect-send-sms",
       "location": "supabase/functions/collect-send-sms/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_5f0099b70185d10a",
@@ -2417,11 +2424,11 @@
       "category": "access_control",
       "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-12-24T00:38:01.321473+00:00",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; A2–A4 und unklare Altbestände unverändert; kein vollständiger neuer Tiefenscan.",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "package": "A1-2026-12-24",
       "fix": "Aktive exakte Super-Admin-Ausnahme, explizite Firmenzuordnung, Aufruferrechte und dokumentgebundene Dateiversionen; bestätigte Cloud/333 Dokumente DE.",
-      "evidence": "67 synthetische Server-/Handlerregressionen; 8 echte SQL-Dateipfadfälle; echte authenticated-Leerumfangprüfung für Dokumente/Versionen/Cloud/Storage; 20 Live-401 und öffentlicher synthetischer Link 404; Deno check/Build OK.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
       "deployedVersion": "source_sha256 729a17f901c546e4ae116fba33ea7e727da52b06a6dd6875bad129ca3c27f5e5",
       "blocker": "Keine echte Mitarbeiter-Browsersitzung verfügbar; keine Vollsicherheitsfreigabe."
     },
@@ -2468,10 +2475,11 @@
       "component": "function:aic-send-report",
       "location": "supabase/functions/aic-send-report/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_6d52198b70eb0d66",
@@ -2662,11 +2670,11 @@
       "category": "access_control",
       "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-12-24T00:38:01.321473+00:00",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; A2–A4 und unklare Altbestände unverändert; kein vollständiger neuer Tiefenscan.",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "package": "A1-2026-12-24",
       "fix": "Aktive exakte Super-Admin-Ausnahme, explizite Firmenzuordnung, Aufruferrechte und dokumentgebundene Dateiversionen; bestätigte Cloud/333 Dokumente DE.",
-      "evidence": "67 synthetische Server-/Handlerregressionen; 8 echte SQL-Dateipfadfälle; echte authenticated-Leerumfangprüfung für Dokumente/Versionen/Cloud/Storage; 20 Live-401 und öffentlicher synthetischer Link 404; Deno check/Build OK.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
       "deployedVersion": "source_sha256 b6bdbcc05cad734fdb904eba401d4cb4dbb8ff3dd169a7a2965ff3c9aaec9e52",
       "blocker": "Keine echte Mitarbeiter-Browsersitzung verfügbar; keine Vollsicherheitsfreigabe."
     },
@@ -2937,10 +2945,11 @@
       "component": "database:migrations",
       "location": "supabase/migrations/20260816070745_0ac1d1e4-b8e7-4de3-b202-c2c2fac5a368.sql",
       "category": "access_control",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_829c1c827b03a4e8",
@@ -3001,10 +3010,11 @@
       "component": "function:sms-config-test",
       "location": "supabase/functions/sms-config-test/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_860f4ef640ddf1ef",
@@ -3033,10 +3043,11 @@
       "component": "function:cmr-send-document",
       "location": "supabase/functions/cmr-send-document/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_86c2e27b97555ad5",
@@ -3293,10 +3304,11 @@
       "component": "function:rz-reminder-send",
       "location": "supabase/functions/rz-reminder-send/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_8ebc1bdaa1ebf951",
@@ -3389,10 +3401,11 @@
       "component": "database:migrations",
       "location": "supabase/migrations/20260714124023_f0525f30-7fd6-42e6-b5dd-31d80b4b7061.sql",
       "category": "account_security",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_950f643578026644",
@@ -3581,10 +3594,11 @@
       "component": "function:op-light-send-sms",
       "location": "supabase/functions/op-light-send-sms/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_9dfb838caf9db299",
@@ -3613,10 +3627,11 @@
       "component": "function:ph-com-lang-push",
       "location": "supabase/functions/ph-com-lang-push/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_a11f999fb688bec4",
@@ -3629,10 +3644,11 @@
       "component": "function:alixdocs-autofile",
       "location": "supabase/functions/alixdocs-autofile/index.ts",
       "category": "access_control",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_a161f65bae010e22",
@@ -4273,10 +4289,11 @@
       "component": "function:as-send-email-reminder",
       "location": "supabase/functions/as-send-email-reminder/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_c4f756dedfd516d9",
@@ -4481,10 +4498,11 @@
       "component": "function:collect-send-dunning",
       "location": "supabase/functions/collect-send-dunning/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_d056bd7c0021c222",
@@ -5033,10 +5051,11 @@
       "component": "function:alix-sign-pdf",
       "location": "supabase/functions/alix-sign-pdf/index.ts",
       "category": "access_control",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_df6fdc9c6acda235",
@@ -5515,10 +5534,11 @@
       "component": "function:mail-ai-assistant",
       "location": "supabase/functions/mail-ai-assistant/index.ts",
       "category": "abusable_endpoints",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "4beda073f1102ec43f6061faab3a83b25cc69449",
-      "lastChecked": "2026-11-28T17:26:31Z",
-      "nextStep": "Analysieren, korrigieren, testen, bereitstellen"
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "native:lov_finding_f925eef4435f7b1f",
@@ -5736,10 +5756,12 @@
       "title": "Production staff can grant their own QM approvals",
       "component": "public.plm_changes",
       "location": "public.plm_changes",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Über native Identität bearbeiten",
-      "duplicateOf": "native:lov_finding_1794cebaf2967832"
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "duplicateOf": "native:lov_finding_1794cebaf2967832",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "original:lov_finding_193e452aa8130a17",
@@ -6319,10 +6341,12 @@
       "title": "Signed-in users can send arbitrary branded appointment emails",
       "component": "function:esc-appointment-confirmation-mail",
       "location": "supabase/functions/esc-appointment-confirmation-mail/index.ts",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Über native Identität bearbeiten",
-      "duplicateOf": "native:lov_finding_3e98351e84204cdc"
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "duplicateOf": "native:lov_finding_3e98351e84204cdc",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "original:lov_finding_3f531b21758d8b2f",
@@ -6604,12 +6628,12 @@
       "location": "supabase/functions/alixdocs-zip/index.ts",
       "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; A2–A4 und unklare Altbestände unverändert; kein vollständiger neuer Tiefenscan.",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "duplicateOf": "native:lov_finding_5a4b77537eec8b00",
       "package": "A1-2026-12-24",
-      "lastChecked": "2026-12-24T00:38:01.321473+00:00",
+      "lastChecked": "2026-12-26T07:04:00Z",
       "fix": "Aktive exakte Super-Admin-Ausnahme, explizite Firmenzuordnung, Aufruferrechte und dokumentgebundene Dateiversionen; bestätigte Cloud/333 Dokumente DE.",
-      "evidence": "67 synthetische Server-/Handlerregressionen; 8 echte SQL-Dateipfadfälle; echte authenticated-Leerumfangprüfung für Dokumente/Versionen/Cloud/Storage; 20 Live-401 und öffentlicher synthetischer Link 404; Deno check/Build OK.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
       "deployedVersion": "source_sha256 57890f6ff736d1f59862c5e0e45c2182f5979b2573dd6f00a0cc3b4fd653fe17",
       "blocker": "Keine echte Mitarbeiter-Browsersitzung verfügbar; keine Vollsicherheitsfreigabe."
     },
@@ -6726,10 +6750,12 @@
       "title": "Any super admin can email reports to anyone",
       "component": "aic-send-report",
       "location": "aic-send-report",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Über native Identität bearbeiten",
-      "duplicateOf": "native:lov_finding_6cdb90a4e4b3d4f9"
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "duplicateOf": "native:lov_finding_6cdb90a4e4b3d4f9",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "original:lov_finding_70c84e6ba8f516cf",
@@ -6939,10 +6965,12 @@
       "title": "Admins can send arbitrary test SMS messages to any number",
       "component": "function:sms-config-test",
       "location": "supabase/functions/sms-config-test/index.ts",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Über native Identität bearbeiten",
-      "duplicateOf": "native:lov_finding_840f31fb29294dc7"
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "duplicateOf": "native:lov_finding_840f31fb29294dc7",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "original:lov_finding_860f4ef640ddf1ef",
@@ -6969,10 +6997,12 @@
       "title": "CMR users can send arbitrary invoice emails to any address",
       "component": "function:cmr-send-document",
       "location": "supabase/functions/cmr-send-document/index.ts",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Über native Identität bearbeiten",
-      "duplicateOf": "native:lov_finding_86a979bd8688c2a0"
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "duplicateOf": "native:lov_finding_86a979bd8688c2a0",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "original:lov_finding_86c2e27b97555ad5",
@@ -7207,10 +7237,12 @@
       "title": "Uploaded document can be attached to any customer or order",
       "component": "function:alixdocs-autofile",
       "location": "supabase/functions/alixdocs-autofile/index.ts",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Über native Identität bearbeiten",
-      "duplicateOf": "native:lov_finding_a11f999fb688bec4"
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "duplicateOf": "native:lov_finding_a11f999fb688bec4",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "original:lov_finding_a45b5b5828593c3e",
@@ -7481,10 +7513,12 @@
       "title": "Caller controls reminder email content",
       "component": "function:as-send-email-reminder",
       "location": "supabase/functions/as-send-email-reminder/index.ts",
-      "status": "OPEN",
+      "status": "DEPLOYED",
       "checkedVersion": "historisch",
-      "nextStep": "Über native Identität bearbeiten",
-      "duplicateOf": "native:lov_finding_c4bcebcef88683c2"
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
+      "duplicateOf": "native:lov_finding_c4bcebcef88683c2",
+      "lastChecked": "2026-12-26T07:04:00Z",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme."
     },
     {
       "id": "original:lov_finding_cb16ccbf1b4481ee",
@@ -13153,10 +13187,10 @@
       "location": "supabase/functions/alixdocs-signed-url/index.ts",
       "status": "DEPLOYED",
       "package": "A1-2026-12-24",
-      "lastChecked": "2026-12-24T00:40:57.914517+00:00",
+      "lastChecked": "2026-12-26T07:04:00Z",
       "fix": "Dokument- und Dateizugriffe nach bestätigter Firmenzuordnung; exakte aktive Super-Admin-Ausnahme; dokumentgebundene Dateiversionen.",
-      "evidence": "67 Serverregressionen; 8 echte SQL-Dateipfadfälle; authenticated-Leerumfangprüfung; Live-Anmeldeabweisung; Deno check/Build OK.",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; keine neue globale Prüfung oder vollständige Sicherheitsfreigabe.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "deployedVersion": "source_sha256 b510ab7d059b7975093cc347ea9077789c8b4ed131b377fb495edf64309fb844"
     },
     {
@@ -13189,10 +13223,10 @@
       "location": "supabase/functions/alixdocs2-nc-file/index.ts",
       "status": "DEPLOYED",
       "package": "A1-2026-12-24",
-      "lastChecked": "2026-12-24T00:40:57.914868+00:00",
+      "lastChecked": "2026-12-26T07:04:00Z",
       "fix": "Dokument- und Dateizugriffe nach bestätigter Firmenzuordnung; exakte aktive Super-Admin-Ausnahme; dokumentgebundene Dateiversionen.",
-      "evidence": "67 Serverregressionen; 8 echte SQL-Dateipfadfälle; authenticated-Leerumfangprüfung; Live-Anmeldeabweisung; Deno check/Build OK.",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; keine neue globale Prüfung oder vollständige Sicherheitsfreigabe.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "deployedVersion": "source_sha256 3f15b68ffa0cccae9e9335025e53f5db9ba3e2724b5f19e7c3e85b3e7c660116"
     },
     {
@@ -13207,10 +13241,10 @@
       "location": "supabase/functions/alixdocs2-compliance-export/index.ts",
       "status": "DEPLOYED",
       "package": "A1-2026-12-24",
-      "lastChecked": "2026-12-24T00:40:57.914909+00:00",
+      "lastChecked": "2026-12-26T07:04:00Z",
       "fix": "Dokument- und Dateizugriffe nach bestätigter Firmenzuordnung; exakte aktive Super-Admin-Ausnahme; dokumentgebundene Dateiversionen.",
-      "evidence": "67 Serverregressionen; 8 echte SQL-Dateipfadfälle; authenticated-Leerumfangprüfung; Live-Anmeldeabweisung; Deno check/Build OK.",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; keine neue globale Prüfung oder vollständige Sicherheitsfreigabe.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "deployedVersion": "source_sha256 80c44655710891fbb93eecb62fcdde30dd9ea9cce707cc147ab9b7c9939a6e33"
     },
     {
@@ -13225,10 +13259,10 @@
       "location": "supabase/functions/alixdocs2-nc-order-reconcile/index.ts",
       "status": "DEPLOYED",
       "package": "A1-2026-12-24",
-      "lastChecked": "2026-12-24T00:40:57.914945+00:00",
+      "lastChecked": "2026-12-26T07:04:00Z",
       "fix": "Dokument- und Dateizugriffe nach bestätigter Firmenzuordnung; exakte aktive Super-Admin-Ausnahme; dokumentgebundene Dateiversionen.",
-      "evidence": "67 Serverregressionen; 8 echte SQL-Dateipfadfälle; authenticated-Leerumfangprüfung; Live-Anmeldeabweisung; Deno check/Build OK.",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; keine neue globale Prüfung oder vollständige Sicherheitsfreigabe.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "deployedVersion": "source_sha256 a7adfb412af91a1b625c170e3c2d27e72cc74df4af27818f6cf4ddf075dc144a"
     },
     {
@@ -13279,10 +13313,10 @@
       "location": "supabase/functions/alixdocs2-match/index.ts",
       "status": "DEPLOYED",
       "package": "A1-2026-12-24",
-      "lastChecked": "2026-12-24T00:40:57.915078+00:00",
+      "lastChecked": "2026-12-26T07:04:00Z",
       "fix": "Dokument- und Dateizugriffe nach bestätigter Firmenzuordnung; exakte aktive Super-Admin-Ausnahme; dokumentgebundene Dateiversionen.",
-      "evidence": "67 Serverregressionen; 8 echte SQL-Dateipfadfälle; authenticated-Leerumfangprüfung; Live-Anmeldeabweisung; Deno check/Build OK.",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; keine neue globale Prüfung oder vollständige Sicherheitsfreigabe.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "deployedVersion": "source_sha256 b07044e43c2f33db86c8c953c2a5d13be0690665ecbcfcbd06195a39191e6671"
     },
     {
@@ -13297,10 +13331,10 @@
       "location": "supabase/functions/alixdocs2-nc-file/index.ts",
       "status": "DEPLOYED",
       "package": "A1-2026-12-24",
-      "lastChecked": "2026-12-24T00:40:57.915119+00:00",
+      "lastChecked": "2026-12-26T07:04:00Z",
       "fix": "Dokument- und Dateizugriffe nach bestätigter Firmenzuordnung; exakte aktive Super-Admin-Ausnahme; dokumentgebundene Dateiversionen.",
-      "evidence": "67 Serverregressionen; 8 echte SQL-Dateipfadfälle; authenticated-Leerumfangprüfung; Live-Anmeldeabweisung; Deno check/Build OK.",
-      "nextStep": "Bewusste angemeldete Mitarbeiterabnahme; keine neue globale Prüfung oder vollständige Sicherheitsfreigabe.",
+      "evidence": "docs/security-blocking-2026-12-26.md: als behoben gemeldet, 120 isolierte Server-/5 Ansichtstests, zurückgerollte Rollenprüfungen und Live-Abweisungen. Keine vollständige Mitarbeiter-/Gesamtscan-Abnahme.",
+      "nextStep": "Mitarbeiterabnahme und veröffentlichte Frontendkorrekturen noch offen; keine Aktivierung oder echten Geschäftstests.",
       "deployedVersion": "source_sha256 3f15b68ffa0cccae9e9335025e53f5db9ba3e2724b5f19e7c3e85b3e7c660116"
     },
     {

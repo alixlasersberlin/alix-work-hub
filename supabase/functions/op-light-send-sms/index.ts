@@ -1,3 +1,4 @@
+import { knownPhoneRecipient } from '../_shared/known-recipient.ts';
 import { FIXED_PAYMENT_SMS } from '../_shared/fixed-messages.ts';
 // FIBU LIGHT – SMS-Versand an Kunden mit offenen Posten (Twilio)
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
@@ -95,6 +96,7 @@ Deno.serve(async (req) => {
     const review = smsReview(body.to,context.storedPhones,canOverride,body.alternative_phone_confirmed,body.alternative_phone_reason);
     if ('error' in review) return json({error:review.error},review.status);
     const to = review.phone;
+    if (review.alternative && !await knownPhoneRecipient(access.caller,review.phone,access.user.id,access.tenants)) return json({error:'Alternative Nummer muss zu einem zugänglichen Kunden oder Mitarbeiter gehören'},403);
     const text = FIXED_PAYMENT_SMS;
     if (!TWILIO_FROM) return json({ error: 'SMS-Absender fehlt (TWILIO_SMS_FROM_NUMBER)' }, 200);
     const attemptId = crypto.randomUUID();

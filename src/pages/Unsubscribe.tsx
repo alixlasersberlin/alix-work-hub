@@ -201,7 +201,7 @@ export default function Unsubscribe() {
               {emailStatus === 'error' && (
                 <p className="text-sm text-destructive flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4" />
-                  Es ist ein Fehler aufgetreten. Bitte E-Mail prüfen und erneut versuchen.
+                  Der Abmeldelink ist ungültig oder konnte nicht geprüft werden. Bitte antworten Sie auf die ursprüngliche E-Mail mit Ihrem Abmeldewunsch.
                 </p>
               )}
             </div>

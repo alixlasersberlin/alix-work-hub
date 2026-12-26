@@ -120,8 +120,9 @@ Deno.serve(async (req) => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        apikey: ANON_KEY,
-        Authorization: authHeader,
+        // Content above is server-built after caller/case authorization, never request overrides.
+        apikey: SERVICE_KEY,
+        Authorization: `Bearer ${SERVICE_KEY}`,
       },
       body: JSON.stringify({
         to_email: recipient, to_name: c.customer_name, subject,
