@@ -99,13 +99,17 @@ export default function AlixFlex() {
     setDetailLoading(true);
     const { data, error } = await supabase
       .from('zoho_recurring_profiles')
-      .select('*')
+      .select('id,source_system,zoho_recurring_invoice_id,recurrence_name,reference_number,status,customer_id,customer_name,company_name,email,salesperson_name,recurrence_frequency,repeat_every,start_date,end_date,next_invoice_date,last_sent_date,total,sub_total,currency,device_name,line_items,synced_at,created_at,updated_at,tenant_id,accounting_region,delivery_date,delivery_source,delivery_document_id,document_type')
       .eq('id', id)
       .maybeSingle();
     if (error) {
       toast({ title: 'Fehler beim Laden', description: error.message, variant: 'destructive' });
     } else {
-      setDetail(data);
+      if (isAdmin && data) {
+        const { data: raw, error: rawError } = await supabase.rpc('a6_recurring_raw_data', { profile_id: id });
+        if (rawError) toast({ title: 'Rohdaten nicht verfügbar', description: rawError.message, variant: 'destructive' });
+        setDetail({ ...data, raw_data: raw });
+      } else setDetail(data);
     }
     setDetailLoading(false);
   };

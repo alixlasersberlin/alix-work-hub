@@ -60,15 +60,14 @@ Deno.serve(async (req) => {
       </tr>`).join('');
 
     const totalDue = Number(c.open_amount ?? 0) + Number(c.fee_amount ?? 0) + Number(c.interest_amount ?? 0);
-    const subject = subjOverride
-      ?? (stage?.email_subject ?? `${stage?.label ?? 'Zahlungserinnerung'} – offene Posten`)
+    const subject = (stage?.email_subject ?? `${stage?.label ?? 'Zahlungserinnerung'} – offene Posten`)
         .replace('{{kunde}}', c.customer_name ?? '');
 
     const intro = (stage?.email_body ?? 'wir möchten Sie freundlich an die unten aufgeführten offenen Posten erinnern.')
       .replace('{{kunde}}', c.customer_name ?? '');
 
     // Gleiche Brief-Optik wie beim Kontoauszug (Alix-Briefvorlage)
-    const html = htmlOverride ?? `
+    const html = `
       <div style="font-family:Arial,Helvetica,sans-serif;max-width:680px;margin:0 auto;color:#111;border:1px solid #ece5d3">
         <div style="background:#f3f0e8;padding:18px 24px;border-bottom:3px solid #c9a227">
           <div style="font-size:16px;font-weight:bold;color:#111">Alix Lasers GmbH</div>

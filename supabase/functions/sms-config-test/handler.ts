@@ -1,3 +1,5 @@
+import { FIXED_TEST_SMS } from '../_shared/fixed-messages.ts';
+import { knownPhoneRecipient } from '../_shared/known-recipient.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3';
@@ -41,6 +43,7 @@ export async function handleSmsConfigTest(req: Request): Promise<Response> {
     };
     if (body.action === 'status') return json({ok:true,status});
     if (!to) return json({error:'Ungültige Mobilnummer'},400);
+    if (!await knownPhoneRecipient(access.caller,body.phone,access.user.id,access.tenants)) return json({error:'Testnummer muss zu Ihrem Mitarbeiterkonto oder einem zugänglichen Kunden gehören'},403);
     if (!config.sid || !config.token || !config.from) return json({error:'Twilio-Zugangsdaten unvollständig',status},503);
     const attemptId = crypto.randomUUID();
     const details = {attempt_id:attemptId,destination_masked:maskPhone(to),test:true};
@@ -55,7 +58,7 @@ export async function handleSmsConfigTest(req: Request): Promise<Response> {
     try {
       const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${config.sid}/Messages.json`,{
         method:'POST',headers:{Authorization:`Basic ${btoa(`${config.sid}:${config.token}`)}`,'Content-Type':'application/x-www-form-urlencoded'},
-        body:new URLSearchParams({To:to,From:config.from,Body:body.text}),
+        body:new URLSearchParams({To:to,From:config.from,Body:FIXED_TEST_SMS}),
       });
       providerStatus = response.status;
       const payload = await response.json().catch(() => null);

@@ -60,6 +60,11 @@ Deno.serve(async (req) => {
     if (staffError || staff !== true) return json({ error: "Forbidden" }, 403);
 
     const body = await req.json().catch(() => ({}));
+    if (typeof body.appointment_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.appointment_id)) return json({ error: 'Gespeicherter Termin erforderlich' },400);
+    const {data:event,error:eventError} = await userClient.from('esc_events').select('id,title,start_at,end_at,location,address,customer_name,customer_email,confirmation_token,deleted_at').eq('id',body.appointment_id).maybeSingle();
+    if (eventError || !event || event.deleted_at || !event.customer_email) return json({ error: 'Termin nicht zugänglich oder keine Kundenadresse hinterlegt' },404);
+    if (body.recipient_email && String(body.recipient_email).trim().toLowerCase() !== event.customer_email.trim().toLowerCase()) return json({ error: 'Empfänger muss der hinterlegten Terminadresse entsprechen' },403);
+    Object.assign(body,{recipient_email:event.customer_email,customer_name:event.customer_name,title:event.title,start_at:event.start_at,end_at:event.end_at,location:event.location,address:event.address,description:'',confirmation_token:event.confirmation_token});
     const {
       appointment_id = null,
       recipient_email,

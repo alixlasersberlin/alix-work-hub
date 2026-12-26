@@ -1,0 +1,106 @@
+import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
+import { unsubscribeProof } from './marketing-unsubscribe.ts';
+import { FIXED_TEST_SMS } from './fixed-messages.ts';
+const oldEnv = new Map<string,string|undefined>();
+const env = { SUPABASE_URL:'https://a6.example.test',SUPABASE_ANON_KEY:'synthetic-public',SUPABASE_SERVICE_ROLE_KEY:'synthetic-private'.repeat(4),LOVABLE_API_KEY:'synthetic-ai',TWILIO_ACCOUNT_SID:'synthetic-sid',TWILIO_AUTH_TOKEN:'synthetic-token',TWILIO_SMS_FROM_NUMBER:'+4915112345678',RESEND_API_KEY:'synthetic-resend' };
+for (const [k,v] of Object.entries(env)) { oldEnv.set(k,Deno.env.get(k)); Deno.env.set(k,v); }
+type Handler=(r:Request)=>Promise<Response>;
+let unsubscribe:Handler;
+const serve = Deno.serve;
+Deno.serve = ((handler:Handler) => { unsubscribe=handler; return {}; }) as any;
+try { await import('../mail-unsubscribe/index.ts'); } finally { Deno.serve=serve; }
+const {handleSmsConfigTest} = await import('../sms-config-test/handler.ts');
+const U='11111111-1111-4111-8111-111111111111', T='22222222-2222-4222-8222-222222222222';
+const profile={id:U,is_active:true,account_status:'active',invitation_status:'accepted',password_reset_required:false,phone_number:'+4915111111111'};
+const j=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json'}});
+
+Deno.test('email-only unsubscribe and changed signed address make no data reads or writes',async()=>{
+ const old=fetch;let calls=0;
+ globalThis.fetch=async()=>{calls++;throw Error('No data access expected');};
+ try{
+  const proof=await unsubscribeProof('a@example.invalid',env.SUPABASE_SERVICE_ROLE_KEY);
+  for(const body of [{email:'a@example.invalid'},{email:'b@example.invalid',proof}]){
+   const response=await unsubscribe(new Request('https://a6.example.test/mail-unsubscribe',{method:'POST',body:JSON.stringify(body)}));
+   assertEquals(response.status,401);await response.body?.cancel();
+  }
+  const r=await unsubscribe(new Request('https://a6.example.test/mail-unsubscribe?email=a@example.invalid'));
+  assertEquals(r.status,401);await r.body?.cancel();assertEquals(calls,0);
+ }finally{globalThis.fetch=old;}
+});
+Deno.test('signed unsubscribe preserves idempotent already-unsubscribed flow',async()=>{
+ const old=fetch;let writes=0;
+ globalThis.fetch=async(input,init)=>{const r=new Request(input,init);if(r.method!=='GET')writes++;return j({id:'synthetic-unsubscribe'});};
+ try{
+  const proof=await unsubscribeProof('a@example.invalid',env.SUPABASE_SERVICE_ROLE_KEY);
+  const r=await unsubscribe(new Request('https://a6.example.test/mail-unsubscribe',{method:'POST',body:JSON.stringify({email:'a@example.invalid',proof})}));
+  assertEquals(r.status,200);assertEquals((await r.json()).already,true);assertEquals(writes,0);
+ }finally{globalThis.fetch=old;}
+});
+
+async function smsFixture(run:(sent:URLSearchParams[])=>Promise<void>){
+ const old=fetch;const sent:URLSearchParams[]=[];
+ globalThis.fetch=async(input,init)=>{
+  const r=new Request(input,init),u=new URL(r.url);
+  if(u.hostname==='api.twilio.com'){sent.push(new URLSearchParams(await r.text()));return j({sid:'synthetic-provider-sid'});}
+  if(u.hostname!=='a6.example.test')throw Error('Unexpected external request');
+  const table=u.pathname.split('/').pop();
+  if(u.pathname.endsWith('/auth/v1/user'))return r.headers.get('Authorization')==='Bearer synthetic-session'?j({id:U}):j({error:'invalid'},401);
+  if(table==='user_profiles')return u.searchParams.get('select')==='phone_number'?j({phone_number:profile.phone_number}):j(profile);
+  if(table==='user_roles')return j([{roles:{name:'Admin'}}]);
+  if(table==='user_tenant_access')return j([{tenant_id:T}]);
+  if(table==='tenants')return j([{id:T,code:'DE',zoho_source_system:'zoho_eu_1'}]);
+  if(table==='customers')return j([]);
+  if(table==='sms_effective_config')return j({account_sid:'synthetic-sid',auth_token:'synthetic-token',from_number:'+4915112345678'});
+  if(table==='sms_reserve_send')return j({allowed:true});
+  if(table==='audit_logs')return j([]);
+  throw Error('Unexpected read '+u.pathname);
+ };
+ try{await run(sent);}finally{globalThis.fetch=old;}
+}
+const smsReq=(phone:string)=>new Request('https://a6.example.test/sms-config-test',{method:'POST',headers:{Authorization:'Bearer synthetic-session','Content-Type':'application/json'},body:JSON.stringify({action:'test',phone,text:'attacker-controlled text'})});
+Deno.test('test SMS cannot target an unknown number',()=>smsFixture(async sent=>{
+ const r=await handleSmsConfigTest(smsReq('+4915999999999'));assertEquals(r.status,403);await r.body?.cancel();assertEquals(sent.length,0);
+}));
+Deno.test('test SMS uses fixed server text for the caller own number',()=>smsFixture(async sent=>{
+ const r=await handleSmsConfigTest(smsReq(profile.phone_number));assertEquals(r.status,200);await r.body?.cancel();assertEquals(sent.length,1);assertEquals(sent[0].get('Body'),FIXED_TEST_SMS);
+}));
+
+const handlers=new Map<string,Handler>();
+async function businessFixture(name:string,run:(h:Handler, out:any[])=>Promise<void>) {
+ const old=fetch,oldServe=Deno.serve;const out:any[]=[];
+ globalThis.fetch=async(input,init)=>{
+  const r=new Request(input,init),u=new URL(r.url),table=u.pathname.split('/').pop();
+  if(u.hostname==='api.twilio.com'){out.push({sms:new URLSearchParams(await r.text())});return j({sid:'synthetic-sms'});}
+  if(u.pathname.includes('/functions/v1/send-transactional-email')){out.push(await r.json());return j({success:true});}
+  if(u.hostname!=='a6.example.test')throw Error('Unexpected external request');
+  if(u.pathname.endsWith('/auth/v1/user'))return r.headers.get('Authorization')==='Bearer synthetic-session'?j({id:U}):j({error:'invalid'},401);
+  if(table==='user_profiles')return j(profile);
+  if(table==='user_roles')return j([{roles:{name:'Admin'}}]);
+  if(table==='user_tenant_access')return j([{tenant_id:T}]);
+  if(table==='tenants')return j([{id:T,code:'DE',zoho_source_system:'zoho_eu_1'}]);
+  if(table==='as_cases')return j({id:U,tenant_id:T});
+  if(table==='as_cases_list_v')return j({id:U,customer_email:'a@example.invalid',customer_contact:'synthetic'});
+  if(table==='as_reminders')return j([]);
+  if(table==='as_timeline_events')return j([]);
+  if(table==='collect_cases')return j({id:U,tenant_id:T,customer_phone:'+4915111111111',currency:'EUR',open_amount:5});
+  if(table==='collect_security_hold_active')return j(false);
+  if(table==='sms_reserve_send')return j({allowed:true});
+  if(table==='collect_events')return j([]);
+  throw Error('Unexpected request '+u.pathname);
+ };
+ try{
+  if(!handlers.has(name)){Deno.serve=((h:Handler)=>{handlers.set(name,h);return {};}) as any;await import(`../${name}/index.ts`);Deno.serve=oldServe;}
+  await run(handlers.get(name)!,out);
+ }finally{globalThis.fetch=old;Deno.serve=oldServe;}
+}
+const businessReq=(name:string,body:unknown,token='synthetic-session')=>new Request(`https://a6.example.test/${name}`,{method:'POST',headers:{Authorization:`Bearer ${token}`},body:JSON.stringify(body)});
+Deno.test('after-sales reminder ignores custom text and arbitrary CTA',()=>businessFixture('as-send-email-reminder',async(h,out)=>{
+ const r=await h(businessReq('as-send-email-reminder',{case_id:U,kind:'generic',custom_message:'UNTRUSTED_CUSTOM_TEXT',cta_url:'https://attacker.example',cta_label:'UNTRUSTED_CTA'}));
+ assertEquals(r.status,200);await r.body?.cancel();assertEquals(out.length,1);assertEquals(out[0].recipientEmail,'a@example.invalid');assertEquals(JSON.stringify(out).includes('UNTRUSTED'),false);assertEquals(JSON.stringify(out).includes('attacker.example'),false);
+}));
+Deno.test('after-sales reminder rejects recipient changes before delivery',()=>businessFixture('as-send-email-reminder',async(h,out)=>{
+ const r=await h(businessReq('as-send-email-reminder',{case_id:U,recipient_email:'attacker@example.invalid'}));assertEquals(r.status,400);await r.body?.cancel();assertEquals(out.length,0);
+}));
+Deno.test('collection SMS ignores client custom text',()=>businessFixture('collect-send-sms',async(h,out)=>{
+ const r=await h(businessReq('collect-send-sms',{case_id:U,message:'UNTRUSTED_CUSTOM_TEXT'}));assertEquals(r.status,200);await r.body?.cancel();assertEquals(out.length,1);assertEquals(out[0].sms.get('Body').includes('UNTRUSTED'),false);assertEquals(out[0].sms.get('To'),'+4915111111111');
+}));

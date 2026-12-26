@@ -1,3 +1,4 @@
+import { activeMessageAccount } from '../_shared/message-access.ts';
 import "../_shared/global-bcc.ts";
 // AIC – Management-Bericht erzeugen und per Resend versenden.
 // Nutzt zuletzt erzeugte Insights/Forecasts/Tasks.
@@ -98,6 +99,11 @@ Deno.serve(async (req) => {
     if (!isAuthorized) return Response.json({ error: "Forbidden" }, { status: 403, headers: corsHeaders });
 
     const sb = createClient(SUPABASE_URL, SERVICE_ROLE);
+    if (recipients.length > 20) return Response.json({ error: 'Maximal 20 interne Empfänger' }, { status: 400, headers: corsHeaders });
+    for (const email of recipients) {
+      const {data:p,error} = await sb.from('user_profiles').select('is_active,account_status,invitation_status,password_reset_required').eq('email',email.trim().toLowerCase()).maybeSingle();
+      if (error || !activeMessageAccount(p)) return Response.json({ error: 'Berichte dürfen nur an aktive Mitarbeiter gehen.' }, { status: 403, headers: corsHeaders });
+    }
     const now = new Date();
     const periodDays = kind === "daily" ? 1 : kind === "weekly" ? 7 : kind === "monthly" ? 30 : 1;
     const from = new Date(now.getTime() - periodDays * 86400000);

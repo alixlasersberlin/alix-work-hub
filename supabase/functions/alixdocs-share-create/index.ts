@@ -43,12 +43,13 @@ Deno.serve(async (req) => {
   const roleChecks = await Promise.all(['Super Admin', 'Admin', 'Geschäftsführung', 'Buchhaltung', 'Order']
     .map((r) => userClient.rpc('has_role', { check_role: r })));
   const manager = roleChecks.some((r) => r.data === true);
-  if (!manager && !(visible ?? []).every((d: any) => d.uploaded_by === u.user!.id)) return json(403, { error: 'forbidden' });
+  if (!manager) return json(403, { error: 'forbidden' });
 
   const admin = createClient(url, service);
   const password = typeof body?.password === 'string' && body.password.length > 0 ? body.password : null;
   const password_hash = password ? await sha256Hex(password) : null;
-  const expires_at = typeof body?.expires_at === 'string' ? body.expires_at : null;
+  const requestedExpiry = typeof body?.expires_at === 'string' ? Date.parse(body.expires_at) : NaN;
+  const expires_at = new Date(Number.isFinite(requestedExpiry) ? Math.min(requestedExpiry,Date.now()+24*60*60*1000) : Date.now()+24*60*60*1000).toISOString();
   const max_downloads = Number.isFinite(body?.max_downloads) ? Number(body.max_downloads) : null;
   const note = typeof body?.note === 'string' ? body.note.slice(0, 500) : null;
 

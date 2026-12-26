@@ -174,7 +174,7 @@ Deno.serve(async (req) => {
 
     const { data: upserted, error: upErr } = await supabase
       .from("sales_leads")
-      .upsert(payload, { onConflict: "source,external_id" })
+      .upsert(payload, { onConflict: "source,external_id", ignoreDuplicates: authMethod === 'user_jwt' })
       .select("id")
       .single();
 

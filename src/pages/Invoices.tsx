@@ -616,7 +616,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     if (!confirm(`„RECHNUNG NACHTRAG" für ${a.customer_name}?\n\nAlle fehlenden periodischen Rechnungen werden rückwirkend mit dem jeweiligen Monatsdatum erzeugt.\nEs erfolgt KEIN Versand an den Kunden.`)) return;
     setNachtragBusy(a.key);
     try {
-      let q = supabase.from('zoho_recurring_profiles').select('*');
+      let q = supabase.from('zoho_recurring_profiles').select('id,source_system,zoho_recurring_invoice_id,recurrence_name,reference_number,status,customer_id,customer_name,company_name,email,salesperson_name,recurrence_frequency,repeat_every,start_date,end_date,next_invoice_date,last_sent_date,total,sub_total,currency,device_name,line_items,synced_at,created_at,updated_at,tenant_id,accounting_region,delivery_date,delivery_source,delivery_document_id,document_type');
       q = a.customer_id
         ? q.eq('customer_id', a.customer_id)
         : q.ilike('customer_name', a.customer_name);

@@ -59,7 +59,7 @@ export default function FinanceRaten() {
       setLoading(true);
       const { data, error } = await supabase
         .from('zoho_recurring_profiles' as any)
-        .select('id, source_system, zoho_recurring_invoice_id, customer_name, company_name, reference_number, status, total, next_invoice_date, last_sent_date, end_date, start_date, currency, raw_data')
+        .select('id, source_system, zoho_recurring_invoice_id, customer_name, company_name, reference_number, status, total, next_invoice_date, last_sent_date, end_date, start_date, currency')
         .in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region])
         .limit(3000);
       if (cancelled) return;

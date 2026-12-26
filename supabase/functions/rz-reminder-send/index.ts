@@ -248,11 +248,11 @@ Deno.serve(async (req) => {
     };
     const ovStr = (k: string) =>
       override && typeof override[k] === "string" && String(override[k]).trim() ? String(override[k]) : null;
-    const subject = ovStr("subject") ? fill(ovStr("subject")!, vars) : fill(subjectBase, vars);
-    const html = ovStr("body_html") ? fill(ovStr("body_html")!, vars) : buildHtml(vars, tpl);
-    const text = ovStr("body_text") ? fill(ovStr("body_text")!, vars) : buildText(vars, tpl);
-    const toEmail = ovStr("to_email") ?? r.email;
-    const effBcc = override && Array.isArray(override.bcc) ? (override.bcc as string[]) : bcc;
+    const subject = fill(subjectBase, vars);
+    const html = buildHtml(vars, tpl);
+    const text = buildText(vars, tpl);
+    const toEmail = r.email;
+    const effBcc = bcc;
 
     if (preview) {
       results.push({ id: r.id, email: toEmail, subject, html, text });

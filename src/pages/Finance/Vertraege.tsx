@@ -24,7 +24,7 @@ export default function FinanceVertraege() {
   async function loadStopped() {
     const { data } = await supabase
       .from('zoho_recurring_profiles')
-      .select('*')
+      .select('id,source_system,zoho_recurring_invoice_id,recurrence_name,reference_number,status,customer_id,customer_name,company_name,email,salesperson_name,recurrence_frequency,repeat_every,start_date,end_date,next_invoice_date,last_sent_date,total,sub_total,currency,device_name,line_items,synced_at,created_at,updated_at,tenant_id,accounting_region,delivery_date,delivery_source,delivery_document_id,document_type')
       .eq('status', 'pruefung')
       .order('created_at', { ascending: false });
     setStopped((data as any[]) ?? []);

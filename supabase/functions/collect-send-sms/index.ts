@@ -74,8 +74,7 @@ Deno.serve(async (req) => {
 
     const amount = money(c.open_amount, c.currency ?? 'EUR');
     const text: string = String(
-      body?.message
-      || `Alix Lasers: Offener Betrag ${amount} (Verzug ${c.max_days_overdue ?? 0} Tage). `
+      `Alix Lasers: Offener Betrag ${amount} (Verzug ${c.max_days_overdue ?? 0} Tage). `
         + `Bitte begleichen Sie den Betrag oder kontaktieren Sie uns unter finance@alixwork.de.`,
     ).slice(0, 600);
 

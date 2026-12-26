@@ -1,6 +1,6 @@
 ## 59 blockierende Sicherheitsbefunde (26.12.2026)
 - [x] 38 von 59 geschlossen: 19 bereits durch A1–A5 behoben und nachgeprüft, 19 heute korrigiert (12 Funktionen bereitgestellt, eine Datenbankänderung mit vier freigegebenen Rechteeinschränkungen, mobile Sperre). Zurückgerollter Rollen-Prüflauf, 18 Server-/2 Ansichtstests, 8× live 401. Nachweis: docs/security-blocking-2026-12-26.md. Keine Mitarbeiteranmeldung geprüft; mobile Sperre wirkt erst nach Veröffentlichung.
-- [ ] Wartet auf Nutzer: 14 Befunde zu gewollten Funktionen (freie Texte, Test-SMS, Berichte, Kampagnen, Abmeldelink) auf der Entscheidungskarte.
+- [ ] Freigabe 26.12., 06:29: ausschließlich feste Vorlagen statt freier E-Mail-/SMS-/WhatsApp-Anschreiben (einschließlich Auftrags-Sammelversand); Empfänger nur Kunden/Mitarbeiter. Abmeldelinks absichern. Keine Befunde ignorieren.
 - [ ] Abrechnungs-Rohdaten nur Admin/Super Admin (freigegeben 26.12.): braucht Umbau der Ansichten Alix Flex, Rechnungen und Verträge, damit sie ohne Rohdaten laden; noch nicht umgesetzt.
 - [ ] Wartet auf Nutzerentscheid: erneute Geräteanmeldung serverseitig, öffentliche Dokumentlinks durch Ersteller, Terminbestätigung und CMR-Versand an freie Empfänger, Sprach-Zuordnung im Product Hub.
 

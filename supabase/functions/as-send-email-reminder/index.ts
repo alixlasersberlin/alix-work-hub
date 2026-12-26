@@ -1,3 +1,4 @@
+import { FIXED_AFTERSALES } from '../_shared/fixed-messages.ts';
 import { requireProcessAccess } from '../_shared/process-access.ts';
 // as-send-email-reminder
 // Sendet eine After-Sales-Erinnerung per Email an den Kunden eines Falls
@@ -59,9 +60,9 @@ Deno.serve(async (req) => {
       kind,
       orderNumber: (c as any).order_number ?? (c as any).internal_number ?? "",
       deviceModel: (c as any).device_model ?? "",
-      ctaUrl: cta_url ?? "https://alixwork.de",
-      ctaLabel: cta_label,
-      customMessage: custom_message,
+      ctaUrl: "https://alixwork.de",
+      ctaLabel: "AlixWork",
+      customMessage: FIXED_AFTERSALES,
     };
 
     // Invoke send-transactional-email via internal HTTP call (service role)

@@ -1,3 +1,4 @@
+import { FIXED_INVOICE_MAIL } from '../_shared/fixed-messages.ts';
 import "../_shared/global-bcc.ts";
 // Sends an invoice email via Lovable Email (same pipeline as send-order-confirmation)
 // Body: { to_email, to_name?, subject, body_text, body_html?, bcc?: string[], attachments?: [{filename, content(base64), contentType}] }
@@ -31,6 +32,12 @@ Deno.serve(async (req) => {
   const parsed = InvoiceMailBody.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return new Response(JSON.stringify({ error: parsed.error.flatten().fieldErrors }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   const body = parsed.data
+  const requiresInvoicePdf = Boolean(body.invoice_id || /^Rechnung\b/i.test(body.subject));
+  if (!access.machine) {
+    body.subject = FIXED_INVOICE_MAIL.subject;
+    body.body_text = FIXED_INVOICE_MAIL.text;
+    body.body_html = undefined;
+  }
   // Persist accepted primary delivery, so the database can lock linked orders.
   // The database resolves the number against the recipient and source-scoped invoice.
   const dispatchClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
@@ -77,7 +84,7 @@ Deno.serve(async (req) => {
   // Only actual invoice dispatch requires a PDF. Prenotifications, statements
   // and dunning reuse this transport and retain their existing behaviour.
   let deliveryAttachments = attachments;
-  if (body.invoice_id || /^Rechnung\b/i.test(subject)) {
+  if (requiresInvoicePdf) {
     try {
       const pdf = (attachments ?? []).find(a => (a.contentType || a.content_type || '').toLowerCase() === 'application/pdf' && /\.pdf$/i.test(a.filename));
       if (!pdf) throw new Error('Rechnungs-PDF fehlt. Keine E-Mail versendet.');

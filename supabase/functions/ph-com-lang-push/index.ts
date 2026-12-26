@@ -1,5 +1,6 @@
 // Product Hub -> alix-lasers.com: echte, freigegebene Sprachfassungen übertragen (ohne Rendering/Publish).
 // Schreibt ausschließlich redaktionelle Felder. Technische Daten, Preise, Medien bleiben unberührt.
+import { remoteMappingMatches } from "./mapping.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { requireCallerAccess } from '../_shared/caller-access.ts';
@@ -35,6 +36,7 @@ const LOCALES = ["en", "es", "ru", "ar"];
 async function comFetch(payload: unknown) {
   const r = await fetch(`${BASE}/translations`, {
     method: "PATCH",
+    redirect: "error",
     headers: { "content-type": "application/json", "x-api-key": KEY },
     body: JSON.stringify(payload),
   });
@@ -88,6 +90,10 @@ async function pushOne(admin: any, productId: string, locale: string, dryRun: bo
   const placeholders = Object.entries(fields).filter(([, v]) => PLACEHOLDER.test(norm(v))).map(([k]) => k);
   if (placeholders.length) return { productId, locale, name: product.name, result: "SYNC_FAILED", reason: "PLACEHOLDER", placeholders };
   if (!Object.keys(fields).length) return { productId, locale, name: product.name, result: "SKIPPED", reason: "NO_FIELDS" };
+
+  const mappingResponse = await fetch(`${BASE}/mappings`, { method: 'GET', headers: { 'x-api-key': KEY }, redirect: 'error' });
+  const mappingPayload = await mappingResponse.json().catch(() => null);
+  if (!mappingResponse.ok || !remoteMappingMatches(mappingPayload,hubId,target)) return { productId, locale, result: 'SKIPPED', reason: 'REMOTE_IDENTITY_NOT_CONFIRMED' };
 
   const base: Record<string, unknown> = { hub_id: hubId, locale, render: false, publish: false };
   if (UUID.test(target)) base.publish_id = target; else base.product_slug = target;

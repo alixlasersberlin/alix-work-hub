@@ -1,4 +1,5 @@
 import "../_shared/global-bcc.ts";
+import { marketingUnsubscribeUrl } from "../_shared/marketing-unsubscribe.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { appendSignature } from "../_shared/mail-signature.ts";
@@ -28,8 +29,7 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-function appendFooter(html: string, text: string, toEmail: string) {
-  const url = `https://alix-finance.de/unsubscribe?email=${encodeURIComponent(toEmail)}`;
+function appendFooter(html: string, text: string, url: string) {
   const htmlFooter =
     `<hr style="margin-top:24px;border:none;border-top:1px solid #e5e5e5"/>` +
     `<p style="font-size:11px;color:#888;margin-top:12px">` +
@@ -149,7 +149,8 @@ serve(async (req) => {
         const subj = replaceVars(baseSubject, vars);
         let html = replaceVars(baseHtml, vars);
         let text = replaceVars(baseText, vars);
-        const withFooter = appendFooter(html, text, rec.email);
+        const unsubscribeUrl = await marketingUnsubscribeUrl(rec.email, SUPABASE_SERVICE_ROLE_KEY);
+        const withFooter = appendFooter(html, text, unsubscribeUrl);
         html = withFooter.html; text = withFooter.text;
         const senderLp = (() => { const lp = String(campaign.sender_email).split("@")[0]; return lp.charAt(0).toUpperCase() + lp.slice(1); })();
         const sigName = campaign.sender_name || `Alix Lasers | ${senderLp}`;
@@ -171,7 +172,7 @@ serve(async (req) => {
             text: text || undefined,
             reply_to: REPLY_TO_MAP[String(campaign.sender_email).toLowerCase()] || campaign.reply_to || undefined,
             headers: {
-              "List-Unsubscribe": `<https://alix-finance.de/unsubscribe?email=${encodeURIComponent(rec.email)}>`,
+              "List-Unsubscribe": `<${unsubscribeUrl}>`,
             },
           }),
         });

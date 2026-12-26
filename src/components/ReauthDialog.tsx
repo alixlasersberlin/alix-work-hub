@@ -61,21 +61,8 @@ export default function ReauthDialog({ open, onClose, onSuccess, purpose, reason
       });
       if (vErr) throw new Error(vErr.message);
 
-      // Server-Nachweis (5 min) + Client-Cache
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-      const { data: uData } = await supabase.auth.getUser();
-      if (uData?.user?.id) {
-        await (supabase as any).from('mfa_reauth_events').insert({
-          user_id: uData.user.id,
-          method: 'totp',
-          purpose,
-          expires_at: expiresAt.toISOString(),
-          user_agent: navigator.userAgent.slice(0, 200),
-        });
-      }
-      try {
-        sessionStorage.setItem(`alixwork.reauth.${purpose}`, String(expiresAt.getTime()));
-      } catch { /* ignore */ }
+      // Supabase's signed AAL2/AMR claims are the server-verifiable proof.
+      // No client-written reauth record or sessionStorage value grants authority.
       toast.success('Bestätigt.');
       onSuccess();
       onClose();

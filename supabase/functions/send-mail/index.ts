@@ -1,4 +1,7 @@
+import { FIXED_ORDER_MAIL, FIXED_INVOICE_MAIL, FIXED_CORRESPONDENCE_MAIL } from '../_shared/fixed-messages.ts';
+import { knownEmailRecipient } from '../_shared/known-recipient.ts';
 import "../_shared/global-bcc.ts";
+import { marketingUnsubscribeUrl } from "../_shared/marketing-unsubscribe.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { appendSignature } from "../_shared/mail-signature.ts";
@@ -73,6 +76,41 @@ serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    // Templates are server-loaded. Clients cannot inject text via template variables.
+    body.subject_variables = {};
+    body.body_variables = {};
+    body.from_name = null;
+    body.bcc = null;
+    body.skip_system_copies = false;
+    body.skip_signature = false;
+    if (body.order_bulk === true) {
+      body.subject = FIXED_ORDER_MAIL.subject;
+      body.body_text = FIXED_ORDER_MAIL.text;
+      body.body_html = null;
+      body.template_id = null;
+    } else if (!body.template_id) {
+      // Preserve all existing invoice/quote/ticket/repair callers with a server-owned standard template.
+      const fixed = body.invoice_id ? FIXED_INVOICE_MAIL : FIXED_CORRESPONDENCE_MAIL;
+      body.subject = fixed.subject; body.body_text = fixed.text; body.body_html = null;
+    } else {
+      body.subject = null; body.body_html = null; body.body_text = null;
+    }
+    const { data: memberships, error: membershipError } = await authClient.from('user_tenant_access').select('tenant_id').eq('user_id', userData.user.id);
+    const { data: mailTenants, error: tenantError } = await authClient.from('tenants').select('id,code,zoho_source_system').eq('is_active',true).in('id',(memberships ?? []).map(m => m.tenant_id));
+    if (membershipError || tenantError || !mailTenants?.length || !await knownEmailRecipient(authClient,body.to_email,mailTenants)) {
+      return jsonResponse({ error: 'Empfänger muss ein zugänglicher Kunde oder aktiver Mitarbeiter der zugeordneten Firmen sein.' }, 403);
+    }
+    const boundVariables: Record<string,string> = {};
+    if (body.customer_id) {
+      const {data:customer} = await authClient.from('customers').select('contact_name,company_name,external_customer_id,email,phone').eq('id',body.customer_id).maybeSingle();
+      if (customer) Object.assign(boundVariables,{kunde:customer.contact_name || customer.company_name || '',firma:customer.company_name || '',kundennummer:customer.external_customer_id || '',email:customer.email || '',telefon:customer.phone || ''});
+    }
+    if (body.order_id) {
+      const {data:order} = await authClient.from('orders').select('order_number').eq('id',body.order_id).maybeSingle();
+      if (order) boundVariables.auftragsnummer = order.order_number || '';
+    }
+    body.subject_variables = boundVariables;
+    body.body_variables = boundVariables;
     const uuidOrNull = (v: unknown) =>
       typeof v === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
@@ -192,6 +230,7 @@ serve(async (req) => {
       const { data: template, error: templateError } = await supabase
         .from("mail_templates")
         .select("*")
+        .eq("is_active", true)
         .eq("id", template_id)
         .single();
       if (templateError || !template) {
@@ -243,7 +282,7 @@ serve(async (req) => {
 
       // Auto-append unsubscribe footer for marketing/newsletter
       const unsubUrl =
-        `https://alix-finance.de/unsubscribe?email=${encodeURIComponent(String(to_email))}`;
+        await marketingUnsubscribeUrl(String(to_email), SUPABASE_SERVICE_ROLE_KEY);
       const htmlFooter =
         `<hr style="margin-top:24px;border:none;border-top:1px solid #e5e5e5"/>` +
         `<p style="font-size:11px;color:#888;margin-top:12px">` +
@@ -308,7 +347,8 @@ serve(async (req) => {
       const source = invoiceMailSource(body.invoice_table);
       if (!source) return jsonResponse({ error: 'Ungültige Rechnungsquelle' }, 400);
       const table = source.table;
-      const { data: inv, error: invoiceError } = await authClient.from(table).select(source.columns).eq('id', invoice_id).maybeSingle();
+      const { data: invoiceRow, error: invoiceError } = await authClient.from(table).select(source.columns).eq('id', invoice_id).maybeSingle();
+      const inv = invoiceRow as unknown as { status?: string; raw_data?: any } | null;
       if (invoiceError || !inv) return jsonResponse({ error: 'Rechnung nicht zugänglich' }, 403);
       if (inv.status === 'draft' || inv.raw_data?.is_draft === true) return jsonResponse({ error: 'Entwurf ist noch nicht festgeschrieben. Keine E-Mail versendet.' }, 409);
       try {

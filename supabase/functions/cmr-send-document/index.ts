@@ -1,3 +1,4 @@
+import { knownEmailRecipient } from '../_shared/known-recipient.ts';
 import "../_shared/global-bcc.ts";
 // CMR – Beleg per E-Mail versenden (Resend), inkl. PDF-Anhang.
 // Rein additiv: betrifft ausschließlich den Mandanten CMR.
@@ -53,6 +54,10 @@ Deno.serve(async (req) => {
     if (docErr) return Response.json({ error: "Beleg konnte nicht geladen werden" }, { status: 500, headers: corsHeaders });
     if (!doc) return Response.json({ error: "Beleg nicht gefunden" }, { status: 404, headers: corsHeaders });
 
+    if (!doc.tenant_id || !access.tenants.some(t => t.id === doc.tenant_id)) return Response.json({ error: 'Belegfirma nicht zugänglich' }, { status: 403, headers: corsHeaders });
+    for (const email of to) {
+      if (!await knownEmailRecipient(access.caller,email,access.tenants.filter(t => t.id === doc.tenant_id))) return Response.json({ error: 'Empfänger muss ein zugänglicher Kunde oder aktiver Mitarbeiter der Belegfirma sein.' }, { status: 403, headers: corsHeaders });
+    }
     const { data: settings } = await sb.from("cmr_settings").select("*").eq("tenant_id", doc.tenant_id).maybeSingle();
 
     // Versandprotokoll je Beleg
@@ -68,8 +73,8 @@ Deno.serve(async (req) => {
       });
     };
 
-    const subject = subjectIn?.trim() || `${doc.doc_type} ${doc.doc_number ?? ""} – ${settings?.company_name ?? "CMR"}`.trim();
-    const messageText = messageIn?.trim() || `Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie unser Dokument ${doc.doc_number ?? ""}.\n\nMit freundlichen Grüßen`;
+    const subject = `${doc.doc_type} ${doc.doc_number ?? ""} – ${settings?.company_name ?? "CMR"}`.trim();
+    const messageText = `Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie unser Dokument ${doc.doc_number ?? ""}.\n\nMit freundlichen Grüßen`;
 
     const primary = settings?.color_primary || "#d4af37";
     const html = `<!doctype html><html><body style="margin:0;background:#0a0a0a;font-family:-apple-system,Segoe UI,Inter,sans-serif;color:#eee">

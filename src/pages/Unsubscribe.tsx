@@ -13,6 +13,7 @@ type EmailStatus = 'idle' | 'submitting' | 'success' | 'already' | 'error';
 export default function Unsubscribe() {
   const [params] = useSearchParams();
   const token = params.get('token');
+  const proof = params.get('proof');
   const emailParam = (params.get('email') ?? '').toLowerCase();
 
   // Token-based flow (existing transactional system)
@@ -34,12 +35,13 @@ export default function Unsubscribe() {
       // Email mode: just check existing status
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
       const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-      fetch(`${supabaseUrl}/functions/v1/mail-unsubscribe?email=${encodeURIComponent(emailParam)}`, {
+      fetch(`${supabaseUrl}/functions/v1/mail-unsubscribe?email=${encodeURIComponent(emailParam)}&proof=${encodeURIComponent(proof ?? '')}`, {
         headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
       })
         .then((r) => r.json())
         .then((d) => {
-          if (d?.already) setEmailStatus('already');
+          if (d?.error || !proof) setEmailStatus('error');
+          else if (d?.already) setEmailStatus('already');
         })
         .catch(() => {});
       return;
@@ -56,7 +58,7 @@ export default function Unsubscribe() {
         else setStatus('invalid');
       })
       .catch(() => setStatus('error'));
-  }, [token, emailParam]);
+  }, [token, emailParam, proof]);
 
   const handleUnsubscribe = async () => {
     if (!token) return;
@@ -85,7 +87,7 @@ export default function Unsubscribe() {
     setEmailStatus('submitting');
     try {
       const { data, error } = await supabase.functions.invoke('mail-unsubscribe', {
-        body: { email: e, reason: reason.trim() || null, source: 'public_form' },
+        body: { email: e, proof, reason: reason.trim() || null, source: 'public_form' },
       });
       if (error) throw error;
       if (data?.already) setEmailStatus('already');
@@ -180,7 +182,7 @@ export default function Unsubscribe() {
             <div className="space-y-3 border border-border rounded-md p-4 bg-card">
               <div>
                 <Label htmlFor="unsub-email">E-Mail-Adresse</Label>
-                <Input id="unsub-email" type="email" value={email}
+                <Input id="unsub-email" type="email" value={email} readOnly
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="ihre@email.de"
                   autoComplete="email" />
@@ -192,7 +194,7 @@ export default function Unsubscribe() {
                   placeholder="z. B. zu viele E-Mails" />
               </div>
               <Button onClick={handleEmailUnsubscribe}
-                disabled={emailStatus === 'submitting'} className="w-full">
+                disabled={emailStatus === 'submitting' || !proof} className="w-full">
                 {emailStatus === 'submitting' && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
                 Von Werbe-E-Mails abmelden
               </Button>

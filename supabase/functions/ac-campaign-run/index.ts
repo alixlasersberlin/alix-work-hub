@@ -1,3 +1,6 @@
+import { FIXED_CAMPAIGN } from '../_shared/fixed-messages.ts';
+import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { knownEmailRecipient, knownPhoneRecipient } from '../_shared/known-recipient.ts';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -41,18 +44,8 @@ async function sendEmail(to: string, subject: string, body: string) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
-    const authHeader = req.headers.get('Authorization') ?? '';
-    if (!authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
-    const userClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
-      global: { headers: { Authorization: authHeader } },
-    });
-    const { data: claims } = await userClient.auth.getClaims(authHeader.replace('Bearer ', ''));
-    const uid = claims?.claims?.sub;
-    if (!uid) return json({ error: 'Unauthorized' }, 401);
-    const { data: isAdmin } = await userClient.rpc('has_role', { check_role: 'Admin' });
-    const { data: isSA } = await userClient.rpc('has_role', { check_role: 'Super Admin' });
-    if (!isAdmin && !isSA) return json({ error: 'forbidden' }, 403);
-
+    const access = await requireCallerAccess(req,corsHeaders,['Admin','Super Admin']);
+    if ('response' in access) return access.response;
     const { campaign_id } = await req.json();
     if (!campaign_id) return json({ error: 'campaign_id required' }, 400);
 
@@ -62,11 +55,8 @@ Deno.serve(async (req) => {
 
     await admin.from('ac_campaigns').update({ status: 'running', started_at: new Date().toISOString() }).eq('id', campaign_id);
 
-    // A/B-Varianten vorbereiten
-    const variants: Array<{ label: string; subject?: string; body: string; weight: number }> =
-      Array.isArray(camp.ab_variants) && camp.is_ab_test && camp.ab_variants.length > 0
-        ? camp.ab_variants
-        : [{ label: 'A', subject: camp.subject ?? '', body: camp.body, weight: 1 }];
+    // Fixed campaign copy, not caller-editable campaign text or variants.
+    const variants = [{ label: 'A', subject: 'Alix Lasers', body: FIXED_CAMPAIGN, weight: 1 }];
     const totalWeight = variants.reduce((s, v) => s + (Number(v.weight) || 1), 0);
     function pickVariant() {
       let r = Math.random() * totalWeight;
@@ -86,6 +76,10 @@ Deno.serve(async (req) => {
         const v = (r as any).variant
           ? (variants.find((x) => x.label === (r as any).variant) ?? pickVariant())
           : pickVariant();
+        const known = camp.channel_type === 'email'
+          ? await knownEmailRecipient(access.caller,r.address,access.tenants)
+          : await knownPhoneRecipient(access.caller,r.address,access.user.id,access.tenants);
+        if (!known) throw new Error('Empfänger muss zu einem zugänglichen Kunden oder Mitarbeiter gehören');
         if (camp.channel_type === 'whatsapp') await sendWhatsApp(r.address, v.body);
         else if (camp.channel_type === 'sms') await sendSms(r.address, v.body);
         else if (camp.channel_type === 'email') await sendEmail(r.address, v.subject ?? '', v.body);

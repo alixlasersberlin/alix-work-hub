@@ -88,7 +88,7 @@ Deno.test('v4.2 authorized invoice mail dispatch preserves stored customer and a
   const invoke = await load(); const original = fetch; let sends = 0;
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input)); const response = identity(url); if (response) return response;
-    if (url.hostname === 'connector-gateway.lovable.dev') { const mail = JSON.parse(String(init?.body)); assertEquals(mail.to, ['customer@example.test']); assertEquals(mail.attachments[0].content, body.attachments[0].content); sends++; return Response.json({ id: 'synthetic-only' }); }
+    if (url.hostname === 'connector-gateway.lovable.dev') { const mail = JSON.parse(String(init?.body)); assertEquals(mail.subject, 'Ihre Unterlagen von Alix Lasers'); assertEquals(mail.text.includes('Synthetic test only'), false); assertEquals(mail.to, ['customer@example.test']); assertEquals(mail.attachments[0].content, body.attachments[0].content); sends++; return Response.json({ id: 'synthetic-only' }); }
     if (url.pathname.endsWith('/rpc/collect_financial_recipient_held')) return Response.json(false);
     assertEquals(url.hostname, 'isolated-invoice.example.test'); assertEquals(url.pathname, '/rest/v1/customers'); return Response.json([{ id, source_system: 'zoho_eu_1' }]);
   };

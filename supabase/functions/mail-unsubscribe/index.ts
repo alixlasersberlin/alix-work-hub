@@ -1,7 +1,7 @@
 // Public unsubscribe endpoint for Alix MailCenter (marketing/newsletter).
 // Writes to public.mail_unsubscribes with service role. Does not delete or
-// expose any customer data. GET supports a lookup by email; POST records
-// the unsubscribe.
+// expose customer data. GET/POST require a recipient-bound signed proof.
+import { validUnsubscribeProof } from "../_shared/marketing-unsubscribe.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
 
     if (req.method === "GET") {
       const email = (url.searchParams.get("email") ?? "").toLowerCase().trim();
-      if (!isValidEmail(email)) return json({ valid: false }, 200);
+      if (!await validUnsubscribeProof(email, url.searchParams.get('proof'), SERVICE_ROLE)) return json({ error: 'invalid_unsubscribe_link' }, 401);
       const { data } = await supabase
         .from("mail_unsubscribes")
         .select("id")
@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
     const reason = body.reason ? String(body.reason).slice(0, 500) : null;
     const source = body.source ? String(body.source).slice(0, 100) : "public_form";
 
-    if (!isValidEmail(email)) return json({ error: "invalid_email" }, 400);
+    if (!await validUnsubscribeProof(email, body.proof ?? url.searchParams.get('proof'), SERVICE_ROLE)) return json({ error: 'invalid_unsubscribe_link' }, 401);
 
     // Idempotent: if already exists, just return ok.
     const { data: existing } = await supabase

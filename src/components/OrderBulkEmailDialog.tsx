@@ -13,6 +13,7 @@ import { Progress } from '@/components/ui/progress';
 import { useMailPermissions } from '@/hooks/useMailPermissions';
 import { encodeMailFiles, orderMailSchema, personalizeOrderMail, validOrderRecipient, type OrderMailRecipient } from '@/lib/order-bulk-email';
 import { toast } from 'sonner';
+import { FIXED_ORDER_MAIL } from '../../supabase/functions/_shared/fixed-messages';
 
 type Outcome = { status: 'sent' | 'failed' | 'uncertain'; detail: string };
 export default function OrderBulkEmailDialog({ recipients, onClose }: { recipients: OrderMailRecipient[]; onClose: () => void }) {
@@ -24,8 +25,8 @@ export default function OrderBulkEmailDialog({ recipients, onClose }: { recipien
     ['service', 'service@alixwork.de'], ['marketing', 'news@alixwork.de'],
   ].filter(([mailbox, address]) => address === 'service@alix-lasers.com' || permissions.canUseMailbox(mailbox as 'vertrieb' | 'finance' | 'service' | 'marketing'));
   const [from, setFrom] = useState(senders[0]?.[1] ?? '');
-  const [subject, setSubject] = useState('');
-  const [text, setText] = useState('');
+  const [subject] = useState(FIXED_ORDER_MAIL.subject);
+  const [text] = useState(FIXED_ORDER_MAIL.text);
   const [files, setFiles] = useState<File[]>([]);
   const [included, setIncluded] = useState(new Set(recipients.filter(validOrderRecipient).map(r => r.orderId)));
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
@@ -117,12 +118,10 @@ export default function OrderBulkEmailDialog({ recipients, onClose }: { recipien
             <SelectContent>{senders.map(([, email]) => <SelectItem value={email} key={email}>{email}</SelectItem>)}</SelectContent>
           </Select>
           <Label htmlFor="order-mail-subject">Betreff</Label>
-          <Input id="order-mail-subject" value={subject} maxLength={200} disabled={locked} onChange={e => { setSubject(e.target.value); setConfirmed(false); }} />
+          <Input id="order-mail-subject" value={subject} maxLength={200} readOnly />
           <Label htmlFor="order-mail-text">Nachricht</Label>
-          <Textarea id="order-mail-text" value={text} rows={9} maxLength={30000} disabled={locked} onChange={e => { setText(e.target.value); setConfirmed(false); }} />
+          <Textarea id="order-mail-text" value={text} rows={9} maxLength={30000} readOnly />
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={locked} onClick={() => { setText(t => `${t}{{kunde}}`); setConfirmed(false); }}>Kundenname</Button>
-            <Button size="sm" variant="outline" disabled={locked} onClick={() => { setText(t => `${t}{{auftrag}}`); setConfirmed(false); }}>Auftragsnummer</Button>
             <Button size="sm" variant="outline" disabled={locked} onClick={() => input.current?.click()}><Paperclip className="mr-1 h-4 w-4" />Anhänge</Button>
             <Button size="sm" variant="outline" onClick={() => setPreview(v => !v)}><Eye className="mr-1 h-4 w-4" />Vorschau</Button>
           </div>

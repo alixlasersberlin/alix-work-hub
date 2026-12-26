@@ -58895,6 +58895,7 @@ export type Database = {
       }
     }
     Functions: {
+      a6_recurring_raw_data: { Args: { profile_id: string }; Returns: Json }
       ac_dashboard_kpis:
         | { Args: Record<PropertyKey, never>; Returns: Json }
         | { Args: { p_tenant_id?: string }; Returns: Json }

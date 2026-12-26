@@ -546,7 +546,7 @@ export default function MailCenterCompose() {
           <Input
             placeholder="Betreff der E-Mail…"
             value={subject}
-            onChange={(e) => setSubject(e.target.value)}
+            readOnly
             className="text-base"
           />
         </CardContent>
@@ -572,7 +572,7 @@ export default function MailCenterCompose() {
           </div>
           <Textarea
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            readOnly
             placeholder="Inhalt der E-Mail…"
             className="min-h-[300px] font-mono text-sm"
           />

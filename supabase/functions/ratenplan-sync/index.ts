@@ -443,7 +443,7 @@ export async function handleA2(req: Request): Promise<Response> {
     for (const it of items) {
       const { data: p } = await svc
         .from('zoho_recurring_profiles')
-        .select('*')
+        .select('id,source_system,customer_id,customer_name,company_name,reference_number,recurrence_name,status,start_date,next_invoice_date,end_date,last_sent_date,total,currency,accounting_region,tenant_id,delivery_date,delivery_source,delivery_document_id,document_type')
         .eq('id', it.profile_id)
         .maybeSingle();
       if (!p) { failed++; errors.push(`${it.order_number}: Vertrag nicht gefunden`); continue; }

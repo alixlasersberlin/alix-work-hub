@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import OrderBulkEmailDialog from './OrderBulkEmailDialog';
+import { FIXED_ORDER_MAIL } from '../../supabase/functions/_shared/fixed-messages';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke } } }));
@@ -20,7 +21,7 @@ describe('Sammeltext einzeln versenden', () => {
     expect(invoke.mock.calls.map(call => call[1].body)).toEqual(recipients.map(r => ({
       order_bulk: true, order_id: r.orderId, customer_id: customerId,
        to_email: r.email, to_name: r.name, from_email: 'service@alix-lasers.com',
-      subject: `Ihr Auftrag ${r.orderNumber}`, body_text: `Hallo ${r.name}`, attachments: [],
+      subject: FIXED_ORDER_MAIL.subject, body_text: FIXED_ORDER_MAIL.text, attachments: [],
     })));
     await waitFor(() => expect(screen.getAllByText('Gesendet · in Kundenakte gespeichert')).toHaveLength(2));
     expect(screen.getByRole('button', { name: 'Verbleibende senden (0)' })).toBeDisabled();

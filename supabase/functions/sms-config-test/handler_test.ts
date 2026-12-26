@@ -18,7 +18,7 @@ async function fixture(run:(s:State)=>Promise<void>) {
   }
   assertEquals(url.hostname,'sms-fixture.example.test');
   if(url.pathname.endsWith('/auth/v1/user')) return json({id:'11111111-1111-4111-8111-111111111111'});
-  if(url.pathname.endsWith('/user_profiles')) return json({is_active:state.active,account_status:state.active?'active':'disabled',invitation_status:'accepted',password_reset_required:false});
+  if(url.pathname.endsWith('/user_profiles')) return json({phone_number:'+491711234567',is_active:state.active,account_status:state.active?'active':'disabled',invitation_status:'accepted',password_reset_required:false});
   if(url.pathname.endsWith('/user_roles')) return json([{roles:{name:state.role}}]);
   if(url.pathname.endsWith('/user_tenant_access')) return json(state.tenants?[{tenant_id:'22222222-2222-4222-8222-222222222222'}]:[]);
   if(url.pathname.endsWith('/tenants')) return json([{id:'22222222-2222-4222-8222-222222222222',zoho_source_system:'fixture-source'}]);
