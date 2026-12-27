@@ -1,6 +1,6 @@
 ## Mediapaket – sofortiger Rechnungsversand (27.12.2026)
 - [x] Neue Erst- und Jahresrechnungen mit Original-PDF sofort versenden; sichere Sperre, Fehlerprotokoll, keine alten Rechnungen automatisch senden.
-- [x] 60 Mediapaket-Servertests, 31 Ansichtstests und 8 Shopify-Regeltests bestanden; unabhängige Prüfung ohne kritische/schwere Befunde, geschützt bereitgestellt (401 ohne gültigen Zugang). Kein echter Kundenversand für Tests.
+- [x] 60 Mediapaket-Servertests, 31 Ansichtstests und 8 Shopify-Regeltests bestanden; unabhängige Prüfung ohne kritische/schwere Befunde, geschützt bereitgestellt (401 ohne gültigen Zugang). Kein echter Kundenversand für Tests. Lokale Paketauflösung nach Testlauf wiederhergestellt; Gesamt-Typprüfung fehlerfrei.
 
 ## ALIX Last Offer Management (27.12.2026)
 - [x] Eigene Tabellen lo_* (nur Super Admin lesbar, kein Browser-Schreiben), Serverdienst last-offer, Kundenlink/Twilio-Gegenstelle last-offer-public, Rückmeldung im bestehenden resend-webhook ergänzt, Seite /verkauf/letztes-angebot, Kundenansicht /sonderangebot/:token, stündlicher Abgleich last-offer-tick (Minute 7).
