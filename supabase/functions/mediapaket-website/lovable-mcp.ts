@@ -83,6 +83,15 @@ export function createLovableMcp(auth: McpAuth, fetchFn: Fetch = fetch, url = 'h
     return { id: str(p.project_id) ?? str(p.projectId) ?? str(p.id), name: str(p.name) ?? str(p.display_name) ?? str(p.displayName) ?? str(p.project_name), editor_url: str(p.editor_url) ?? str(p.editorUrl) ?? str(p.url), preview_url: str(p.preview_url) ?? str(p.previewUrl), workspace_id: str(p.workspace_id) ?? str(p.workspaceId) };
   };
 
+  /** Proof that the answer describes this project in the fixed workspace. The message names only field names, never values. */
+  const owned = (r: Json, projectId: string, workspaceId: string) => {
+    const p = project(r);
+    if (p.id === projectId && p.workspace_id === workspaceId) return;
+    const inner = r.project && typeof r.project === 'object' ? r.project : r;
+    const keys = (o: Json) => Object.keys(o ?? {}).filter((k) => /^[A-Za-z0-9_]{1,40}$/.test(k)).sort().slice(0, 40).join(',');
+    throw new McpError('contract', `Projekt gehört nicht nachweislich zum vorgesehenen Workspace (Kennung ${p.id === projectId ? 'passt' : p.id ? 'weicht ab' : 'fehlt'}, Workspace ${p.workspace_id ? 'weicht ab' : 'fehlt'}; Felder: ${keys(inner)}${inner !== r ? ` | außen: ${keys(r)}` : ''})`);
+  };
+
   const msgId = (r: Json) => str(r.message_id) ?? str(r.messageId) ?? str(r.agent_response?.message_id) ?? str(r.message?.id);
   const threadId = (r: Json) => str(r.thread_id) ?? str(r.threadId) ?? str(r.agent_response?.thread_id);
 
@@ -98,8 +107,7 @@ export function createLovableMcp(auth: McpAuth, fetchFn: Fetch = fetch, url = 'h
       if (!('files' in tools!.get('create_project')!) || !('files' in tools!.get('send_message')!)) throw new McpError('contract', 'Lovable bestätigt keine Originalbild-Anhänge');
     },
     async checkProject(projectId, workspaceId) {
-      const p = project(await call('get_project', { project_id: projectId }, ['project_id']));
-      if (p.id !== projectId || p.workspace_id !== workspaceId) throw new McpError('contract', 'Projekt gehört nicht nachweislich zum vorgesehenen Workspace');
+      owned(await call('get_project', { project_id: projectId }, ['project_id']), projectId, workspaceId);
     },
     async uploadFile({ name, type, bytes }) {
       const r = await call('get_file_upload_url', { file_name: name, content_type: type }, ['file_name']);
@@ -143,8 +151,7 @@ export function createLovableMcp(auth: McpAuth, fetchFn: Fetch = fetch, url = 'h
     },
     async projectUrls(projectId, workspaceId) {
       const r = await call('get_project', { project_id: projectId }, ['project_id']);
-      const p = project(r);
-      if (p.id !== projectId || p.workspace_id !== workspaceId) throw new McpError('contract', 'Projekt gehört nicht nachweislich zum vorgesehenen Workspace');
+      owned(r, projectId, workspaceId);
       const out = new Set<string>();
       const walk = (v: unknown, depth: number) => {
         if (typeof v === 'string') {
