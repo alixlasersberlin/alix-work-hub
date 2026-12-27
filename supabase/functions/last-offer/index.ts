@@ -321,7 +321,8 @@ Deno.serve(async (req) => {
           await audit(userId, 'created', row.id, { lo_number: row.lo_number, original: o.number, is_test: test, new_gross: p.newGross, old_gross: p.oldGross });
         }
         const path = `${test ? 'test' : 'live'}/${row.id}/${row.lo_number}.pdf`;
-        const { data: up } = row.pdf_path ? { data: null } : await admin.storage.from(BUCKET).createSignedUploadUrl(path, { upsert: true });
+        const { data: up, error: upErr } = row.pdf_path ? { data: null, error: null } : await admin.storage.from(BUCKET).createSignedUploadUrl(path, { upsert: true });
+        if (!row.pdf_path && (upErr || !up?.token)) { created.push({ offer_id: o.id, number: o.number, ok: false, lo: row, error: 'Sonderangebot angelegt, PDF-Ablage nicht verfügbar – bitte erneut anlegen (keine Dublette)' }); continue; }
         created.push({ offer_id: o.id, ok: true, lo: row, upload: up ? { path, token: up.token } : null });
       }
       return json({ items: created });
