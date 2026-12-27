@@ -83,16 +83,16 @@ export function createLovableMcp(auth: McpAuth, fetchFn: Fetch = fetch, url = 'h
     const inner = r.project && typeof r.project === 'object' ? r.project : {};
     const pick = (...names: string[]) => { for (const o of [r, inner]) for (const n of names) { const v = str(o[n]); if (v) return v; } return undefined; };
     return { id: pick('project_id', 'projectId', 'id'), name: pick('name', 'display_name', 'displayName', 'project_name'), editor_url: pick('editor_url', 'editorUrl', 'url'), preview_url: pick('preview_url', 'previewUrl'), workspace_id: pick('workspace_id', 'workspaceId'),
-      inner_id: str(inner.project_id) ?? str(inner.projectId) ?? str(inner.id) };
+      inner_id: str(inner.project_id) ?? str(inner.projectId) ?? str(inner.id), inner_workspace_id: str(inner.workspace_id) ?? str(inner.workspaceId) };
   };
 
   /** Proof that the answer describes this project in the fixed workspace. The message names only field names, never values. */
   const owned = (r: Json, projectId: string, workspaceId: string) => {
     const p = project(r);
-    if (p.id === projectId && p.workspace_id === workspaceId && (!p.inner_id || p.inner_id === projectId)) return;
+    if (p.id === projectId && p.workspace_id === workspaceId && (!p.inner_id || p.inner_id === projectId) && (!p.inner_workspace_id || p.inner_workspace_id === workspaceId)) return;
     const inner = r.project && typeof r.project === 'object' ? r.project : r;
     const keys = (o: Json) => Object.keys(o ?? {}).filter((k) => /^[A-Za-z0-9_]{1,40}$/.test(k)).sort().slice(0, 40).join(',');
-    throw new McpError('contract', `Projekt gehört nicht nachweislich zum vorgesehenen Workspace (Kennung ${p.id === projectId && (!p.inner_id || p.inner_id === projectId) ? 'passt' : p.id ? 'weicht ab' : 'fehlt'}, Workspace ${p.workspace_id ? 'weicht ab' : 'fehlt'}; Felder: ${keys(inner)}${inner !== r ? ` | außen: ${keys(r)}` : ''})`);
+    throw new McpError('contract', `Projekt gehört nicht nachweislich zum vorgesehenen Workspace (Kennung ${p.id === projectId && (!p.inner_id || p.inner_id === projectId) ? 'passt' : p.id ? 'weicht ab' : 'fehlt'}, Workspace ${p.workspace_id === workspaceId ? 'innen abweichend' : p.workspace_id ? 'weicht ab' : 'fehlt'}; Felder: ${keys(inner)}${inner !== r ? ` | außen: ${keys(r)}` : ''})`);
   };
 
   const msgId = (r: Json) => str(r.message_id) ?? str(r.messageId) ?? str(r.agent_response?.message_id) ?? str(r.message?.id);

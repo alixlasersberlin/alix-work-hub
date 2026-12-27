@@ -440,7 +440,7 @@ Deno.test('Client: echte Antwortform mit Workspace außen und Baustatus innen wi
   const c = (answer: any) => createLovableMcp('k', server([tool('get_project', 'project_id')], () => answer).f);
   await c(real()).checkProject('p1', LOVABLE_WORKSPACE_ID);
   assert((await c(real()).projectUrls('p1', LOVABLE_WORKSPACE_ID)).includes('https://id-preview--p1.lovable.app'));
-  for (const bad of [real({ workspace_id: 'workspace_other' }), real({ workspace_id: undefined }), real({ id: 'p2' }), real({ project: { id: 'p2' } })]) {
+  for (const bad of [real({ workspace_id: 'workspace_other' }), real({ workspace_id: undefined }), real({ id: 'p2' }), real({ project: { id: 'p2' } }), real({ project: { id: 'p1', workspace_id: 'workspace_other' } })]) {
     const e = await assertRejects(() => c(bad).checkProject('p1', LOVABLE_WORKSPACE_ID), McpError) as McpError;
     assertEquals(e.kind, 'contract'); assert(!e.message.includes('workspace_other'), 'names fields only, never values');
   }
