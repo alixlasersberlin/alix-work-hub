@@ -13,6 +13,7 @@ import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
 import { accessToken, completeAuthorization, disconnect, OAuthError, startAuthorization, type OAuthConfig, type OAuthRow, type OAuthStore } from './oauth.ts';
 import { acknowledgeUncertain, applyBilling, changeDomain, checkDomain, ensureDomain, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, type Billing, type Deps, type DomainProbe, type PromptVersion, type Store } from './service.ts';
 import { backgroundTargets, checkFailureIsDefinite } from './jobs.ts';
+import { sendInvoice, sendPendingInvoices } from './invoice-mail.ts';
 
 const APP_URL = 'https://app.alixwork.de';
 const MANAGE_PATH = '/mediapaket/websites';
@@ -199,6 +200,7 @@ const billingDep = (admin: any): Billing => ({
   async activate(mpId, userId) {
     const { data, error } = await admin.rpc('mpw_billing_activate', { p_mp: mpId, p_actor: userId });
     if (error) { console.error('website billing failed', error.code ?? 'error'); throw new Error('billing failed'); }
+    if (data?.invoice?.invoice_id) await sendInvoice(admin, data.invoice.invoice_id);
     return (data ?? {}) as Record<string, any>;
   },
 });
@@ -245,7 +247,8 @@ async function runJobs(admin: any) {
   }
   const { data: yearly, error: yearlyError } = await admin.rpc('mpw_billing_generate', {});
   out.yearly = yearlyError ? { error: true } : yearly;
-  return out;
+  const mail = await sendPendingInvoices(admin);
+  return { ...out, mail };
 }
 
 /** OAuth redirect target. Unauthenticated by nature: the one-time server-stored state is the only credential. */

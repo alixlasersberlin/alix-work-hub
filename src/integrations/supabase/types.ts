@@ -62092,6 +62092,17 @@ export type Database = {
         Args: { p_index: number; p_start: string }
         Returns: string
       }
+      mpw_mail_claim: { Args: { p_invoice: string }; Returns: Json }
+      mpw_mail_transition: {
+        Args: {
+          p_claim: string
+          p_error?: string
+          p_invoice: string
+          p_provider?: string
+          p_status: string
+        }
+        Returns: boolean
+      }
       next_backup_window: {
         Args: Record<PropertyKey, never>
         Returns: {

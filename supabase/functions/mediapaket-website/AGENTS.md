@@ -1,0 +1,1 @@
+- Mediapaket invoice mail uses service-only row-locked claims in existing invoice metadata, queues only newly issued invoices, and shares the finance PDF renderer; uncertain sends never retry, preserving originals and avoiding duplicate customer mail.
