@@ -169,7 +169,7 @@ export function SendDialog({ open, onClose, los, templates, liveEnabled, onDone 
                     <div key={p.channel} className="rounded-md bg-muted/40 p-2 text-xs">
                       <div className="mb-1 font-medium">{CHANNEL_LABEL[p.channel]} → {p.gate.recipient ?? 'kein Empfänger'} {p.gate.ok && !p.error ? '' : `· gesperrt: ${p.error ?? p.gate.reason}`}</div>
                       {p.subject && <div className="mb-1 font-medium">{p.subject}</div>}
-                      <pre className="whitespace-pre-wrap font-sans">{p.body}</pre>
+                      <pre className="whitespace-pre-wrap font-sans [overflow-wrap:anywhere]">{p.body}</pre>
                     </div>
                   ))}
                 </div>

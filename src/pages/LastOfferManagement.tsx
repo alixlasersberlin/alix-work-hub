@@ -326,7 +326,7 @@ export default function LastOfferManagement() {
                     {visible.map((r) => (
                       <tr key={r.original.id} className="border-t border-border/60 hover:bg-muted/30">
                         <td className="p-2"><Checkbox aria-label={`${r.original.number} markieren`} checked={selected.has(r.original.id)} onCheckedChange={() => setSelected(toggleAll(selected, [r.original.id]))} /></td>
-                        <td className="p-2"><div className="font-medium">{r.original.number}</div><div className="text-xs text-muted-foreground">{fmtDate(r.original.date)}</div></td>
+                        <td className="whitespace-nowrap p-2"><div className="font-medium">{r.original.number}</div><div className="text-xs text-muted-foreground">{fmtDate(r.original.date)}</div></td>
                         <td className="max-w-[220px] p-2"><div className="truncate">{r.original.customer}</div><div className="truncate text-xs text-muted-foreground">{r.original.device ?? ''}</div></td>
                         <td className="p-2 text-right tabular-nums">{r.age} T.</td>
                         <td className="hidden p-2 text-right tabular-nums md:table-cell">{fmtMoney(r.original.gross)}</td>

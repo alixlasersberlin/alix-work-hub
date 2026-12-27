@@ -98,13 +98,13 @@ export function DetailDialog({ lo, messages, channels, onClose, onChanged }: { l
           </div>
         )}
 
-        <div>
+        <div className="min-w-0">
           <p className="mb-1 text-sm font-medium">Aktenvermerk (chronologisch, unveränderbar)</p>
           <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border p-2 text-xs">
             {(events.data ?? []).map((e) => (
-              <li key={e.id} className="grid grid-cols-[auto_1fr] gap-x-2 border-b border-border/40 pb-1 last:border-0">
+              <li key={e.id} className="grid grid-cols-1 gap-x-2 border-b border-border/40 pb-1 last:border-0 sm:grid-cols-[auto_minmax(0,1fr)]">
                 <span className="whitespace-nowrap text-muted-foreground">{ts(e.occurred_at)}</span>
-                <span><span className="font-medium">{EVENT_LABEL[e.kind] ?? e.kind}</span> <span className="text-muted-foreground">· {SOURCE[e.source] ?? e.source}{detailText(e.detail) ? ` · ${detailText(e.detail)}` : ''}</span></span>
+                <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{EVENT_LABEL[e.kind] ?? e.kind}</span> <span className="text-muted-foreground">· {SOURCE[e.source] ?? e.source}{detailText(e.detail) ? ` · ${detailText(e.detail)}` : ''}</span></span>
               </li>
             ))}
             {events.isLoading && <li className="text-muted-foreground">Lädt …</li>}
