@@ -5,18 +5,22 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import '../_shared/global-bcc.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
-import { loadTwilioConfig } from '../_shared/twilio-config.ts';
 import { reserveSmsSend } from '../_shared/sms-limit.ts';
 import {
-  addDaysIso, berlinToday, isoPlusDays, channelGate, CHANNELS, contactFor, DEFAULT_TEMPLATES, fmtDate, fmtMoney, isOpenOffer, linkToken, priceOffer,
-  renderTemplate, testProviderOutcome, TEXT_LIMIT, type Channel, type DiscountSpec, type PriceResult, type TemplateVars,
+  addDaysIso, berlinToday, isoPlusDays, buildReadiness, channelGate, CHANNELS, contactFor, DEFAULT_TEMPLATES, fmtDate, fmtMoney, isOpenOffer, linkToken, normEmail, priceOffer,
+  renderTemplate, tenantBlock, TENANT_SENDERS, testProviderOutcome, TEXT_LIMIT, WA_TEMPLATE_BODY, WA_TEMPLATE_NAME, WA_TEMPLATE_SAMPLES, waTemplateText, waTemplateVariables,
+  type Channel, type DiscountSpec, type PriceResult, type ReadinessFacts, type TemplateVars,
 } from '../_shared/last-offer-rules.ts';
+import { collectFacts, sendEmail, sendSms, sendWhatsapp, twilioCfg, waSender, waTemplates, waTemplateSubmit, type Delivery } from '../_shared/last-offer-providers.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const APP_ORIGIN = 'https://app.alixwork.de';
 const BUCKET = 'last-offer-docs';
 const LIVE_PHRASE = 'PRODUKTIVVERSAND FREIGEBEN';
+const TEST_SEND_PHRASE = 'INTERNEN TEST SENDEN';
+/** Interne Testempfänger per E-Mail nur auf eigenen Domains. */
+const OWN_MAIL_DOMAINS = ['alix-lasers.com', 'alixwork.de', 'alix-operation.de'];
 const admin = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -81,57 +85,67 @@ async function loadOriginals(caller: any, test: boolean, ids: string[]): Promise
 
 function price(o: Original, spec: DiscountSpec): PriceResult | { ok: false; error: string } {
   if (!o.open) return { ok: false, error: 'Angebot ist nicht mehr offen' };
-  if (o.tenantCode === 'AT') return { ok: false, error: 'Mandant Alix Austria ist für neue Belege gesperrt' };
+  if (o.tenantCode === 'AT') return { ok: false, error: tenantBlock('AT')! };
   const p = priceOffer({ priceMode: o.payload?.priceMode, lines: o.payload?.lines, paymentDiscount: o.payload?.payment?.discount, currency: o.currency }, spec);
   if (!p.ok) return p;
   if (Math.abs(p.oldGross - o.rowGross) > 0.05) return { ok: false, error: 'Gespeicherter Angebotspreis weicht von den Positionen ab – bitte Originalangebot prüfen' };
   return p;
 }
 
-async function providerState() {
-  let sms = false;
-  try {
-    const cfg = await loadTwilioConfig(admin as any, { sid: Deno.env.get('TWILIO_ACCOUNT_SID') ?? '', token: Deno.env.get('TWILIO_AUTH_TOKEN') ?? '', from: Deno.env.get('TWILIO_SMS_FROM_NUMBER') ?? '' });
-    sms = Boolean(cfg.sid && cfg.token && cfg.from);
-  } catch { sms = false; }
+/** Schnelle Sicht aus Konfiguration und letzter Anbieterprüfung; vor jedem echten Versand wird erneut geprüft. */
+async function providerState(settings: any) {
+  const tw = await twilioCfg(admin);
+  const facts = (settings.readiness ?? null) as ReadinessFacts | null;
   return {
     email: Boolean(Deno.env.get('LOVABLE_API_KEY') && Deno.env.get('RESEND_API_KEY')),
-    sms,
-    whatsapp: Boolean(Deno.env.get('WHATSAPP_PHONE_NUMBER_ID') && Deno.env.get('WHATSAPP_ACCESS_TOKEN')),
+    sms: Boolean(tw && tw.from),
+    whatsapp: Boolean(tw && facts?.whatsapp?.sender && facts.whatsapp.senderOnline === true && facts.whatsapp.inboundUrlOk === true),
   };
 }
+async function tenantCodes(): Promise<Map<string, string>> {
+  const { data } = await admin.from('tenants').select('id,code');
+  return new Map((data ?? []).map((t: any) => [t.id, t.code]));
+}
 
-async function gates(test: boolean, settings: any, providers: Record<Channel, boolean>, o: { email: string | null; phone: string | null }, hasPdf: boolean) {
+async function gates(test: boolean, settings: any, providers: Record<Channel, boolean>, o: { email: string | null; phone: string | null; tenantCode: string | null }, hasPdf: boolean) {
   const res: Record<string, { ok: boolean; reason?: string; recipient: string | null; via?: string }> = {};
-  let waTemplate = false;
-  if (!test && settings.whatsapp_template_name) {
-    const { data } = await admin.from('whatsapp_templates').select('id').eq('meta_template_name', settings.whatsapp_template_name).eq('is_active', true).ilike('meta_template_status', 'approved').limit(1);
-    waTemplate = Boolean(data?.length);
-  }
+  const facts = (settings.readiness ?? null) as ReadinessFacts | null;
+  const tpl = facts?.whatsapp?.template;
+  const waTemplate = !test && Boolean(tpl && settings.whatsapp_content_sid && tpl.sid === settings.whatsapp_content_sid && tpl.status === 'approved' && String(tpl.category).toUpperCase() === 'MARKETING');
   for (const channel of CHANNELS) {
     const recipient = contactFor(channel, o.email, o.phone);
     let hasPermission = false, optedOut = false, waWindow = false;
     if (recipient) {
-      const { data: perm } = await admin.from('lo_permissions').select('id').eq('is_test', test).eq('channel', channel).eq('contact', recipient).is('revoked_at', null).limit(1);
+      const [{ data: perm }, { data: out, error: outErr }] = await Promise.all([
+        admin.from('lo_permissions').select('id').eq('is_test', test).eq('channel', channel).eq('contact', recipient).is('revoked_at', null).limit(1),
+        admin.from('lo_optouts').select('id').eq('is_test', test).eq('channel', channel).eq('contact', recipient).is('revoked_at', null).limit(1),
+      ]);
       hasPermission = Boolean(perm?.length);
+      optedOut = Boolean(outErr || out?.length); // Abmeldeliste nicht lesbar = gesperrt
       if (!test) {
         if (channel === 'email') {
           const [{ data: u, error: e1 }, { data: s, error: e2 }] = await Promise.all([
             admin.from('mail_unsubscribes').select('id').ilike('email', recipient).limit(1),
             admin.from('suppressed_emails').select('id').ilike('email', recipient).limit(1),
           ]);
-          optedOut = Boolean(e1 || e2 || u?.length || s?.length); // Sperrliste nicht lesbar = gesperrt
+          optedOut = optedOut || Boolean(e1 || e2 || u?.length || s?.length); // Sperrliste nicht lesbar = gesperrt
         } else if (channel === 'whatsapp') {
           const { data: c, error } = await admin.from('whatsapp_consents').select('consent_marketing,revoked_at').eq('phone_number', recipient).limit(5);
-          optedOut = Boolean(error || (c ?? []).some((x: any) => x.revoked_at));
+          optedOut = optedOut || Boolean(error || (c ?? []).some((x: any) => x.revoked_at));
           if (!hasPermission) hasPermission = (c ?? []).some((x: any) => x.consent_marketing === true && !x.revoked_at);
+          // Servicefenster: der Kunde hat diesem Absender in den letzten 24 Stunden selbst geschrieben.
           const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-          const { data: inbound } = await admin.from('whatsapp_messages').select('id').eq('phone_number', recipient).in('direction', ['inbound', 'in']).gte('created_at', since).limit(1);
+          const sender = facts?.whatsapp?.sender ?? '';
+          const { data: inbound } = sender ? await admin.from('whatsapp_sc_messages').select('id').eq('direction', 'in').eq('sender_phone', recipient).eq('receiver_phone', sender).gte('created_at', since).limit(1) : { data: [] };
           waWindow = Boolean(inbound?.length);
         }
       }
     }
-    const g = channelGate({ channel, isTest: test, liveEnabled: settings.live_enabled === true, recipient, hasPermission, optedOut, providerConfigured: providers[channel], waTemplateApproved: waTemplate, waServiceWindow: waWindow, withPdf: channel === 'email', hasPdf });
+    const g = channelGate({
+      channel, isTest: test, liveEnabled: settings.live_enabled === true, channelLive: settings.live_channels?.[channel] === true,
+      tenantBlock: test ? null : tenantBlock(o.tenantCode), smsPrefixes: settings.sms_prefixes ?? [],
+      recipient, hasPermission, optedOut, providerConfigured: providers[channel], waTemplateApproved: waTemplate, waServiceWindow: waWindow, withPdf: channel === 'email', hasPdf,
+    });
     res[channel] = g.ok ? { ok: true, recipient, via: g.via } : { ok: false, reason: g.reason, recipient };
   }
   return res;
@@ -155,62 +169,49 @@ function templateVars(lo: any, link: string): TemplateVars {
 }
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-type Delivery = { result: 'accepted' | 'failed' | 'unknown'; provider: string; id: string | null; error: string | null };
+async function pdfBase64(path: string): Promise<string | null> {
+  const { data: file, error } = await admin.storage.from(BUCKET).download(path);
+  if (error || !file) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 
-/** Einziger Ort mit Anbieteraufrufen. Testvorgänge kehren vorher zurück und erreichen nie einen Anbieter. */
-async function deliver(lo: any, msg: { id: string; channel: Channel; recipient: string; subject: string | null; body: string }, via: string | undefined, settings: any, userId: string): Promise<Delivery> {
+/** Einziger Weg zu den Anbietern. Testvorgänge kehren vorher zurück und erreichen nie einen Anbieter. */
+async function deliver(lo: any, tenantCode: string | null, msg: { id: string; channel: Channel; recipient: string; subject: string | null; body: string }, via: string | undefined, vars: TemplateVars, settings: any, userId: string): Promise<Delivery> {
   if (lo.is_test !== false) {
     const result = testProviderOutcome(msg.recipient);
-    return { result, provider: 'test', id: result === 'accepted' ? `TEST-${msg.id}` : null, error: result === 'failed' ? 'Simulierter Anbieterfehler (Test)' : result === 'unknown' ? 'Simulierte unklare Antwort (Test)' : null };
+    return { result, provider: 'test', id: result === 'accepted' ? `TEST-${msg.id}` : null, error: result === 'failed' ? 'Simulierter Anbieterfehler (Test)' : result === 'unknown' ? 'Simulierte unklare Antwort (Test)' : null, sender: 'TEST' };
   }
-  if (settings.live_enabled !== true) return { result: 'failed', provider: 'none', id: null, error: 'Produktivversand nicht freigegeben' };
-  try {
-    if (msg.channel === 'email') {
-      const { data: file, error: dl } = await admin.storage.from(BUCKET).download(lo.pdf_path);
-      if (dl || !file) return { result: 'failed', provider: 'resend', id: null, error: 'PDF nicht lesbar; nichts gesendet' };
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      const res = await fetch('https://connector-gateway.lovable.dev/resend/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${Deno.env.get('LOVABLE_API_KEY')}`, 'X-Connection-Api-Key': Deno.env.get('RESEND_API_KEY') ?? '', 'Content-Type': 'application/json', 'Idempotency-Key': `last-offer-${msg.id}` },
-        body: JSON.stringify({
-          from: 'Alix Lasers ® <vertrieb@alixwork.de>', to: [msg.recipient], reply_to: 'rde@alix-lasers.com', subject: msg.subject,
-          text: msg.body, html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${esc(msg.body)}</div>`,
-          attachments: [{ filename: `${lo.lo_number}.pdf`, content: btoa(bin), content_type: 'application/pdf' }],
-        }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (res.ok && body?.id) return { result: 'accepted', provider: 'resend', id: String(body.id), error: null };
-      if (res.status >= 400 && res.status < 500) return { result: 'failed', provider: 'resend', id: null, error: `E-Mail-Anbieter hat abgelehnt (${res.status})` };
-      return { result: 'unknown', provider: 'resend', id: null, error: `Antwort des E-Mail-Anbieters unklar (${res.status})` };
-    }
-    if (msg.channel === 'sms') {
-      const cfg = await loadTwilioConfig(admin as any, { sid: Deno.env.get('TWILIO_ACCOUNT_SID') ?? '', token: Deno.env.get('TWILIO_AUTH_TOKEN') ?? '', from: Deno.env.get('TWILIO_SMS_FROM_NUMBER') ?? '' });
-      if (!cfg.sid || !cfg.token || !cfg.from) return { result: 'failed', provider: 'twilio', id: null, error: 'SMS-Anbieter nicht eingerichtet' };
-      const limit = await reserveSmsSend(admin as any, userId, msg.recipient);
-      if (limit) return { result: 'failed', provider: 'twilio', id: null, error: 'SMS-Versandlimit erreicht oder nicht prüfbar; nichts gesendet' };
-      const form = new URLSearchParams({ To: msg.recipient, From: cfg.from, Body: msg.body, StatusCallback: `${URL_}/functions/v1/last-offer-public?a=twilio` });
-      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${cfg.sid}/Messages.json`, { method: 'POST', headers: { Authorization: `Basic ${btoa(`${cfg.sid}:${cfg.token}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
-      const body = await res.json().catch(() => ({}));
-      if (res.ok && body?.sid) return { result: 'accepted', provider: 'twilio', id: String(body.sid), error: null };
-      if (res.status >= 400 && res.status < 500) return { result: 'failed', provider: 'twilio', id: null, error: `SMS-Anbieter hat abgelehnt (${res.status}, Code ${body?.code ?? 'unbekannt'})` };
-      return { result: 'unknown', provider: 'twilio', id: null, error: `Antwort des SMS-Anbieters unklar (${res.status})` };
-    }
-    // WhatsApp: nur genehmigte Vorlage oder offenes Servicefenster (vorher geprüft)
-    const to = msg.recipient.replace(/^\+/, '');
-    const payload = via === 'template'
-      ? { messaging_product: 'whatsapp', to, type: 'template', template: { name: settings.whatsapp_template_name, language: { code: 'de' }, components: [{ type: 'body', parameters: [lo.customer_name ?? '', fmtMoney(lo.new_gross, lo.currency), fmtMoney(lo.old_gross, lo.currency), fmtDate(lo.valid_until), msg.body.match(/https:\/\/\S+/)?.[0] ?? ''].map((text) => ({ type: 'text', text })) }] } }
-      : { messaging_product: 'whatsapp', to, type: 'text', text: { body: msg.body } };
-    const res = await fetch(`https://graph.facebook.com/v20.0/${Deno.env.get('WHATSAPP_PHONE_NUMBER_ID')}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${Deno.env.get('WHATSAPP_ACCESS_TOKEN')}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const body = await res.json().catch(() => ({}));
-    const id = body?.messages?.[0]?.id;
-    if (res.ok && id) return { result: 'accepted', provider: 'whatsapp', id: String(id), error: null };
-    if (res.status >= 400 && res.status < 500) return { result: 'failed', provider: 'whatsapp', id: null, error: `WhatsApp hat abgelehnt (${res.status})` };
-    return { result: 'unknown', provider: 'whatsapp', id: null, error: `Antwort von WhatsApp unklar (${res.status})` };
-  } catch {
-    // Verbindung abgebrochen: Zustellung ungeklärt, deshalb niemals automatisch erneut senden.
-    return { result: 'unknown', provider: msg.channel === 'email' ? 'resend' : msg.channel === 'sms' ? 'twilio' : 'whatsapp', id: null, error: 'Verbindung zum Anbieter nicht bestätigt; nicht automatisch erneut senden' };
+  const no = (provider: string, error: string): Delivery => ({ result: 'failed', provider, id: null, error });
+  if (settings.live_enabled !== true || settings.live_channels?.[msg.channel] !== true) return no('none', 'Produktivversand für diesen Kanal nicht freigegeben');
+  const identity = tenantCode ? TENANT_SENDERS[tenantCode] : undefined;
+  if (!identity || tenantBlock(tenantCode)) return no('none', tenantBlock(tenantCode) ?? 'Keine Absenderkennung');
+  if (msg.channel === 'email') {
+    const pdf = await pdfBase64(lo.pdf_path);
+    if (!pdf) return no('resend', 'PDF nicht lesbar; nichts gesendet');
+    const subject = (msg.subject ?? '').includes(lo.lo_number) ? msg.subject! : `${msg.subject ?? 'Ihr Sonderangebot'} [${lo.lo_number}]`;
+    return sendEmail({ key: msg.id, from: identity.emailFrom, replyTo: identity.replyTo, to: msg.recipient, subject, body: msg.body, ref: lo.lo_number, pdf: { name: `${lo.lo_number}.pdf`, base64: pdf } });
   }
+  const tw = await twilioCfg(admin);
+  if (!tw) return no('twilio', 'Anbieter nicht eingerichtet');
+  if (msg.channel === 'sms') {
+    if (!tw.from) return no('twilio', 'SMS-Absender nicht eingerichtet');
+    const limit = await reserveSmsSend(admin as any, userId, msg.recipient);
+    if (limit) return no('twilio', 'SMS-Versandlimit erreicht oder nicht prüfbar; nichts gesendet');
+    return sendSms(tw, msg.recipient, msg.body);
+  }
+  // WhatsApp: Absender und Vorlage werden unmittelbar vor dem Versand beim Anbieter nachgeprüft.
+  const wa = await waSender(tw);
+  if (!wa.sender || wa.online !== true || wa.inboundOk !== true) return no('twilio', 'WhatsApp-Absender ist nicht online oder sein Eingang nicht auf AlixWork geschaltet');
+  if (via === 'template') {
+    const list = await waTemplates(tw);
+    const t = list?.find((x) => x.sid === settings.whatsapp_content_sid);
+    if (!t || t.status !== 'approved' || t.category.toUpperCase() !== 'MARKETING') return no('twilio', 'WhatsApp-Vorlage ist nicht (mehr) genehmigt; nichts gesendet');
+    return sendWhatsapp(tw, wa.sender, msg.recipient, { via: 'template', contentSid: t.sid, variables: waTemplateVariables(vars) });
+  }
+  if (via === 'window') return sendWhatsapp(tw, wa.sender, msg.recipient, { via: 'window', body: msg.body });
+  return no('twilio', 'Weder genehmigte Vorlage noch offenes Servicefenster');
 }
 
 const TEST_SEED = [
@@ -239,7 +240,7 @@ Deno.serve(async (req) => {
     const templates = { ...DEFAULT_TEMPLATES, ...(settings.templates ?? {}) } as typeof DEFAULT_TEMPLATES;
 
     if (action === 'state') {
-      return json({ settings: { ...settings, templates }, providers: await providerState(), live_phrase: LIVE_PHRASE });
+      return json({ settings: { ...settings, templates }, providers: await providerState(settings), live_phrase: LIVE_PHRASE, test_send_phrase: TEST_SEND_PHRASE, readiness: settings.readiness ? buildReadiness({ ...(settings.readiness as ReadinessFacts), testRecipients: settings.test_recipients ?? {}, now: new Date().toISOString() }) : null, wa_template: { name: WA_TEMPLATE_NAME, body: WA_TEMPLATE_BODY } });
     }
 
     if (action === 'tick') {
@@ -277,14 +278,14 @@ Deno.serve(async (req) => {
       if (!parsed.success) return json({ error: 'Ungültige Eingabe', fields: parsed.error.flatten().fieldErrors }, 400);
       const { test, items } = parsed.data;
       const originals = await loadOriginals(access.caller, test, items.map((i) => i.offer_id));
-      const providers = await providerState();
+      const providers = await providerState(settings);
       if (action === 'preview') {
         const out = [];
         for (const it of items) {
           const o = originals.get(it.offer_id);
           if (!o) { out.push({ offer_id: it.offer_id, ok: false, error: 'Angebot nicht zugänglich' }); continue; }
           const p = price(o, it.spec as DiscountSpec);
-          out.push({ offer_id: o.id, number: o.number, customer: o.name, ...(p.ok ? { ok: true, price: p } : { ok: false, error: p.error }), channels: await gates(test, settings, providers, o, true) });
+          out.push({ offer_id: o.id, number: o.number, customer: o.name, ...(p.ok ? { ok: true, price: p } : { ok: false, error: p.error }), channels: await gates(test, settings, providers, o, true), tenant_block: test ? null : tenantBlock(o.tenantCode) });
         }
         return json({ items: out });
       }
@@ -368,9 +369,11 @@ Deno.serve(async (req) => {
       if (!lo) return json({ error: 'Nicht gefunden' }, 404);
       const link = `${APP_ORIGIN}/sonderangebot/${await linkToken(SERVICE, lo.id, lo.link_nonce)}`;
       const vars = templateVars(lo, link);
-      const g = await gates(lo.is_test, settings, await providerState(), { email: lo.customer_email, phone: lo.customer_phone }, Boolean(lo.pdf_path));
+      const tenantCode = lo.is_test ? 'TEST' : (await tenantCodes()).get(lo.tenant_id) ?? null;
+      const g = await gates(lo.is_test, settings, await providerState(settings), { email: lo.customer_email, phone: lo.customer_phone, tenantCode }, Boolean(lo.pdf_path));
       const prepared = p.data.channels.map((c) => {
-        const text = renderTemplate(c.body, vars);
+        // Über die genehmigte WhatsApp-Vorlage geht ausschließlich deren fester Wortlaut hinaus.
+        const text = c.channel === 'whatsapp' && g.whatsapp.via === 'template' ? { ok: true as const, text: waTemplateText(vars) } : renderTemplate(c.body, vars);
         const subject = c.channel === 'email' ? renderTemplate(c.subject ?? templates.email.subject, vars) : null;
         let error: string | null = null;
         if (!text.ok) error = text.error;
@@ -399,7 +402,9 @@ Deno.serve(async (req) => {
           results.push({ channel: c.channel, status: 'failed', error: 'Versandprotokoll nicht speicherbar; nichts gesendet' });
           continue;
         }
-        const d = await deliver(lo, { id: mid, channel: c.channel, recipient: c.gate.recipient, subject: c.subject, body: c.body }, c.gate.via, settings, userId);
+        const d = await deliver(lo, tenantCode, { id: mid, channel: c.channel, recipient: c.gate.recipient, subject: c.subject, body: c.body }, c.gate.via, vars, settings, userId);
+        if (d.sender) await admin.from('lo_messages').update({ sender: d.sender }).eq('id', mid);
+        if (d.optOut) await admin.from('lo_optouts').insert({ is_test: lo.is_test, channel: c.channel, contact: c.gate.recipient, source: 'provider', detail: { message_id: mid } });
         await admin.rpc('lo_message_result', { p_message: mid, p_result: d.result, p_provider: d.provider, p_provider_id: d.id, p_error: d.error });
         await audit(userId, 'send_result', lo.id, { message_id: mid, channel: c.channel, result: d.result, provider: d.provider, is_test: lo.is_test });
         if (d.result === 'accepted' && !lo.is_test && lo.customer_id) {
@@ -412,10 +417,15 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'simulate_event') {
-      const p = z.object({ message_id: uuid, kind: z.enum(['delivered', 'opened', 'read', 'failed', 'accepted', 'reply']), event_key: z.string().min(1).max(80) }).safeParse(body);
+      const p = z.object({ message_id: uuid, kind: z.enum(['delivered', 'opened', 'read', 'failed', 'accepted', 'reply', 'stop']), event_key: z.string().min(1).max(80) }).safeParse(body);
       if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
-      const { data: m } = await admin.from('lo_messages').select('id,lo_offer_id,is_test,channel,provider,provider_message_id').eq('id', p.data.message_id).maybeSingle();
+      const { data: m } = await admin.from('lo_messages').select('id,lo_offer_id,is_test,channel,provider,provider_message_id,recipient').eq('id', p.data.message_id).maybeSingle();
       if (!m || m.is_test !== true || m.provider !== 'test') return json({ error: 'Simulation ist nur für Testnachrichten erlaubt' }, 403);
+      if (p.data.kind === 'stop') {
+        // Simulierte Abmeldung über denselben Weg wie echte Antworten – nur im Testbereich.
+        const { data } = await admin.rpc('lo_inbound_record', { p_provider: 'test', p_channel: m.channel, p_msg_id: `test-in:${m.id}:${p.data.event_key}`, p_from: m.recipient, p_to: null, p_text: 'STOP', p_reply_ids: m.provider_message_id ? [m.provider_message_id] : [], p_ref: null, p_at: new Date().toISOString(), p_test: true });
+        return json({ ok: true, result: data });
+      }
       if (p.data.kind === 'reply') {
         const { data } = await admin.rpc('lo_reply', { p_offer: m.lo_offer_id, p_channel: m.channel, p_at: new Date().toISOString(), p_source: 'customer', p_actor: null, p_detail: { simulated: true }, p_dedupe: `test-reply:${m.id}:${p.data.event_key}` });
         return json({ ok: true, result: data });
@@ -483,21 +493,202 @@ Deno.serve(async (req) => {
         whatsapp_template_name: z.string().trim().max(120).nullable().optional(),
         templates: z.object({ email: tpl.optional(), whatsapp: tpl.optional(), sms: tpl.optional() }).optional(),
         live_enabled: z.boolean().optional(), confirm_phrase: z.string().optional(),
+        test_recipients: z.object({ email: z.string().max(254).nullable().optional(), sms: z.string().max(40).nullable().optional(), whatsapp: z.string().max(40).nullable().optional() }).optional(),
+        sms_prefixes: z.array(z.string().regex(/^\+[1-9]\d{0,3}$/)).max(10).optional(),
       }).safeParse(body);
       if (!p.success) return json({ error: 'Ungültige Eingabe', fields: p.error.flatten().fieldErrors }, 400);
       const patch: Record<string, unknown> = { updated_by: userId, updated_at: new Date().toISOString() };
       for (const k of ['default_validity_days', 'link_ttl_days', 'whatsapp_template_name'] as const) if (p.data[k] !== undefined) patch[k] = p.data[k];
       if (p.data.templates) patch.templates = { ...(settings.templates ?? {}), ...p.data.templates };
-      if (p.data.live_enabled !== undefined && p.data.live_enabled !== settings.live_enabled) {
-        if (p.data.live_enabled && p.data.confirm_phrase !== LIVE_PHRASE) return json({ error: `Zur Freigabe bitte exakt „${LIVE_PHRASE}“ eingeben` }, 400);
-        patch.live_enabled = p.data.live_enabled;
-        patch.live_enabled_by = p.data.live_enabled ? userId : null;
-        patch.live_enabled_at = p.data.live_enabled ? new Date().toISOString() : null;
+      if (p.data.live_enabled === true) return json({ error: 'Die Freigabe erfolgt je Kanal nach bestandener Anbieterprüfung' }, 400);
+      if (p.data.live_enabled === false) { patch.live_enabled = false; patch.live_channels = {}; patch.live_enabled_by = null; patch.live_enabled_at = null; }
+      if (p.data.test_recipients) {
+        const next: Record<string, string> = { ...(settings.test_recipients ?? {}) };
+        for (const ch of CHANNELS) {
+          const raw = p.data.test_recipients[ch];
+          if (raw === undefined) continue;
+          if (raw === null || raw === '') { delete next[ch]; continue; }
+          const contact = contactFor(ch, raw, raw);
+          if (!contact) return json({ error: `Testempfänger für ${ch} ist ungültig` }, 400);
+          if (ch === 'email' && !OWN_MAIL_DOMAINS.includes(contact.split('@')[1])) return json({ error: `Interne Test-E-Mails nur an eigene Adressen (${OWN_MAIL_DOMAINS.join(', ')})` }, 400);
+          // Ein Testempfänger darf nie ein Kundenkontakt sein.
+          const { data: hit, error: he } = ch === 'email'
+            ? await admin.from('customers').select('id').ilike('email', contact).limit(1)
+            : await admin.from('customers').select('id').or(`phone.eq.${contact},phone.eq.${contact.replace(/^\+49/, '0')}`).limit(1);
+          if (he || hit?.length) return json({ error: 'Dieser Kontakt ist bei einem Kunden hinterlegt und kann kein interner Testempfänger sein' }, 400);
+          next[ch] = contact;
+        }
+        patch.test_recipients = next;
       }
+      if (p.data.sms_prefixes) patch.sms_prefixes = p.data.sms_prefixes;
       const { error } = await admin.from('lo_settings').update(patch).eq('id', true);
       if (error) return json({ error: 'Einstellungen nicht gespeichert' }, 500);
       await audit(userId, 'settings_updated', null, { keys: Object.keys(patch), live_enabled: patch.live_enabled ?? settings.live_enabled });
       return json({ ok: true });
+    }
+
+    if (action === 'readiness') {
+      // Liest nur Konfiguration bei den Anbietern und prüft die eigenen Rückmeldeadressen; es wird nichts versendet.
+      const facts = await collectFacts(admin, settings, TENANT_SENDERS.DE.emailFrom);
+      await admin.from('lo_settings').update({ readiness: facts, readiness_at: facts.now }).eq('id', true);
+      const result = buildReadiness(facts);
+      await audit(userId, 'readiness_checked', null, { ready: Object.fromEntries(CHANNELS.map((c) => [c, result[c].ready])) });
+      return json({ ok: true, checked_at: facts.now, readiness: result, facts: { sms_sender: facts.sms.sender, whatsapp_sender: facts.whatsapp.sender, email_domain: facts.email.domain } });
+    }
+
+    if (action === 'channel_live_set') {
+      const p = z.object({ channel: channelSchema, enabled: z.boolean(), confirm_phrase: z.string().optional() }).safeParse(body);
+      if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
+      const live: Record<string, boolean> = { ...(settings.live_channels ?? {}) };
+      if (p.data.enabled) {
+        if (p.data.confirm_phrase !== LIVE_PHRASE) return json({ error: `Zur Freigabe bitte exakt „${LIVE_PHRASE}“ eingeben` }, 400);
+        // Immer frisch prüfen – ein gespeichertes Ergebnis genügt für die Freigabe nicht.
+        const facts = await collectFacts(admin, settings, TENANT_SENDERS.DE.emailFrom);
+        await admin.from('lo_settings').update({ readiness: facts, readiness_at: facts.now }).eq('id', true);
+        const r = buildReadiness(facts)[p.data.channel];
+        if (!r.ready) {
+          await audit(userId, 'channel_live_refused', null, { channel: p.data.channel, blockers: r.blockers });
+          return json({ error: 'Freigabe nicht möglich – Voraussetzungen fehlen', blockers: r.blockers }, 409);
+        }
+        live[p.data.channel] = true;
+      } else delete live[p.data.channel];
+      const any = Object.values(live).some(Boolean);
+      const { error } = await admin.from('lo_settings').update({ live_channels: live, live_enabled: any, live_enabled_by: any ? userId : null, live_enabled_at: any ? new Date().toISOString() : null, updated_by: userId, updated_at: new Date().toISOString() }).eq('id', true);
+      if (error) return json({ error: 'Freigabe nicht gespeichert' }, 500);
+      await audit(userId, 'channel_live_set', null, { channel: p.data.channel, enabled: p.data.enabled });
+      return json({ ok: true, live_channels: live });
+    }
+
+    if (action === 'channel_test_send') {
+      const p = z.object({ channel: channelSchema, confirm_phrase: z.string() }).safeParse(body);
+      if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
+      if (p.data.confirm_phrase !== TEST_SEND_PHRASE) return json({ error: `Bitte exakt „${TEST_SEND_PHRASE}“ eingeben` }, 400);
+      const ch = p.data.channel;
+      const recipient = contactFor(ch, settings.test_recipients?.[ch], settings.test_recipients?.[ch]);
+      if (!recipient) return json({ error: 'Für diesen Kanal ist kein interner Testempfänger hinterlegt' }, 409);
+      const facts = await collectFacts(admin, settings, TENANT_SENDERS.DE.emailFrom);
+      await admin.from('lo_settings').update({ readiness: facts, readiness_at: facts.now }).eq('id', true);
+      const open = buildReadiness(facts)[ch].checks.filter((c) => c.blocking && !c.ok && c.key !== 'test_proof');
+      if (open.length) return json({ error: 'Interner Test noch nicht möglich', blockers: open.map((c) => `${c.label}: ${c.detail}`) }, 409);
+      const since = new Date(Date.now() - 10 * 60_000).toISOString();
+      const { data: recent } = await admin.from('lo_channel_tests').select('id').eq('channel', ch).gte('created_at', since).limit(1);
+      if (recent?.length) return json({ error: 'Für diesen Kanal wurde in den letzten 10 Minuten bereits ein Test gesendet' }, 429);
+      const { data: row, error: ie } = await admin.from('lo_channel_tests').insert({ channel: ch, recipient, created_by: userId }).select('id').single();
+      if (ie || !row) return json({ error: 'Test konnte nicht vorbereitet werden' }, 500);
+      if (!(await audit(userId, 'channel_test_requested', row.id, { channel: ch }))) {
+        await admin.from('lo_channel_tests').update({ status: 'failed', error: 'Protokoll nicht speicherbar; nichts gesendet', failed_at: new Date().toISOString() }).eq('id', row.id);
+        return json({ error: 'Protokoll nicht speicherbar; nichts gesendet' }, 503);
+      }
+      const text = `AlixWork interner Test (Last Offer Management) – keine Kundennachricht. Kennung ${row.id.slice(0, 8)}`;
+      let d: Delivery;
+      const tw = await twilioCfg(admin);
+      if (ch === 'email') d = await sendEmail({ key: `test-${row.id}`, from: TENANT_SENDERS.DE.emailFrom, replyTo: TENANT_SENDERS.DE.replyTo, to: recipient, subject: 'AlixWork interner Test – Last Offer Management', body: text, ref: `TEST-${row.id}` });
+      else if (!tw) d = { result: 'failed', provider: 'twilio', id: null, error: 'Anbieter nicht eingerichtet' };
+      else if (ch === 'sms') d = await sendSms(tw, recipient, text);
+      else d = await sendWhatsapp(tw, facts.whatsapp.sender!, recipient, { via: 'template', contentSid: facts.whatsapp.template!.sid, variables: { ...WA_TEMPLATE_SAMPLES, '1': 'interner Test' } });
+      const now = new Date().toISOString();
+      await admin.from('lo_channel_tests').update({ status: d.result, provider: d.provider, provider_message_id: d.id, sender: d.sender ?? null, error: d.error, accepted_at: d.result === 'accepted' ? now : null, failed_at: d.result === 'failed' ? now : null }).eq('id', row.id);
+      await audit(userId, 'channel_test_result', row.id, { channel: ch, result: d.result });
+      return json({ ok: true, result: d.result, error: d.error });
+    }
+
+    if (action === 'wa_templates' || action === 'wa_template_submit' || action === 'wa_template_select') {
+      const tw = await twilioCfg(admin);
+      if (!tw) return json({ error: 'WhatsApp-Anbieter nicht eingerichtet' }, 409);
+      if (action === 'wa_template_submit') {
+        const p = z.object({ confirm: z.literal(true) }).safeParse(body);
+        if (!p.success) return json({ error: 'Einreichung muss ausdrücklich bestätigt werden' }, 400);
+        const existing = (await waTemplates(tw))?.find((t) => t.name === WA_TEMPLATE_NAME);
+        if (existing) return json({ error: `Die Vorlage wurde bereits eingereicht (Stand: ${existing.status})` }, 409);
+        const r = await waTemplateSubmit(tw, WA_TEMPLATE_NAME, WA_TEMPLATE_BODY, WA_TEMPLATE_SAMPLES);
+        await audit(userId, 'wa_template_submitted', null, { ok: r.ok, name: WA_TEMPLATE_NAME });
+        if (!r.ok) return json({ error: r.error }, 502);
+        await admin.from('lo_settings').update({ whatsapp_content_sid: r.sid, whatsapp_template_name: WA_TEMPLATE_NAME, updated_by: userId, updated_at: new Date().toISOString() }).eq('id', true);
+        return json({ ok: true, sid: r.sid, status: 'eingereicht – Prüfung durch WhatsApp steht aus' });
+      }
+      const list = await waTemplates(tw);
+      if (!list) return json({ error: 'Vorlagen konnten beim Anbieter nicht gelesen werden' }, 502);
+      if (action === 'wa_template_select') {
+        const p = z.object({ sid: z.string().regex(/^HX[0-9a-f]{32}$/i) }).safeParse(body);
+        if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
+        const t = list.find((x) => x.sid === p.data.sid);
+        if (!t) return json({ error: 'Vorlage beim Anbieter nicht gefunden' }, 404);
+        await admin.from('lo_settings').update({ whatsapp_content_sid: t.sid, whatsapp_template_name: t.name, updated_by: userId, updated_at: new Date().toISOString() }).eq('id', true);
+        await audit(userId, 'wa_template_selected', null, { name: t.name, status: t.status });
+      }
+      return json({ ok: true, templates: list, selected: settings.whatsapp_content_sid ?? null });
+    }
+
+    if (action === 'inbound_handle') {
+      const p = z.object({ inbound_id: uuid, offer_id: uuid.nullable() }).safeParse(body);
+      if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
+      const { data, error } = await admin.rpc('lo_inbound_handle', { p_inbound: p.data.inbound_id, p_offer: p.data.offer_id, p_actor: userId });
+      if (error) return json({ error: 'Zuordnung fehlgeschlagen' }, 500);
+      await audit(userId, 'inbound_handled', p.data.inbound_id, { result: data, offer_id: p.data.offer_id });
+      return json({ ok: true, result: data });
+    }
+
+    if (action === 'optout_set' || action === 'optout_revoke') {
+      if (action === 'optout_revoke') {
+        const p = z.object({ id: uuid, reason: z.string().trim().min(5).max(500) }).safeParse(body);
+        if (!p.success) return json({ error: 'Ungültige Eingabe – bitte Grund angeben' }, 400);
+        const { error } = await admin.from('lo_optouts').update({ revoked_at: new Date().toISOString(), revoked_by: userId, revoke_reason: p.data.reason }).eq('id', p.data.id).is('revoked_at', null);
+        if (error) return json({ error: 'Nicht gespeichert' }, 500);
+        await audit(userId, 'optout_revoked', p.data.id, { reason: p.data.reason });
+        return json({ ok: true });
+      }
+      const p = z.object({ test: z.boolean(), channel: channelSchema, contact: z.string().min(3).max(254), note: z.string().trim().max(500).optional() }).safeParse(body);
+      if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
+      const contact = contactFor(p.data.channel, p.data.contact, p.data.contact);
+      if (!contact) return json({ error: 'Kontakt ungültig' }, 400);
+      const { error } = await admin.from('lo_optouts').insert({ is_test: p.data.test, channel: p.data.channel, contact, source: 'admin', detail: { note: p.data.note ?? null }, created_by: userId });
+      if (error && error.code !== '23505') return json({ error: 'Nicht gespeichert' }, 500);
+      await audit(userId, 'optout_set', null, { channel: p.data.channel, is_test: p.data.test });
+      return json({ ok: true });
+    }
+
+    if (action === 'contract_claim' || action === 'contract_done') {
+      const p = z.object({ id: uuid, offer_number: z.string().min(3).max(60).optional() }).safeParse(body);
+      if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
+      const { data: lo } = await admin.from('lo_offers').select('*').eq('id', p.data.id).maybeSingle();
+      if (!lo) return json({ error: 'Nicht gefunden' }, 404);
+      if (lo.outcome !== 'accepted') return json({ error: 'Nur angenommene Sonderangebote werden in den Vertragsabschluss übernommen' }, 409);
+      const brief = { id: lo.id, lo_number: lo.lo_number, original_offer_number: lo.original_offer_number, new_net: lo.new_net, new_gross: lo.new_gross, old_gross: lo.old_gross, savings_gross: lo.savings_gross, valid_until: lo.valid_until };
+      if (lo.is_test) {
+        // Testbereich: nur Vorschau, es entsteht nie ein echtes Angebot.
+        if (action === 'contract_claim') await event(lo.id, true, 'contract_preview', userId, {});
+        return json({ ok: true, mode: 'test', lo: brief, original: lo.payload });
+      }
+      if (lo.contract_offer_id) return json({ ok: true, mode: 'exists', offer_number: lo.contract_offer_number });
+      // Dublettenschutz: ein bereits angelegter Entwurf wird wiedergefunden statt neu erzeugt.
+      const link = async (row: { id: string; offer_number: string }) => {
+        const { data: upd, error } = await admin.from('lo_offers').update({ contract_offer_id: row.id, contract_offer_number: row.offer_number }).eq('id', lo.id).is('contract_offer_id', null).select('id');
+        if (error) return false;
+        if (upd?.length) {
+          await event(lo.id, false, 'contract_draft_linked', userId, { offer_number: row.offer_number, original: lo.original_offer_number, new_gross: lo.new_gross });
+          await audit(userId, 'contract_draft_linked', lo.id, { offer_number: row.offer_number, lo_number: lo.lo_number });
+        }
+        return true;
+      };
+      const { data: found } = await admin.from('offers').select('id,offer_number').eq('payload->lastOffer->>lo_id', lo.id).limit(2);
+      if (found?.length === 1) { await link(found[0]); return json({ ok: true, mode: 'exists', offer_number: found[0].offer_number }); }
+      if ((found?.length ?? 0) > 1) return json({ error: 'Es gibt bereits mehrere Entwürfe zu diesem Sonderangebot – bitte prüfen' }, 409);
+      if (action === 'contract_claim') {
+        const stale = new Date(Date.now() - 10 * 60_000).toISOString();
+        const { data: claim } = await admin.from('lo_offers').update({ contract_claimed_at: new Date().toISOString() }).eq('id', lo.id).is('contract_offer_id', null).or(`contract_claimed_at.is.null,contract_claimed_at.lt.${stale}`).select('id');
+        if (!claim?.length) return json({ error: 'Die Übernahme läuft bereits – bitte in einigen Minuten erneut prüfen' }, 409);
+        const { data: orig } = await access.caller.from('offers').select('payload,customer_id,status').eq('id', lo.original_offer_id).maybeSingle();
+        if (!orig) return json({ error: 'Originalangebot nicht zugänglich' }, 409);
+        if ((await tenantCodes()).get(lo.tenant_id) === 'AT') return json({ error: tenantBlock('AT') }, 409);
+        return json({ ok: true, mode: 'create', lo: brief, original: orig.payload });
+      }
+      if (!p.data.offer_number) return json({ error: 'Angebotsnummer fehlt' }, 400);
+      const { data: row } = await access.caller.from('offers').select('id,offer_number,status,total_gross,customer_id,signed_at,payload').eq('offer_number', p.data.offer_number).maybeSingle();
+      if (!row || row.payload?.lastOffer?.lo_id !== lo.id) return json({ error: 'Entwurf gehört nicht zu diesem Sonderangebot' }, 409);
+      if (row.status !== 'draft' || row.signed_at) return json({ error: 'Der Entwurf darf weder unterschrieben noch abgeschlossen sein' }, 409);
+      if (Math.abs(Number(row.total_gross) - Number(lo.new_gross)) > 0.02 || (row.customer_id ?? null) !== (lo.customer_id ?? null)) return json({ error: 'Preis oder Kunde des Entwurfs weichen vom Sonderangebot ab – nicht verknüpft' }, 409);
+      if (!(await link(row))) return json({ error: 'Verknüpfung nicht gespeichert' }, 500);
+      return json({ ok: true, mode: 'created', offer_number: row.offer_number });
     }
 
     if (action === 'export_log') {

@@ -9,11 +9,13 @@ import { loCall, loadEvents } from '@/lib/last-offer/api';
 import { CHANNEL_LABEL, fmtDate, fmtMoney, STATUS_META, type Channel } from '@/lib/last-offer/rules';
 import { FOLLOWUP_LABEL, type LoMessage, type LoOffer } from '@/lib/last-offer/view';
 import { ChannelChips } from './ChannelChips';
+import { createContractDraft } from '@/lib/last-offer/contract';
 
 export const EVENT_LABEL: Record<string, string> = {
   created: 'Sonderangebot angelegt', pdf_stored: 'PDF gespeichert', pdf_viewed: 'PDF intern angesehen', send_reserved: 'Versand vorbereitet', send_accepted: 'Vom Anbieter angenommen',
   send_failed: 'Versand fehlgeschlagen', send_unknown: 'Versand unklar', send_blocked: 'Versand gesperrt', provider_accepted: 'Anbieter: angenommen', provider_delivered: 'Anbieter: zugestellt',
   provider_opened: 'Anbieter: Öffnung registriert', provider_clicked: 'Anbieter: Link geklickt', provider_read: 'Anbieter: gelesen', provider_failed: 'Anbieter: Fehler', provider_delayed: 'Anbieter: verzögert',
+  optout: 'Abmeldung für diesen Kanal', contract_draft_linked: 'Vertragsentwurf angelegt und verknüpft', contract_preview: 'Vertragsentwurf geprüft (Test, nichts angelegt)',
   followup_scheduled: 'Wiedervorlage geplant', followup_due: 'Wiedervorlage fällig', followup_cancelled: 'Wiedervorlage beendet', followup_done: 'Wiedervorlage erledigt', reply: 'Antwort zugeordnet',
   reply_candidate: 'Mögliche Antwort erkannt (bitte zuordnen)', link_opened: 'Kundenlink geöffnet', link_revoked: 'Kundenlink widerrufen', expired: 'Gültigkeit abgelaufen',
   closed_accepted: 'Abschluss: angenommen', closed_order: 'Abschluss: Auftrag', closed_declined: 'Abschluss: abgelehnt', closed_withdrawn: 'Abschluss: zurückgezogen',
@@ -38,6 +40,27 @@ export function DetailDialog({ lo, messages, channels, onClose, onChanged }: { l
   };
   const simulate = async (m: LoMessage, kind: string) => {
     try { const r = await loCall('simulate_event', { message_id: m.id, kind, event_key: crypto.randomUUID() }); toast.success(`Simuliert: ${kind} (${r.result})`); onChanged(); events.refetch(); } catch (e: any) { toast.error(e.message); }
+  };
+  const contract = async () => {
+    setBusy(true);
+    try {
+      const r = await createContractDraft(lo.id);
+      toast.success(r.mode === 'test' ? 'Test: Entwurf rechnerisch geprüft – es wurde kein Angebot angelegt.' : `${r.mode === 'exists' ? 'Entwurf besteht bereits' : 'Vertragsentwurf angelegt'}: ${r.offerNumber}${r.rateCheck ? ' – Monatsrate/Finanzierung vor Unterschrift neu berechnen' : ''}`);
+      onChanged(); events.refetch();
+    } catch (e: any) { toast.error(e.message); }
+    setBusy(false);
+  };
+  const accept = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    try {
+      await loCall('close', { id: lo.id, outcome: 'accepted', ...body });
+      toast.success('Als angenommen abgeschlossen.'); setNote(''); onChanged();
+      // Angenommen: sofort den verknüpften Entwurf für den Vertragsabschluss vorbereiten (ohne Unterschrift, ohne Auftrag).
+      try { const r = await createContractDraft(lo.id); toast.success(r.mode === 'test' ? 'Test: Entwurf rechnerisch geprüft – es wurde kein Angebot angelegt.' : `Vertragsentwurf ${r.offerNumber} angelegt${r.rateCheck ? ' – Monatsrate/Finanzierung vor Unterschrift neu berechnen' : ''}`); }
+      catch (e: any) { toast.error(`Entwurf nicht angelegt: ${e.message}`); }
+      onChanged(); events.refetch();
+    } catch (e: any) { toast.error(e.message); }
+    setBusy(false);
   };
   const open = !lo.closed_at && !lo.outcome;
   const money = (n: unknown) => fmtMoney(n, lo.currency);
@@ -69,6 +92,13 @@ export function DetailDialog({ lo, messages, channels, onClose, onChanged }: { l
           {lo.followup_state === 'due' || lo.followup_state === 'scheduled' ? <Button size="sm" variant="outline" disabled={busy} onClick={() => run('followup_done', { note }, 'Wiedervorlage erledigt.')}>Wiedervorlage erledigt</Button> : null}
         </div>
 
+        {lo.outcome === 'accepted' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
+            <span>{lo.contract_offer_number ? <>Vertragsentwurf <span className="font-medium">{lo.contract_offer_number}</span> ist angelegt – Unterschrift und Auftrag laufen wie gewohnt über das Angebot. Das Original bleibt unverändert.</> : 'Zu diesem angenommenen Sonderangebot gibt es noch keinen Vertragsentwurf.'}</span>
+            {lo.contract_offer_number ? <Button size="sm" variant="outline" asChild><a href={`/verkauf/angebot/neu?edit=${encodeURIComponent(lo.contract_offer_number)}`}>Entwurf öffnen</a></Button> : <Button size="sm" disabled={busy} onClick={contract}>{lo.is_test ? 'Entwurf prüfen (Test)' : 'Vertragsentwurf anlegen'}</Button>}
+          </div>
+        )}
+
         {open && (
           <div className="space-y-2 rounded-md border border-border p-3">
             <Textarea rows={2} placeholder="Notiz zum Vorgang (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
@@ -79,7 +109,7 @@ export function DetailDialog({ lo, messages, channels, onClose, onChanged }: { l
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-muted-foreground">Abschluss:</span>
               <Input className="h-8 w-36" inputMode="decimal" placeholder="Umsatz brutto" value={revenue} onChange={(e) => setRevenue(e.target.value)} aria-label="Tatsächlicher Umsatz brutto" />
-              <Button size="sm" disabled={busy} onClick={() => { const v = revenue.trim() ? Number(revenue.replace(/\./g, '').replace(',', '.')) : undefined; if (v !== undefined && !(v >= 0)) { toast.error('Umsatz ungültig'); return; } run('close', { outcome: 'accepted', note, ...(v !== undefined ? { revenue_gross: v } : {}) }, 'Als angenommen abgeschlossen.'); }}>Angenommen</Button>
+              <Button size="sm" disabled={busy} onClick={() => { const v = revenue.trim() ? Number(revenue.replace(/\./g, '').replace(',', '.')) : undefined; if (v !== undefined && !(v >= 0)) { toast.error('Umsatz ungültig'); return; } accept({ note, ...(v !== undefined ? { revenue_gross: v } : {}) }); }}>Angenommen</Button>
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => run('close', { outcome: 'declined', note }, 'Als abgelehnt abgeschlossen.')}>Abgelehnt</Button>
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => run('close', { outcome: 'withdrawn', note }, 'Sonderangebot zurückgezogen.')}>Zurückziehen</Button>
             </div>
@@ -92,7 +122,7 @@ export function DetailDialog({ lo, messages, channels, onClose, onChanged }: { l
             {messages.filter((m) => m.provider === 'test' && m.provider_message_id).map((m) => (
               <div key={m.id} className="flex flex-wrap items-center gap-1.5">
                 <span className="w-20">{CHANNEL_LABEL[m.channel]}</span>
-                {['delivered', 'opened', 'read', 'failed', 'reply'].filter((k) => !(m.channel === 'sms' && (k === 'read' || k === 'opened'))).map((k) => <Button key={k} size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => simulate(m, k)}>{{ delivered: 'zugestellt', opened: 'geöffnet', read: 'gelesen', failed: 'Fehler', reply: 'Antwort' }[k]}</Button>)}
+                {['delivered', 'opened', 'read', 'failed', 'reply', 'stop'].filter((k) => !(m.channel === 'sms' && (k === 'read' || k === 'opened'))).map((k) => <Button key={k} size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => simulate(m, k)}>{{ delivered: 'zugestellt', opened: 'geöffnet', read: 'gelesen', failed: 'Fehler', reply: 'Antwort', stop: 'STOP' }[k]}</Button>)}
               </div>
             ))}
           </div>

@@ -229,6 +229,8 @@ export function renderTemplate(tpl: unknown, vars: TemplateVars): { ok: true; te
 // ---------- Kanalprüfung ----------
 export interface GateInput {
   channel: Channel; isTest: boolean; liveEnabled: boolean; recipient: string | null;
+  /** Freigabe genau dieses Kanals; fehlt sie, bleibt der Kanal im Produktivbereich gesperrt. */
+  channelLive?: boolean; tenantBlock?: string | null; smsPrefixes?: string[];
   hasPermission: boolean; optedOut: boolean; providerConfigured: boolean;
   waTemplateApproved?: boolean; waServiceWindow?: boolean; withPdf?: boolean; hasPdf?: boolean;
 }
@@ -239,7 +241,9 @@ export function channelGate(g: GateInput): { ok: true; via?: 'template' | 'windo
   if (!g.hasPermission) return no('Nachweis der zulässigen Ansprache für diesen Kanal fehlt');
   if (g.withPdf && !g.hasPdf) return no('PDF des Sonderangebots liegt noch nicht vor');
   if (g.isTest) return { ok: true };
-  if (!g.liveEnabled) return no('Produktivversand ist noch nicht freigegeben');
+  if (g.tenantBlock) return no(g.tenantBlock);
+  if (!g.liveEnabled || g.channelLive !== true) return no('Produktivversand ist für diesen Kanal noch nicht freigegeben');
+  if (g.channel === 'sms' && !(g.smsPrefixes ?? []).some((p) => g.recipient!.startsWith(p))) return no('Zielland ist für SMS beim Anbieter nicht freigeschaltet');
   if (!g.providerConfigured) return no('Versandanbieter für diesen Kanal ist nicht eingerichtet');
   if (g.channel === 'whatsapp') {
     if (g.waTemplateApproved) return { ok: true, via: 'template' };
@@ -342,3 +346,159 @@ export function resendKind(type: unknown): 'delivered' | 'opened' | 'clicked' | 
     default: return null;
   }
 }
+
+// ---------- Absenderkennung je Mandant ----------
+/** Nur Mandanten mit hinterlegter Absenderkennung dürfen versenden; alle anderen bleiben gesperrt. */
+export const TENANT_SENDERS: Record<string, { emailFrom: string; replyTo: string }> = {
+  DE: { emailFrom: 'Alix Lasers ® <vertrieb@alixwork.de>', replyTo: 'rde@alix-lasers.com' },
+  TEST: { emailFrom: 'Test <test@example.invalid>', replyTo: 'test@example.invalid' },
+};
+export const AT_BLOCK_REASON = 'Mandant Alix Austria ist gesperrt. Voraussetzung für ein Sonderangebot: getrennte deutsche Kundenanlage, bestätigte Steuerregel für den deutschen Neuvorgang und ausdrückliche Bestätigung je Fall';
+export function tenantBlock(code: unknown): string | null {
+  if (code === 'AT') return AT_BLOCK_REASON;
+  if (typeof code !== 'string' || !TENANT_SENDERS[code]) return 'Für diesen Mandanten ist keine Absenderkennung hinterlegt';
+  return null;
+}
+
+// ---------- Antworten ----------
+const STOP_WORDS = ['STOP', 'STOPP', 'STOPALL', 'STOP ALL', 'UNSUBSCRIBE', 'ABMELDEN', 'ABBESTELLEN', 'CANCEL', 'END', 'QUIT', 'KEINE WERBUNG'];
+/** Muss zur SQL-Funktion lo_inbound_record passen: nur die alleinstehende Abmeldung zählt. */
+export function isStopWord(text: unknown): boolean {
+  return STOP_WORDS.includes(String(text ?? '').replace(/[\s.!]+$/, '').trim().toUpperCase());
+}
+export function extractLoRef(text: unknown): string | null {
+  const m = /\bLSO-\d{4}-\d{5}\b/i.exec(String(text ?? ''));
+  return m ? m[0].toUpperCase() : null;
+}
+/** Twilio-Adresse ("whatsapp:+49…") → E.164; alles andere wird verworfen. */
+export function twilioAddress(raw: unknown): string | null {
+  const s = String(raw ?? '').replace(/^whatsapp:/i, '').trim();
+  return /^\+[1-9]\d{6,14}$/.test(s) ? s : null;
+}
+/** Nachrichtenkennungen aus In-Reply-To/References (ohne spitze Klammern). */
+export function mailRefIds(...headers: unknown[]): string[] {
+  const out = new Set<string>();
+  for (const h of headers) for (const m of String(h ?? '').matchAll(/<([^<>\s]{3,200})>/g)) { out.add(m[1]); out.add(m[1].split('@')[0]); }
+  return [...out].slice(0, 40);
+}
+
+// ---------- Kanalbereitschaft (fail-closed: unbekannt = nicht erfüllt) ----------
+export interface ReadinessFacts {
+  email: { keys: boolean; domain: string; domainVerified: boolean | null; webhookEnabled: boolean | null; webhookRejectsUnsigned: boolean | null; openTracking: boolean | null; receiving: boolean | null };
+  sms: { configured: boolean; accountActive: boolean | null; sender: string | null; inboundUrlOk: boolean | null; callbackAuth: boolean | null; prefixes: string[] };
+  whatsapp: { sender: string | null; senderOnline: boolean | null; inboundUrlOk: boolean | null; template: { sid: string; name: string; status: string; category: string } | null; callbackAuth: boolean | null; marketingConsents: number | null };
+  testRecipients: Partial<Record<Channel, string>>;
+  proofs: Partial<Record<Channel, { at: string; status: string }>>;
+  now: string;
+}
+export interface ReadinessCheck { key: string; label: string; ok: boolean; blocking: boolean; detail: string }
+export interface ChannelReadiness { ready: boolean; checks: ReadinessCheck[]; blockers: string[] }
+export const PROOF_MAX_AGE_DAYS = 30;
+
+export function buildReadiness(f: ReadinessFacts): Record<Channel, ChannelReadiness> {
+  const mk = (list: ReadinessCheck[]): ChannelReadiness => {
+    const blockers = list.filter((c) => c.blocking && !c.ok).map((c) => `${c.label}: ${c.detail}`);
+    return { ready: blockers.length === 0, checks: list, blockers };
+  };
+  const c = (key: string, label: string, ok: boolean | null, good: string, bad: string, blocking = true): ReadinessCheck =>
+    ({ key, label, ok: ok === true, blocking, detail: ok === true ? good : ok === null ? `nicht prüfbar – ${bad}` : bad });
+  const proof = (ch: Channel): ReadinessCheck[] => {
+    const rec = f.testRecipients[ch];
+    const p = f.proofs[ch];
+    const fresh = Boolean(p && ['delivered', 'read'].includes(p.status) && Date.parse(f.now) - Date.parse(p.at) <= PROOF_MAX_AGE_DAYS * 86400_000 && Date.parse(p.at) <= Date.parse(f.now));
+    return [
+      c('test_recipient', 'Interner Testempfänger', Boolean(rec), `hinterlegt (${rec})`, 'kein freigegebener interner Testempfänger hinterlegt'),
+      c('test_proof', 'Zustellnachweis interner Test', fresh, `zugestellt am ${fmtDate(p?.at)}`, rec ? `kein vom Anbieter bestätigter Testversand der letzten ${PROOF_MAX_AGE_DAYS} Tage` : 'erst nach Hinterlegung eines Testempfängers möglich'),
+    ];
+  };
+  const smsAlpha = Boolean(f.sms.sender && !/^\+\d+$/.test(f.sms.sender));
+  return {
+    email: mk([
+      c('keys', 'Zugang zum E-Mail-Anbieter (Resend)', f.email.keys, 'eingerichtet', 'Zugangsdaten fehlen'),
+      c('domain', `Absenderdomain ${f.email.domain}`, f.email.domainVerified, 'beim Anbieter bestätigt', 'Domain ist beim Anbieter nicht bestätigt'),
+      c('webhook', 'Zustellrückmeldungen registriert', f.email.webhookEnabled, 'aktiv', 'die Rückmeldeadresse ist beim Anbieter nicht aktiv – Zustellung, Fehler und Öffnung würden nie gemeldet'),
+      c('webhook_auth', 'Rückmeldungen nur mit Signatur', f.email.webhookRejectsUnsigned, 'unsignierte Meldungen werden abgewiesen', 'Signaturprüfung nicht nachgewiesen'),
+      ...proof('email'),
+      c('open', 'Öffnungssignal', f.email.openTracking, 'eingeschaltet (nur Indiz, keine Lesebestätigung)', 'beim Anbieter ausgeschaltet – Öffnungen werden nicht gemeldet', false),
+      c('inbound', 'Antworten per E-Mail', f.email.receiving, 'Eingang aktiv, Zuordnung über Bezug und Sonderangebotsnummer', 'Antworten gehen an das Vertriebspostfach und müssen von Hand zugeordnet werden', false),
+    ]),
+    sms: mk([
+      c('config', 'Zugang zum SMS-Anbieter (Twilio)', f.sms.configured, 'eingerichtet', 'Zugangsdaten oder Absender fehlen'),
+      c('account', 'Anbieterkonto', f.sms.accountActive, 'aktiv', 'Konto nicht aktiv'),
+      c('callback', 'Zustellrückmeldungen nur mit Signatur', f.sms.callbackAuth, 'signierte Meldung angenommen, gefälschte abgewiesen', 'Signaturprüfung der Rückmeldeadresse nicht nachgewiesen'),
+      ...(smsAlpha ? [] : [c('inbound', 'Antworten und STOP per SMS', f.sms.inboundUrlOk, 'Eingang ist auf AlixWork geschaltet', 'Eingang der Absendernummer ist beim Anbieter nicht auf AlixWork geschaltet')]),
+      ...proof('sms'),
+      ...(smsAlpha ? [c('reply', 'Antworten und STOP per SMS', false, '', `Absender „${f.sms.sender}“ ist ein Name – darauf kann technisch niemand antworten; Abmeldung läuft über den Link`, false)] : []),
+      c('read', 'Lesebestätigung', false, '', 'bei SMS technisch nicht verfügbar – nur zugestellt oder fehlgeschlagen', false),
+      c('countries', 'Zielländer', f.sms.prefixes.length > 0, `freigegeben: ${f.sms.prefixes.join(', ')}`, 'kein Zielland freigegeben', true),
+    ]),
+    whatsapp: mk([
+      c('sender', 'WhatsApp-Absender (Twilio)', f.whatsapp.sender ? f.whatsapp.senderOnline : false, `${f.whatsapp.sender} ist online`, 'kein aktiver WhatsApp-Absender gefunden'),
+      c('inbound', 'Antworten und STOP', f.whatsapp.inboundUrlOk, 'Eingang ist auf AlixWork geschaltet', 'Eingang des Absenders ist nicht auf AlixWork geschaltet'),
+      c('template', 'Genehmigte Marketing-Vorlage', f.whatsapp.template ? f.whatsapp.template.status === 'approved' && f.whatsapp.template.category.toUpperCase() === 'MARKETING' : false,
+        `„${f.whatsapp.template?.name}“ ist genehmigt`, f.whatsapp.template ? `Vorlage „${f.whatsapp.template.name}“ hat den Stand „${f.whatsapp.template.status}“ (${f.whatsapp.template.category})` : 'keine Vorlage eingereicht oder ausgewählt'),
+      c('callback', 'Zustell- und Lesemeldungen nur mit Signatur', f.whatsapp.callbackAuth, 'signierte Meldung angenommen, gefälschte abgewiesen', 'Signaturprüfung der Rückmeldeadresse nicht nachgewiesen'),
+      ...proof('whatsapp'),
+      c('consent', 'Einwilligungen', (f.whatsapp.marketingConsents ?? 0) > 0, `${f.whatsapp.marketingConsents} hinterlegte Werbe-Einwilligungen`, 'keine hinterlegte Werbe-Einwilligung – jeder Empfänger braucht einen eigenen Nachweis', false),
+    ]),
+  };
+}
+
+// ---------- Übernahme in den Vertragsabschluss ----------
+/** Bisheriger Netto-/Bruttopreis eines Angebots nach vorhandenen Rabatten (gleiche Regel wie priceOffer). */
+export function baseTotals(src: PriceSource): { net: number; gross: number } | null {
+  const gross = src.priceMode !== 'net';
+  const raw = Array.isArray(src.lines) ? src.lines.filter((l) => l && typeof l === 'object') as any[] : [];
+  if (!raw.length) return null;
+  let n = 0, g = 0;
+  for (const l of raw) {
+    const tax = num(l.tax_percentage);
+    const d = calcLineDiscount(l);
+    const net = gross ? d.lineTotal / (1 + tax / 100) : d.lineTotal;
+    n += net; g += net * (1 + tax / 100);
+  }
+  if (!(g > 0)) return null;
+  const f = 1 - Math.min(Math.max(0, num(src.paymentDiscount)), g) / g;
+  return { net: r2(n * f), gross: r2(g * f) };
+}
+export interface ContractLo { id: string; lo_number: string; original_offer_number: string; new_net: unknown; new_gross: unknown; old_gross: unknown; savings_gross: unknown; valid_until: unknown }
+/**
+ * Verknüpfter Entwurf für den bestehenden Vertragsabschluss: Positionen und Bedingungen unverändert,
+ * der Zusatzrabatt wird ausschließlich als Rabatt der Zahlungsvereinbarung ergänzt. Nie Unterschrift oder Freigabe.
+ */
+export function contractSnapshot(original: any, lo: ContractLo, ids: { offerNumber: string; caseNumber: string | null; today: string; nowIso: string }):
+  { ok: true; snapshot: any; rateCheck: boolean } | { ok: false; error: string } {
+  if (!original || typeof original !== 'object' || !Array.isArray(original.lines)) return { ok: false, error: 'Originalangebot nicht lesbar' };
+  const pay = original.payment && typeof original.payment === 'object' ? original.payment : {};
+  const discount = r2(Math.max(0, num(pay.discount)) + num(lo.savings_gross));
+  const t = baseTotals({ priceMode: original.priceMode, lines: original.lines, paymentDiscount: discount });
+  if (!t || Math.abs(t.gross - num(lo.new_gross)) > 0.02 || Math.abs(t.net - num(lo.new_net)) > 0.02) {
+    return { ok: false, error: 'Der Sonderpreis lässt sich nicht verlustfrei als Angebotsrabatt abbilden (z. B. Positionsrabatte bei gemischten Steuersätzen) – bitte den Entwurf von Hand anlegen' };
+  }
+  const rateCheck = num(pay.rate) > 0 || (typeof pay.type === 'string' && !['', 'Direktkauf'].includes(pay.type));
+  const note = `Letztes Sonderangebot ${lo.lo_number} zu ${lo.original_offer_number}: ${fmtMoney(lo.new_gross)} statt ${fmtMoney(lo.old_gross)}`;
+  const snapshot = {
+    ...original,
+    lead_id: undefined,
+    offerNumber: ids.offerNumber, caseNumber: ids.caseNumber, offerDate: ids.today, createdAt: ids.nowIso,
+    validUntil: /^\d{4}-\d{2}-\d{2}$/.test(String(lo.valid_until)) ? lo.valid_until : original.validUntil,
+    status: 'draft', signedAt: undefined, approvalStatus: 'pending', approvedAt: null, approvedBy: null, approvalNote: null,
+    payment: { ...pay, type: pay.type ?? 'Direktkauf', discount, discountMode: 'eur', discountInput: discount },
+    listNote: rateCheck ? `${note} · Monatsrate/Finanzierung vor Unterschrift neu berechnen` : note,
+    lastOffer: { lo_id: lo.id, lo_number: lo.lo_number, original: lo.original_offer_number, savings_gross: num(lo.savings_gross), new_gross: num(lo.new_gross), rateCheck },
+  };
+  return { ok: true, snapshot, rateCheck };
+}
+
+// ---------- WhatsApp-Vorlage ----------
+/** Fester Wortlaut der Marketing-Vorlage; Platzhalter in fester Reihenfolge, Abmeldehinweis am Ende. */
+export const WA_TEMPLATE_NAME = 'alix_letztes_sonderangebot_v1';
+export const WA_TEMPLATE_BODY = 'Guten Tag {{1}}, zu Ihrem Angebot {{2}} ({{3}}) erhalten Sie unser letztes Sonderangebot: {{4}} statt {{5}}. Sie sparen {{6}}. Der Sonderpreis gilt bis {{7}}. Ihr Sonderangebot finden Sie hier: {{8}} – Antworten Sie mit STOP, wenn Sie keine Angebote mehr per WhatsApp wünschen.';
+export function waTemplateVariables(v: TemplateVars): Record<string, string> {
+  return { '1': v.kunde || 'Kunde', '2': v.original, '3': v.produkt, '4': v.neuer_preis, '5': v.alter_preis, '6': v.ersparnis, '7': v.gueltig_bis, '8': v.link };
+}
+export function waTemplateText(v: TemplateVars): string {
+  const vars = waTemplateVariables(v);
+  return WA_TEMPLATE_BODY.replace(/\{\{(\d)\}\}/g, (_m, k: string) => vars[k] ?? '');
+}
+export const WA_TEMPLATE_SAMPLES: Record<string, string> = { '1': 'Studio Beispiel', '2': 'ANG-2026-00001', '3': 'Alix Gerät', '4': '9.900,00 €', '5': '11.900,00 €', '6': '2.000,00 €', '7': '31.12.2026', '8': 'https://app.alixwork.de/sonderangebot/beispiel' };

@@ -4,6 +4,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { normalizePayload, normalizeStatuses, toE164, type NormalizedMessage } from './provider.ts';
 import { detectProvider, verifyMetaSignature, verifyTwilioSignature, type VerifyResult } from './verify.ts';
+import { recordLoInbound } from '../_shared/last-offer-inbound.ts';
 
 
 const admin = createClient(
@@ -259,6 +260,12 @@ Deno.serve(async (req) => {
     for (const msg of messages) {
       if (!msg.provider_message_id || !msg.from) { skipped++; continue; }
       msg.from = toE164(msg.from);
+      // ALIX Last Offer Management: Antwort oder STOP zu einem Sonderangebot (Bezug über context.id, sonst eindeutiger Kontakt).
+      {
+        const raw: any = msg.raw_metadata ?? {};
+        const ctx = raw?.context?.id ?? raw?.OriginalRepliedMessageSid;
+        await recordLoInbound(admin as any, { provider: msg.provider === 'META' ? 'meta' : 'twilio', channel: 'whatsapp', messageId: msg.provider_message_id, from: msg.from, to: msg.to, text: msg.body, replyIds: ctx ? [String(ctx)] : [], at: msg.timestamp });
+      }
       const res = await storeMessage(msg);
       res.skipped ? skipped++ : stored++;
     }

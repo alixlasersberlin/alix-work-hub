@@ -1,4 +1,5 @@
 import { validTwilioRequest } from "../_shared/provider-auth.ts";
+import { recordLoInbound } from "../_shared/last-offer-inbound.ts";
 // Twilio WhatsApp inbound webhook (application/x-www-form-urlencoded)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -65,6 +66,12 @@ Deno.serve(async (req) => {
 
     const customerPhone = normalizePhone(fromRaw);
     const receiverPhone = normalizePhone(toRaw);
+
+    // ALIX Last Offer Management: Antwort oder STOP zu einem Sonderangebot (nach Signaturprüfung, doppelte Zustellung wirkungslos).
+    if (customerPhone && messageSid) {
+      const replied = params.get("OriginalRepliedMessageSid");
+      await recordLoInbound(supabase as any, { provider: 'twilio', channel: 'whatsapp', messageId: messageSid, from: customerPhone, to: receiverPhone || null, text: body, replyIds: replied ? [replied] : [] });
+    }
 
     if (!customerPhone) {
       await supabase.from("whatsapp_sync_logs").insert({

@@ -31420,6 +31420,55 @@ export type Database = {
           },
         ]
       }
+      lo_channel_tests: {
+        Row: {
+          accepted_at: string | null
+          channel: string
+          created_at: string
+          created_by: string
+          delivered_at: string | null
+          error: string | null
+          failed_at: string | null
+          id: string
+          provider: string | null
+          provider_message_id: string | null
+          recipient: string
+          sender: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          channel: string
+          created_at?: string
+          created_by: string
+          delivered_at?: string | null
+          error?: string | null
+          failed_at?: string | null
+          id?: string
+          provider?: string | null
+          provider_message_id?: string | null
+          recipient: string
+          sender?: string | null
+          status?: string
+        }
+        Update: {
+          accepted_at?: string | null
+          channel?: string
+          created_at?: string
+          created_by?: string
+          delivered_at?: string | null
+          error?: string | null
+          failed_at?: string | null
+          id?: string
+          provider?: string | null
+          provider_message_id?: string | null
+          recipient?: string
+          sender?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       lo_events: {
         Row: {
           actor: string | null
@@ -31478,6 +31527,75 @@ export type Database = {
           },
         ]
       }
+      lo_inbound: {
+        Row: {
+          candidates: string[]
+          channel: string
+          created_at: string
+          from_contact: string
+          handled_at: string | null
+          handled_by: string | null
+          id: string
+          is_optout: boolean
+          is_test: boolean
+          lo_offer_id: string | null
+          match: string
+          preview: string | null
+          provider: string
+          provider_message_id: string
+          received_at: string
+          status: string
+          to_contact: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          candidates?: string[]
+          channel: string
+          created_at?: string
+          from_contact: string
+          handled_at?: string | null
+          handled_by?: string | null
+          id?: string
+          is_optout?: boolean
+          is_test?: boolean
+          lo_offer_id?: string | null
+          match: string
+          preview?: string | null
+          provider: string
+          provider_message_id: string
+          received_at?: string
+          status: string
+          to_contact?: string | null
+        }
+        Update: {
+          candidates?: string[]
+          channel?: string
+          created_at?: string
+          from_contact?: string
+          handled_at?: string | null
+          handled_by?: string | null
+          id?: string
+          is_optout?: boolean
+          is_test?: boolean
+          lo_offer_id?: string | null
+          match?: string
+          preview?: string | null
+          provider?: string
+          provider_message_id?: string
+          received_at?: string
+          status?: string
+          to_contact?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lo_inbound_lo_offer_id_fkey"
+            columns: ["lo_offer_id"]
+            isOneToOne: false
+            referencedRelation: "lo_offers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lo_messages: {
         Row: {
           accepted_at: string | null
@@ -31500,6 +31618,7 @@ export type Database = {
           recipient: string
           replied_at: string | null
           reserved_at: string | null
+          sender: string | null
           status: string
           subject: string | null
           updated_at: string
@@ -31527,6 +31646,7 @@ export type Database = {
           recipient: string
           replied_at?: string | null
           reserved_at?: string | null
+          sender?: string | null
           status: string
           subject?: string | null
           updated_at?: string
@@ -31553,6 +31673,7 @@ export type Database = {
           recipient?: string
           replied_at?: string | null
           reserved_at?: string | null
+          sender?: string | null
           status?: string
           subject?: string | null
           updated_at?: string
@@ -31574,6 +31695,9 @@ export type Database = {
           batch_id: string
           close_reason: string | null
           closed_at: string | null
+          contract_claimed_at: string | null
+          contract_offer_id: string | null
+          contract_offer_number: string | null
           country: string | null
           created_at: string
           created_by: string
@@ -31629,6 +31753,9 @@ export type Database = {
           batch_id: string
           close_reason?: string | null
           closed_at?: string | null
+          contract_claimed_at?: string | null
+          contract_offer_id?: string | null
+          contract_offer_number?: string | null
           country?: string | null
           created_at?: string
           created_by: string
@@ -31683,6 +31810,9 @@ export type Database = {
           batch_id?: string
           close_reason?: string | null
           closed_at?: string | null
+          contract_claimed_at?: string | null
+          contract_offer_id?: string | null
+          contract_offer_number?: string | null
           country?: string | null
           created_at?: string
           created_by?: string
@@ -31731,6 +31861,49 @@ export type Database = {
           status?: string
           tenant_id?: string | null
           valid_until?: string
+        }
+        Relationships: []
+      }
+      lo_optouts: {
+        Row: {
+          channel: string
+          contact: string
+          created_at: string
+          created_by: string | null
+          detail: NonNullable<Json>
+          id: string
+          is_test: boolean
+          revoke_reason: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+          source: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel: string
+          contact: string
+          created_at?: string
+          created_by?: string | null
+          detail?: NonNullable<Json>
+          id?: string
+          is_test?: boolean
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          source: string
+        }
+        Update: {
+          channel?: string
+          contact?: string
+          created_at?: string
+          created_by?: string | null
+          detail?: NonNullable<Json>
+          id?: string
+          is_test?: boolean
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          source?: string
         }
         Relationships: []
       }
@@ -31786,12 +31959,18 @@ export type Database = {
           followup_days: number
           id: boolean
           link_ttl_days: number
+          live_channels: NonNullable<Json>
           live_enabled: boolean
           live_enabled_at: string | null
           live_enabled_by: string | null
+          readiness: Json | null
+          readiness_at: string | null
+          sms_prefixes: string[]
           templates: NonNullable<Json>
+          test_recipients: NonNullable<Json>
           updated_at: string
           updated_by: string | null
+          whatsapp_content_sid: string | null
           whatsapp_template_name: string | null
         }
         ComputedFields: never
@@ -31800,12 +31979,18 @@ export type Database = {
           followup_days?: number
           id?: boolean
           link_ttl_days?: number
+          live_channels?: NonNullable<Json>
           live_enabled?: boolean
           live_enabled_at?: string | null
           live_enabled_by?: string | null
+          readiness?: Json | null
+          readiness_at?: string | null
+          sms_prefixes?: string[]
           templates?: NonNullable<Json>
+          test_recipients?: NonNullable<Json>
           updated_at?: string
           updated_by?: string | null
+          whatsapp_content_sid?: string | null
           whatsapp_template_name?: string | null
         }
         Update: {
@@ -31813,12 +31998,18 @@ export type Database = {
           followup_days?: number
           id?: boolean
           link_ttl_days?: number
+          live_channels?: NonNullable<Json>
           live_enabled?: boolean
           live_enabled_at?: string | null
           live_enabled_by?: string | null
+          readiness?: Json | null
+          readiness_at?: string | null
+          sms_prefixes?: string[]
           templates?: NonNullable<Json>
+          test_recipients?: NonNullable<Json>
           updated_at?: string
           updated_by?: string | null
+          whatsapp_content_sid?: string | null
           whatsapp_template_name?: string | null
         }
         Relationships: []
@@ -61548,6 +61739,16 @@ export type Database = {
         Args: { p_at: string; p_offer: string }
         Returns: undefined
       }
+      lo_channel_test_event: {
+        Args: {
+          p_at: string
+          p_error: string
+          p_kind: string
+          p_provider: string
+          p_provider_id: string
+        }
+        Returns: string
+      }
       lo_close: {
         Args: {
           p_actor: string
@@ -61562,6 +61763,25 @@ export type Database = {
       lo_followup_done: {
         Args: { p_actor: string; p_note: string; p_offer: string }
         Returns: string
+      }
+      lo_inbound_handle: {
+        Args: { p_actor: string; p_inbound: string; p_offer: string }
+        Returns: string
+      }
+      lo_inbound_record: {
+        Args: {
+          p_at: string
+          p_channel: string
+          p_from: string
+          p_msg_id: string
+          p_provider: string
+          p_ref: string
+          p_reply_ids: string[]
+          p_test: boolean
+          p_text: string
+          p_to: string
+        }
+        Returns: Json
       }
       lo_link_opened: {
         Args: { p_bucket: string; p_offer: string }

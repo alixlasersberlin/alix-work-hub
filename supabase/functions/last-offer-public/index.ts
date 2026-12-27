@@ -22,22 +22,35 @@ Deno.serve(async (req) => {
     const raw = await req.text();
     const params: Record<string, string> = {};
     new URLSearchParams(raw).forEach((v, k) => { params[k] = v; });
-    let token = '';
+    // Twilio signiert mit dem Zugangstoken des sendenden Kontos: geprüft wird gegen die hinterlegten eigenen Token, nie gegen Angaben aus der Anfrage.
+    const tokens = new Set<string>();
+    const envToken = Deno.env.get('TWILIO_AUTH_TOKEN') ?? '';
+    if (envToken) tokens.add(envToken);
     try {
-      const cfg = await loadTwilioConfig(admin as any, { sid: Deno.env.get('TWILIO_ACCOUNT_SID') ?? '', token: Deno.env.get('TWILIO_AUTH_TOKEN') ?? '', from: '' });
-      token = cfg.token;
-    } catch { token = ''; }
+      const cfg = await loadTwilioConfig(admin as any, { sid: Deno.env.get('TWILIO_ACCOUNT_SID') ?? '', token: envToken, from: '' });
+      if (cfg.token) tokens.add(cfg.token);
+    } catch { /* geschützte Konfiguration nicht lesbar: es bleibt beim Umgebungs-Token */ }
     const fixedUrl = `${URL_}/functions/v1/last-offer-public?a=twilio`;
-    if (!(await validTwilioSignature(token, fixedUrl, params, req.headers.get('x-twilio-signature')))) return new Response('Unauthorized', { status: 401, headers: corsHeaders });
+    let valid = false;
+    for (const t of tokens) if (await validTwilioSignature(t, fixedUrl, params, req.headers.get('x-twilio-signature'))) { valid = true; break; }
+    if (!valid) return new Response('Unauthorized', { status: 401, headers: corsHeaders });
     const kind = twilioKind(params.MessageStatus ?? params.SmsStatus);
     const sid = params.MessageSid ?? params.SmsSid ?? '';
     if (kind && /^(SM|MM)[0-9a-f]{32}$/i.test(sid)) {
-      await admin.rpc('lo_provider_event', { p_provider: 'twilio', p_provider_id: sid, p_kind: kind, p_event_key: String(params.MessageStatus ?? params.SmsStatus), p_at: new Date().toISOString(), p_detail: params.ErrorCode ? { error: `Twilio-Fehlercode ${params.ErrorCode}` } : {} });
+      const err = params.ErrorCode ? `Twilio-Fehlercode ${params.ErrorCode}` : null;
+      const { data: res } = await admin.rpc('lo_provider_event', { p_provider: 'twilio', p_provider_id: sid, p_kind: kind, p_event_key: String(params.MessageStatus ?? params.SmsStatus), p_at: new Date().toISOString(), p_detail: err ? { error: err } : {} });
+      // Keine Kundennachricht: dann kann es nur der Nachweis eines internen Tests sein.
+      if (res === 'unmatched') await admin.rpc('lo_channel_test_event', { p_provider: 'twilio', p_provider_id: sid, p_kind: kind, p_at: new Date().toISOString(), p_error: err });
+      // 21610 = Empfänger hat sich beim Anbieter abgemeldet: Kanal sofort sperren.
+      if (params.ErrorCode === '21610' && res !== 'unmatched') {
+        const { data: m } = await admin.from('lo_messages').select('channel,recipient,is_test').eq('provider', 'twilio').eq('provider_message_id', sid).maybeSingle();
+        if (m) await admin.from('lo_optouts').insert({ is_test: m.is_test, channel: m.channel, contact: m.recipient, source: 'provider', detail: { sid } });
+      }
     }
     return new Response('<Response></Response>', { status: 200, headers: { ...corsHeaders, 'Content-Type': 'text/xml' } });
   }
 
-  const parsed = z.object({ action: z.enum(['view', 'respond']), token: z.string().max(120), decision: z.enum(['interest', 'decline']).optional() }).safeParse(await req.json().catch(() => null));
+  const parsed = z.object({ action: z.enum(['view', 'respond', 'optout']), token: z.string().max(120), decision: z.enum(['interest', 'decline']).optional() }).safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ error: 'Ungültige Anfrage' }, 400);
   const t = parseLinkToken(parsed.data.token);
   if (!t) return json(GONE, 404);
@@ -46,6 +59,23 @@ Deno.serve(async (req) => {
   if (lo.link_revoked_at || new Date(lo.link_expires_at).getTime() < Date.now() || ['declined', 'withdrawn'].includes(lo.outcome ?? '')) return json(GONE, 410);
   const today = berlinToday();
   const expired = Boolean(lo.expired_at) || lo.valid_until < today;
+
+  if (parsed.data.action === 'optout') {
+    // Abmeldung über den Link: sperrt genau die Kanäle und Kontakte, über die dieses Sonderangebot versendet wurde.
+    const { data: msgs } = await admin.from('lo_messages').select('channel,recipient').eq('lo_offer_id', lo.id).not('accepted_at', 'is', null);
+    const seen = new Set<string>();
+    for (const m of msgs ?? []) {
+      const k = `${m.channel}|${m.recipient}`;
+      if (seen.has(k)) continue; seen.add(k);
+      const { error } = await admin.from('lo_optouts').insert({ is_test: lo.is_test, channel: m.channel, contact: m.recipient, source: 'link', detail: { lo_offer_id: lo.id } });
+      if (error && error.code !== '23505') return json({ error: 'Abmeldung konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.' }, 500);
+    }
+    if (seen.size) {
+      await admin.from('lo_events').insert({ lo_offer_id: lo.id, is_test: lo.is_test, kind: 'optout', source: 'customer', dedupe_key: `optout-link:${lo.id}`, detail: { channels: [...seen].map((k) => k.split('|')[0]), via: 'link' } });
+      await admin.rpc('lo_reply', { p_offer: lo.id, p_channel: 'portal', p_at: new Date().toISOString(), p_source: 'customer', p_actor: null, p_detail: { optout: true }, p_dedupe: `portal-optout:${lo.id}` });
+    }
+    return json({ ok: true, message: 'Sie erhalten von uns keine weiteren Angebote auf diesem Weg.' });
+  }
 
   if (parsed.data.action === 'respond') {
     if (!parsed.data.decision) return json({ error: 'Ungültige Anfrage' }, 400);

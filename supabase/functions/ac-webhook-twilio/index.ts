@@ -1,4 +1,5 @@
 import { validTwilioRequest } from "../_shared/provider-auth.ts";
+import { recordLoInbound } from "../_shared/last-offer-inbound.ts";
 // Twilio SMS inbound webhook (application/x-www-form-urlencoded)
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -19,6 +20,8 @@ Deno.serve(async (req) => {
     const bodyText = String(form.get('Body') ?? '');
     const smsSid = String(form.get('MessageSid') ?? form.get('SmsMessageSid') ?? '');
     if (!from) return new Response('<Response/>', { headers: { 'Content-Type': 'application/xml' } });
+    // ALIX Last Offer Management: Antwort oder STOP per SMS (nach Signaturprüfung).
+    if (smsSid) await recordLoInbound(admin as any, { provider: 'twilio', channel: 'sms', messageId: smsSid, from, to: String(form.get('To') ?? '') || null, text: bodyText });
 
     const { data: existing } = await admin.from('ac_conversations')
       .select('id, tenant_id, contact_id')

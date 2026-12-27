@@ -16,7 +16,7 @@ export interface LoOffer {
   responsible_user_id: string; created_by: string; created_at: string; status: DisplayStatus; first_accepted_at: string | null; opened_at: string | null;
   replied_at: string | null; reply_channel: string | null; followup_state: 'none' | 'scheduled' | 'due' | 'done' | 'cancelled'; followup_due_at: string | null;
   followup_note: string | null; expired_at: string | null; closed_at: string | null; outcome: string | null; close_reason: string | null;
-  revenue_gross: number | null; link_revoked_at: string | null; link_expires_at: string; pdf_path: string | null;
+  revenue_gross: number | null; link_revoked_at: string | null; link_expires_at: string; pdf_path: string | null; contract_offer_number?: string | null;
 }
 export interface LoMessage {
   id: string; lo_offer_id: string; channel: Channel; recipient: string; subject: string | null; body: string; status: MessageStatus; block_reason: string | null;

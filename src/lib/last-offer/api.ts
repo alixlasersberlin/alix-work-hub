@@ -49,7 +49,7 @@ export async function loadOriginals(test: boolean): Promise<OriginalRow[]> {
 
 export async function loadReactivations(test: boolean): Promise<{ los: LoOffer[]; messages: LoMessage[] }> {
   const [los, messages] = await Promise.all([
-    all<LoOffer>((a, b) => db.from('lo_offers').select('id,lo_number,is_test,original_offer_id,original_offer_number,customer_id,customer_name,customer_email,customer_phone,country,device,advisor,batch_id,currency,old_net,old_tax,old_gross,existing_discount_gross,extra_discount_net,new_net,new_tax,new_gross,savings_gross,lines,reason,valid_until,responsible_user_id,created_by,created_at,status,first_accepted_at,opened_at,replied_at,reply_channel,followup_state,followup_due_at,followup_note,expired_at,closed_at,outcome,close_reason,revenue_gross,link_revoked_at,link_expires_at,pdf_path').eq('is_test', test).order('created_at', { ascending: false }).order('id').range(a, b)),
+    all<LoOffer>((a, b) => db.from('lo_offers').select('id,lo_number,is_test,original_offer_id,original_offer_number,customer_id,customer_name,customer_email,customer_phone,country,device,advisor,batch_id,currency,old_net,old_tax,old_gross,existing_discount_gross,extra_discount_net,new_net,new_tax,new_gross,savings_gross,lines,reason,valid_until,responsible_user_id,created_by,created_at,status,first_accepted_at,opened_at,replied_at,reply_channel,followup_state,followup_due_at,followup_note,expired_at,closed_at,outcome,close_reason,revenue_gross,link_revoked_at,link_expires_at,pdf_path,contract_offer_number').eq('is_test', test).order('created_at', { ascending: false }).order('id').range(a, b)),
     all<LoMessage>((a, b) => db.from('lo_messages').select('*').eq('is_test', test).order('created_at').order('id').range(a, b), 1000),
   ]);
   return { los, messages };
@@ -83,4 +83,13 @@ export function downloadBlob(blob: Blob, name: string) {
   const a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export interface LoInboundRow { id: string; channel: string; from_contact: string; preview: string | null; received_at: string; is_optout: boolean; candidates: string[] }
+export async function loadInboundQueue(test: boolean): Promise<LoInboundRow[]> {
+  return all<LoInboundRow>((a, b) => db.from('lo_inbound').select('id,channel,from_contact,preview,received_at,is_optout,candidates').eq('is_test', test).eq('status', 'queue').order('received_at').order('id').range(a, b));
+}
+export interface LoOptout { id: string; channel: string; contact: string; source: string; created_at: string }
+export async function loadOptouts(test: boolean): Promise<LoOptout[]> {
+  return all<LoOptout>((a, b) => db.from('lo_optouts').select('id,channel,contact,source,created_at').eq('is_test', test).is('revoked_at', null).order('created_at', { ascending: false }).order('id').range(a, b));
 }

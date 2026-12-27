@@ -600,3 +600,8 @@
 - [ ] Wartet auf Betreiber/eAnamnese: Geheimnisse `EANAMNESE_SS_IN_PRODUCTION_HMAC_SECRET` und `EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET` auf beiden Seiten, bestätigte eAnamnese-Origin (P4), Bestätigung SCA/Stripe-Live-Webhook; danach P5.
 - [ ] Wartet auf Freigabe: Prüflisten-Seite in die Anwendung übernehmen, Zeitplan des täglichen Laufs, PDF-Ablage im Belegarchiv, Kontierung/DATEV.
 
+## Last Offer Management – offene Voraussetzungen für den Produktivversand (27.12.2026)
+- [ ] Interne Testempfänger je Kanal vom Eigentümer benennen lassen (wartet auf Nutzer)
+- [ ] Zustellrückmeldungen bei Resend aktivieren (wartet auf Nutzerentscheid, betrifft alle E-Mails)
+- [ ] WhatsApp-Marketing-Vorlage einreichen und Genehmigung abwarten (Klick des Super Admins)
+- [ ] Alix Austria: Steuerregel und getrennte deutsche Kundenanlage klären (wartet auf Nutzer)

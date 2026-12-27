@@ -15,6 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ChannelChips } from '@/components/last-offer/ChannelChips';
 import { SendDialog } from '@/components/last-offer/SendDialog';
 import { DetailDialog } from '@/components/last-offer/DetailDialog';
+import { ChannelReadinessPanel } from '@/components/last-offer/ChannelReadiness';
+import { InboundQueue } from '@/components/last-offer/InboundQueue';
 import { downloadBlob, loCall, loadOriginalDetail, loadOriginals, loadReactivations, loadReplyCandidates, sha256Hex, uploadPdf, type OriginalDetail } from '@/lib/last-offer/api';
 import { buildListPdf, buildSpecialOfferPdf } from '@/lib/last-offer/pdf';
 import { berlinToday, CHANNEL_LABEL, CHANNELS, fmtDate, fmtMoney, isoPlusDays, STATUS_META, toCsv, type Channel, type DiscountSpec, type DisplayStatus } from '@/lib/last-offer/rules';
@@ -390,6 +392,7 @@ export default function LastOfferManagement() {
               </ul>
             </div>
           )}
+          <InboundQueue test={test} los={los} onChanged={refresh} />
         </TabsContent>
 
         <TabsContent value="dashboard" className="mt-3"><Dashboard rows={rows} los={los} messages={messages} onExport={(f) => exportData('statistik', f, rows)} /></TabsContent>
@@ -494,41 +497,23 @@ function Settings({ state, test, onSaved }: { state: any; test: boolean; onSaved
   const [tpl, setTpl] = useState<any>(null);
   const [days, setDays] = useState('5');
   const [ttl, setTtl] = useState('14');
-  const [wa, setWa] = useState('');
-  const [phrase, setPhrase] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (s) { setTpl(s.templates); setDays(String(s.default_validity_days)); setTtl(String(s.link_ttl_days)); setWa(s.whatsapp_template_name ?? ''); } }, [s?.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (s) { setTpl(s.templates); setDays(String(s.default_validity_days)); setTtl(String(s.link_ttl_days)); } }, [s?.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!s || !tpl) return <p className="text-sm text-muted-foreground">Lädt …</p>;
   const run = async (action: string, body: Record<string, unknown>, ok: string) => {
     setBusy(true);
-    try { await loCall(action, body); toast.success(ok); setPhrase(''); onSaved(); } catch (e: any) { toast.error(e.message); }
+    try { await loCall(action, body); toast.success(ok); onSaved(); } catch (e: any) { toast.error(e.message); }
     setBusy(false);
   };
-  const p = state.providers ?? {};
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <ChannelReadinessPanel state={state} onChanged={onSaved} />
       <div className="space-y-3 rounded-lg border border-border bg-card p-4 text-sm">
-        <h2 className="font-semibold">Versand</h2>
-        <ul className="space-y-1 text-xs">
-          <li>E-Mail-Anbieter: {p.email ? 'eingerichtet' : 'nicht eingerichtet'}</li>
-          <li>SMS-Anbieter: {p.sms ? 'eingerichtet' : 'nicht eingerichtet'}</li>
-          <li>WhatsApp-Zugang: {p.whatsapp ? 'eingerichtet' : 'nicht eingerichtet'} · genehmigte Vorlage: {s.whatsapp_template_name ? `„${s.whatsapp_template_name}“ (wird beim Versand geprüft)` : 'keine hinterlegt'}</li>
-        </ul>
-        <div className="rounded-md border border-border p-3">
-          <p className="font-medium">Produktivversand: {s.live_enabled ? 'freigegeben' : 'gesperrt'}</p>
-          {s.live_enabled ? <Button size="sm" variant="destructive" className="mt-2" disabled={busy} onClick={() => run('settings_update', { live_enabled: false }, 'Produktivversand gesperrt.')}>Produktivversand sperren</Button> : (
-            <div className="mt-2 space-y-2">
-              <p className="text-xs text-muted-foreground">Zur Freigabe exakt „{state.live_phrase}“ eingeben. Erst danach können Nachrichten an echte Kunden gehen.</p>
-              <Input value={phrase} onChange={(e) => setPhrase(e.target.value)} aria-label="Bestätigung Produktivversand" />
-              <Button size="sm" disabled={busy || phrase !== state.live_phrase} onClick={() => run('settings_update', { live_enabled: true, confirm_phrase: phrase }, 'Produktivversand freigegeben.')}>Produktivversand freigeben</Button>
-            </div>
-          )}
-        </div>
+        <h2 className="font-semibold">Allgemein</h2>
         <div className="grid grid-cols-2 gap-2">
           <div><Label className="text-xs">Gültigkeit Standard (Tage)</Label><Input type="number" min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} /></div>
           <div><Label className="text-xs">Kundenlink gültig (Tage)</Label><Input type="number" min={1} max={60} value={ttl} onChange={(e) => setTtl(e.target.value)} /></div>
         </div>
-        <div><Label className="text-xs">Name der genehmigten WhatsApp-Vorlage</Label><Input value={wa} onChange={(e) => setWa(e.target.value)} placeholder="leer = keine Vorlage" /></div>
         <p className="text-xs text-muted-foreground">Wiedervorlage: fest 5 Kalendertage nach dem ersten erfolgreichen Versand.</p>
         {test && <Button size="sm" variant="outline" disabled={busy} onClick={() => run('seed_test', {}, 'Testangebote angelegt.')}>Testangebote anlegen</Button>}
       </div>
@@ -536,7 +521,7 @@ function Settings({ state, test, onSaved }: { state: any; test: boolean; onSaved
         <h2 className="font-semibold">Standardtexte</h2>
         <div><Label className="text-xs">E-Mail Betreff</Label><Input value={tpl.email.subject ?? ''} onChange={(e) => setTpl({ ...tpl, email: { ...tpl.email, subject: e.target.value } })} /></div>
         {CHANNELS.map((c) => <div key={c}><Label className="text-xs">{CHANNEL_LABEL[c]}</Label><Textarea rows={c === 'email' ? 8 : 3} value={tpl[c].body} onChange={(e) => setTpl({ ...tpl, [c]: { ...tpl[c], body: e.target.value } })} /></div>)}
-        <Button disabled={busy} onClick={() => run('settings_update', { templates: tpl, default_validity_days: Number(days), link_ttl_days: Number(ttl), whatsapp_template_name: wa.trim() || null }, 'Einstellungen gespeichert.')}>Speichern</Button>
+        <Button disabled={busy} onClick={() => run('settings_update', { templates: tpl, default_validity_days: Number(days), link_ttl_days: Number(ttl) }, 'Einstellungen gespeichert.')}>Speichern</Button>
       </div>
     </div>
   );

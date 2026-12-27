@@ -151,12 +151,21 @@ Deno.serve(async (req) => {
     const loKind = resendKind(eventType);
     if (loKind && providerMessageId) {
       try {
-        await supabase.rpc('lo_provider_event', {
+        const { data: loRes } = await supabase.rpc('lo_provider_event', {
           p_provider: 'resend', p_provider_id: providerMessageId, p_kind: loKind,
           p_event_key: req.headers.get('svix-id') ?? `${eventType}:${payload.created_at ?? ''}`,
           p_at: typeof payload.created_at === 'string' ? payload.created_at : new Date().toISOString(),
           p_detail: loKind === 'failed' ? { error: String(data?.bounce?.message ?? eventType).slice(0, 300) } : {},
         });
+        // Keine Kundennachricht: dann höchstens der Nachweis eines internen Tests.
+        if (loRes === 'unmatched' && (loKind === 'delivered' || loKind === 'failed')) {
+          await supabase.rpc('lo_channel_test_event', { p_provider: 'resend', p_provider_id: providerMessageId, p_kind: loKind, p_at: typeof payload.created_at === 'string' ? payload.created_at : new Date().toISOString(), p_error: loKind === 'failed' ? String(data?.bounce?.message ?? eventType).slice(0, 300) : null });
+        }
+        // Beschwerde = Widerspruch: E-Mail-Kanal für diesen Empfänger sofort sperren.
+        if (eventType === 'email.complained' && loRes !== 'unmatched') {
+          const { data: lm } = await supabase.from('lo_messages').select('recipient,is_test').eq('provider', 'resend').eq('provider_message_id', providerMessageId).maybeSingle();
+          if (lm) await supabase.from('lo_optouts').insert({ is_test: lm.is_test, channel: 'email', contact: lm.recipient, source: 'provider', detail: { event: eventType } });
+        }
       } catch (e) { console.error('lo_provider_event failed', e instanceof Error ? e.message : 'error'); }
     }
 

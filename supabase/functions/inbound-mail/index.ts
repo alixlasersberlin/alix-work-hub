@@ -8,6 +8,8 @@ import { inboundMailPayload } from './payload.ts';
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { maskEmail } from '../_shared/security-core.ts';
+import { recordLoInbound } from '../_shared/last-offer-inbound.ts';
+import { mailRefIds } from '../_shared/last-offer-rules.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,6 +79,16 @@ serve(async (req) => {
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     if (!supabaseUrl || !serviceKey) throw new Error('Mail service configuration unavailable');
     const supabase = createClient(supabaseUrl, serviceKey);
+
+    // ALIX Last Offer Management: Antwort auf ein Sonderangebot über In-Reply-To/References oder die Sonderangebotsnummer.
+    {
+      const h = data?.headers ?? {};
+      const hv = (k: string) => Array.isArray(h) ? h.find((x: any) => String(x?.name).toLowerCase() === k)?.value : (h?.[k] ?? h?.[k.replace(/(^|-)([a-z])/g, (_m: string, a: string, b: string) => a + b.toUpperCase())]);
+      const mid = String(data?.message_id ?? data?.email_id ?? data?.id ?? hv('message-id') ?? '').replace(/[<>]/g, '').slice(0, 255);
+      if (mid && fromEmail) {
+        await recordLoInbound(supabase as any, { provider: 'resend', channel: 'email', messageId: mid, from: fromEmail, to: toEmail || null, text: `${subject}\n${description}`, replyIds: mailRefIds(data?.in_reply_to, hv('in-reply-to'), hv('references')) });
+      }
+    }
 
     // Kunden-Zuordnung per Absender-Email (best effort)
     let customerId: string | null = null;

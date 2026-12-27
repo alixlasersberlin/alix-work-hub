@@ -71,7 +71,7 @@ describe('Auswahl offener Angebote', () => {
 });
 
 describe('Kanalprüfung', () => {
-  const ok = { channel: 'email' as const, isTest: false, liveEnabled: true, recipient: 'a@b.de', hasPermission: true, optedOut: false, providerConfigured: true };
+  const ok = { channel: 'email' as const, isTest: false, liveEnabled: true, channelLive: true, recipient: 'a@b.de', hasPermission: true, optedOut: false, providerConfigured: true };
   it('gibt nur vollständig geprüfte Kanäle frei', () => {
     expect(channelGate(ok).ok).toBe(true);
     expect(channelGate({ ...ok, hasPermission: false }).ok).toBe(false);
@@ -155,5 +155,109 @@ describe('Signaturen', () => {
     expect(resendKind('email.opened')).toBe('opened');
     expect(resendKind('email.bounced')).toBe('failed');
     expect(resendKind('email.sent')).toBeNull();
+  });
+});
+
+import { AT_BLOCK_REASON, baseTotals, buildReadiness, contractSnapshot, extractLoRef, isStopWord, mailRefIds, tenantBlock, twilioAddress, waTemplateText, WA_TEMPLATE_BODY, type ReadinessFacts } from './rules';
+
+describe('Abmeldung und Zuordnung von Antworten', () => {
+  it('erkennt nur die alleinstehende Abmeldung als STOP', () => {
+    for (const t of ['STOP', ' stop. ', 'Stopp!', 'abmelden', 'UNSUBSCRIBE', 'Keine Werbung']) expect(isStopWord(t)).toBe(true);
+    for (const t of ['Bitte nicht stoppen', 'Stop, ich nehme das Angebot an', '', 'Ja gerne']) expect(isStopWord(t)).toBe(false);
+  });
+  it('liest die Sonderangebotsnummer und Bezugskennungen', () => {
+    expect(extractLoRef('AW: Ihr Angebot [lso-2026-00012] passt')).toBe('LSO-2026-00012');
+    expect(extractLoRef('ANG-2026-00012')).toBeNull();
+    expect(mailRefIds('<abc-123@resend.dev>', '<x@y> <abc-123@resend.dev>')).toEqual(expect.arrayContaining(['abc-123@resend.dev', 'abc-123', 'x@y', 'x']));
+    expect(twilioAddress('whatsapp:+4915112345678')).toBe('+4915112345678');
+    expect(twilioAddress('whatsapp:abc')).toBeNull();
+  });
+});
+
+describe('Mandanten und Kanalfreigabe', () => {
+  const live = { channel: 'sms' as const, isTest: false, liveEnabled: true, channelLive: true, tenantBlock: null, smsPrefixes: ['+49'], recipient: '+4915112345678', hasPermission: true, optedOut: false, providerConfigured: true };
+  it('sperrt Alix Austria und Mandanten ohne Absenderkennung', () => {
+    expect(tenantBlock('AT')).toBe(AT_BLOCK_REASON);
+    expect(tenantBlock('MED')).toMatch(/keine Absenderkennung/);
+    expect(tenantBlock(null)).toMatch(/keine Absenderkennung/);
+    expect(tenantBlock('DE')).toBeNull();
+    expect(channelGate({ ...live, tenantBlock: tenantBlock('AT') })).toEqual({ ok: false, reason: AT_BLOCK_REASON });
+  });
+  it('gibt einen Kanal nur mit eigener Freigabe frei', () => {
+    expect(channelGate(live).ok).toBe(true);
+    expect(channelGate({ ...live, channelLive: false }).ok).toBe(false);
+    expect(channelGate({ ...live, channelLive: undefined }).ok).toBe(false);
+    expect(channelGate({ ...live, liveEnabled: false }).ok).toBe(false);
+  });
+  it('sperrt SMS in nicht freigeschaltete Länder und nach Abmeldung', () => {
+    expect(channelGate({ ...live, recipient: '+41791234567' })).toEqual({ ok: false, reason: 'Zielland ist für SMS beim Anbieter nicht freigeschaltet' });
+    expect(channelGate({ ...live, optedOut: true }).ok).toBe(false);
+  });
+});
+
+describe('Kanalbereitschaft (fail-closed)', () => {
+  const now = '2026-12-27T10:00:00.000Z';
+  const good: ReadinessFacts = {
+    email: { keys: true, domain: 'alixwork.de', domainVerified: true, webhookEnabled: true, webhookRejectsUnsigned: true, openTracking: false, receiving: false },
+    sms: { configured: true, accountActive: true, sender: 'ALIXLASERS', inboundUrlOk: null, callbackAuth: true, prefixes: ['+49'] },
+    whatsapp: { sender: '+15550000000', senderOnline: true, inboundUrlOk: true, template: { sid: 'HX1', name: 'v', status: 'approved', category: 'MARKETING' }, callbackAuth: true, marketingConsents: 0 },
+    testRecipients: { email: 'a@alixwork.de', sms: '+4915100000000', whatsapp: '+4915100000000' },
+    proofs: { email: { at: '2026-12-20T10:00:00.000Z', status: 'delivered' }, sms: { at: '2026-12-20T10:00:00.000Z', status: 'delivered' }, whatsapp: { at: '2026-12-20T10:00:00.000Z', status: 'read' } },
+    now,
+  };
+  it('ist bereit, wenn alle blockierenden Punkte erfüllt sind – Hinweise blockieren nicht', () => {
+    const r = buildReadiness(good);
+    expect(r.email.ready).toBe(true); expect(r.sms.ready).toBe(true); expect(r.whatsapp.ready).toBe(true);
+    expect(r.sms.checks.find((c) => c.key === 'read')).toMatchObject({ ok: false, blocking: false });
+    expect(r.sms.checks.find((c) => c.key === 'reply')).toMatchObject({ ok: false, blocking: false });
+    expect(r.email.checks.find((c) => c.key === 'open')).toMatchObject({ ok: false, blocking: false });
+  });
+  it('blockiert bei abgeschalteter Rückmeldeadresse, fehlender Vorlage und nicht prüfbaren Punkten', () => {
+    expect(buildReadiness({ ...good, email: { ...good.email, webhookEnabled: false } }).email.ready).toBe(false);
+    expect(buildReadiness({ ...good, email: { ...good.email, domainVerified: null } }).email.blockers[0]).toMatch(/nicht prüfbar/);
+    expect(buildReadiness({ ...good, whatsapp: { ...good.whatsapp, template: null } }).whatsapp.ready).toBe(false);
+    expect(buildReadiness({ ...good, whatsapp: { ...good.whatsapp, template: { sid: 'HX1', name: 'v', status: 'pending', category: 'MARKETING' } } }).whatsapp.ready).toBe(false);
+    expect(buildReadiness({ ...good, whatsapp: { ...good.whatsapp, template: { sid: 'HX1', name: 'v', status: 'approved', category: 'UTILITY' } } }).whatsapp.ready).toBe(false);
+    expect(buildReadiness({ ...good, sms: { ...good.sms, callbackAuth: null } }).sms.ready).toBe(false);
+    expect(buildReadiness({ ...good, sms: { ...good.sms, sender: '+4915100000001', inboundUrlOk: false } }).sms.ready).toBe(false);
+  });
+  it('verlangt internen Testempfänger und frischen Zustellnachweis', () => {
+    expect(buildReadiness({ ...good, testRecipients: {} }).sms.blockers.join(' ')).toMatch(/Testempfänger/);
+    expect(buildReadiness({ ...good, proofs: {} }).email.ready).toBe(false);
+    expect(buildReadiness({ ...good, proofs: { ...good.proofs, sms: { at: '2026-10-01T10:00:00.000Z', status: 'delivered' } } }).sms.ready).toBe(false);
+    expect(buildReadiness({ ...good, proofs: { ...good.proofs, sms: { at: '2026-12-20T10:00:00.000Z', status: 'accepted' } } }).sms.ready).toBe(false);
+  });
+});
+
+describe('Übernahme in den Vertragsabschluss', () => {
+  const original = { offerNumber: 'ANG-1', status: 'signed', signedAt: 'x', approvalStatus: 'approved', priceMode: 'gross', lines: [{ id: 'a', name: 'Gerät', quantity: 1, rate: 29900, tax_percentage: 19 }], payment: { type: 'Direktkauf', discount: 500 }, customer: { id: 'c1' } };
+  const p = priceOffer({ priceMode: 'gross', lines: original.lines, paymentDiscount: 500 }, { mode: 'pct', value: 15 });
+  if (!p.ok) throw new Error('Preis');
+  const lo = { id: 'lo1', lo_number: 'LSO-2026-00009', original_offer_number: 'ANG-1', new_net: p.newNet, new_gross: p.newGross, old_gross: p.oldGross, savings_gross: p.savingsGross, valid_until: '2027-01-02' };
+  const ids = { offerNumber: 'ANG-2', caseNumber: 'V-1', today: '2026-12-27', nowIso: '2026-12-27T10:00:00Z' };
+  it('erzeugt einen Entwurf mit exakt dem Sonderpreis, ohne Unterschrift oder Freigabe', () => {
+    const r = contractSnapshot(original, lo, ids);
+    if (r.ok === false) throw new Error(r.error);
+    expect(r.snapshot.payment.discount).toBe(Math.round((500 + p.savingsGross) * 100) / 100);
+    expect(baseTotals({ priceMode: 'gross', lines: r.snapshot.lines, paymentDiscount: r.snapshot.payment.discount })).toEqual({ net: p.newNet, gross: p.newGross });
+    expect(r.snapshot).toMatchObject({ status: 'draft', approvalStatus: 'pending', offerNumber: 'ANG-2', validUntil: '2027-01-02', lastOffer: { lo_id: 'lo1', lo_number: 'LSO-2026-00009' } });
+    expect(r.snapshot.signedAt).toBeUndefined();
+    expect(r.snapshot.lines).toEqual(original.lines);
+    expect(r.rateCheck).toBe(false);
+    expect(original.payment.discount).toBe(500); // Original bleibt unverändert
+  });
+  it('verlangt bei Finanzierung die Neuberechnung der Rate', () => {
+    const r = contractSnapshot({ ...original, payment: { type: 'Mietkauf', rate: 659, term: 48, discount: 500 } }, lo, ids);
+    expect(r.ok && r.rateCheck).toBe(true);
+    expect(r.ok && r.snapshot.listNote).toMatch(/neu berechnen/);
+  });
+  it('lehnt ab, wenn der Sonderpreis nicht exakt abbildbar ist', () => {
+    expect(contractSnapshot(original, { ...lo, new_gross: p.newGross - 5 }, ids).ok).toBe(false);
+    expect(contractSnapshot({ lines: null }, lo, ids).ok).toBe(false);
+  });
+  it('füllt die WhatsApp-Vorlage nur mit den festen Platzhaltern', () => {
+    const t = waTemplateText({ kunde: 'Studio A', produkt: 'Gerät', alter_preis: '1 €', rabatt: '10 %', neuer_preis: '0,90 €', ersparnis: '0,10 €', gueltig_bis: '01.01.2027', link: 'https://x', nummer: 'LSO', original: 'ANG-1' });
+    expect(t).toContain('Studio A'); expect(t).toContain('https://x'); expect(t).toMatch(/STOP/); expect(t).not.toMatch(/\{\{/);
+    expect(WA_TEMPLATE_BODY.startsWith('{{')).toBe(false); expect(WA_TEMPLATE_BODY.endsWith('}}')).toBe(false);
   });
 });

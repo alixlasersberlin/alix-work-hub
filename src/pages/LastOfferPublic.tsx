@@ -65,6 +65,7 @@ export default function LastOfferPublic() {
                   <Button disabled={busy} variant="ghost" onClick={() => respond('decline')}>Kein Interesse</Button>
                 </div>
               )}
+            {!message && <p className="text-center text-[11px]"><button type="button" className="text-muted-foreground underline" disabled={busy} onClick={async () => { setBusy(true); try { const r = await call({ action: 'optout', token }); setMessage(r.message); } catch (e: any) { setError(e.message); } setBusy(false); }}>Keine weiteren Angebote auf diesem Weg erhalten</button></p>}
             <p className="text-center text-[11px] text-muted-foreground">Alle übrigen Bedingungen Ihres Angebots bleiben unverändert. Der Vertrag kommt erst mit Ihrer Unterschrift zustande.</p>
           </div>
         )}
