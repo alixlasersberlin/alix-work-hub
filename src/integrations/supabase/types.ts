@@ -31420,6 +31420,91 @@ export type Database = {
           },
         ]
       }
+      lo_at_takeovers: {
+        Row: {
+          at_customer_id: string | null
+          at_customer_name: string | null
+          authorization_evidence: string | null
+          authorized_entity: string | null
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          case_evidence: string | null
+          confirmed_at: string | null
+          confirmed_by: string | null
+          created_at: string
+          created_by: string
+          de_customer_id: string | null
+          de_customer_name: string | null
+          id: string
+          note: string | null
+          original_offer_id: string
+          original_offer_number: string
+          status: string
+          tax_confirmed_by: string | null
+          tax_evidence: string | null
+          tax_rate: number | null
+          tax_rule: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          at_customer_id?: string | null
+          at_customer_name?: string | null
+          authorization_evidence?: string | null
+          authorized_entity?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          case_evidence?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          created_by: string
+          de_customer_id?: string | null
+          de_customer_name?: string | null
+          id?: string
+          note?: string | null
+          original_offer_id: string
+          original_offer_number: string
+          status?: string
+          tax_confirmed_by?: string | null
+          tax_evidence?: string | null
+          tax_rate?: number | null
+          tax_rule?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          at_customer_id?: string | null
+          at_customer_name?: string | null
+          authorization_evidence?: string | null
+          authorized_entity?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          case_evidence?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          created_by?: string
+          de_customer_id?: string | null
+          de_customer_name?: string | null
+          id?: string
+          note?: string | null
+          original_offer_id?: string
+          original_offer_number?: string
+          status?: string
+          tax_confirmed_by?: string | null
+          tax_evidence?: string | null
+          tax_rate?: number | null
+          tax_rule?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       lo_channel_tests: {
         Row: {
           accepted_at: string | null

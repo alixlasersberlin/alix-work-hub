@@ -22,6 +22,15 @@ export async function twilioCfg(admin: unknown): Promise<Tw | null> {
     return cfg.sid && cfg.token ? { sid: cfg.sid, token: cfg.token, from: cfg.from } : null;
   } catch { return null; }
 }
+/**
+ * WhatsApp läuft über das Twilio-Konto, dem der WhatsApp-Absender gehört und mit dessen Token der bestehende Eingang
+ * (whatsapp-webhook) seine Signaturen prüft – nicht über das getrennt hinterlegte SMS-Konto. Die beiden Konten können
+ * verschieden sein; ein Absender wird nie mit dem Zugang eines anderen Kontos gesucht oder benutzt.
+ */
+export function twilioWaCfg(): Tw | null {
+  const sid = (Deno.env.get('TWILIO_ACCOUNT_SID') ?? '').trim(), token = (Deno.env.get('TWILIO_AUTH_TOKEN') ?? '').trim();
+  return sid && token ? { sid, token, from: '' } : null;
+}
 const basic = (tw: Tw) => ({ Authorization: `Basic ${btoa(`${tw.sid}:${tw.token}`)}` });
 async function getJson(url: string, headers: Record<string, string>): Promise<{ status: number; body: any }> {
   try {
@@ -58,12 +67,10 @@ async function callbackAuth(tw: Tw): Promise<boolean | null> {
     const bad = await post('ungueltig');
     await bad.body?.cancel();
     if (bad.status !== 401) return false;
-    for (const token of new Set([Deno.env.get('TWILIO_AUTH_TOKEN') ?? '', tw.token].filter(Boolean))) {
-      const good = await post(await twilioSignature(token, TWILIO_CALLBACK, params));
-      await good.body?.cancel();
-      if (good.status === 200) return true;
-    }
-    return false;
+    // Geprüft wird mit dem Token genau des Kontos, das auf diesem Kanal sendet.
+    const good = await post(await twilioSignature(tw.token, TWILIO_CALLBACK, params));
+    await good.body?.cancel();
+    return good.status === 200;
   } catch { return null; }
 }
 
@@ -71,19 +78,29 @@ export async function collectFacts(admin: any, settings: any, emailFrom: string)
   const domain = (/@([^>\s]+)/.exec(emailFrom)?.[1] ?? '').toLowerCase();
   const keys = Boolean(Deno.env.get('LOVABLE_API_KEY') && Deno.env.get('RESEND_API_KEY'));
   const tw = await twilioCfg(admin);
-  const [domains, hooks, unsigned, account, wa, tpl, cb, consents, tests] = await Promise.all([
+  const waTw = twilioWaCfg();
+  const [domains, hooks, unsigned, account, wa, tpl, cb, cbWa, consents, tests] = await Promise.all([
     keys ? getJson(`${RESEND_GW}/domains`, resendHeaders()) : Promise.resolve({ status: 0, body: {} }),
     keys ? getJson(`${RESEND_GW}/webhooks`, resendHeaders()) : Promise.resolve({ status: 0, body: {} }),
     fetch(RESEND_HOOK, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(12000) }).then(async (r) => { await r.body?.cancel(); return r.status; }).catch(() => 0),
     tw ? getJson(`https://api.twilio.com/2010-04-01/Accounts/${tw.sid}.json`, basic(tw)) : Promise.resolve({ status: 0, body: {} }),
-    tw ? waSender(tw) : Promise.resolve({ sender: null, online: null, inboundOk: null }),
-    tw ? waTemplates(tw) : Promise.resolve(null),
+    waTw ? waSender(waTw) : Promise.resolve({ sender: null, online: null, inboundOk: null }),
+    waTw ? waTemplates(waTw) : Promise.resolve(null),
     tw ? callbackAuth(tw) : Promise.resolve(null),
+    waTw ? (tw && tw.sid === waTw.sid && tw.token === waTw.token ? Promise.resolve(undefined) : callbackAuth(waTw)) : Promise.resolve(null),
     admin.from('whatsapp_consents').select('id', { count: 'exact', head: true }).eq('consent_marketing', true).is('revoked_at', null),
     admin.from('lo_channel_tests').select('channel,status,delivered_at').in('status', ['delivered', 'read']).order('delivered_at', { ascending: false }).limit(30),
   ]);
   const dom = domains.status === 200 ? (domains.body.data ?? []).find((d: any) => String(d.name).toLowerCase() === domain) : undefined;
   const hook = hooks.status === 200 ? (hooks.body.data ?? []).find((h: any) => h.endpoint === RESEND_HOOK) : undefined;
+  // Passt der hinterlegte Signaturschlüssel zum Rückmelde-Eintrag beim Anbieter? Nur Vergleich, der Schlüssel wird nie ausgegeben oder gespeichert.
+  let webhookSecretOk: boolean | null = null;
+  if (hook?.id) {
+    const one = await getJson(`${RESEND_GW}/webhooks/${encodeURIComponent(String(hook.id))}`, resendHeaders());
+    const remote = typeof one.body?.signing_secret === 'string' ? one.body.signing_secret.trim() : '';
+    const local = (Deno.env.get('RESEND_WEBHOOK_SECRET') ?? '').trim();
+    webhookSecretOk = one.status === 200 && remote && local ? remote === local : null;
+  } else if (hooks.status === 200) webhookSecretOk = false;
   let inboundUrlOk: boolean | null = null;
   if (tw && /^\+\d+$/.test(tw.from)) {
     const n = await getJson(`https://api.twilio.com/2010-04-01/Accounts/${tw.sid}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(tw.from)}`, basic(tw));
@@ -97,6 +114,7 @@ export async function collectFacts(admin: any, settings: any, emailFrom: string)
       keys, domain,
       domainVerified: domains.status === 200 ? Boolean(dom && dom.status === 'verified' && dom.capabilities?.sending === 'enabled') : null,
       webhookEnabled: hooks.status === 200 ? Boolean(hook && hook.status === 'enabled' && ['email.delivered', 'email.bounced'].every((e) => (hook.events ?? []).includes(e))) : null,
+      webhookSecretOk,
       webhookRejectsUnsigned: unsigned === 0 ? null : unsigned >= 400 && unsigned < 500 && Boolean(Deno.env.get('RESEND_WEBHOOK_SECRET')),
       openTracking: domains.status === 200 ? Boolean(dom?.open_tracking) : null,
       receiving: domains.status === 200 ? dom?.capabilities?.receiving === 'enabled' : null,
@@ -108,7 +126,7 @@ export async function collectFacts(admin: any, settings: any, emailFrom: string)
     whatsapp: {
       sender: wa.sender, senderOnline: wa.online, inboundUrlOk: wa.inboundOk,
       template: chosen ? { sid: chosen.sid, name: chosen.name, status: chosen.status, category: chosen.category } : null,
-      callbackAuth: cb, marketingConsents: consents.error ? null : consents.count ?? 0,
+      callbackAuth: cbWa === undefined ? cb : cbWa, separateAccount: Boolean(tw && waTw && tw.sid !== waTw.sid), marketingConsents: consents.error ? null : consents.count ?? 0,
     },
     testRecipients: settings.test_recipients ?? {}, proofs, now: new Date().toISOString(),
   };

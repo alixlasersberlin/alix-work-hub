@@ -1,0 +1,1 @@
+REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.lo_at_takeovers FROM service_role, authenticated, anon;

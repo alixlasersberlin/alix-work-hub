@@ -360,6 +360,35 @@ export function tenantBlock(code: unknown): string | null {
   return null;
 }
 
+// ---------- Alix Austria: gesonderter Übernahmefall (nur Entwurf und Nachweise, keine Freigabe) ----------
+export const AT_CONFIRM_PHRASE = 'FALL BESTÄTIGEN';
+export const AT_SOURCE = 'zoho_eu_2';
+export interface AtTakeoverLike {
+  de_customer_id?: unknown; authorized_entity?: unknown; authorization_evidence?: unknown;
+  tax_rule?: unknown; tax_rate?: unknown; tax_confirmed_by?: unknown; tax_evidence?: unknown; case_evidence?: unknown;
+}
+const filled = (v: unknown, min = 3) => typeof v === 'string' && v.trim().length >= min;
+/** Offene Voraussetzungen eines Übernahmefalls. Nichts wird vorbelegt oder angenommen – jede Angabe braucht einen eigenen Nachweis. */
+export function atTakeoverMissing(c: AtTakeoverLike): string[] {
+  const out: string[] = [];
+  if (!filled(c.de_customer_id, 10)) out.push('Getrennte deutsche Kundenanlage ist nicht zugeordnet');
+  if (!filled(c.authorized_entity)) out.push('Übernehmende deutsche Gesellschaft ist nicht benannt');
+  if (!filled(c.authorization_evidence, 5)) out.push('Nachweis der rechtlichen Berechtigung der Gesellschaft fehlt');
+  if (!filled(c.tax_rule, 5)) out.push('Bestätigte Steuerregel für den deutschen Neuvorgang fehlt');
+  if (typeof c.tax_rate !== 'number' || !Number.isFinite(c.tax_rate) || c.tax_rate < 0 || c.tax_rate > 100) out.push('Bestätigter Steuersatz fehlt (wird nie vorbelegt)');
+  if (!filled(c.tax_confirmed_by)) out.push('Wer die Steuerregel bestätigt hat, ist nicht angegeben');
+  if (!filled(c.tax_evidence, 5)) out.push('Nachweis der Steuerbestätigung fehlt');
+  if (!filled(c.case_evidence, 5)) out.push('Nachweis der Bestätigung für diesen einzelnen Fall fehlt');
+  return out;
+}
+/** Eine deutsche Kundenanlage darf weder der Austria-Kunde selbst noch ein Austria-Datensatz sein. */
+export function atGermanCustomerProblem(c: { id?: unknown; source_system?: unknown } | null | undefined, atCustomerId: unknown): string | null {
+  if (!c || typeof c.id !== 'string') return 'Deutsche Kundenanlage nicht gefunden oder nicht zugänglich';
+  if (c.id === atCustomerId) return 'Die deutsche Kundenanlage muss ein eigener Datensatz sein, nicht der Austria-Kunde';
+  if (c.source_system === AT_SOURCE) return 'Der gewählte Kunde gehört zu Alix Austria – bitte eine getrennte deutsche Kundenanlage wählen';
+  return null;
+}
+
 // ---------- Antworten ----------
 const STOP_WORDS = ['STOP', 'STOPP', 'STOPALL', 'STOP ALL', 'UNSUBSCRIBE', 'ABMELDEN', 'ABBESTELLEN', 'CANCEL', 'END', 'QUIT', 'KEINE WERBUNG'];
 /** Muss zur SQL-Funktion lo_inbound_record passen: nur die alleinstehende Abmeldung zählt. */
@@ -384,9 +413,9 @@ export function mailRefIds(...headers: unknown[]): string[] {
 
 // ---------- Kanalbereitschaft (fail-closed: unbekannt = nicht erfüllt) ----------
 export interface ReadinessFacts {
-  email: { keys: boolean; domain: string; domainVerified: boolean | null; webhookEnabled: boolean | null; webhookRejectsUnsigned: boolean | null; openTracking: boolean | null; receiving: boolean | null };
+  email: { keys: boolean; domain: string; domainVerified: boolean | null; webhookEnabled: boolean | null; webhookRejectsUnsigned: boolean | null; webhookSecretOk?: boolean | null; openTracking: boolean | null; receiving: boolean | null };
   sms: { configured: boolean; accountActive: boolean | null; sender: string | null; inboundUrlOk: boolean | null; callbackAuth: boolean | null; prefixes: string[] };
-  whatsapp: { sender: string | null; senderOnline: boolean | null; inboundUrlOk: boolean | null; template: { sid: string; name: string; status: string; category: string } | null; callbackAuth: boolean | null; marketingConsents: number | null };
+  whatsapp: { sender: string | null; senderOnline: boolean | null; inboundUrlOk: boolean | null; template: { sid: string; name: string; status: string; category: string } | null; callbackAuth: boolean | null; marketingConsents: number | null; separateAccount?: boolean };
   testRecipients: Partial<Record<Channel, string>>;
   proofs: Partial<Record<Channel, { at: string; status: string }>>;
   now: string;
@@ -417,6 +446,7 @@ export function buildReadiness(f: ReadinessFacts): Record<Channel, ChannelReadin
       c('keys', 'Zugang zum E-Mail-Anbieter (Resend)', f.email.keys, 'eingerichtet', 'Zugangsdaten fehlen'),
       c('domain', `Absenderdomain ${f.email.domain}`, f.email.domainVerified, 'beim Anbieter bestätigt', 'Domain ist beim Anbieter nicht bestätigt'),
       c('webhook', 'Zustellrückmeldungen registriert', f.email.webhookEnabled, 'aktiv', 'die Rückmeldeadresse ist beim Anbieter nicht aktiv – Zustellung, Fehler und Öffnung würden nie gemeldet'),
+      c('webhook_secret', 'Signaturschlüssel der Rückmeldungen', f.email.webhookSecretOk ?? null, 'stimmt mit dem Eintrag beim Anbieter überein', 'der hinterlegte Signaturschlüssel passt nicht zum Rückmelde-Eintrag beim Anbieter – echte Zustell- und Fehlermeldungen werden abgewiesen'),
       c('webhook_auth', 'Rückmeldungen nur mit Signatur', f.email.webhookRejectsUnsigned, 'unsignierte Meldungen werden abgewiesen', 'Signaturprüfung nicht nachgewiesen'),
       ...proof('email'),
       c('open', 'Öffnungssignal', f.email.openTracking, 'eingeschaltet (nur Indiz, keine Lesebestätigung)', 'beim Anbieter ausgeschaltet – Öffnungen werden nicht gemeldet', false),
@@ -439,6 +469,7 @@ export function buildReadiness(f: ReadinessFacts): Record<Channel, ChannelReadin
         `„${f.whatsapp.template?.name}“ ist genehmigt`, f.whatsapp.template ? `Vorlage „${f.whatsapp.template.name}“ hat den Stand „${f.whatsapp.template.status}“ (${f.whatsapp.template.category})` : 'keine Vorlage eingereicht oder ausgewählt'),
       c('callback', 'Zustell- und Lesemeldungen nur mit Signatur', f.whatsapp.callbackAuth, 'signierte Meldung angenommen, gefälschte abgewiesen', 'Signaturprüfung der Rückmeldeadresse nicht nachgewiesen'),
       ...proof('whatsapp'),
+      ...(f.whatsapp.separateAccount ? [c('account', 'Anbieterkonto', false, '', 'WhatsApp läuft über ein anderes Twilio-Konto als SMS – Absender, Vorlage und Signaturprüfung werden gegen das WhatsApp-Konto geprüft', false)] : []),
       c('consent', 'Einwilligungen', (f.whatsapp.marketingConsents ?? 0) > 0, `${f.whatsapp.marketingConsents} hinterlegte Werbe-Einwilligungen`, 'keine hinterlegte Werbe-Einwilligung – jeder Empfänger braucht einen eigenen Nachweis', false),
     ]),
   };

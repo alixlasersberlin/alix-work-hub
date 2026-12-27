@@ -17,6 +17,7 @@ import { SendDialog } from '@/components/last-offer/SendDialog';
 import { DetailDialog } from '@/components/last-offer/DetailDialog';
 import { ChannelReadinessPanel } from '@/components/last-offer/ChannelReadiness';
 import { InboundQueue } from '@/components/last-offer/InboundQueue';
+import { AtTakeover } from '@/components/last-offer/AtTakeover';
 import { downloadBlob, loCall, loadOriginalDetail, loadOriginals, loadReactivations, loadReplyCandidates, sha256Hex, uploadPdf, type OriginalDetail } from '@/lib/last-offer/api';
 import { buildListPdf, buildSpecialOfferPdf } from '@/lib/last-offer/pdf';
 import { berlinToday, CHANNEL_LABEL, CHANNELS, fmtDate, fmtMoney, isoPlusDays, STATUS_META, toCsv, type Channel, type DiscountSpec, type DisplayStatus } from '@/lib/last-offer/rules';
@@ -187,6 +188,7 @@ export default function LastOfferManagement() {
           <TabsTrigger value="angebote">Angebote</TabsTrigger>
           <TabsTrigger value="wiedervorlagen">Wiedervorlagen{los.filter((l) => l.followup_state === 'due').length ? ` (${los.filter((l) => l.followup_state === 'due').length})` : ''}</TabsTrigger>
           <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
+          <TabsTrigger value="austria">Austria</TabsTrigger>
           <TabsTrigger value="einstellungen">Einstellungen</TabsTrigger>
         </TabsList>
 
@@ -396,6 +398,7 @@ export default function LastOfferManagement() {
         </TabsContent>
 
         <TabsContent value="dashboard" className="mt-3"><Dashboard rows={rows} los={los} messages={messages} onExport={(f) => exportData('statistik', f, rows)} /></TabsContent>
+        <TabsContent value="austria" className="mt-3">{tab === 'austria' && <AtTakeover />}</TabsContent>
         <TabsContent value="einstellungen" className="mt-3"><Settings state={state.data} test={test} onSaved={() => { state.refetch(); refresh(); }} /></TabsContent>
       </Tabs>
 

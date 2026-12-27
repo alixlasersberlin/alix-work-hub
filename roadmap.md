@@ -604,4 +604,8 @@
 - [ ] Interne Testempfänger je Kanal vom Eigentümer benennen lassen (wartet auf Nutzer)
 - [ ] Zustellrückmeldungen bei Resend aktivieren (wartet auf Nutzerentscheid, betrifft alle E-Mails)
 - [ ] WhatsApp-Marketing-Vorlage einreichen und Genehmigung abwarten (Klick des Super Admins)
-- [ ] Alix Austria: Steuerregel und getrennte deutsche Kundenanlage klären (wartet auf Nutzer)
+- [x] 27.12.2026: WhatsApp-Prüfung korrigiert – WhatsApp nutzt das Twilio-Konto des WhatsApp-Absenders, nicht das getrennte SMS-Konto
+- [x] 27.12.2026: Alix Austria – gesonderter Übernahmefall je Angebot als Entwurf (Reiter „Austria“), Sperre unverändert
+- [ ] Alix Austria: Nachweise je Fall eintragen (wartet auf Nutzer); Anlage des deutschen Angebots aus einem bestätigten Fall erst nach gesonderter Freigabe
+- [ ] Alternative interne Testempfänger, die nicht im Kundenbestand stehen (wartet auf Nutzer)
+- [ ] Ausdrückliche Bestätigung für: echte interne Tests, Kanalfreigabe, Einreichen der WhatsApp-Vorlage, Resend-Rückmeldungen (wartet auf Nutzer)

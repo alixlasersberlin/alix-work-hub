@@ -198,7 +198,7 @@ describe('Mandanten und Kanalfreigabe', () => {
 describe('Kanalbereitschaft (fail-closed)', () => {
   const now = '2026-12-27T10:00:00.000Z';
   const good: ReadinessFacts = {
-    email: { keys: true, domain: 'alixwork.de', domainVerified: true, webhookEnabled: true, webhookRejectsUnsigned: true, openTracking: false, receiving: false },
+    email: { keys: true, domain: 'alixwork.de', domainVerified: true, webhookEnabled: true, webhookSecretOk: true, webhookRejectsUnsigned: true, openTracking: false, receiving: false },
     sms: { configured: true, accountActive: true, sender: 'ALIXLASERS', inboundUrlOk: null, callbackAuth: true, prefixes: ['+49'] },
     whatsapp: { sender: '+15550000000', senderOnline: true, inboundUrlOk: true, template: { sid: 'HX1', name: 'v', status: 'approved', category: 'MARKETING' }, callbackAuth: true, marketingConsents: 0 },
     testRecipients: { email: 'a@alixwork.de', sms: '+4915100000000', whatsapp: '+4915100000000' },
@@ -259,5 +259,59 @@ describe('Übernahme in den Vertragsabschluss', () => {
     const t = waTemplateText({ kunde: 'Studio A', produkt: 'Gerät', alter_preis: '1 €', rabatt: '10 %', neuer_preis: '0,90 €', ersparnis: '0,10 €', gueltig_bis: '01.01.2027', link: 'https://x', nummer: 'LSO', original: 'ANG-1' });
     expect(t).toContain('Studio A'); expect(t).toContain('https://x'); expect(t).toMatch(/STOP/); expect(t).not.toMatch(/\{\{/);
     expect(WA_TEMPLATE_BODY.startsWith('{{')).toBe(false); expect(WA_TEMPLATE_BODY.endsWith('}}')).toBe(false);
+  });
+});
+
+import { atGermanCustomerProblem, atTakeoverMissing, AT_SOURCE } from './rules';
+
+describe('Alix Austria: Übernahmefall', () => {
+  const full = { de_customer_id: '11111111-1111-4111-8111-111111111111', authorized_entity: 'Beispiel GmbH', authorization_evidence: 'Schreiben vom 01.12.2026, Ablage X', tax_rule: 'Bestätigte Regel laut Steuerberatung', tax_rate: 19, tax_confirmed_by: 'Steuerberatung Muster', tax_evidence: 'E-Mail vom 02.12.2026', case_evidence: 'Freigabe RE vom 03.12.2026' };
+  it('ist nur mit allen Angaben und Nachweisen vollständig', () => {
+    expect(atTakeoverMissing(full)).toEqual([]);
+    expect(atTakeoverMissing({})).toHaveLength(8);
+    for (const k of Object.keys(full)) expect(atTakeoverMissing({ ...full, [k]: k === 'tax_rate' ? null : ' ' })).toHaveLength(1);
+  });
+  it('belegt keinen Steuersatz vor und lehnt ungültige Sätze ab', () => {
+    expect(atTakeoverMissing({ ...full, tax_rate: undefined })[0]).toMatch(/Steuersatz/);
+    expect(atTakeoverMissing({ ...full, tax_rate: '19' })[0]).toMatch(/Steuersatz/);
+    expect(atTakeoverMissing({ ...full, tax_rate: 101 })[0]).toMatch(/Steuersatz/);
+    expect(atTakeoverMissing({ ...full, tax_rate: 0 })).toEqual([]);
+  });
+  it('lässt als deutsche Kundenanlage weder den Austria-Kunden noch einen Austria-Datensatz zu', () => {
+    expect(atGermanCustomerProblem(null, 'a')).toMatch(/nicht gefunden/);
+    expect(atGermanCustomerProblem({ id: 'a', source_system: 'manual' }, 'a')).toMatch(/eigener Datensatz/);
+    expect(atGermanCustomerProblem({ id: 'b', source_system: AT_SOURCE }, 'a')).toMatch(/Alix Austria/);
+    expect(atGermanCustomerProblem({ id: 'b', source_system: 'zoho_eu_1' }, 'a')).toBeNull();
+  });
+});
+
+describe('WhatsApp-Konto getrennt vom SMS-Konto', () => {
+  it('zeigt den Hinweis, ohne die Freigabe davon abhängig zu machen', () => {
+    const f = (sep: boolean): ReadinessFacts => ({
+      email: { keys: true, domain: 'x.de', domainVerified: true, webhookEnabled: true, webhookSecretOk: true, webhookRejectsUnsigned: true, openTracking: false, receiving: false },
+      sms: { configured: true, accountActive: true, sender: 'NAME', inboundUrlOk: null, callbackAuth: true, prefixes: ['+49'] },
+      whatsapp: { sender: '+15550000000', senderOnline: true, inboundUrlOk: true, template: { sid: 'HX1', name: 'v', status: 'approved', category: 'MARKETING' }, callbackAuth: true, marketingConsents: 1, separateAccount: sep },
+      testRecipients: { whatsapp: '+4915100000000' }, proofs: { whatsapp: { at: '2026-12-20T10:00:00Z', status: 'delivered' } }, now: '2026-12-27T10:00:00Z',
+    });
+    expect(buildReadiness(f(true)).whatsapp.ready).toBe(true);
+    expect(buildReadiness(f(true)).whatsapp.checks.some((c) => c.key === 'account' && !c.blocking)).toBe(true);
+    expect(buildReadiness(f(false)).whatsapp.checks.some((c) => c.key === 'account')).toBe(false);
+  });
+});
+
+describe('Signaturschlüssel der E-Mail-Rückmeldungen', () => {
+  const f = (ok: boolean | null | undefined): ReadinessFacts => ({
+    email: { keys: true, domain: 'x.de', domainVerified: true, webhookEnabled: true, webhookSecretOk: ok, webhookRejectsUnsigned: true, openTracking: false, receiving: false },
+    sms: { configured: false, accountActive: null, sender: null, inboundUrlOk: null, callbackAuth: null, prefixes: [] },
+    whatsapp: { sender: null, senderOnline: null, inboundUrlOk: null, template: null, callbackAuth: null, marketingConsents: null },
+    testRecipients: { email: 'intern@x.de' }, proofs: { email: { at: '2026-12-20T10:00:00Z', status: 'delivered' } }, now: '2026-12-27T10:00:00Z',
+  });
+  it('sperrt E-Mail, solange der Schlüssel nicht nachweislich passt', () => {
+    expect(buildReadiness(f(true)).email.ready).toBe(true);
+    for (const v of [false, null, undefined]) {
+      const r = buildReadiness(f(v)).email;
+      expect(r.ready).toBe(false);
+      expect(r.blockers.some((b) => b.includes('Signaturschlüssel'))).toBe(true);
+    }
   });
 });
