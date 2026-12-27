@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronLeft, ChevronRight, Download, FileText, Loader2, PanelLeftClose, PanelLeftOpen, RefreshCw, Send } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, FileText, Loader2, PanelLeftClose, PanelLeftOpen, RefreshCw, Send } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import AccessDenied from '@/pages/AccessDenied';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,7 @@ import { buildListPdf, buildSpecialOfferPdf } from '@/lib/last-offer/pdf';
 import { berlinToday, CHANNEL_LABEL, CHANNELS, fmtDate, fmtMoney, isoPlusDays, STATUS_META, TENANT_SENDERS, toCsv, type Channel, type DiscountSpec, type DisplayStatus } from '@/lib/last-offer/rules';
 import {
   buildRows, canCreate, filterRows, FOLLOWUP_HEADERS, FOLLOWUP_LABEL, followupRows, MESSAGE_HEADERS, messageRows, pageOf, REACTIVATION_HEADERS,
-  reactivationRows, selectedIn, statRows, stats, toggleAll, type Filters, type LoOffer, type OverviewRow,
+  reactivationRows, selectedIn, sortByOriginalDate, statRows, stats, toggleAll, type Filters, type LoOffer, type OverviewRow,
 } from '@/lib/last-offer/view';
 
 const AGE_OPTIONS = [0, 2, 3, 5, 7, 14, 30];
@@ -68,8 +68,10 @@ export default function LastOfferManagement() {
   const messages = useMemo(() => reacts.data?.messages ?? [], [reacts.data]);
   const rows = useMemo(() => buildRows(originals.data ?? [], los, messages), [originals.data, los, messages]);
   const filtered = useMemo(() => filterRows(rows, filters), [rows, JSON.stringify(filters)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dateDirection = params.get('datum_sort') === 'desc' ? 'desc' : 'asc';
+  const sorted = useMemo(() => sortByOriginalDate(filtered, dateDirection), [filtered, dateDirection]);
   const pages = Math.max(1, Math.ceil(filtered.length / size));
-  const visible = pageOf(filtered, Math.min(page, pages), size);
+  const visible = pageOf(sorted, Math.min(page, pages), size);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   useEffect(() => { setSelected(new Set()); }, [test]);
@@ -318,19 +320,26 @@ export default function LastOfferManagement() {
                   <thead className="bg-muted/50 text-xs text-muted-foreground">
                     <tr>
                       <th className="w-9 p-2"><Checkbox aria-label="Alle sichtbaren markieren" checked={visible.length > 0 && visible.every((r) => selected.has(r.original.id))} onCheckedChange={() => setSelected(toggleAll(selected, visible.map((r) => r.original.id)))} /></th>
-                      <th className="p-2 text-left">Angebot</th><th className="p-2 text-left">Kunde</th><th className="p-2 text-right">Alter</th>
+                      <th className="p-2 text-left">Angebot</th>
+                      <th className="p-2 text-left" aria-sort={dateDirection === 'asc' ? 'ascending' : 'descending'}>
+                        <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => set({ datum_sort: dateDirection === 'asc' ? 'desc' : 'asc', seite: null })} title={dateDirection === 'asc' ? 'Neueste Angebote zuerst anzeigen' : 'Älteste Angebote zuerst anzeigen'}>
+                          Erstellungsdatum{dateDirection === 'asc' ? <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />}
+                        </button>
+                      </th>
+                      <th className="p-2 text-left">Kunde</th><th className="p-2 text-right">Alter</th>
                       <th className="hidden p-2 text-right md:table-cell">Preis brutto</th><th className="p-2 text-left">Status</th><th className="p-2 text-left">Kanäle</th>
                       <th className="hidden p-2 text-right lg:table-cell">Sonderpreis</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {loading && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>}
-                    {(originals.isError || reacts.isError) && <tr><td colSpan={8} className="p-6 text-center text-destructive">Daten konnten nicht geladen werden.</td></tr>}
-                    {!loading && visible.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">{test && rows.length === 0 ? 'Noch keine Testangebote – in den Einstellungen anlegen.' : 'Keine Angebote für diese Filter.'}</td></tr>}
+                    {loading && <tr><td colSpan={9} className="p-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>}
+                    {(originals.isError || reacts.isError) && <tr><td colSpan={9} className="p-6 text-center text-destructive">Daten konnten nicht geladen werden.</td></tr>}
+                    {!loading && visible.length === 0 && <tr><td colSpan={9} className="p-6 text-center text-muted-foreground">{test && rows.length === 0 ? 'Noch keine Testangebote – in den Einstellungen anlegen.' : 'Keine Angebote für diese Filter.'}</td></tr>}
                     {visible.map((r) => (
                       <tr key={r.original.id} className="border-t border-border/60 hover:bg-muted/30">
                         <td className="p-2"><Checkbox aria-label={`${r.original.number} markieren`} checked={selected.has(r.original.id)} onCheckedChange={() => setSelected(toggleAll(selected, [r.original.id]))} /></td>
-                        <td className="whitespace-nowrap p-2"><div className="font-medium">{r.original.number}</div><div className="text-xs text-muted-foreground">{fmtDate(r.original.date)}</div></td>
+                        <td className="whitespace-nowrap p-2"><div className="font-medium">{r.original.number}</div></td>
+                        <td className="whitespace-nowrap p-2 tabular-nums">{fmtDate(r.original.date)}</td>
                         <td className="max-w-[220px] p-2"><div className="truncate">{r.original.customer}</div><div className="truncate text-xs text-muted-foreground">{r.original.device ?? ''}</div></td>
                         <td className="p-2 text-right tabular-nums">{r.age} T.</td>
                         <td className="hidden p-2 text-right tabular-nums md:table-cell">{fmtMoney(r.original.gross)}</td>

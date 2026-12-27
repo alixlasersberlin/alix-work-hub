@@ -73,6 +73,17 @@ export function filterRows(rows: OverviewRow[], f: Filters): OverviewRow[] {
   });
 }
 
+/** Angebotsdatum sortieren, fehlende/ungültige Daten in beiden Richtungen zuletzt. */
+export function sortByOriginalDate(rows: OverviewRow[], direction: 'asc' | 'desc'): OverviewRow[] {
+  return [...rows].sort((a, b) => {
+    const at = a.original.date ? Date.parse(a.original.date) : NaN;
+    const bt = b.original.date ? Date.parse(b.original.date) : NaN;
+    if (!Number.isFinite(at)) return Number.isFinite(bt) ? 1 : 0;
+    if (!Number.isFinite(bt)) return -1;
+    return direction === 'asc' ? at - bt : bt - at;
+  });
+}
+
 export function pageOf<T>(rows: T[], page: number, size: number): T[] {
   return rows.slice((page - 1) * size, page * size);
 }

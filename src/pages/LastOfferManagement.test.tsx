@@ -62,6 +62,24 @@ describe('ALIX Last Offer Management – Seite', () => {
     expect(screen.getByText('Seite 2 von 3')).toBeInTheDocument();
   });
 
+  it('sortiert per Erstellungsdatum die gesamte Liste und wechselt zurück auf Seite eins', async () => {
+    show();
+    await screen.findByText('TEST-ANG-0000');
+    fireEvent.click(screen.getByLabelText('TEST-ANG-0001 markieren'));
+    fireEvent.click(screen.getByLabelText('Nächste Seite'));
+    expect(screen.getByText('Seite 2 von 3')).toBeInTheDocument();
+    const header = screen.getByRole('columnheader', { name: 'Erstellungsdatum' });
+    expect(header).toHaveAttribute('aria-sort', 'ascending');
+    fireEvent.click(screen.getByRole('button', { name: /^Erstellungsdatum$/ }));
+    expect(header).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.getByText('Seite 1 von 3')).toBeInTheDocument();
+    expect(within(screen.getAllByRole('row')[1]).getByText('TEST-ANG-0030')).toBeInTheDocument();
+    expect(screen.getByText('60 offene Angebote · 1 markiert')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Erstellungsdatum$/ }));
+    expect(header).toHaveAttribute('aria-sort', 'ascending');
+    expect(within(screen.getAllByRole('row')[1]).getByText('TEST-ANG-0000')).toBeInTheDocument();
+  });
+
   it('filtert nach Alter und begrenzt die Auswahl auf die gefilterte Liste', async () => {
     show();
     await screen.findByText('TEST-ANG-0000');

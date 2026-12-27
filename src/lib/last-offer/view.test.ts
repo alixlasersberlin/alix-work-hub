@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRows, canCreate, channelMessages, filterRows, NO_FILTERS, pageOf, reactivationRows, selectedIn, stats, toggleAll, type LoMessage, type LoOffer, type OriginalRow } from './view';
+import { buildRows, canCreate, channelMessages, filterRows, NO_FILTERS, pageOf, reactivationRows, selectedIn, sortByOriginalDate, stats, toggleAll, type LoMessage, type LoOffer, type OriginalRow } from './view';
 import { toCsv } from './rules';
 
 const today = new Date(2026, 11, 27);
@@ -23,6 +23,16 @@ describe('Angebotsübersicht', () => {
 
   it('zeigt Alter und Status je Angebot', () => {
     expect(rows.map((r) => [r.age, r.status])).toEqual([[1, 'open'], [7, 'sent'], [56, 'followup'], [14, 'failed']]);
+  });
+  it('ordnet Datumswerte chronologisch in beiden Richtungen ohne die Ausgangsliste zu ändern', () => {
+    expect(sortByOriginalDate(rows, 'asc').map((r) => r.original.id)).toEqual(['o3', 'o4', 'o2', 'o1']);
+    expect(sortByOriginalDate(rows, 'desc').map((r) => r.original.id)).toEqual(['o1', 'o2', 'o4', 'o3']);
+    expect(rows.map((r) => r.original.id)).toEqual(['o1', 'o2', 'o3', 'o4']);
+  });
+  it('zeigt fehlende und ungültige Datumswerte zuletzt und erhält die Reihenfolge gleicher Daten', () => {
+    const dates = buildRows([orig(1, ''), orig(2, '2026-01-01'), orig(3, 'ungültig'), orig(4, '2026-01-01'), orig(5, '2027-11-27')], [], [], today);
+    expect(sortByOriginalDate(dates, 'asc').map((r) => r.original.id)).toEqual(['o2', 'o4', 'o5', 'o1', 'o3']);
+    expect(sortByOriginalDate(dates, 'desc').map((r) => r.original.id)).toEqual(['o5', 'o2', 'o4', 'o1', 'o3']);
   });
   it('filtert nach Alter, Status, ausstehender Antwort, fälliger Wiedervorlage und Versandfehler', () => {
     expect(filterRows(rows, { ...NO_FILTERS, minAge: 7 }).map((r) => r.original.number)).toEqual(['ANG-2', 'ANG-3', 'ANG-4']);
