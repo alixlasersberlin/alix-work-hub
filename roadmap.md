@@ -603,7 +603,8 @@
 ## Last Offer Management – Stand 27.12.2026
 - [x] Alle drei Kanäle vom Eigentümer freigegeben, interne Zustelltests bestätigt; WhatsApp über das Konto des WhatsApp-Absenders
 - [x] Öffnungssignal je einzelner Sonderangebots-Mail, nur bei dokumentierter Einwilligung inkl. Öffnungserfassung
-- [x] Automatische Zuordnung von E-Mail-Antworten aus dem angebundenen Postfach (stündlich, abschaltbar)
+- [x] Automatische Zuordnung von E-Mail-Antworten aus dem angebundenen Postfach (eigener stündlicher Lauf, abschaltbar); ohne Sonderangebotsnummer nur Warteschlange
+- [x] Drei Befunde der unabhängigen Prüfung behoben: getrennte Zeitpläne und ausfallsicherer Postfach-Abgleich, keine falsche Zuordnung themenfremder Mail, kein Öffnungssignal nach Abmeldung
 - [x] Alix Austria: Übernahmefall je Angebot als Entwurf, isoliert getestet
 - [ ] Domainweite Öffnungserfassung bei Resend: nur nach ausdrücklicher Bestätigung (wartet auf Nutzer)
 - [ ] Antwortfähige deutsche SMS-Nummer: im SMS-Konto prüfen (Bereitschaftsprüfung), sonst Nummer durch den Eigentümer bereitstellen (wartet auf Nutzer)
