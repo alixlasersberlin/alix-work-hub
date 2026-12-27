@@ -1,5 +1,5 @@
 // Website job rules with injected storage, AI and Lovable access, so every path is testable without a backend.
-import { berlinDate, domainCandidates, emptyState, lockActive, WEB_DOMAIN, type DomainStatus, LOVABLE_WORKSPACE_ID, projectName, promptInput, PROMPT_SYSTEM, fallbackPrompt, remoteToStatus, startDecision, type WebsiteBrief, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { berlinDate, domainCandidates, emptyState, lockActive, normalizeWebsiteDomain, WEB_DOMAIN, type DomainStatus, LOVABLE_WORKSPACE_ID, projectName, promptInput, PROMPT_SYSTEM, fallbackPrompt, remoteToStatus, startDecision, type WebsiteBrief, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { MAX_ORIGINAL_FILES } from './media.ts';
 import { McpError, type LovableMcp } from './lovable-mcp.ts';
 
@@ -262,6 +262,27 @@ export async function ensureDomain(d: Deps, a: { mpId: string; userId: string | 
   throw new JobError('domain_unavailable', 'Es konnte keine freie Adresse reserviert werden', 409);
 }
 
+/** Local target change only. No DNS, purchase, publishing, billing or remote writes. */
+export async function changeDomain(d: Deps, a: { mpId: string; userId: string; host: string; expectedHost: string | null; confirm: boolean }): Promise<WebsiteState> {
+  if (a.confirm !== true) throw new JobError('confirmation_required', 'Bitte die Domainänderung bestätigen', 422);
+  const host = normalizeWebsiteDomain(a.host);
+  if (!host) throw new JobError('invalid_domain', 'Bitte eine gültige Domain ohne Pfad oder Port eingeben', 422);
+  const { state, rev } = await d.store.load(a.mpId);
+  if ((state.domain?.host ?? null) !== a.expectedHost) throw new JobError('busy', 'Die Domain wurde inzwischen geändert – bitte neu laden');
+  if (lockActive(state, d.now().getTime())) throw new JobError('busy', 'Ein Website-Auftrag wird gerade gespeichert – bitte erneut versuchen');
+  if (host === state.domain?.host) return state;
+  const label = host.endsWith(`.${WEB_DOMAIN}`) ? host.slice(0, -WEB_DOMAIN.length - 1) : '';
+  if (label && (!d.store.claimLabel || !(await d.store.claimLabel(label, a.mpId)))) throw new JobError('domain_unavailable', 'Diese Adresse ist bereits für ein anderes Mediapaket reserviert');
+  const at = d.now().toISOString();
+  const next: WebsiteState = { ...state,
+    domain_history: [...(state.domain_history ?? []), { domain: state.domain ?? null, changed_at: at, changed_by: a.userId, new_host: host }],
+    domain: { label, host, reserved_at: at, status: 'reserved', active_url: null, checked_at: null, last_error: 'Neue Ziel-Adresse gespeichert – Verbindung und Zuordnung zum Projekt noch nicht bestätigt.' },
+  };
+  await d.store.event(a.mpId, a.userId, 'domain_change_requested', { previous_host: state.domain?.host ?? null, new_host: host });
+  if (!(await d.store.save(a.mpId, rev, next, a.userId))) throw new JobError('busy', 'Gleichzeitige Änderung – bitte neu laden');
+  return next;
+}
+
 const DOMAIN_NOTE: Record<DomainStatus, string | null> = {
   live: null,
   connecting: 'Lovable führt die Adresse am Projekt, sie antwortet aber noch nicht über HTTPS. DNS oder Zertifikat können noch in Arbeit sein.',
@@ -277,6 +298,12 @@ export async function checkDomain(d: Deps, a: { mpId: string; userId: string | n
   const target = `https://${dom.host}`; const now = d.now().toISOString();
   let urls: string[] | null = null;
   if (state.project?.id && d.mcp) { try { urls = await d.mcp.projectUrls(state.project.id, LOVABLE_WORKSPACE_ID); } catch { urls = null; } }
+  // Custom hosts are contacted only after the authorized Lovable project reports this exact origin.
+  if (!dom.host.endsWith(`.${WEB_DOMAIN}`) && !urls?.includes(target)) {
+    const next: WebsiteState = { ...state, domain: { ...dom, status: 'reserved', active_url: null, checked_at: now, last_error: 'Die eigene Domain ist noch nicht von Lovable für dieses Projekt bestätigt. Bitte im zugehörigen Projekt verbinden und erneut prüfen.' } };
+    if (!(await d.store.save(a.mpId, rev, next, a.userId))) return (await d.store.load(a.mpId)).state;
+    return next;
+  }
   let probe: DomainProbe;
   try { probe = await d.probe(dom.host, (urls ?? []).filter((u) => u !== target)); } catch { probe = { reachable: null, same: false, detail: 'Prüfung nicht möglich' }; }
   const reported = !!urls?.includes(target);

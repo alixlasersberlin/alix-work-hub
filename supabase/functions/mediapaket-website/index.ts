@@ -8,10 +8,10 @@ import type {} from '../_shared/ai-gateway/models.d.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { machineAuthorized } from '../_shared/job-auth.ts';
 import { assertPublicUrl } from '../_shared/outbound-url.ts';
-import { buildBrief, completeness, domainKey, emptyState, WEB_DOMAIN, HISTORY_EVENT, HISTORY_PROMPT, LOVABLE_WORKSPACE_ID, LOVABLE_WORKSPACE_NAME, stateKey, STATE_KEY_PREFIX, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { buildBrief, completeness, domainKey, emptyState, normalizeWebsiteDomain, WEB_DOMAIN, HISTORY_EVENT, HISTORY_PROMPT, LOVABLE_WORKSPACE_ID, LOVABLE_WORKSPACE_NAME, stateKey, STATE_KEY_PREFIX, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
 import { accessToken, completeAuthorization, disconnect, OAuthError, startAuthorization, type OAuthConfig, type OAuthRow, type OAuthStore } from './oauth.ts';
-import { acknowledgeUncertain, applyBilling, checkDomain, ensureDomain, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, type Billing, type Deps, type DomainProbe, type PromptVersion, type Store } from './service.ts';
+import { acknowledgeUncertain, applyBilling, changeDomain, checkDomain, ensureDomain, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, trustedPrompts, type Billing, type Deps, type DomainProbe, type PromptVersion, type Store } from './service.ts';
 import { backgroundTargets, checkFailureIsDefinite } from './jobs.ts';
 
 const APP_URL = 'https://app.alixwork.de';
@@ -33,6 +33,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('sync'), ...mp }),
   z.object({ action: z.literal('domain_reserve'), ...mp }),
   z.object({ action: z.literal('domain_check'), ...mp }),
+  z.object({ action: z.literal('domain_change'), ...mp, host: z.string().min(3).max(300), expected_host: z.string().max(253).nullable(), confirm: z.literal(true) }),
   z.object({ action: z.literal('link_project'), ...mp, project_id: z.string().min(6).max(100).regex(/^[A-Za-z0-9_-]+$/), editor_url: z.string().url().startsWith('https://lovable.dev/').optional(), preview_url: z.string().url().startsWith('https://').optional() }),
 ]);
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -94,9 +95,9 @@ async function ai(system: string, input: string): Promise<string> {
 }
 
 /** Real HTTPS request to the reserved address (DNS + certificate + answer) and, as proof of the project, to the addresses
- *  Lovable reports for it. Only alix-web.com targets and lovable.app comparisons are ever contacted; nothing is changed. */
+ *  Lovable reports for it. Custom targets must first be confirmed by the authorized project; nothing is changed. */
 async function probeDomain(host: string, compare: string[]): Promise<DomainProbe> {
-  if (!host.endsWith(`.${WEB_DOMAIN}`)) return { reachable: null, same: false, detail: 'Unzulässige Adresse' };
+  if (normalizeWebsiteDomain(host) !== host) return { reachable: null, same: false, detail: 'Unzulässige Adresse' };
   const get = async (url: string) => {
     await assertPublicUrl(url);
     const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'AlixWork-Domainpruefung/1' } });
@@ -369,6 +370,7 @@ Deno.serve(async (req) => {
       if (body.action === 'billing_retry') return json(await view(await applyBilling(deps, base)));
       if (body.action === 'acknowledge_uncertain') return json(await view(await acknowledgeUncertain(deps, base)));
       if (body.action === 'domain_reserve') return json(await view(await ensureDomain(deps, address)));
+      if (body.action === 'domain_change') return json(await view(await changeDomain(deps, { ...base, host: body.host, expectedHost: body.expected_host, confirm: body.confirm })));
       if (body.action === 'domain_check') return json(await view(await checkDomain(deps, base)));
       if (body.action === 'generate') {
         if (!body.fallback && !completeness(brief).ready) return json({ error: 'incomplete', message: 'Pflichtdaten fehlen', missing: completeness(brief).missing_required }, 422);

@@ -124,6 +124,23 @@ describe('Mediapaket Website-Bereich', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Adressstatus prüfen' }));
     await waitFor(() => expect(api).toHaveBeenCalledWith({ action: 'domain_check', mp_id: 'mp-1' }));
   });
+  it('ändert eine Domain nur nach Bestätigung und zeigt die neue Adresse nicht als live', async () => {
+    const domain = { label: 'dummy', host: 'dummy.alix-web.com', status: 'live', active_url: 'https://dummy.alix-web.com', reserved_at: '2026-12-25T10:00:00Z' };
+    api.mockResolvedValueOnce(view({ state: { domain } })).mockResolvedValueOnce(view({ state: { domain: { ...domain, host: 'hairlessone.de', status: 'reserved', active_url: null } } }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Domain ändern' }));
+    fireEvent.change(screen.getByLabelText('Neue Domain'), { target: { value: 'hairlessone.de' } });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Domain speichern' }));
+    expect(api).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'domain_change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Domain speichern' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith({ action: 'domain_change', host: 'hairlessone.de', expected_host: 'dummy.alix-web.com', confirm: true, mp_id: 'mp-1' }));
+    expect(await screen.findByTestId('mpw-domain-host')).toHaveTextContent('hairlessone.de');
+    expect(screen.getByTestId('mpw-domain-active')).toHaveTextContent('Noch keine');
+    expect(screen.queryByText('Live – bestätigt')).not.toBeInTheDocument();
+    confirm.mockRestore();
+  });
+
   it('zeigt die aktive Adresse nur beim bestätigten Stand und reserviert auf Wunsch von Hand', async () => {
     api.mockResolvedValueOnce(view()).mockResolvedValueOnce(view({ state: { domain: { label: 'dummy-studio-berlin', host: 'dummy-studio-berlin.alix-web.com', reserved_at: '2026-12-25T10:00:00Z', status: 'live', active_url: 'https://dummy-studio-berlin.alix-web.com' } } }));
     show();

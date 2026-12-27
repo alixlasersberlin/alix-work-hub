@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Globe, Loader2, RefreshCw, Save, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { billingCycle, buildBrief, feeAmounts, completeness as localCompleteness, fallbackPrompt, DOMAIN_FEE_EUR, projectEditorUrl, WEB_DOMAIN, type WebsiteBrief } from '@/lib/mediapaket/website';
+import { billingCycle, buildBrief, feeAmounts, completeness as localCompleteness, fallbackPrompt, DOMAIN_FEE_EUR, normalizeWebsiteDomain, projectEditorUrl, WEB_DOMAIN, type WebsiteBrief } from '@/lib/mediapaket/website';
 import { websiteApi, websiteCall, WebsiteApiError, type WebsiteView } from '@/lib/mediapaket/website-api';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -36,6 +36,8 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
   const [customer, setCustomer] = useState<any>(null);
   const [link, setLink] = useState({ project_id: '', editor_url: '' });
   const [showData, setShowData] = useState(false);
+  const [domainEditing, setDomainEditing] = useState(false);
+  const [domainDraft, setDomainDraft] = useState('');
 
   const apply = useCallback((v: WebsiteView, keepSelection = false) => {
     setView(v); setServerNote(null);
@@ -206,8 +208,26 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
       {view && state && (
         <section className="space-y-2" aria-label="Adresse der Website">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-medium text-foreground">Adresse unter {WEB_DOMAIN}</span>
+            <span className="text-xs font-medium text-foreground">Website-Domain</span>
             {state.domain && <Badge variant={state.domain.status === 'live' ? 'default' : 'secondary'}>{DOMAIN_LABEL[state.domain.status]}</Badge>}
+          </div>
+          <div className="space-y-2">
+            {!domainEditing ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => { setDomainDraft(state.domain?.host ?? ''); setDomainEditing(true); }}>Domain ändern</Button> : (
+              <div className="rounded-lg border border-border p-3 space-y-2">
+                <label htmlFor="mpw-new-domain" className="text-xs font-medium">Neue Domain</label>
+                <Input id="mpw-new-domain" value={domainDraft} onChange={(e) => setDomainDraft(e.target.value)} placeholder="z. B. hairlessone.de" disabled={!!busy} />
+                <p className="text-xs text-muted-foreground">Ändert nur die Ziel-Adresse dieses Mediapakets. Keine Domainregistrierung, keine Änderung von DNS oder E-Mail. Projekt, Rechnung und Jahresvertrag bleiben unverändert; die neue Adresse muss erneut geprüft werden.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" disabled={!!busy || !normalizeWebsiteDomain(domainDraft) || normalizeWebsiteDomain(domainDraft) === state.domain?.host} onClick={async () => {
+                    const host = normalizeWebsiteDomain(domainDraft);
+                    if (!host || !window.confirm(`Ziel-Domain von ${state.domain?.host ?? 'noch keiner Adresse'} auf ${host} ändern? Die neue Adresse ist zunächst nicht als aktiv bestätigt. DNS, E-Mail und Abrechnung bleiben unverändert.`)) return;
+                    if (await run('domain-change', { action: 'domain_change', host, expected_host: state.domain?.host ?? null, confirm: true }, 'Neue Ziel-Domain gespeichert – bitte Verbindung prüfen')) setDomainEditing(false);
+                  }}>Domain speichern</Button>
+                  <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setDomainEditing(false)}>Abbrechen</Button>
+                </div>
+                {domainDraft && !normalizeWebsiteDomain(domainDraft) && <p className="text-xs text-destructive">Bitte eine gültige Domain ohne Pfad oder Port eingeben.</p>}
+              </div>
+            )}
           </div>
           {!state.domain ? (
             <div className="flex gap-2 flex-wrap items-center">
@@ -238,7 +258,7 @@ export default function MediapaketWebsitePanel({ mpId, customerId, sections, roo
                   <ol className="list-decimal pl-4 space-y-0.5 text-muted-foreground">
                     <li>Projekt in Lovable öffnen und veröffentlichen.</li>
                     <li>Dort unter Project Settings → Domains „Connect Domain“ wählen.</li>
-                    <li>Die kopierte Adresse einfügen. Die DNS-Einträge setzt Lovable für {WEB_DOMAIN} selbst.</li>
+                    <li>Die kopierte Adresse einfügen. {state.domain.host.endsWith(`.${WEB_DOMAIN}`) ? `Die DNS-Einträge setzt Lovable für ${WEB_DOMAIN} selbst.` : 'Die angezeigten Einrichtungsschritte für diese Domain befolgen. Bestehende E-Mail-Einträge erhalten.'}</li>
                     <li>Hier „Adressstatus prüfen“ wählen. Der Hintergrundlauf prüft zusätzlich stündlich.</li>
                   </ol>
                   <p className="text-muted-foreground">Bestehende Adressen des Kunden werden nicht umgestellt. Die Adresse gilt erst als live, wenn sie antwortet und nachweislich dieses Projekt zeigt.</p>

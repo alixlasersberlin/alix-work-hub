@@ -129,6 +129,20 @@ export function projectName(company: string, mpId: string): string {
 
 // ---------- Customer address under alix-web.com ----------
 export const WEB_DOMAIN = 'alix-web.com';
+/** Accept a bare public DNS hostname (or HTTPS origin), never a path, port, credential or IP. */
+export function normalizeWebsiteDomain(input: string): string | null {
+  const raw = input.trim();
+  if (!raw || /[\s\\?#@]/.test(raw)) return null;
+  const bare = raw.replace(/^https:\/\//i, '').replace(/\/$/, '');
+  if (/[/:]/.test(bare)) return null;
+  let host: string;
+  try { host = new URL(`https://${bare}`).hostname.toLowerCase(); } catch { return null; }
+  if (host.length > 253 || !/\.[a-z]{2,63}$/.test(host) || host.split('.').some((l) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return null;
+  if (/\.(local|internal|localhost|test|invalid|example)$/.test(host)) return null;
+  if (host === WEB_DOMAIN) return null;
+  if (host.endsWith(`.${WEB_DOMAIN}`) && !validDomainLabel(host.slice(0, -WEB_DOMAIN.length - 1))) return null;
+  return host;
+}
 /** One row per label in the settings table: its unique key is the collision guard across all packages. */
 export const DOMAIN_KEY_PREFIX = 'mediapaket_website_domain:';
 export const domainKey = (label: string) => `${DOMAIN_KEY_PREFIX}${label}`;
@@ -166,8 +180,9 @@ export interface WebsiteState {
   message?: { id: string; thread_id?: string; prompt_version: number; sent_at: string } | null;
   /** Uploaded original file IDs waiting for sequential delivery to this project; server-written only. */
   media_pending?: string[][];
-  /** Reserved address under alix-web.com. Written once by the server and never replaced; `active_url` is set only after a real check. */
+  /** Target address; explicit confirmed changes reset all live evidence. */
   domain?: WebsiteDomain | null;
+  domain_history?: { domain: WebsiteDomain | null; changed_at: string; changed_by: string; new_host: string }[];
   attempted_name?: string; last_error?: string | null; last_sync?: string | null; built_at?: string | null;
   /** Display hint only; the contract table and the invoice ledger are the source of truth for billing. */
   billing: { status: 'not_started' | 'blocked' | 'pending_activation' | 'active' | 'error'; blockers: string[]; service_start?: string | null; contract_id?: string | null };

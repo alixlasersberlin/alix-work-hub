@@ -610,3 +610,8 @@
 - [ ] Antwortfähige deutsche SMS-Nummer: im SMS-Konto prüfen (Bereitschaftsprüfung), sonst Nummer durch den Eigentümer bereitstellen (wartet auf Nutzer)
 - [ ] Kontaktberechtigungen je Empfänger und Kanal dokumentieren – keine verwertbare interne Quelle vorhanden (wartet auf Nutzer)
 - [ ] Alix Austria: Nachweise je Fall eintragen; Anlage des deutschen Angebots aus einem bestätigten Fall erst nach gesonderter Freigabe (wartet auf Nutzer)
+
+## Mediapaket – Domainänderung
+- [x] Bestätigte Änderung der Ziel-Domain mit unveränderter Projekt-/Abrechnungssituation und geschützter Speicherung
+- [x] Validierung, Statusrücksetzung, Historie und Domainprüfung: 27 Frontend- und 43 isolierte Servertests erfolgreich; bereitgestellte Aktion verweigert anonyme Anfrage (401)
+- [x] Unabhängige Sicherheitsprüfung: keine kritischen oder schweren Befunde

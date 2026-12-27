@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { buildBrief, emptyState, LOVABLE_WORKSPACE_ID, type WebsiteState } from '../_shared/mediapaket-website.ts';
+import { buildBrief, emptyState, normalizeWebsiteDomain, LOVABLE_WORKSPACE_ID, type WebsiteState } from '../_shared/mediapaket-website.ts';
 import { createLovableMcp, McpError, type LovableMcp } from './lovable-mcp.ts';
-import { acknowledgeUncertain, checkDomain, ensureDomain, type DomainProbe, trustedPrompts, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
+import { acknowledgeUncertain, changeDomain, checkDomain, ensureDomain, type DomainProbe, trustedPrompts, generatePrompt, JobError, linkProject, savePrompt, startBuild, syncBuild, type Deps, type PromptVersion, type Store } from './service.ts';
 import { prepareOriginalFiles } from './media.ts';
 import { backgroundTargets } from './jobs.ts';
 
@@ -35,6 +35,41 @@ const brief = buildBrief({ root: { studio_name: 'Dummy Studio' } });
 const LONG = 'Individueller Build-Prompt '.repeat(12);
 const deps = (m: ReturnType<typeof memory>, mcp: LovableMcp | null, ai: Deps['ai'] = async () => LONG): Deps => ({ store: m.store, mcp, ai, now: () => new Date('2026-12-25T10:00:00Z'), opId: () => 'op' });
 const base = { mpId: 'aaaaaaaa-0000', userId: 'u1', company: 'Dummy Studio' };
+
+Deno.test('Domainänderung: nur öffentliche Hostnamen, keine Pfade, IPs, Ports oder Zugangsdaten', () => {
+  assertEquals(normalizeWebsiteDomain(' HTTPS://Hairlessone.DE/ '), 'hairlessone.de');
+  for (const h of ['localhost', '127.0.0.1', 'http://hairlessone.de', 'hairlessone.de:443', 'hairlessone.de/seite', 'u:p@hairlessone.de', 'x.local', 'x.internal', 'x.de?x=1', 'x.de\\foo', 'mail.alix-web.com', 'a.b.alix-web.com']) assertEquals(normalizeWebsiteDomain(h), null, h);
+});
+Deno.test('Domainänderung erhält Projekt, Baustand und Abrechnung; setzt Prüfung zurück und bewahrt Historie', async () => {
+  const m = memory(); const s: WebsiteState = { ...emptyState(), status: 'building', project: { id: 'p', name: 'Test', created_at: '2026-12-01' }, billing: { status: 'active', blockers: [], contract_id: 'c' }, domain: { label: 'studio', host: 'studio.alix-web.com', status: 'live', active_url: 'https://studio.alix-web.com', checked_at: '2026-12-24', reserved_at: '2026-12-01' } };
+  m.states.set(base.mpId, { state: s, rev: 1 });
+  const next = await changeDomain(deps(m, null), { ...base, host: 'hairlessone.de', expectedHost: s.domain!.host, confirm: true });
+  assertEquals(next.project, s.project); assertEquals(next.status, s.status); assertEquals(next.billing, s.billing);
+  assertEquals(next.domain!.status, 'reserved'); assertEquals(next.domain!.active_url, null); assertEquals(next.domain!.checked_at, null);
+  assertEquals(next.domain_history![0].domain, s.domain);
+  assertEquals(next.domain_history![0].changed_by, base.userId);
+  assertEquals((await changeDomain(deps(m, null), { ...base, host: 'hairlessone.de', expectedHost: 'hairlessone.de', confirm: true })).domain_history!.length, 1);
+});
+Deno.test('Domainänderung sperrt fehlende Bestätigung, veraltete Anzeige, aktive Sperre, fremde Reservierung und fehlendes Protokoll', async () => {
+  const m = memory(); const d = deps(m, null); const a = { ...base, host: 'hairlessone.de', expectedHost: null, confirm: true };
+  await assertRejects(() => changeDomain(d, { ...a, confirm: false }), JobError);
+  await assertRejects(() => changeDomain(d, { ...a, expectedHost: 'alt.de' }), JobError);
+  m.states.set(base.mpId, { rev: 1, state: { ...emptyState(), status: 'starting', lock: { op_id: 'x', at: d.now().toISOString() } } });
+  await assertRejects(() => changeDomain(d, a), JobError);
+  m.states.clear(); m.labels.set('studio', 'other-package');
+  await assertRejects(() => changeDomain(d, { ...a, host: 'studio.alix-web.com' }), JobError);
+  d.store.event = async () => { throw new Error('audit unavailable'); };
+  await assertRejects(() => changeDomain(d, a)); assertEquals(m.states.size, 0);
+});
+Deno.test('Eigene Domain wird ohne bestätigte Projektzuordnung nicht kontaktiert; nur bestätigte und erreichbare Adresse wird live', async () => {
+  const m = memory(); m.states.set(base.mpId, { rev: 1, state: { ...emptyState(), project: { id: 'p', name: 'Test', created_at: '2026-12-01' }, domain: { label: '', host: 'hairlessone.de', status: 'reserved', active_url: null, reserved_at: '2026-12-01' } } });
+  let hits = 0; const f = fakeMcp(); const d = deps(m, f.mcp); d.probe = async () => { hits++; return { reachable: true, same: false, detail: null }; };
+  assertEquals((await checkDomain(d, base)).domain!.status, 'reserved'); assertEquals(hits, 0);
+  d.mcp = fakeMcp({ projectUrls: () => ['https://hairlessone.de'] }).mcp;
+  assertEquals((await checkDomain(d, base)).domain!.status, 'live'); assertEquals(hits, 1);
+  d.probe = async () => ({ reachable: false, same: false, detail: 'not reachable' });
+  const no = await checkDomain(d, base); assertEquals(no.domain!.status, 'connecting'); assertEquals(no.domain!.active_url, null);
+});
 
 Deno.test('Prompt wird vor der Übergabe gespeichert; Zusätze und Bearbeitung erzeugen neue Versionen', async () => {
   const m = memory(); const d = deps(m, null);
