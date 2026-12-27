@@ -8,10 +8,11 @@ import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { reserveSmsSend } from '../_shared/sms-limit.ts';
 import {
   addDaysIso, berlinToday, isoPlusDays, buildReadiness, channelGate, CHANNELS, contactFor, DEFAULT_TEMPLATES, fmtDate, fmtMoney, isOpenOffer, linkToken, normEmail, priceOffer,
-  atGermanCustomerProblem, atTakeoverMissing, AT_CONFIRM_PHRASE, AT_SOURCE,
+  pixelToken,
   renderTemplate, tenantBlock, TENANT_SENDERS, testProviderOutcome, TEXT_LIMIT, WA_TEMPLATE_BODY, WA_TEMPLATE_NAME, WA_TEMPLATE_SAMPLES, waTemplateText, waTemplateVariables,
   type Channel, type DiscountSpec, type PriceResult, type ReadinessFacts, type TemplateVars,
 } from '../_shared/last-offer-rules.ts';
+import { handleAt } from './at.ts';
 import { collectFacts, sendEmail, sendSms, sendWhatsapp, twilioCfg, twilioWaCfg, waSender, waTemplates, waTemplateSubmit, type Delivery } from '../_shared/last-offer-providers.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -192,7 +193,10 @@ async function deliver(lo: any, tenantCode: string | null, msg: { id: string; ch
     const pdf = await pdfBase64(lo.pdf_path);
     if (!pdf) return no('resend', 'PDF nicht lesbar; nichts gesendet');
     const subject = (msg.subject ?? '').includes(lo.lo_number) ? msg.subject! : `${msg.subject ?? 'Ihr Sonderangebot'} [${lo.lo_number}]`;
-    return sendEmail({ key: msg.id, from: identity.emailFrom, replyTo: identity.replyTo, to: msg.recipient, subject, body: msg.body, ref: lo.lo_number, pdf: { name: `${lo.lo_number}.pdf`, base64: pdf } });
+    // Öffnungssignal nur, wenn für genau diesen Empfänger die Berechtigung dazu dokumentiert ist.
+    const { data: track, error: trackErr } = await admin.from('lo_permissions').select('id').eq('is_test', false).eq('channel', 'email').eq('contact', msg.recipient).eq('open_tracking', true).is('revoked_at', null).limit(1);
+    const openPixelUrl = !trackErr && track?.length ? `${URL_.replace(/\/$/, '')}/functions/v1/last-offer-public?a=open&t=${await pixelToken(SERVICE, msg.id)}` : null;
+    return sendEmail({ key: msg.id, from: identity.emailFrom, replyTo: identity.replyTo, to: msg.recipient, subject, body: msg.body, ref: lo.lo_number, pdf: { name: `${lo.lo_number}.pdf`, base64: pdf }, openPixelUrl });
   }
   const tw = await twilioCfg(admin);
   if (!tw) return no('twilio', 'Anbieter nicht eingerichtet');
@@ -439,7 +443,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'permission_set') {
-      const p = z.object({ test: z.boolean(), entries: z.array(z.object({ customer_id: uuid.nullable().optional(), channel: channelSchema, contact: z.string().min(3).max(254), basis: z.enum(['einwilligung', 'bestandskunde', 'angebotsanfrage']), evidence: z.string().trim().min(5).max(1000) })).min(1).max(200) }).safeParse(body);
+      const p = z.object({ test: z.boolean(), entries: z.array(z.object({ customer_id: uuid.nullable().optional(), channel: channelSchema, contact: z.string().min(3).max(254), basis: z.enum(['einwilligung', 'bestandskunde', 'angebotsanfrage']), evidence: z.string().trim().min(5).max(1000), open_tracking: z.boolean().optional() })).min(1).max(200) }).safeParse(body);
       if (!p.success) return json({ error: 'Ungültige Eingabe', fields: p.error.flatten().fieldErrors }, 400);
       let saved = 0; const errors: string[] = [];
       for (const e of p.data.entries) {
@@ -450,7 +454,7 @@ Deno.serve(async (req) => {
           const { data: c } = e.customer_id ? await access.caller.from('customers').select('id,email,phone').eq('id', e.customer_id).maybeSingle() : { data: null };
           if (!c || contactFor(e.channel, c.email, c.phone) !== contact) { errors.push(`${e.contact}: gehört nicht zum Kunden`); continue; }
         }
-        const { error } = await admin.from('lo_permissions').insert({ is_test: p.data.test, customer_id: e.customer_id ?? null, channel: e.channel, contact, basis: e.basis, evidence: e.evidence, recorded_by: userId });
+        const { error } = await admin.from('lo_permissions').insert({ is_test: p.data.test, customer_id: e.customer_id ?? null, channel: e.channel, contact, basis: e.basis, evidence: e.evidence, recorded_by: userId, open_tracking: e.channel === 'email' && e.basis === 'einwilligung' && e.open_tracking === true });
         if (error && error.code !== '23505') { errors.push(`${e.contact}: nicht gespeichert`); continue; }
         if (!error) { saved++; await audit(userId, 'permission_recorded', null, { channel: e.channel, basis: e.basis, customer_id: e.customer_id ?? null, is_test: p.data.test }); }
       }
@@ -494,6 +498,7 @@ Deno.serve(async (req) => {
       const p = z.object({
         default_validity_days: z.number().int().min(1).max(90).optional(), link_ttl_days: z.number().int().min(1).max(60).optional(),
         whatsapp_template_name: z.string().trim().max(120).nullable().optional(),
+        reply_mailbox: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
         templates: z.object({ email: tpl.optional(), whatsapp: tpl.optional(), sms: tpl.optional() }).optional(),
         live_enabled: z.boolean().optional(), confirm_phrase: z.string().optional(),
         test_recipients: z.object({ email: z.string().max(254).nullable().optional(), sms: z.string().max(40).nullable().optional(), whatsapp: z.string().max(40).nullable().optional() }).optional(),
@@ -502,6 +507,11 @@ Deno.serve(async (req) => {
       if (!p.success) return json({ error: 'Ungültige Eingabe', fields: p.error.flatten().fieldErrors }, 400);
       const patch: Record<string, unknown> = { updated_by: userId, updated_at: new Date().toISOString() };
       for (const k of ['default_validity_days', 'link_ttl_days', 'whatsapp_template_name'] as const) if (p.data[k] !== undefined) patch[k] = p.data[k];
+      if (p.data.reply_mailbox !== undefined) {
+        // Nur das dem Mandanten zugeordnete Antwort-Postfach oder aus – kein fremdes Postfach.
+        if (p.data.reply_mailbox !== null && p.data.reply_mailbox !== TENANT_SENDERS.DE.replyTo) return json({ error: 'Zulässig ist nur das hinterlegte Antwort-Postfach des Vertriebs' }, 400);
+        patch.reply_mailbox = p.data.reply_mailbox;
+      }
       if (p.data.templates) patch.templates = { ...(settings.templates ?? {}), ...p.data.templates };
       if (p.data.live_enabled === true) return json({ error: 'Die Freigabe erfolgt je Kanal nach bestandener Anbieterprüfung' }, 400);
       if (p.data.live_enabled === false) { patch.live_enabled = false; patch.live_channels = {}; patch.live_enabled_by = null; patch.live_enabled_at = null; }
@@ -622,6 +632,14 @@ Deno.serve(async (req) => {
       return json({ ok: true, templates: list, selected: settings.whatsapp_content_sid ?? null });
     }
 
+    if (action === 'reply_scan') {
+      // Gleicht das angebundene Antwort-Postfach sofort ab; es wird nichts versendet.
+      const { data, error } = await admin.rpc('lo_mail_reply_scan', { p_test: false });
+      if (error) return json({ error: 'Abgleich fehlgeschlagen' }, 500);
+      await audit(userId, 'reply_scan', null, { result: data });
+      return json({ ok: true, result: data });
+    }
+
     if (action === 'inbound_handle') {
       const p = z.object({ inbound_id: uuid, offer_id: uuid.nullable() }).safeParse(body);
       if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
@@ -694,132 +712,8 @@ Deno.serve(async (req) => {
       return json({ ok: true, mode: 'created', offer_number: row.offer_number });
     }
 
-    // ---------- Alix Austria: gesonderter Übernahmefall. Nur Entwurf und Nachweise – kein Angebot, kein Kunde, kein Versand wird berührt. ----------
-    if (action.startsWith('at_')) {
-      const { data: atTenant } = await admin.from('tenants').select('id').eq('code', 'AT').maybeSingle();
-      if (!atTenant) return json({ error: 'Mandant Alix Austria nicht gefunden' }, 503);
-      const offerCols = 'id,offer_number,offer_date,customer_id,customer_name,total_gross,status,accepted_at,declined_at,signed_at,signature_signed_at,tenant_id';
-      const openAtOffer = async (id: string) => {
-        const { data: o } = await access.caller.from('offers').select(offerCols).eq('id', id).maybeSingle();
-        if (!o) return { error: 'Originalangebot nicht zugänglich' } as const;
-        if (o.tenant_id !== atTenant.id) return { error: 'Dieser Prozess gilt nur für Angebote des Mandanten Alix Austria' } as const;
-        const { data: oc } = await access.caller.from('offer_outcomes').select('outcome').eq('offer_number', o.offer_number).limit(1);
-        if (!isOpenOffer(o, oc?.[0]?.outcome)) return { error: 'Originalangebot ist nicht mehr offen' } as const;
-        return { offer: o } as const;
-      };
-      const germanCustomer = async (id: string, atCustomerId: string | null) => {
-        const { data: c } = await access.caller.from('customers').select('id,company_name,contact_name,source_system').eq('id', id).maybeSingle();
-        const problem = atGermanCustomerProblem(c, atCustomerId);
-        return problem ? { error: problem } as const : { customer: c!, name: String(c!.company_name || c!.contact_name || 'Kunde') } as const;
-      };
-
-      if (action === 'at_overview') {
-        const offers: any[] = [];
-        for (let from = 0; ; from += 500) {
-          const { data, error } = await access.caller.from('offers').select(offerCols).eq('tenant_id', atTenant.id).eq('status', 'draft').order('offer_date', { ascending: true, nullsFirst: false }).order('id').range(from, from + 499);
-          if (error) return json({ error: 'Austria-Angebote nicht lesbar' }, 500);
-          offers.push(...(data ?? []));
-          if (!data || data.length < 500) break;
-        }
-        const outcomes = new Map<string, string>();
-        const numbers = offers.map((o) => o.offer_number);
-        for (let i = 0; i < numbers.length; i += 200) {
-          const { data } = await access.caller.from('offer_outcomes').select('offer_number,outcome').in('offer_number', numbers.slice(i, i + 200));
-          for (const r of data ?? []) outcomes.set(r.offer_number, r.outcome);
-        }
-        const { data: cases, error: ce } = await admin.from('lo_at_takeovers').select('*').order('created_at', { ascending: false }).limit(1000);
-        if (ce) return json({ error: 'Übernahmefälle nicht lesbar' }, 500);
-        return json({
-          ok: true, confirm_phrase: AT_CONFIRM_PHRASE,
-          open_offers: offers.filter((o) => isOpenOffer(o, outcomes.get(o.offer_number))).map((o) => ({ id: o.id, number: o.offer_number, date: o.offer_date, customer: o.customer_name, gross: Number(o.total_gross) })),
-          cases: (cases ?? []).map((c: any) => ({ ...c, tax_rate: c.tax_rate === null ? null : Number(c.tax_rate), missing: atTakeoverMissing({ ...c, tax_rate: c.tax_rate === null ? null : Number(c.tax_rate) }) })),
-        });
-      }
-
-      if (action === 'at_customer_search') {
-        const p = z.object({ q: z.string().trim().min(2).max(80) }).safeParse(body);
-        if (!p.success) return json({ error: 'Bitte mindestens zwei Zeichen eingeben' }, 400);
-        const q = p.data.q.replace(/[%_,()\\]/g, ' ').trim();
-        if (q.length < 2) return json({ ok: true, customers: [] });
-        const { data, error } = await access.caller.from('customers').select('id,company_name,contact_name,source_system')
-          .neq('source_system', AT_SOURCE).or(`company_name.ilike.%${q}%,contact_name.ilike.%${q}%`).order('company_name').limit(15);
-        if (error) return json({ error: 'Kundensuche fehlgeschlagen' }, 500);
-        return json({ ok: true, customers: (data ?? []).map((c: any) => ({ id: c.id, name: c.company_name || c.contact_name || 'Kunde', contact: c.company_name ? c.contact_name : null })) });
-      }
-
-      const text = (max: number) => z.string().trim().max(max).nullable().optional();
-      if (action === 'at_case_save') {
-        const p = z.object({
-          id: uuid.optional(), offer_id: uuid.optional(), de_customer_id: uuid.nullable().optional(),
-          authorized_entity: text(200), authorization_evidence: text(1000), tax_rule: text(1000), tax_rate: z.number().finite().min(0).max(100).nullable().optional(),
-          tax_confirmed_by: text(200), tax_evidence: text(1000), case_evidence: text(1000), note: text(2000),
-        }).safeParse(body);
-        if (!p.success || (!p.data.id && !p.data.offer_id)) return json({ error: 'Ungültige Eingabe' }, 400);
-        let row: any;
-        if (p.data.id) {
-          const { data } = await admin.from('lo_at_takeovers').select('*').eq('id', p.data.id).maybeSingle();
-          if (!data) return json({ error: 'Übernahmefall nicht gefunden' }, 404);
-          if (data.status !== 'draft') return json({ error: 'Nur ein Entwurf kann bearbeitet werden' }, 409);
-          row = data;
-        } else {
-          const o = await openAtOffer(p.data.offer_id!);
-          if ('error' in o) return json({ error: o.error }, 409);
-          const { data, error } = await admin.from('lo_at_takeovers').insert({ original_offer_id: o.offer.id, original_offer_number: o.offer.offer_number, at_customer_id: o.offer.customer_id, at_customer_name: o.offer.customer_name, status: 'draft', created_by: userId, updated_by: userId }).select('*').single();
-          if (error || !data) return json({ error: error?.code === '23505' ? 'Zu diesem Angebot gibt es bereits einen laufenden Übernahmefall' : 'Übernahmefall nicht angelegt' }, error?.code === '23505' ? 409 : 500);
-          row = data;
-          await audit(userId, 'at_case_created', row.id, { original: row.original_offer_number });
-        }
-        const patch: Record<string, unknown> = { updated_by: userId, updated_at: new Date().toISOString() };
-        for (const k of ['authorized_entity', 'authorization_evidence', 'tax_rule', 'tax_confirmed_by', 'tax_evidence', 'case_evidence', 'note'] as const) if (p.data[k] !== undefined) patch[k] = p.data[k] || null;
-        if (p.data.tax_rate !== undefined) patch.tax_rate = p.data.tax_rate;
-        if (p.data.de_customer_id !== undefined) {
-          if (p.data.de_customer_id === null) { patch.de_customer_id = null; patch.de_customer_name = null; }
-          else {
-            const g = await germanCustomer(p.data.de_customer_id, row.at_customer_id);
-            if ('error' in g) return json({ error: g.error }, 409);
-            patch.de_customer_id = g.customer.id; patch.de_customer_name = g.name;
-          }
-        }
-        const { data: saved, error } = await admin.from('lo_at_takeovers').update(patch).eq('id', row.id).eq('status', 'draft').select('*').maybeSingle();
-        if (error || !saved) return json({ error: 'Übernahmefall nicht gespeichert' }, 500);
-        await audit(userId, 'at_case_saved', row.id, { original: row.original_offer_number, fields: Object.keys(patch).filter((k) => !k.startsWith('updated_')) });
-        const rate = saved.tax_rate === null ? null : Number(saved.tax_rate);
-        return json({ ok: true, case: { ...saved, tax_rate: rate, missing: atTakeoverMissing({ ...saved, tax_rate: rate }) } });
-      }
-
-      if (action === 'at_case_confirm') {
-        const p = z.object({ id: uuid, confirm_phrase: z.string() }).safeParse(body);
-        if (!p.success) return json({ error: 'Ungültige Eingabe' }, 400);
-        if (p.data.confirm_phrase !== AT_CONFIRM_PHRASE) return json({ error: `Bitte exakt „${AT_CONFIRM_PHRASE}“ eingeben` }, 400);
-        const { data: row } = await admin.from('lo_at_takeovers').select('*').eq('id', p.data.id).maybeSingle();
-        if (!row) return json({ error: 'Übernahmefall nicht gefunden' }, 404);
-        if (row.status !== 'draft') return json({ error: 'Nur ein Entwurf kann bestätigt werden' }, 409);
-        const missing = atTakeoverMissing({ ...row, tax_rate: row.tax_rate === null ? null : Number(row.tax_rate) });
-        if (missing.length) return json({ error: 'Bestätigung nicht möglich – Voraussetzungen fehlen', blockers: missing }, 409);
-        // Unmittelbar vor der Bestätigung erneut prüfen: Angebot noch offen, deutsche Kundenanlage weiterhin getrennt.
-        const o = await openAtOffer(row.original_offer_id);
-        if ('error' in o) return json({ error: o.error }, 409);
-        const g = await germanCustomer(row.de_customer_id, o.offer.customer_id);
-        if ('error' in g) return json({ error: g.error }, 409);
-        if (!(await audit(userId, 'at_case_confirm_requested', row.id, { original: row.original_offer_number }))) return json({ error: 'Protokoll nicht speicherbar; nicht bestätigt' }, 503);
-        const now = new Date().toISOString();
-        const { data: done, error } = await admin.from('lo_at_takeovers').update({ status: 'confirmed', confirmed_by: userId, confirmed_at: now, updated_by: userId, updated_at: now }).eq('id', row.id).eq('status', 'draft').select('id').maybeSingle();
-        if (error || !done) return json({ error: 'Bestätigung nicht gespeichert' }, 500);
-        await audit(userId, 'at_case_confirmed', row.id, { original: row.original_offer_number, de_customer_id: row.de_customer_id, authorized_entity: row.authorized_entity, tax_rate: Number(row.tax_rate) });
-        return json({ ok: true });
-      }
-
-      if (action === 'at_case_cancel') {
-        const p = z.object({ id: uuid, reason: z.string().trim().min(5).max(500) }).safeParse(body);
-        if (!p.success) return json({ error: 'Ungültige Eingabe – bitte Grund angeben' }, 400);
-        const now = new Date().toISOString();
-        const { data: done, error } = await admin.from('lo_at_takeovers').update({ status: 'cancelled', cancelled_by: userId, cancelled_at: now, cancel_reason: p.data.reason, updated_by: userId, updated_at: now }).eq('id', p.data.id).neq('status', 'cancelled').select('id,original_offer_number').maybeSingle();
-        if (error || !done) return json({ error: 'Übernahmefall nicht zurückgezogen' }, 409);
-        await audit(userId, 'at_case_cancelled', done.id, { original: done.original_offer_number, reason: p.data.reason });
-        return json({ ok: true });
-      }
-      return json({ error: 'Unbekannte Aktion' }, 400);
-    }
+    // Alix Austria: gesonderter Übernahmefall (nur Entwurf und Nachweise).
+    if (action.startsWith('at_')) return handleAt(action, body, { caller: access.caller, admin, userId, audit, json });
 
     if (action === 'export_log') {
       const p = z.object({ kind: z.string().max(60), format: z.enum(['csv', 'pdf']), count: z.number().int().min(0).max(100000), test: z.boolean() }).safeParse(body);

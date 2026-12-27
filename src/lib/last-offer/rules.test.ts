@@ -210,7 +210,7 @@ describe('Kanalbereitschaft (fail-closed)', () => {
     expect(r.email.ready).toBe(true); expect(r.sms.ready).toBe(true); expect(r.whatsapp.ready).toBe(true);
     expect(r.sms.checks.find((c) => c.key === 'read')).toMatchObject({ ok: false, blocking: false });
     expect(r.sms.checks.find((c) => c.key === 'reply')).toMatchObject({ ok: false, blocking: false });
-    expect(r.email.checks.find((c) => c.key === 'open')).toMatchObject({ ok: false, blocking: false });
+    expect(r.email.checks.find((c) => c.key === 'open')).toMatchObject({ ok: true, blocking: false });
   });
   it('blockiert bei abgeschalteter Rückmeldeadresse, fehlender Vorlage und nicht prüfbaren Punkten', () => {
     expect(buildReadiness({ ...good, email: { ...good.email, webhookEnabled: false } }).email.ready).toBe(false);
@@ -313,5 +313,49 @@ describe('Signaturschlüssel der E-Mail-Rückmeldungen', () => {
       expect(r.ready).toBe(false);
       expect(r.blockers.some((b) => b.includes('Signaturschlüssel'))).toBe(true);
     }
+  });
+});
+
+import { pixelMessageId, pixelToken, REPLY_SYNC_MAX_AGE_MIN } from './rules';
+
+describe('Öffnungssignal je Nachricht und Antwortabgleich', () => {
+  const secret = 'x'.repeat(40), id = '11111111-1111-4111-8111-111111111111';
+  it('erkennt nur die eigene, unveränderte Kennung', async () => {
+    const t = await pixelToken(secret, id);
+    expect(await pixelMessageId(secret, t)).toBe(id);
+    expect(await pixelMessageId('y'.repeat(40), t)).toBeNull();
+    expect(await pixelMessageId(secret, t.replace(/.$/, (c) => (c === '0' ? '1' : '0')))).toBeNull();
+    expect(await pixelMessageId(secret, `22222222-2222-4222-8222-222222222222.${t.split('.')[1]}`)).toBeNull();
+    expect(await pixelMessageId(secret, null)).toBeNull();
+    // Kundenlink und Öffnungskennung sind nicht austauschbar.
+    expect(await pixelMessageId(secret, await linkToken(secret, id, 'nonce'))).toBeNull();
+  });
+  const facts = (mb: ReadinessFacts['email']['replyMailbox'], nums?: number | null): ReadinessFacts => ({
+    email: { keys: true, domain: 'x.de', domainVerified: true, webhookEnabled: true, webhookSecretOk: true, webhookRejectsUnsigned: true, openTracking: false, receiving: false, replyMailbox: mb },
+    sms: { configured: true, accountActive: true, sender: 'NAME', inboundUrlOk: null, callbackAuth: true, prefixes: ['+49'], replyNumbers: nums },
+    whatsapp: { sender: null, senderOnline: null, inboundUrlOk: null, template: null, callbackAuth: null, marketingConsents: null },
+    testRecipients: { email: 'intern@x.de', sms: '+4915100000000' }, proofs: { email: { at: '2026-12-20T10:00:00Z', status: 'delivered' }, sms: { at: '2026-12-20T10:00:00Z', status: 'delivered' } }, now: '2026-12-27T10:00:00Z',
+  });
+  const get = (f: ReadinessFacts, ch: 'email' | 'sms', key: string) => buildReadiness(f)[ch].checks.find((c) => c.key === key)!;
+  it('meldet die automatische Zuordnung nur bei angebundenem, aktuell abgeglichenem Postfach – ohne die Freigabe zu ändern', () => {
+    const fresh = facts({ address: 'a@x.de', connected: true, lastRun: '2026-12-27T09:50:00Z' });
+    expect(get(fresh, 'email', 'inbound').ok).toBe(true);
+    expect(buildReadiness(fresh).email.ready).toBe(true);
+    const stale = new Date(Date.parse('2026-12-27T10:00:00Z') - (REPLY_SYNC_MAX_AGE_MIN + 5) * 60_000).toISOString();
+    for (const mb of [{ address: 'a@x.de', connected: true, lastRun: stale }, { address: 'a@x.de', connected: false, lastRun: null }, { address: null, connected: false, lastRun: null }, null]) {
+      const f = facts(mb);
+      expect(get(f, 'email', 'inbound').ok).toBe(false);
+      expect(get(f, 'email', 'inbound').blocking).toBe(false);
+      expect(buildReadiness(f).email.ready).toBe(true);
+    }
+    expect(get(fresh, 'email', 'open').detail).toMatch(/keine Lesebestätigung/);
+  });
+  it('erfindet keine SMS-Antwortmöglichkeit und keinen Lesenachweis', () => {
+    expect(get(facts(null, 0), 'sms', 'reply_number').ok).toBe(false);
+    expect(get(facts(null, undefined), 'sms', 'reply_number').detail).toMatch(/nicht prüfbar/);
+    expect(get(facts(null, 2), 'sms', 'reply_number').ok).toBe(true);
+    expect(get(facts(null, 2), 'sms', 'reply').ok).toBe(false);
+    expect(get(facts(null, 2), 'sms', 'read').ok).toBe(false);
+    expect(buildReadiness(facts(null, 0)).sms.ready).toBe(true);
   });
 });

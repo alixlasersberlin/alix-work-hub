@@ -14,7 +14,7 @@ import { createContractDraft } from '@/lib/last-offer/contract';
 export const EVENT_LABEL: Record<string, string> = {
   created: 'Sonderangebot angelegt', pdf_stored: 'PDF gespeichert', pdf_viewed: 'PDF intern angesehen', send_reserved: 'Versand vorbereitet', send_accepted: 'Vom Anbieter angenommen',
   send_failed: 'Versand fehlgeschlagen', send_unknown: 'Versand unklar', send_blocked: 'Versand gesperrt', provider_accepted: 'Anbieter: angenommen', provider_delivered: 'Anbieter: zugestellt',
-  provider_opened: 'Anbieter: Öffnung registriert', provider_clicked: 'Anbieter: Link geklickt', provider_read: 'Anbieter: gelesen', provider_failed: 'Anbieter: Fehler', provider_delayed: 'Anbieter: verzögert',
+  provider_opened: 'Öffnungssignal registriert (kein Lesenachweis)', provider_clicked: 'Anbieter: Link geklickt', provider_read: 'Anbieter: gelesen', provider_failed: 'Anbieter: Fehler', provider_delayed: 'Anbieter: verzögert',
   optout: 'Abmeldung für diesen Kanal', contract_draft_linked: 'Vertragsentwurf angelegt und verknüpft', contract_preview: 'Vertragsentwurf geprüft (Test, nichts angelegt)',
   followup_scheduled: 'Wiedervorlage geplant', followup_due: 'Wiedervorlage fällig', followup_cancelled: 'Wiedervorlage beendet', followup_done: 'Wiedervorlage erledigt', reply: 'Antwort zugeordnet',
   reply_candidate: 'Mögliche Antwort erkannt (bitte zuordnen)', link_opened: 'Kundenlink geöffnet', link_revoked: 'Kundenlink widerrufen', expired: 'Gültigkeit abgelaufen',

@@ -101,6 +101,18 @@ export async function collectFacts(admin: any, settings: any, emailFrom: string)
     const local = (Deno.env.get('RESEND_WEBHOOK_SECRET') ?? '').trim();
     webhookSecretOk = one.status === 200 && remote && local ? remote === local : null;
   } else if (hooks.status === 200) webhookSecretOk = false;
+  // Antwort-Postfach: nur Anbindungsstand und Zeitpunkt des letzten Abgleichs, keine Inhalte.
+  let replyMailbox: ReadinessFacts['email']['replyMailbox'] = null;
+  try {
+    const { data: st, error: stErr } = await admin.rpc('lo_mail_reply_status');
+    if (!stErr && st) replyMailbox = { address: st.mailbox ?? null, connected: st.connected === true, lastRun: st.last_run ?? null };
+  } catch { /* nicht prüfbar */ }
+  // Gibt es im SMS-Konto bereits eine deutsche Nummer, die SMS empfangen kann? Nur lesen, nichts wird umgestellt.
+  let replyNumbers: number | null = null;
+  if (tw) {
+    const nums = await getJson(`https://api.twilio.com/2010-04-01/Accounts/${tw.sid}/IncomingPhoneNumbers.json?PageSize=200`, basic(tw));
+    if (nums.status === 200) replyNumbers = (nums.body.incoming_phone_numbers ?? []).filter((p: any) => String(p.phone_number).startsWith('+49') && p.capabilities?.sms === true).length;
+  }
   let inboundUrlOk: boolean | null = null;
   if (tw && /^\+\d+$/.test(tw.from)) {
     const n = await getJson(`https://api.twilio.com/2010-04-01/Accounts/${tw.sid}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(tw.from)}`, basic(tw));
@@ -118,10 +130,11 @@ export async function collectFacts(admin: any, settings: any, emailFrom: string)
       webhookRejectsUnsigned: unsigned === 0 ? null : unsigned >= 400 && unsigned < 500 && Boolean(Deno.env.get('RESEND_WEBHOOK_SECRET')),
       openTracking: domains.status === 200 ? Boolean(dom?.open_tracking) : null,
       receiving: domains.status === 200 ? dom?.capabilities?.receiving === 'enabled' : null,
+      replyMailbox,
     },
     sms: {
       configured: Boolean(tw && tw.from), accountActive: account.status === 200 ? account.body.status === 'active' && account.body.type === 'Full' : null,
-      sender: tw?.from || null, inboundUrlOk, callbackAuth: cb, prefixes: Array.isArray(settings.sms_prefixes) ? settings.sms_prefixes : [],
+      sender: tw?.from || null, inboundUrlOk, callbackAuth: cb, prefixes: Array.isArray(settings.sms_prefixes) ? settings.sms_prefixes : [], replyNumbers,
     },
     whatsapp: {
       sender: wa.sender, senderOnline: wa.online, inboundUrlOk: wa.inboundOk,
@@ -135,7 +148,7 @@ export async function collectFacts(admin: any, settings: any, emailFrom: string)
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const unknown = (provider: string): Delivery => ({ result: 'unknown', provider, id: null, error: 'Verbindung zum Anbieter nicht bestätigt; nicht automatisch erneut senden' });
 
-export async function sendEmail(m: { key: string; from: string; replyTo: string; to: string; subject: string; body: string; ref: string; pdf?: { name: string; base64: string } }): Promise<Delivery> {
+export async function sendEmail(m: { key: string; from: string; replyTo: string; to: string; subject: string; body: string; ref: string; pdf?: { name: string; base64: string }; openPixelUrl?: string | null }): Promise<Delivery> {
   try {
     const unsub = await marketingUnsubscribeUrl(m.to, SERVICE);
     const res = await fetch(`${RESEND_GW}/emails`, {
@@ -145,7 +158,7 @@ export async function sendEmail(m: { key: string; from: string; replyTo: string;
         from: m.from, to: [m.to], reply_to: m.replyTo, subject: m.subject,
         headers: { 'X-Entity-Ref-ID': m.ref, 'List-Unsubscribe': `<${unsub}>` },
         text: `${m.body}\n\n--\nSie möchten keine Angebote mehr per E-Mail erhalten? ${unsub}`,
-        html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${esc(m.body)}</div><p style="font-size:11px;color:#888;margin-top:24px">Sie möchten keine Angebote mehr per E-Mail erhalten? <a href="${esc(unsub)}">Hier abmelden</a></p>`,
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${esc(m.body)}</div><p style="font-size:11px;color:#888;margin-top:24px">Sie möchten keine Angebote mehr per E-Mail erhalten? <a href="${esc(unsub)}">Hier abmelden</a></p>${m.openPixelUrl ? `<img src="${esc(m.openPixelUrl)}" width="1" height="1" alt="" style="display:block;border:0">` : ''}`,
         ...(m.pdf ? { attachments: [{ filename: m.pdf.name, content: m.pdf.base64, content_type: 'application/pdf' }] } : {}),
       }),
     });

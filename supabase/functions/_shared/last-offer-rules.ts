@@ -315,6 +315,17 @@ export async function validLinkToken(secret: string, token: unknown, nonce: stri
   if (!p) return false;
   return safeEqual(await linkToken(secret, p.id, nonce), `${p.id}.${p.mac}`);
 }
+/** Öffnungssignal je einzelner Sonderangebots-Mail: signierte Kennung der Nachricht, ohne Empfängerdaten. */
+export async function pixelToken(secret: string, messageId: string): Promise<string> {
+  if (secret.length < 32) throw new Error('Signatur nicht verfügbar');
+  return `${messageId}.${hex(await hmac('SHA-256', secret, `last-offer-open:v1:${messageId}`)).slice(0, 48)}`;
+}
+/** Liefert die Kennung der Nachricht, wenn die Signatur stimmt, sonst null. */
+export async function pixelMessageId(secret: string, token: unknown): Promise<string | null> {
+  const p = parseLinkToken(token);
+  if (!p) return null;
+  try { return safeEqual(await pixelToken(secret, p.id), `${p.id}.${p.mac}`) ? p.id : null; } catch { return null; }
+}
 /** Twilio-Signatur: Base64(HMAC-SHA1(URL + sortierte Parameter)). */
 export async function twilioSignature(authToken: string, url: string, params: Record<string, string>): Promise<string> {
   const data = url + Object.keys(params).sort().map((k) => k + params[k]).join('');
@@ -413,8 +424,8 @@ export function mailRefIds(...headers: unknown[]): string[] {
 
 // ---------- Kanalbereitschaft (fail-closed: unbekannt = nicht erfüllt) ----------
 export interface ReadinessFacts {
-  email: { keys: boolean; domain: string; domainVerified: boolean | null; webhookEnabled: boolean | null; webhookRejectsUnsigned: boolean | null; webhookSecretOk?: boolean | null; openTracking: boolean | null; receiving: boolean | null };
-  sms: { configured: boolean; accountActive: boolean | null; sender: string | null; inboundUrlOk: boolean | null; callbackAuth: boolean | null; prefixes: string[] };
+  email: { keys: boolean; domain: string; domainVerified: boolean | null; webhookEnabled: boolean | null; webhookRejectsUnsigned: boolean | null; webhookSecretOk?: boolean | null; openTracking: boolean | null; receiving: boolean | null; replyMailbox?: { address: string | null; connected: boolean; lastRun: string | null } | null };
+  sms: { configured: boolean; accountActive: boolean | null; sender: string | null; inboundUrlOk: boolean | null; callbackAuth: boolean | null; prefixes: string[]; replyNumbers?: number | null };
   whatsapp: { sender: string | null; senderOnline: boolean | null; inboundUrlOk: boolean | null; template: { sid: string; name: string; status: string; category: string } | null; callbackAuth: boolean | null; marketingConsents: number | null; separateAccount?: boolean };
   testRecipients: Partial<Record<Channel, string>>;
   proofs: Partial<Record<Channel, { at: string; status: string }>>;
@@ -423,6 +434,7 @@ export interface ReadinessFacts {
 export interface ReadinessCheck { key: string; label: string; ok: boolean; blocking: boolean; detail: string }
 export interface ChannelReadiness { ready: boolean; checks: ReadinessCheck[]; blockers: string[] }
 export const PROOF_MAX_AGE_DAYS = 30;
+export const REPLY_SYNC_MAX_AGE_MIN = 60;
 
 export function buildReadiness(f: ReadinessFacts): Record<Channel, ChannelReadiness> {
   const mk = (list: ReadinessCheck[]): ChannelReadiness => {
@@ -441,6 +453,8 @@ export function buildReadiness(f: ReadinessFacts): Record<Channel, ChannelReadin
     ];
   };
   const smsAlpha = Boolean(f.sms.sender && !/^\+\d+$/.test(f.sms.sender));
+  const mb = f.email.replyMailbox;
+  const mbFresh = Boolean(mb?.connected && mb.lastRun && Date.parse(f.now) - Date.parse(mb.lastRun) <= REPLY_SYNC_MAX_AGE_MIN * 60_000);
   return {
     email: mk([
       c('keys', 'Zugang zum E-Mail-Anbieter (Resend)', f.email.keys, 'eingerichtet', 'Zugangsdaten fehlen'),
@@ -449,8 +463,9 @@ export function buildReadiness(f: ReadinessFacts): Record<Channel, ChannelReadin
       c('webhook_secret', 'Signaturschlüssel der Rückmeldungen', f.email.webhookSecretOk ?? null, 'stimmt mit dem Eintrag beim Anbieter überein', 'der hinterlegte Signaturschlüssel passt nicht zum Rückmelde-Eintrag beim Anbieter – echte Zustell- und Fehlermeldungen werden abgewiesen'),
       c('webhook_auth', 'Rückmeldungen nur mit Signatur', f.email.webhookRejectsUnsigned, 'unsignierte Meldungen werden abgewiesen', 'Signaturprüfung nicht nachgewiesen'),
       ...proof('email'),
-      c('open', 'Öffnungssignal', f.email.openTracking, 'eingeschaltet (nur Indiz, keine Lesebestätigung)', 'beim Anbieter ausgeschaltet – Öffnungen werden nicht gemeldet', false),
-      c('inbound', 'Antworten per E-Mail', f.email.receiving, 'Eingang aktiv, Zuordnung über Bezug und Sonderangebotsnummer', 'Antworten gehen an das Vertriebspostfach und müssen von Hand zugeordnet werden', false),
+      c('open', 'Öffnungssignal', true, 'eigenes Signal je einzelner Sonderangebots-Mail, nur bei dokumentierter Berechtigung des Empfängers – Indiz, keine Lesebestätigung', '', false),
+      c('inbound', 'Antworten per E-Mail', mb === undefined ? null : mbFresh, `Antworten an ${mb?.address} werden stündlich automatisch zugeordnet (Sonderangebotsnummer vom bekannten Empfänger, sonst Warteschlange)`,
+        mb?.address ? `Abgleich des Postfachs ${mb.address} ist nicht aktuell – Antworten bitte von Hand zuordnen` : 'automatische Zuordnung ist ausgeschaltet – Antworten bitte von Hand zuordnen', false),
     ]),
     sms: mk([
       c('config', 'Zugang zum SMS-Anbieter (Twilio)', f.sms.configured, 'eingerichtet', 'Zugangsdaten oder Absender fehlen'),
@@ -459,6 +474,7 @@ export function buildReadiness(f: ReadinessFacts): Record<Channel, ChannelReadin
       ...(smsAlpha ? [] : [c('inbound', 'Antworten und STOP per SMS', f.sms.inboundUrlOk, 'Eingang ist auf AlixWork geschaltet', 'Eingang der Absendernummer ist beim Anbieter nicht auf AlixWork geschaltet')]),
       ...proof('sms'),
       ...(smsAlpha ? [c('reply', 'Antworten und STOP per SMS', false, '', `Absender „${f.sms.sender}“ ist ein Name – darauf kann technisch niemand antworten; Abmeldung läuft über den Link`, false)] : []),
+      ...(smsAlpha ? [c('reply_number', 'Antwortfähige deutsche Nummer', f.sms.replyNumbers === undefined || f.sms.replyNumbers === null ? null : f.sms.replyNumbers > 0, `${f.sms.replyNumbers} deutsche Nummer(n) mit SMS-Empfang im SMS-Konto – Umstellung des Absenders nur nach ausdrücklicher Freigabe`, 'im SMS-Konto ist keine deutsche Nummer mit SMS-Empfang vorhanden – Antworten und STOP per SMS bleiben unmöglich', false)] : []),
       c('read', 'Lesebestätigung', false, '', 'bei SMS technisch nicht verfügbar – nur zugestellt oder fehlgeschlagen', false),
       c('countries', 'Zielländer', f.sms.prefixes.length > 0, `freigegeben: ${f.sms.prefixes.join(', ')}`, 'kein Zielland freigegeben', true),
     ]),

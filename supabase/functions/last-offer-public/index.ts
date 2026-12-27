@@ -5,18 +5,34 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { loadTwilioConfig } from '../_shared/twilio-config.ts';
-import { berlinToday, parseLinkToken, twilioKind, validLinkToken, validTwilioSignature } from '../_shared/last-offer-rules.ts';
+import { berlinToday, parseLinkToken, pixelMessageId, twilioKind, validLinkToken, validTwilioSignature } from '../_shared/last-offer-rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const admin = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+const PIXEL = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (c) => c.charCodeAt(0));
 const GONE = { error: 'Dieser Link ist nicht mehr gültig.' };
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const url = new URL(req.url);
+  // Öffnungssignal einer einzelnen Sonderangebots-Mail: signierte Kennung, immer dieselbe Bildantwort, nie eine Auskunft.
+  if (req.method === 'GET' && url.searchParams.get('a') === 'open') {
+    try {
+      const mid = await pixelMessageId(SERVICE, url.searchParams.get('t'));
+      if (mid) {
+        const { data: m } = await admin.from('lo_messages').select('provider,provider_message_id,channel,is_test,recipient').eq('id', mid).maybeSingle();
+        if (m && m.channel === 'email' && m.is_test === false && m.provider && m.provider_message_id) {
+          // Die Berechtigung muss auch jetzt noch dokumentiert und nicht widerrufen sein.
+          const { data: perm } = await admin.from('lo_permissions').select('id').eq('is_test', false).eq('channel', 'email').eq('contact', m.recipient).eq('open_tracking', true).is('revoked_at', null).limit(1);
+          if (perm?.length) await admin.rpc('lo_provider_event', { p_provider: m.provider, p_provider_id: m.provider_message_id, p_kind: 'opened', p_event_key: 'own-open-signal', p_at: new Date().toISOString(), p_detail: { source: 'own_signal' } });
+        }
+      }
+    } catch { /* das Bild wird immer ausgeliefert */ }
+    return new Response(PIXEL, { status: 200, headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'no-store, private', 'Content-Length': String(PIXEL.length) } });
+  }
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   if (url.searchParams.get('a') === 'twilio') {
     const raw = await req.text();

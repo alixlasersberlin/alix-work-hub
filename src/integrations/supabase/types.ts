@@ -32001,6 +32001,7 @@ export type Database = {
           evidence: string
           id: string
           is_test: boolean
+          open_tracking: boolean
           recorded_at: string
           recorded_by: string
           revoke_reason: string | null
@@ -32016,6 +32017,7 @@ export type Database = {
           evidence: string
           id?: string
           is_test: boolean
+          open_tracking?: boolean
           recorded_at?: string
           recorded_by: string
           revoke_reason?: string | null
@@ -32030,6 +32032,7 @@ export type Database = {
           evidence?: string
           id?: string
           is_test?: boolean
+          open_tracking?: boolean
           recorded_at?: string
           recorded_by?: string
           revoke_reason?: string | null
@@ -32050,6 +32053,7 @@ export type Database = {
           live_enabled_by: string | null
           readiness: Json | null
           readiness_at: string | null
+          reply_mailbox: string | null
           sms_prefixes: string[]
           templates: NonNullable<Json>
           test_recipients: NonNullable<Json>
@@ -32070,6 +32074,7 @@ export type Database = {
           live_enabled_by?: string | null
           readiness?: Json | null
           readiness_at?: string | null
+          reply_mailbox?: string | null
           sms_prefixes?: string[]
           templates?: NonNullable<Json>
           test_recipients?: NonNullable<Json>
@@ -32089,6 +32094,7 @@ export type Database = {
           live_enabled_by?: string | null
           readiness?: Json | null
           readiness_at?: string | null
+          reply_mailbox?: string | null
           sms_prefixes?: string[]
           templates?: NonNullable<Json>
           test_recipients?: NonNullable<Json>
@@ -61872,6 +61878,11 @@ export type Database = {
         Args: { p_bucket: string; p_offer: string }
         Returns: undefined
       }
+      lo_mail_reply_scan: {
+        Args: { p_mailbox?: string; p_test?: boolean }
+        Returns: Json
+      }
+      lo_mail_reply_status: { Args: Record<PropertyKey, never>; Returns: Json }
       lo_message_result: {
         Args: {
           p_error: string

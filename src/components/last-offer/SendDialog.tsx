@@ -28,7 +28,7 @@ export function SendDialog({ open, onClose, los, templates, liveEnabled, onDone 
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState(0);
   const [results, setResults] = useState<Result[] | null>(null);
-  const [proof, setProof] = useState({ basis: 'angebotsanfrage', evidence: '' });
+  const [proof, setProof] = useState({ basis: 'angebotsanfrage', evidence: '', openTracking: false });
 
   useEffect(() => { if (open) { setTexts(templates); setChecks({}); setConfirmed(false); setResults(null); setProgress(0); setSample(los[0]?.id ?? ''); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -57,7 +57,7 @@ export function SendDialog({ open, onClose, los, templates, liveEnabled, onDone 
   const saveProof = async () => {
     if (proof.evidence.trim().length < 5) { toast.error('Bitte den Nachweis beschreiben (mindestens 5 Zeichen).'); return; }
     try {
-      const r = await loCall('permission_set', { test: isTest, entries: missingProof.map((m) => ({ ...m, basis: proof.basis, evidence: proof.evidence.trim() })) });
+      const r = await loCall('permission_set', { test: isTest, entries: missingProof.map((m) => ({ ...m, basis: proof.basis, evidence: proof.evidence.trim(), open_tracking: m.channel === 'email' && proof.basis === 'einwilligung' && proof.openTracking })) });
       toast.success(`${r.saved} Nachweis(e) gespeichert.`);
       if (r.errors?.length) toast.error(r.errors.slice(0, 3).join('; '));
       await runCheck();
@@ -157,6 +157,12 @@ export function SendDialog({ open, onClose, los, templates, liveEnabled, onDone 
                       </SelectContent>
                     </Select>
                     <Textarea rows={2} placeholder="Wo ist der Nachweis dokumentiert? (z. B. Anfrage vom …, Einwilligung vom …)" value={proof.evidence} onChange={(e) => setProof({ ...proof, evidence: e.target.value })} />
+                    {proof.basis === 'einwilligung' && missingProof.some((m) => m.channel === 'email') && (
+                      <label className="flex items-start gap-2 text-xs">
+                        <Checkbox checked={proof.openTracking} onCheckedChange={(v) => setProof({ ...proof, openTracking: v === true })} />
+                        <span>Die dokumentierte Einwilligung umfasst ausdrücklich die Erfassung, ob die E-Mail geöffnet wurde. Ohne diesen Haken wird kein Öffnungssignal erfasst.</span>
+                      </label>
+                    )}
                     <Button size="sm" variant="secondary" onClick={saveProof}>Nachweis speichern</Button>
                   </div>
                 )}

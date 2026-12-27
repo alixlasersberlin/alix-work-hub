@@ -20,7 +20,7 @@ import { InboundQueue } from '@/components/last-offer/InboundQueue';
 import { AtTakeover } from '@/components/last-offer/AtTakeover';
 import { downloadBlob, loCall, loadOriginalDetail, loadOriginals, loadReactivations, loadReplyCandidates, sha256Hex, uploadPdf, type OriginalDetail } from '@/lib/last-offer/api';
 import { buildListPdf, buildSpecialOfferPdf } from '@/lib/last-offer/pdf';
-import { berlinToday, CHANNEL_LABEL, CHANNELS, fmtDate, fmtMoney, isoPlusDays, STATUS_META, toCsv, type Channel, type DiscountSpec, type DisplayStatus } from '@/lib/last-offer/rules';
+import { berlinToday, CHANNEL_LABEL, CHANNELS, fmtDate, fmtMoney, isoPlusDays, STATUS_META, TENANT_SENDERS, toCsv, type Channel, type DiscountSpec, type DisplayStatus } from '@/lib/last-offer/rules';
 import {
   buildRows, canCreate, filterRows, FOLLOWUP_HEADERS, FOLLOWUP_LABEL, followupRows, MESSAGE_HEADERS, messageRows, pageOf, REACTIVATION_HEADERS,
   reactivationRows, selectedIn, statRows, stats, toggleAll, type Filters, type LoOffer, type OverviewRow,
@@ -519,6 +519,18 @@ function Settings({ state, test, onSaved }: { state: any; test: boolean; onSaved
         </div>
         <p className="text-xs text-muted-foreground">Wiedervorlage: fest 5 Kalendertage nach dem ersten erfolgreichen Versand.</p>
         {test && <Button size="sm" variant="outline" disabled={busy} onClick={() => run('seed_test', {}, 'Testangebote angelegt.')}>Testangebote anlegen</Button>}
+      </div>
+      <div className="space-y-2 rounded-lg border border-border bg-card p-4 text-sm">
+        <h2 className="font-semibold">Antworten per E-Mail</h2>
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {s.reply_mailbox
+            ? `Automatische Zuordnung ist eingeschaltet. Im bereits angebundenen Postfach ${s.reply_mailbox} werden stündlich ausschließlich Nachrichten von Empfängern eines Sonderangebots berücksichtigt. Eindeutige Antworten beenden die Wiedervorlage, unklare kommen in die Warteschlange, eine alleinstehende Abmeldung sperrt den Kanal. Es wird nie automatisch geantwortet.`
+            : 'Automatische Zuordnung ist ausgeschaltet. Antworten müssen von Hand zugeordnet werden.'}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={busy || !s.reply_mailbox} onClick={() => run('reply_scan', {}, 'Postfach abgeglichen.')}>Jetzt abgleichen</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => run('settings_update', { reply_mailbox: s.reply_mailbox ? null : TENANT_SENDERS.DE.replyTo }, s.reply_mailbox ? 'Automatische Zuordnung ausgeschaltet.' : 'Automatische Zuordnung eingeschaltet.')}>{s.reply_mailbox ? 'Ausschalten' : 'Einschalten'}</Button>
+        </div>
       </div>
       <div className="space-y-3 rounded-lg border border-border bg-card p-4 text-sm">
         <h2 className="font-semibold">Standardtexte</h2>

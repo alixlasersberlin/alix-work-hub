@@ -600,12 +600,12 @@
 - [ ] Wartet auf Betreiber/eAnamnese: Geheimnisse `EANAMNESE_SS_IN_PRODUCTION_HMAC_SECRET` und `EANAMNESE_SS_OUT_PRODUCTION_HMAC_SECRET` auf beiden Seiten, bestätigte eAnamnese-Origin (P4), Bestätigung SCA/Stripe-Live-Webhook; danach P5.
 - [ ] Wartet auf Freigabe: Prüflisten-Seite in die Anwendung übernehmen, Zeitplan des täglichen Laufs, PDF-Ablage im Belegarchiv, Kontierung/DATEV.
 
-## Last Offer Management – offene Voraussetzungen für den Produktivversand (27.12.2026)
-- [ ] Interne Testempfänger je Kanal vom Eigentümer benennen lassen (wartet auf Nutzer)
-- [ ] Zustellrückmeldungen bei Resend aktivieren (wartet auf Nutzerentscheid, betrifft alle E-Mails)
-- [ ] WhatsApp-Marketing-Vorlage einreichen und Genehmigung abwarten (Klick des Super Admins)
-- [x] 27.12.2026: WhatsApp-Prüfung korrigiert – WhatsApp nutzt das Twilio-Konto des WhatsApp-Absenders, nicht das getrennte SMS-Konto
-- [x] 27.12.2026: Alix Austria – gesonderter Übernahmefall je Angebot als Entwurf (Reiter „Austria“), Sperre unverändert
-- [ ] Alix Austria: Nachweise je Fall eintragen (wartet auf Nutzer); Anlage des deutschen Angebots aus einem bestätigten Fall erst nach gesonderter Freigabe
-- [ ] Alternative interne Testempfänger, die nicht im Kundenbestand stehen (wartet auf Nutzer)
-- [ ] Ausdrückliche Bestätigung für: echte interne Tests, Kanalfreigabe, Einreichen der WhatsApp-Vorlage, Resend-Rückmeldungen (wartet auf Nutzer)
+## Last Offer Management – Stand 27.12.2026
+- [x] Alle drei Kanäle vom Eigentümer freigegeben, interne Zustelltests bestätigt; WhatsApp über das Konto des WhatsApp-Absenders
+- [x] Öffnungssignal je einzelner Sonderangebots-Mail, nur bei dokumentierter Einwilligung inkl. Öffnungserfassung
+- [x] Automatische Zuordnung von E-Mail-Antworten aus dem angebundenen Postfach (stündlich, abschaltbar)
+- [x] Alix Austria: Übernahmefall je Angebot als Entwurf, isoliert getestet
+- [ ] Domainweite Öffnungserfassung bei Resend: nur nach ausdrücklicher Bestätigung (wartet auf Nutzer)
+- [ ] Antwortfähige deutsche SMS-Nummer: im SMS-Konto prüfen (Bereitschaftsprüfung), sonst Nummer durch den Eigentümer bereitstellen (wartet auf Nutzer)
+- [ ] Kontaktberechtigungen je Empfänger und Kanal dokumentieren – keine verwertbare interne Quelle vorhanden (wartet auf Nutzer)
+- [ ] Alix Austria: Nachweise je Fall eintragen; Anlage des deutschen Angebots aus einem bestätigten Fall erst nach gesonderter Freigabe (wartet auf Nutzer)
