@@ -435,3 +435,13 @@ Deno.test('Adresse: laufende Übergabe an Lovable wird weder durch Reservierung 
   const m2 = memory(); m2.states.set('mp-l', { state: { ...emptyState(), status: 'starting', lock: { op_id: 'o', at: '2026-12-25T09:59:00Z' } }, rev: 1 });
   assertEquals((await ensureDomain(deps(m2, null), addr('mp-l'))).domain ?? null, null); assertEquals(m2.states.get('mp-l')!.rev, 1);
 });
+Deno.test('Client: echte Antwortform mit Workspace außen und Baustatus innen wird anerkannt, fremde abgelehnt', async () => {
+  const real = (o: any = {}) => ok({ id: 'p1', workspace_id: LOVABLE_WORKSPACE_ID, name: 'N', preview_url: 'https://id-preview--p1.lovable.app', project: { id: 'p1', status: 'completed', url: 'https://lovable.dev/projects/p1', agentFinished: true }, ...o });
+  const c = (answer: any) => createLovableMcp('k', server([tool('get_project', 'project_id')], () => answer).f);
+  await c(real()).checkProject('p1', LOVABLE_WORKSPACE_ID);
+  assert((await c(real()).projectUrls('p1', LOVABLE_WORKSPACE_ID)).includes('https://id-preview--p1.lovable.app'));
+  for (const bad of [real({ workspace_id: 'workspace_other' }), real({ workspace_id: undefined }), real({ id: 'p2' }), real({ project: { id: 'p2' } })]) {
+    const e = await assertRejects(() => c(bad).checkProject('p1', LOVABLE_WORKSPACE_ID), McpError) as McpError;
+    assertEquals(e.kind, 'contract'); assert(!e.message.includes('workspace_other'), 'names fields only, never values');
+  }
+});
