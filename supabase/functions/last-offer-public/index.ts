@@ -26,7 +26,9 @@ Deno.serve(async (req) => {
         if (m && m.channel === 'email' && m.is_test === false && m.provider && m.provider_message_id) {
           // Die Berechtigung muss auch jetzt noch dokumentiert und nicht widerrufen sein.
           const { data: perm } = await admin.from('lo_permissions').select('id').eq('is_test', false).eq('channel', 'email').eq('contact', m.recipient).eq('open_tracking', true).is('revoked_at', null).limit(1);
-          if (perm?.length) await admin.rpc('lo_provider_event', { p_provider: m.provider, p_provider_id: m.provider_message_id, p_kind: 'opened', p_event_key: 'own-open-signal', p_at: new Date().toISOString(), p_detail: { source: 'own_signal' } });
+          // Hat sich der Empfänger inzwischen abgemeldet (Link, STOP, Beschwerde), wird nichts mehr erfasst; nicht lesbare Abmeldeliste = gesperrt.
+          const { data: out, error: outErr } = await admin.from('lo_optouts').select('id').eq('is_test', false).eq('channel', 'email').eq('contact', m.recipient).is('revoked_at', null).limit(1);
+          if (perm?.length && !outErr && !out?.length) await admin.rpc('lo_provider_event', { p_provider: m.provider, p_provider_id: m.provider_message_id, p_kind: 'opened', p_event_key: 'own-open-signal', p_at: new Date().toISOString(), p_detail: { source: 'own_signal' } });
         }
       }
     } catch { /* das Bild wird immer ausgeliefert */ }

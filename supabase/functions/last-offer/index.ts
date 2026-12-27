@@ -195,7 +195,8 @@ async function deliver(lo: any, tenantCode: string | null, msg: { id: string; ch
     const subject = (msg.subject ?? '').includes(lo.lo_number) ? msg.subject! : `${msg.subject ?? 'Ihr Sonderangebot'} [${lo.lo_number}]`;
     // Öffnungssignal nur, wenn für genau diesen Empfänger die Berechtigung dazu dokumentiert ist.
     const { data: track, error: trackErr } = await admin.from('lo_permissions').select('id').eq('is_test', false).eq('channel', 'email').eq('contact', msg.recipient).eq('open_tracking', true).is('revoked_at', null).limit(1);
-    const openPixelUrl = !trackErr && track?.length ? `${URL_.replace(/\/$/, '')}/functions/v1/last-offer-public?a=open&t=${await pixelToken(SERVICE, msg.id)}` : null;
+    const { data: gone, error: goneErr } = await admin.from('lo_optouts').select('id').eq('is_test', false).eq('channel', 'email').eq('contact', msg.recipient).is('revoked_at', null).limit(1);
+    const openPixelUrl = !trackErr && track?.length && !goneErr && !gone?.length ? `${URL_.replace(/\/$/, '')}/functions/v1/last-offer-public?a=open&t=${await pixelToken(SERVICE, msg.id)}` : null;
     return sendEmail({ key: msg.id, from: identity.emailFrom, replyTo: identity.replyTo, to: msg.recipient, subject, body: msg.body, ref: lo.lo_number, pdf: { name: `${lo.lo_number}.pdf`, base64: pdf }, openPixelUrl });
   }
   const tw = await twilioCfg(admin);
