@@ -539,3 +539,9 @@ verify_jwt = false
 
 [functions.eanamnese-api]
 verify_jwt = false
+
+[functions.last-offer]
+verify_jwt = false
+
+[functions.last-offer-public]
+verify_jwt = false

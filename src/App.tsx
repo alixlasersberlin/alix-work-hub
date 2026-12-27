@@ -493,6 +493,8 @@ const Wartungsmanagement = lazy(() => import("./pages/Wartungsmanagement"));
 const Garantiecenter = lazy(() => import("./pages/Garantiecenter"));
 const GarantieKulanz = lazy(() => import("./pages/GarantieKulanz"));
 const AlixSignPublic = lazy(() => import("./pages/AlixSignPublic"));
+const LastOfferManagement = lazy(() => import("./pages/LastOfferManagement"));
+const LastOfferPublic = lazy(() => import("./pages/LastOfferPublic"));
 const AlixSignPdfDownload = lazy(() => import("./pages/AlixSignPdfDownload"));
 const DigitaleSignaturen = lazy(() => import("./pages/DigitaleSignaturen"));
 const DigitaleSignaturenAdmin = lazy(() => import("./pages/DigitaleSignaturenAdmin"));
@@ -1642,6 +1644,7 @@ function AppRoutes() {
           <Route path="/verkauf/anfragen/import" element={<ProtectedRoute requiredRoles={['Admin','Super Admin','Vertrieb','Vertriebsleitung','Order','SACHBEARBEITUNG']}><SalesLeadsImport /></ProtectedRoute>} />
 
           <Route path="/verkauf/angebote" element={<ProtectedRoute requiredRoles={[...ORDER_ROLES, 'Angebotsersteller']}><Angebote /></ProtectedRoute>} />
+          <Route path="/verkauf/letztes-angebot" element={<ProtectedRoute requiredRoles={['Super Admin']}><LastOfferManagement /></ProtectedRoute>} />
           <Route path="/verkauf/auftrag-unterzeichnet" element={<ProtectedRoute requiredRoles={[...ORDER_ROLES, 'Angebotsersteller']}><AuftragUnterzeichnet /></ProtectedRoute>} />
           <Route path="/verkauf/angebotsanalyse" element={<ProtectedRoute requiredRoles={ORDER_ROLES}><Angebotsanalyse /></ProtectedRoute>} />
           <Route path="/verkauf/angebotsueberwachung" element={<ProtectedRoute requiredRoles={['Admin', 'Super Admin', 'Angebotsersteller', 'Auftragsverwaltung', 'Order', 'Vertrieb', 'Vertriebsleitung', 'SACHBEARBEITUNG']}><Angebotsueberwachung /></ProtectedRoute>} />
@@ -2522,6 +2525,7 @@ function AppRoutes() {
         <Route path="/cmr-portal/:token" element={<CmrPortal />} />
         <Route path="/portal/status" element={<PortalStatus />} />
         <Route path="/sign/:token" element={<AlixSignPublic />} />
+        <Route path="/sonderangebot/:token" element={<LastOfferPublic />} />
         <Route path="/dokumente/share/:token" element={<AlixDocsSharePublic />} />
         <Route path="/sign/pdf/:signatureId" element={<AlixSignPdfDownload />} />
         <Route path="/sign-doc/:token" element={<SignDocPublic />} />

@@ -84,7 +84,7 @@ const fmtMoney = (n: number) =>
 
 export default function Angebote() {
   const navigate = useNavigate();
-  const { hasRole } = useAuth();
+  const { hasRole, roles } = useAuth();
   const isSuperAdmin = hasRole('Super Admin') || hasRole('Admin');
   const [offers, setOffers] = useState<OfferSnapshot[]>([]);
   const [orderNumbers, setOrderNumbers] = useState<Set<string>>(new Set());
@@ -534,6 +534,11 @@ export default function Angebote() {
               >
                 <ShieldCheck className="h-4 w-4 mr-2" />
                 Freigaben{pendingCount > 0 ? ` (${pendingCount})` : ''}
+              </Button>
+            )}
+            {roles.includes('Super Admin') && (
+              <Button asChild variant="outline">
+                <Link to="/verkauf/letztes-angebot">Last Offer Management</Link>
               </Button>
             )}
             <Button asChild className="gold-gradient text-black hover:opacity-90">

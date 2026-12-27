@@ -31420,6 +31420,464 @@ export type Database = {
           },
         ]
       }
+      lo_events: {
+        Row: {
+          actor: string | null
+          created_at: string
+          dedupe_key: string | null
+          detail: NonNullable<Json>
+          id: number
+          is_test: boolean
+          kind: string
+          lo_offer_id: string | null
+          message_id: string | null
+          occurred_at: string
+          source: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          detail?: NonNullable<Json>
+          id?: never
+          is_test: boolean
+          kind: string
+          lo_offer_id?: string | null
+          message_id?: string | null
+          occurred_at?: string
+          source: string
+        }
+        Update: {
+          actor?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          detail?: NonNullable<Json>
+          id?: never
+          is_test?: boolean
+          kind?: string
+          lo_offer_id?: string | null
+          message_id?: string | null
+          occurred_at?: string
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lo_events_lo_offer_id_fkey"
+            columns: ["lo_offer_id"]
+            isOneToOne: false
+            referencedRelation: "lo_offers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lo_events_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "lo_messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lo_messages: {
+        Row: {
+          accepted_at: string | null
+          attempt: number
+          block_reason: string | null
+          body: string
+          channel: string
+          created_at: string
+          created_by: string
+          delivered_at: string | null
+          error: string | null
+          failed_at: string | null
+          id: string
+          is_test: boolean
+          lo_offer_id: string
+          opened_at: string | null
+          provider: string | null
+          provider_message_id: string | null
+          read_at: string | null
+          recipient: string
+          replied_at: string | null
+          reserved_at: string | null
+          status: string
+          subject: string | null
+          updated_at: string
+          with_pdf: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          attempt?: number
+          block_reason?: string | null
+          body: string
+          channel: string
+          created_at?: string
+          created_by: string
+          delivered_at?: string | null
+          error?: string | null
+          failed_at?: string | null
+          id?: string
+          is_test: boolean
+          lo_offer_id: string
+          opened_at?: string | null
+          provider?: string | null
+          provider_message_id?: string | null
+          read_at?: string | null
+          recipient: string
+          replied_at?: string | null
+          reserved_at?: string | null
+          status: string
+          subject?: string | null
+          updated_at?: string
+          with_pdf?: boolean
+        }
+        Update: {
+          accepted_at?: string | null
+          attempt?: number
+          block_reason?: string | null
+          body?: string
+          channel?: string
+          created_at?: string
+          created_by?: string
+          delivered_at?: string | null
+          error?: string | null
+          failed_at?: string | null
+          id?: string
+          is_test?: boolean
+          lo_offer_id?: string
+          opened_at?: string | null
+          provider?: string | null
+          provider_message_id?: string | null
+          read_at?: string | null
+          recipient?: string
+          replied_at?: string | null
+          reserved_at?: string | null
+          status?: string
+          subject?: string | null
+          updated_at?: string
+          with_pdf?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lo_messages_lo_offer_id_fkey"
+            columns: ["lo_offer_id"]
+            isOneToOne: false
+            referencedRelation: "lo_offers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lo_offers: {
+        Row: {
+          advisor: string | null
+          batch_id: string
+          close_reason: string | null
+          closed_at: string | null
+          country: string | null
+          created_at: string
+          created_by: string
+          currency: string
+          customer_email: string | null
+          customer_id: string | null
+          customer_name: string | null
+          customer_phone: string | null
+          device: string | null
+          discount_spec: NonNullable<Json>
+          existing_discount_gross: number
+          expired_at: string | null
+          extra_discount_net: number
+          first_accepted_at: string | null
+          followup_closed_at: string | null
+          followup_due_at: string | null
+          followup_note: string | null
+          followup_notified_at: string | null
+          followup_state: string
+          id: string
+          is_test: boolean
+          lines: NonNullable<Json>
+          link_expires_at: string
+          link_nonce: string
+          link_revoked_at: string | null
+          lo_number: string
+          new_gross: number
+          new_net: number
+          new_tax: number
+          old_gross: number
+          old_net: number
+          old_tax: number
+          opened_at: string | null
+          original_offer_id: string
+          original_offer_number: string
+          outcome: string | null
+          payload: NonNullable<Json>
+          pdf_path: string | null
+          pdf_sha256: string | null
+          reason: string
+          replied_at: string | null
+          reply_channel: string | null
+          responsible_user_id: string
+          revenue_gross: number | null
+          savings_gross: number
+          status: string
+          tenant_id: string | null
+          valid_until: string
+        }
+        ComputedFields: never
+        Insert: {
+          advisor?: string | null
+          batch_id: string
+          close_reason?: string | null
+          closed_at?: string | null
+          country?: string | null
+          created_at?: string
+          created_by: string
+          currency?: string
+          customer_email?: string | null
+          customer_id?: string | null
+          customer_name?: string | null
+          customer_phone?: string | null
+          device?: string | null
+          discount_spec: NonNullable<Json>
+          existing_discount_gross?: number
+          expired_at?: string | null
+          extra_discount_net: number
+          first_accepted_at?: string | null
+          followup_closed_at?: string | null
+          followup_due_at?: string | null
+          followup_note?: string | null
+          followup_notified_at?: string | null
+          followup_state?: string
+          id?: string
+          is_test: boolean
+          lines: NonNullable<Json>
+          link_expires_at: string
+          link_nonce?: string
+          link_revoked_at?: string | null
+          lo_number: string
+          new_gross: number
+          new_net: number
+          new_tax: number
+          old_gross: number
+          old_net: number
+          old_tax: number
+          opened_at?: string | null
+          original_offer_id: string
+          original_offer_number: string
+          outcome?: string | null
+          payload: NonNullable<Json>
+          pdf_path?: string | null
+          pdf_sha256?: string | null
+          reason: string
+          replied_at?: string | null
+          reply_channel?: string | null
+          responsible_user_id: string
+          revenue_gross?: number | null
+          savings_gross: number
+          status?: string
+          tenant_id?: string | null
+          valid_until: string
+        }
+        Update: {
+          advisor?: string | null
+          batch_id?: string
+          close_reason?: string | null
+          closed_at?: string | null
+          country?: string | null
+          created_at?: string
+          created_by?: string
+          currency?: string
+          customer_email?: string | null
+          customer_id?: string | null
+          customer_name?: string | null
+          customer_phone?: string | null
+          device?: string | null
+          discount_spec?: NonNullable<Json>
+          existing_discount_gross?: number
+          expired_at?: string | null
+          extra_discount_net?: number
+          first_accepted_at?: string | null
+          followup_closed_at?: string | null
+          followup_due_at?: string | null
+          followup_note?: string | null
+          followup_notified_at?: string | null
+          followup_state?: string
+          id?: string
+          is_test?: boolean
+          lines?: NonNullable<Json>
+          link_expires_at?: string
+          link_nonce?: string
+          link_revoked_at?: string | null
+          lo_number?: string
+          new_gross?: number
+          new_net?: number
+          new_tax?: number
+          old_gross?: number
+          old_net?: number
+          old_tax?: number
+          opened_at?: string | null
+          original_offer_id?: string
+          original_offer_number?: string
+          outcome?: string | null
+          payload?: NonNullable<Json>
+          pdf_path?: string | null
+          pdf_sha256?: string | null
+          reason?: string
+          replied_at?: string | null
+          reply_channel?: string | null
+          responsible_user_id?: string
+          revenue_gross?: number | null
+          savings_gross?: number
+          status?: string
+          tenant_id?: string | null
+          valid_until?: string
+        }
+        Relationships: []
+      }
+      lo_permissions: {
+        Row: {
+          basis: string
+          channel: string
+          contact: string
+          customer_id: string | null
+          evidence: string
+          id: string
+          is_test: boolean
+          recorded_at: string
+          recorded_by: string
+          revoke_reason: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          basis: string
+          channel: string
+          contact: string
+          customer_id?: string | null
+          evidence: string
+          id?: string
+          is_test: boolean
+          recorded_at?: string
+          recorded_by: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+        }
+        Update: {
+          basis?: string
+          channel?: string
+          contact?: string
+          customer_id?: string | null
+          evidence?: string
+          id?: string
+          is_test?: boolean
+          recorded_at?: string
+          recorded_by?: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+        }
+        Relationships: []
+      }
+      lo_settings: {
+        Row: {
+          default_validity_days: number
+          followup_days: number
+          id: boolean
+          link_ttl_days: number
+          live_enabled: boolean
+          live_enabled_at: string | null
+          live_enabled_by: string | null
+          templates: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+          whatsapp_template_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          default_validity_days?: number
+          followup_days?: number
+          id?: boolean
+          link_ttl_days?: number
+          live_enabled?: boolean
+          live_enabled_at?: string | null
+          live_enabled_by?: string | null
+          templates?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+          whatsapp_template_name?: string | null
+        }
+        Update: {
+          default_validity_days?: number
+          followup_days?: number
+          id?: boolean
+          link_ttl_days?: number
+          live_enabled?: boolean
+          live_enabled_at?: string | null
+          live_enabled_by?: string | null
+          templates?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+          whatsapp_template_name?: string | null
+        }
+        Relationships: []
+      }
+      lo_test_originals: {
+        Row: {
+          advisor: string | null
+          country: string | null
+          created_at: string
+          created_by: string | null
+          customer_email: string | null
+          customer_name: string
+          customer_phone: string | null
+          device: string | null
+          id: string
+          offer_date: string
+          offer_number: string
+          payload: NonNullable<Json>
+          total_gross: number
+          total_net: number
+          total_tax: number
+        }
+        ComputedFields: never
+        Insert: {
+          advisor?: string | null
+          country?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_email?: string | null
+          customer_name: string
+          customer_phone?: string | null
+          device?: string | null
+          id?: string
+          offer_date: string
+          offer_number: string
+          payload: NonNullable<Json>
+          total_gross: number
+          total_net: number
+          total_tax: number
+        }
+        Update: {
+          advisor?: string | null
+          country?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_email?: string | null
+          customer_name?: string
+          customer_phone?: string | null
+          device?: string | null
+          id?: string
+          offer_date?: string
+          offer_number?: string
+          payload?: NonNullable<Json>
+          total_gross?: number
+          total_net?: number
+          total_tax?: number
+        }
+        Relationships: []
+      }
       loaner_device_assignments: {
         Row: {
           condition_in: string | null
@@ -61086,6 +61544,77 @@ export type Database = {
           is_active: boolean
         }[]
       }
+      lo_after_accept: {
+        Args: { p_at: string; p_offer: string }
+        Returns: undefined
+      }
+      lo_close: {
+        Args: {
+          p_actor: string
+          p_offer: string
+          p_outcome: string
+          p_reason: string
+          p_revenue: number
+          p_source: string
+        }
+        Returns: string
+      }
+      lo_followup_done: {
+        Args: { p_actor: string; p_note: string; p_offer: string }
+        Returns: string
+      }
+      lo_link_opened: {
+        Args: { p_bucket: string; p_offer: string }
+        Returns: undefined
+      }
+      lo_message_result: {
+        Args: {
+          p_error: string
+          p_message: string
+          p_provider: string
+          p_provider_id: string
+          p_result: string
+        }
+        Returns: string
+      }
+      lo_next_number: { Args: Record<PropertyKey, never>; Returns: string }
+      lo_provider_event: {
+        Args: {
+          p_at: string
+          p_detail: Json
+          p_event_key: string
+          p_kind: string
+          p_provider: string
+          p_provider_id: string
+        }
+        Returns: string
+      }
+      lo_refresh_status: { Args: { p_offer: string }; Returns: string }
+      lo_reply: {
+        Args: {
+          p_actor: string
+          p_at: string
+          p_channel: string
+          p_dedupe: string
+          p_detail: Json
+          p_offer: string
+          p_source: string
+        }
+        Returns: string
+      }
+      lo_reserve_message: {
+        Args: {
+          p_actor: string
+          p_body: string
+          p_channel: string
+          p_offer: string
+          p_recipient: string
+          p_subject: string
+          p_with_pdf: boolean
+        }
+        Returns: string
+      }
+      lo_tick: { Args: Record<PropertyKey, never>; Returns: Json }
       log_audit_event: {
         Args: {
           _action: string

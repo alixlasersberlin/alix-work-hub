@@ -1,0 +1,3 @@
+REVOKE ALL ON public.lo_settings, public.lo_test_originals, public.lo_offers, public.lo_messages, public.lo_events, public.lo_permissions FROM anon, PUBLIC;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.lo_settings, public.lo_test_originals, public.lo_offers, public.lo_messages, public.lo_events, public.lo_permissions FROM authenticated;
+GRANT SELECT ON public.lo_settings, public.lo_test_originals, public.lo_offers, public.lo_messages, public.lo_events, public.lo_permissions TO authenticated;

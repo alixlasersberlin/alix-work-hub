@@ -279,6 +279,7 @@ export const navItems: NavItem[] = [
           { path: '/verkauf/angebote', label: 'Angebote', icon: FileText, roles: ['Angebotsersteller', 'Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/auftrag-unterzeichnet', label: 'Aufträge unterzeichnet', icon: FileSignature, roles: ['Angebotsersteller', 'Admin', 'Super Admin', 'Auftragsverwaltung', 'Order', 'Tourenplanung', 'Finance', 'Österreich', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/angebotsueberwachung', label: 'Angebotsüberwachung', icon: ShieldAlert, roles: ['Admin', 'Super Admin', 'Angebotsersteller', 'Auftragsverwaltung', 'Order', 'Vertrieb', 'Vertriebsleitung', 'SACHBEARBEITUNG'] },
+          { path: '/verkauf/letztes-angebot', label: 'Last Offer Management', icon: ShieldAlert, roles: ['Super Admin'] },
           { path: '/verkauf/angebotsanalyse', label: 'Angebotsanalyse', icon: BarChart3, roles: ['Admin', 'Super Admin', 'Vertrieb', 'Vertriebsleitung', 'Order', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/nachfassen', label: 'Nachfassen', icon: CalendarClock, roles: ['Admin', 'Super Admin', 'Vertrieb', 'Vertriebsleitung', 'Order', 'SACHBEARBEITUNG'] },
           { path: '/verkauf/verkaufsfuehrer', label: 'Verkaufsführer', icon: LineChart, roles: ['Admin', 'Super Admin', 'Vertriebsleitung', 'Finance'] },

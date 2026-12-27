@@ -3,6 +3,7 @@
 // and updates mail_messages status / timestamps accordingly.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { Webhook } from 'npm:svix@1.40.0';
+import { resendKind } from '../_shared/last-offer-rules.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -143,6 +144,20 @@ Deno.serve(async (req) => {
       }
     } else {
       console.warn('No mail_messages row for provider_message_id:', providerMessageId, eventType);
+    }
+
+    // ALIX Last Offer Management: eigene Sonderangebots-Mails haben keinen mail_messages-Eintrag.
+    // Die Zuordnung erfolgt ausschließlich über die Anbieter-ID; unbekannte IDs bleiben wirkungslos.
+    const loKind = resendKind(eventType);
+    if (loKind && providerMessageId) {
+      try {
+        await supabase.rpc('lo_provider_event', {
+          p_provider: 'resend', p_provider_id: providerMessageId, p_kind: loKind,
+          p_event_key: req.headers.get('svix-id') ?? `${eventType}:${payload.created_at ?? ''}`,
+          p_at: typeof payload.created_at === 'string' ? payload.created_at : new Date().toISOString(),
+          p_detail: loKind === 'failed' ? { error: String(data?.bounce?.message ?? eventType).slice(0, 300) } : {},
+        });
+      } catch (e) { console.error('lo_provider_event failed', e instanceof Error ? e.message : 'error'); }
     }
 
     return new Response(JSON.stringify({ ok: true }), {
