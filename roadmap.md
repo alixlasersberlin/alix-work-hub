@@ -3,7 +3,9 @@
 - [x] Neue Bankimport-Vorschauen melden Prüfzähler, Rückbelastungen, Dubletten, ungültige Zeilen und Prüflistentreffer; kein Datei-/Kundenversand, keine Finanzaktion.
 - [x] Geschützte Reservierung in bestehenden integration_logs; identische oder unbestätigte Sendungen werden nicht erneut versendet.
 - [x] 37 gezielte Tests bestanden, einschließlich tatsächlicher Importansicht mit künstlichen Daten; Server-Typprüfung und build OK; unabhängige Prüfung ohne kritische/hohe Befunde.
-- [ ] Nutzerfreigabe 28.12.2026 09:56 UTC: ElevenLabs kurz lösen, bank-import-notify bereitstellen und ElevenLabs unmittelbar wieder verbinden; keine weiteren Schlüssel entfernen.
+- [x] Nutzerfreigabe 28.12.2026 09:56 UTC ausgeführt: ElevenLabs kurz gelöst, bank-import-notify erfolgreich bereitgestellt und ElevenLabs unmittelbar wieder verbunden; Verknüpfung erneut geprüft, keine weiteren Schlüssel entfernt.
+- [x] Live-Schutz geprüft: ungültige Anmeldung HTTP 401; Browser-Vorabprüfung HTTP 200 mit CORS. Kein echter E-Mail-Versand bei Tests.
+- [ ] Oberfläche noch nicht veröffentlicht; Hinweise werden beim Erstellen neuer Vorschauen ausgelöst, nicht durch die offline erstellte CSV oder einen rückwirkenden Hintergrundlauf.
 - [ ] Echte Zustellung und angemeldete Browserprüfung bleiben ungeprüft; keine echten E-Mails, Importe, Zahlungsbuchungen oder Mahnungen für Tests.
 
 ## Hell / Dunkel 28.12.2026
