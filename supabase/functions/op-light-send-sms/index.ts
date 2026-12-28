@@ -90,11 +90,11 @@ Deno.serve(async (req) => {
       }
       const handover = splitByHandover(refs, await loadHandedOverInvoices(admin));
       if (handover.handed.length) return json({ error: `${handoverNotice(handover.partner)} – keine SMS.` }, 423);
-    }
-    // Offene Bank-Einzelprüfung (manuelle Rücklastschrift oder Auszugszeile der Prüfliste): keine Mahn-SMS zu dieser Rechnung.
-    if (body.record_type === 'invoice' && !body.preview) {
-      const review = await assertInvoiceReviewAllowed(admin, [body.record_id, ...(body.record_ids ?? [])]);
-      if (!review.allowed) return json({ error: review.message }, review.status);
+      // Offene Bank-Einzelprüfung (manuelle Rücklastschrift oder Auszugszeile der Prüfliste): keine Mahn-SMS, Anzahlungs-SMS oder Sperrankündigung.
+      if (!body.preview) {
+        const review = await assertInvoiceReviewAllowed(admin, refs.map((r) => r.invoice_id), refs.map((r) => r.invoice_number));
+        if (!review.allowed) return json({ error: review.message }, review.status);
+      }
     }
     const {data: permission} = await access.caller.rpc('security_has_permission',{_user_id:access.user.id,_permission_key:'sms.send_alternative_phone'});
     const canOverride = access.roles.some(r => r === 'Admin' || r === 'Super Admin') || permission === true;

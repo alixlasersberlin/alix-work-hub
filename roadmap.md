@@ -6,6 +6,7 @@
 - [x] Importvorschau kennzeichnet Zeilen der Prüfliste („nur Vorschlag“).
 - [x] 42-EUR-Vorgabe geprüft: Freigabe erforderlich, Automatik aus, Altbelege unverändert.
 - [x] 874 App-Tests / 148 Dateien, 145 isolierte Datenbankprüfungen, 25 Serverdienst-Tests, Basis-Sicherheitsscan ohne Befund.
+- [x] Unabhängige Nachprüfung: 0 kritische, 2 schwere Befunde (Rücklastschrift-Mahnung aus der Oberfläche, automatischer Anzahlungs-Mahnlauf/Anzahlungs-SMS) im Repository behoben; zusätzlich send-transactional-email und anzahlung-mahn-engine bereitzustellen (insgesamt elf Dienste). Kein zweiter Durchlauf.
 - [ ] BLOCKIERT: Bereitstellung der neun Versanddienste (op-light-send-sms, finance-reminder-send, collect-send-dunning, collect-send-sms, bank-return-dunning-escalate, return-debit-dunning-resend, send-anzahlung-mahnung, rz-reminder-send, cmr-dunning-run) – abgelehnt 28.12. 08:49 UTC wegen Schlüsselgrenze. Braucht Freigabe: ElevenLabs kurz lösen oder ungenutzte Schlüssel entfernen.
 - [ ] OFFEN: Bedienoberfläche zum Abschluss einer Einzelprüfung (heute nur Protokolleintrag durch Admin/Super Admin); Einzelprüfung der 123 + 19 Fälle selbst.
 - [ ] OFFEN: wegübergreifende Sperre derselben Rechnung über verschiedene Mahnwege gibt es nicht (Reservierung je Vorgang des Mahnwegs).

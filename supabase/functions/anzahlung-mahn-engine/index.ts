@@ -5,6 +5,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireJobAccess } from '../_shared/job-auth.ts';
 import { loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
+import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -122,6 +123,10 @@ Deno.serve(async (req) => {
 
       if (dryRun) { results.push({ deposit: dep.deposit_number, stage: stage.name, recipient, would_send: true }); continue; }
 
+      // Reservierung vor dem Versand: gleicher Schlüssel wie die manuelle Anzahlungsmahnung (Auftrag, Stufe, Kanal).
+      const claim = await claimDunning(admin, { scope: 'deposit_order', record: dep.order_id ?? dep.id, level: stage.id, channel: 'email', automatic: true,
+        invoiceIds: [dep.invoice_id, dep.linked_invoice_id], invoiceNumbers: [dep.invoice_number, dep.order_number ? `AZ-${dep.order_number}` : null] });
+      if (!claim.claimed) { results.push({ deposit: dep.deposit_number, stage: stage.name, skipped: claim.message }); continue; }
       const res = await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_ROLE}` },
@@ -139,6 +144,8 @@ Deno.serve(async (req) => {
       });
       const sendBody = await res.json().catch(() => ({}));
       const ok = res.ok;
+      if (ok) await finishDunning(admin, claim.id, 'sent');
+      else if (sendExplicitlyRejected(res.status)) await finishDunning(admin, claim.id, 'failed');
 
       await admin.from('customer_communication_log').insert({
         customer_id: dep.customer_id, order_id: dep.order_id, channel: 'email', direction: 'outbound',

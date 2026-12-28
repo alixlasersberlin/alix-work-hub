@@ -11,6 +11,7 @@ import { requireProcessAccess } from '../_shared/process-access.ts';
 import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
 import { assertFinancialRecipientAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
+import { assertInvoiceReviewAllowed, claimDunning, finishDunning } from '../_shared/dunning-claim.ts';
 
 
 
@@ -191,6 +192,8 @@ Deno.serve(async (req) => {
     )
   }
 
+  // deno-lint-ignore no-explicit-any
+  let manualDunningClaim: { client: any; id: string } | null = null;
   if (['finance-reminder', 'anzahlung-mahnung', 'ruecklastschrift-mahnung'].includes(templateName)) {
     try {
       const holdClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
@@ -221,6 +224,24 @@ Deno.serve(async (req) => {
         }
       } catch (_error) {
         return new Response(JSON.stringify({ error: 'Abgabe-Kennzeichen konnte nicht geprüft werden; nichts versendet' }), { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+      // Offene Bank-Einzelprüfung: zentrale Sperre für alle Aufrufer, auch für den Versand direkt aus der Oberfläche.
+      const reviewClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+      const review = await assertInvoiceReviewAllowed(reviewClient, [], Array.from(numbers));
+      if (!review.allowed) {
+        return new Response(JSON.stringify({ error: `${review.message} – nichts versendet.` }), { status: review.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+      // Rücklastschrift-Mahnung direkt aus der Oberfläche: Reservierung gegen Doppelversand (Serverdienste reservieren selbst).
+      if (templateName === 'ruecklastschrift-mahnung' && !access.machine) {
+        const claim = await claimDunning(reviewClient, {
+          scope: 'return_debit_mail',
+          record: `${String(effectiveRecipient).trim().toLowerCase()}:${Array.from(numbers).sort().join(',')}`.replaceAll('|', '/'),
+          level: String(templateData.dunningLevel ?? 'manuell').replaceAll('|', '/'), channel: 'email', automatic: false, actor: access.userId,
+        });
+        if (!claim.claimed) {
+          return new Response(JSON.stringify({ error: `${claim.message}.` }), { status: claim.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
+        manualDunningClaim = { client: reviewClient, id: claim.id };
       }
     }
   }
@@ -516,6 +537,8 @@ Deno.serve(async (req) => {
     if (!primaryOk) {
       const err = (results[0] as PromiseRejectedResult).reason
       const limited = isRateLimited(err?.message)
+      // Nur die ausdrückliche Ablehnung wegen Überlastung gibt die Reservierung frei; alles andere bleibt unklar.
+      if (limited && manualDunningClaim) await finishDunning(manualDunningClaim.client, manualDunningClaim.id, 'failed')
       return new Response(
         JSON.stringify({
           error: limited
@@ -527,6 +550,7 @@ Deno.serve(async (req) => {
       )
     }
 
+    if (manualDunningClaim) await finishDunning(manualDunningClaim.client, manualDunningClaim.id, 'sent')
     return new Response(JSON.stringify({
       success: true,
       ...(highPriority || readReceipt ? { urgent_applied: urgentApplied } : {}),

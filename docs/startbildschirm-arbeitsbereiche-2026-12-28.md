@@ -467,3 +467,10 @@ Die unabhängige Prüfung meldete 0 kritische und 1 hohen Befund: Ein nicht frei
 
 ### 12.9 Unverändert aus
 Automatische Zahlungsbuchung, automatischer Mahnversand, Inkassoübergabe, Gebührenerzeugung. Die drei Gegenbuchungen aus Abschnitt 10 wurden nicht wiederholt. DB AL bleibt erhalten und ausgeschlossen.
+
+### 12.10 Unabhängige Nachprüfung (28.12.2026 08:58 UTC)
+Ergebnis: 0 kritische, 2 schwere Befunde – beide im Repository behoben, wegen der Schlüsselgrenze ebenfalls nicht bereitgestellt.
+1. Die Rücklastschrift-Mahnung aus der Oberfläche ruft den zentralen E-Mail-Versand direkt auf und hätte Sperre und Reservierung umgangen. Behoben im zentralen Versand (`send-transactional-email`): Einzelfall-Sperre für Mahnung, Rücklastschrift-Mahnung und Gebührenrechnung nach Rechnungsnummern; Reservierung gegen Doppelversand für die Rücklastschrift-Mahnung direkt aus der Oberfläche (Empfänger + Rechnungsnummern + Stufe, 24 Stunden). Grenze: Schlägt ein solcher Versand ohne eindeutige Ablehnung fehl, bleibt die Mahnung 24 Stunden reserviert.
+2. Automatischer Anzahlungs-Mahnlauf (`anzahlung-mahn-engine`) und Anzahlungs-SMS hatten weder Einzelfall-Sperre noch Reservierung. Behoben: Der Mahnlauf reserviert mit demselben Schlüssel wie die manuelle Anzahlungsmahnung (Auftrag, Stufe, Kanal; automatisch 7 Tage); `op-light-send-sms` prüft die Einzelfall-Sperre jetzt auch für Anzahlungs-SMS und Sperrankündigungen.
+- Offene Frage der Prüfung geklärt: Benutzer können keine Protokollzeilen direkt anlegen (Einfügen für angemeldete Benutzer ist gesperrt); eine gefälschte Reservierung über diesen Weg ist nicht möglich.
+- Damit warten elf Dienste auf Bereitstellung: die neun aus 12.4 sowie `send-transactional-email` und `anzahlung-mahn-engine`. Typprüfung aller elf ohne Fehler. Kein zweiter unabhängiger Durchlauf nach diesen Korrekturen.
