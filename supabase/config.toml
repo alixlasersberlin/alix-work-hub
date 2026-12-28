@@ -545,3 +545,6 @@ verify_jwt = false
 
 [functions.last-offer-public]
 verify_jwt = false
+
+[functions.bank-single-review]
+verify_jwt = false

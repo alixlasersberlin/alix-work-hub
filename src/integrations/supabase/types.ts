@@ -60091,6 +60091,16 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      bank_finish_single_review: {
+        Args: {
+          p_actor: string
+          p_evidence: string
+          p_later_payments_checked: boolean
+          p_note: string
+          p_tx: string
+        }
+        Returns: Json
+      }
       bank_invoice_balance_ceiling: {
         Args: { p_balance: number; p_net_paid: number; p_total: number }
         Returns: number

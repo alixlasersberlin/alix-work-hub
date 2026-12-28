@@ -219,6 +219,7 @@ const KontoauszuegeImport = lazy(() => import("./pages/Finance/Kontoauszuege/Imp
 const KontoauszuegeBuchungen = lazy(() => import("./pages/Finance/Kontoauszuege/Buchungen"));
 const KontoauszuegeOffen = lazy(() => import("./pages/Finance/Kontoauszuege/Offen"));
 const KontoauszuegeVerbucht = lazy(() => import("./pages/Finance/Kontoauszuege/Verbucht"));
+const KontoauszuegeEinzelpruefung = lazy(() => import("./pages/Finance/Kontoauszuege/Einzelpruefung"));
 const KontoauszuegeHistorie = lazy(() => import("./pages/Finance/Kontoauszuege/Historie"));
 const KontoauszuegeRuecklastschriften = lazy(() => import("./pages/Finance/Kontoauszuege/Ruecklastschriften"));
 const KontoauszuegeQuote = lazy(() => import("./pages/Finance/Kontoauszuege/Quote"));
@@ -1872,6 +1873,7 @@ function AppRoutes() {
             <Route path="offen" element={<KontoauszuegeOffen />} />
             <Route path="verbucht" element={<KontoauszuegeVerbucht />} />
             <Route path="historie" element={<KontoauszuegeHistorie />} />
+            <Route path="einzelpruefung" element={<KontoauszuegeEinzelpruefung />} />
             <Route path="ruecklastschriften" element={<KontoauszuegeRuecklastschriften />} />
             <Route path="quote" element={<KontoauszuegeQuote />} />
             <Route path="konten" element={<KontoauszuegeKonten />} />

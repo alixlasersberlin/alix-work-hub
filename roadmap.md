@@ -1,3 +1,9 @@
+## Vier Schritte nach Eigentümerfreigabe 28.12.2026 12:40 UTC
+- [x] 96 Sparkassen-Bankzeilen in Prüfung übernommen (BI-2026-01022), Summen +12.933,55 / −39.375,46 EUR, 26 Rückbelastungen / 18 Altfälle nur vermerkt; 0 Zuordnungen / Fallanlagen / COLLECT-Ereignisse. Original-/Hash-/Feldkontrollsummen stimmen mit Einleser überein. Inkasso-Abgleich überspringt ungeprüfte Importe; Dienst bereitgestellt, ElevenLabs nicht getrennt. Original liegt in Files/Upload, noch nicht im bank-statements-Archiv (keine authentifizierte Sitzung verfügbar).
+- [x] Einzelprüfung: geschützte Oberfläche mit Beleg, Prüfergebnis und Nachzahlungsbestätigung; service-only atomarer Abschluss mit aktiver Admin-/Super-Admin-Identität und bestehendem Elternzugriff, immutable Abschlussnachweis; keine automatische Korrektur. 37 gezielte Tests, isolierter Browsercheck, Deno check, build OK; unabhängige Prüfung ohne hohe/kritische Befunde; neue Funktion live mit ungültiger Anmeldung 401. Echte angemeldete Browserprüfung nicht verfügbar.
+- [ ] Geprüfte Änderungen veröffentlichen, Version erhöhen; aktuelle Sicherheitsprüfung berücksichtigen.
+- [ ] Eine echte interne Testmail mit rein künstlichen Prüfzählern an buchhaltung@alix-operation.de senden, nicht automatisch wiederholen.
+
 ## Bankimport-Prüfbenachrichtigungen 28.12.2026
 - [x] Zuverlässigkeitsauftrag 12:24 UTC: bisherigen Status bei wiederholter Vorschau aus geschütztem Versandnachweis lesen; Annahme und Unsicherheit unterscheiden, niemals automatisch erneut senden; Anbieter-ID speichern.
 - [x] Veraltetes Einlesen nach Konto-/Bereichswechsel abbrechen; initiale Spaltenzuordnung löst nur einen Prüfhinweis aus. Kein Import oder Finanzschreiben durch Hinweise.
