@@ -73,11 +73,11 @@ describe('ALIX Last Offer Management – Seite', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Erstellungsdatum$/ }));
     expect(header).toHaveAttribute('aria-sort', 'descending');
     expect(screen.getByText('Seite 1 von 3')).toBeInTheDocument();
-    expect(within(screen.getAllByRole('row')[1]).getByText('TEST-ANG-0030')).toBeInTheDocument();
+    expect(within(screen.getAllByRole('row').filter((r) => within(r).queryByRole('checkbox'))[1]).getByText('TEST-ANG-0030')).toBeInTheDocument();
     expect(screen.getByText('60 offene Angebote · 1 markiert')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Erstellungsdatum$/ }));
     expect(header).toHaveAttribute('aria-sort', 'ascending');
-    expect(within(screen.getAllByRole('row')[1]).getByText('TEST-ANG-0000')).toBeInTheDocument();
+    expect(within(screen.getAllByRole('row').filter((r) => within(r).queryByRole('checkbox'))[1]).getByText('TEST-ANG-0000')).toBeInTheDocument();
   });
 
   it('filtert nach Alter und begrenzt die Auswahl auf die gefilterte Liste', async () => {
@@ -108,5 +108,21 @@ describe('ALIX Last Offer Management – Seite', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Bitte ein oder mehrere Angebote in der Liste markieren.')).not.toBeInTheDocument();
+  });
+  it('zeigt Angebote desselben Kunden zusammen und empfiehlt auch nach einer Suche weiterhin das neueste', async () => {
+    api.loadOriginals.mockResolvedValue([
+      { ...originals[0], customerId: 'a', customer: 'Studio A', date: '2026-12-01' },
+      { ...originals[1], customerId: 'b', customer: 'Studio B', date: '2026-12-20' },
+      { ...originals[2], customerId: 'a', customer: 'Studio A', date: '2026-12-28' },
+    ]);
+    show('/verkauf/letztes-angebot?datum_sort=desc');
+    await screen.findByText('TEST-ANG-0002');
+    const offerRows = screen.getAllByRole('row').filter((r) => within(r).queryByRole('checkbox'));
+    expect(offerRows.slice(1).map((r) => r.textContent?.match(/TEST-ANG-\d+/)?.[0])).toEqual(['TEST-ANG-0002', 'TEST-ANG-0000', 'TEST-ANG-0001']);
+    expect(within(screen.getByLabelText('TEST-ANG-0002 markieren').closest('tr')!).getByText('Empfohlen · neuestes Angebot')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Suche'), { target: { value: 'TEST-ANG-0000' } });
+    expect(screen.getByText('Empfohlen: TEST-ANG-0002')).toBeInTheDocument();
+    expect(screen.queryByText('Empfohlen · neuestes Angebot')).not.toBeInTheDocument();
+    expect(api.loCall.mock.calls.some((c) => ['create', 'send'].includes(c[0]))).toBe(false);
   });
 });

@@ -87,6 +87,41 @@ export function sortByOriginalDate(rows: OverviewRow[], direction: 'asc' | 'desc
 export function pageOf<T>(rows: T[], page: number, size: number): T[] {
   return rows.slice((page - 1) * size, page * size);
 }
+/** Nur bestätigte Kunden-IDs verbinden; gleichnamige Kunden bleiben getrennt. */
+export const customerGroupKey = (r: OverviewRow) => r.original.customerId ? `customer:${r.original.customerId}` : `offer:${r.original.id}`;
+
+function latestFirst(a: OverviewRow, b: OverviewRow): number {
+  const at = Date.parse(a.original.date ?? '');
+  const bt = Date.parse(b.original.date ?? '');
+  if (!Number.isFinite(at)) return Number.isFinite(bt) ? 1 : 0;
+  if (!Number.isFinite(bt)) return -1;
+  return bt - at || b.original.number.localeCompare(a.original.number, 'de', { numeric: true }) || b.original.id.localeCompare(a.original.id);
+}
+
+/** Empfehlung vor Filtern bestimmen: ein ausgeblendetes neueres Angebot wird nicht durch ein älteres ersetzt. */
+export function recommendedOffers(rows: OverviewRow[]): Map<string, OverviewRow> {
+  const out = new Map<string, OverviewRow>();
+  for (const r of [...rows].sort(latestFirst)) {
+    const key = customerGroupKey(r);
+    if (!out.has(key) && Number.isFinite(Date.parse(r.original.date ?? ''))) out.set(key, r);
+  }
+  return out;
+}
+
+/** Kundengruppen nach ihrem neuesten Datum, innerhalb immer das neueste Angebot zuerst. */
+export function sortByCustomer(rows: OverviewRow[], direction: 'asc' | 'desc'): OverviewRow[] {
+  const groups = new Map<string, OverviewRow[]>();
+  for (const r of rows) {
+    const key = customerGroupKey(r);
+    const group = groups.get(key) ?? [];
+    group.push(r);
+    groups.set(key, group);
+  }
+  const ordered = [...groups.values()].map((group) => [...group].sort(latestFirst));
+  const heads = sortByOriginalDate(ordered.map((group) => group[0]), direction);
+  const byHead = new Map(ordered.map((group) => [group[0].original.id, group]));
+  return heads.flatMap((head) => byHead.get(head.original.id)!);
+}
 export function toggleAll(selected: ReadonlySet<string>, ids: string[]): Set<string> {
   const next = new Set(selected);
   const all = ids.length > 0 && ids.every((id) => next.has(id));

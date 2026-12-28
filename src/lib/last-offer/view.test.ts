@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRows, canCreate, channelMessages, filterRows, NO_FILTERS, pageOf, reactivationRows, selectedIn, sortByOriginalDate, stats, toggleAll, type LoMessage, type LoOffer, type OriginalRow } from './view';
+import { buildRows, canCreate, channelMessages, customerGroupKey, recommendedOffers, sortByCustomer, filterRows, NO_FILTERS, pageOf, reactivationRows, selectedIn, sortByOriginalDate, stats, toggleAll, type LoMessage, type LoOffer, type OriginalRow } from './view';
 import { toCsv } from './rules';
 
 const today = new Date(2026, 11, 27);
@@ -70,6 +70,38 @@ describe('Angebotsübersicht', () => {
     const csv = toCsv(['x'], reactivationRows(buildRows([orig(2, '2026-12-20')], [lo(2, { reason: '=HYPERLINK("x")' })], [], today)));
     expect(csv).toContain('"\'=HYPERLINK(""x"")"');
     expect(csv).toContain('"900,00"');
+  });
+});
+
+describe('Kundenweise Angebote und Empfehlung', () => {
+  const grouped = buildRows([
+    { ...orig(1, '2026-12-01'), customerId: 'a' },
+    { ...orig(2, '2026-12-20'), customerId: 'b' },
+    { ...orig(3, '2026-12-28'), customerId: 'a' },
+  ], [], [], today);
+  it('hält Kunden zusammen und zeigt innerhalb immer das neueste zuerst', () => {
+    expect(sortByCustomer(grouped, 'desc').map((r) => r.original.id)).toEqual(['o3', 'o1', 'o2']);
+    expect(sortByCustomer(grouped, 'asc').map((r) => r.original.id)).toEqual(['o2', 'o3', 'o1']);
+    expect(grouped.map((r) => r.original.id)).toEqual(['o1', 'o2', 'o3']);
+  });
+  it('empfiehlt das neueste, auch wenn der Filter nur ein älteres zeigt', () => {
+    const recommended = recommendedOffers(grouped);
+    const older = filterRows(grouped, { ...NO_FILTERS, search: 'ANG-1' });
+    expect(recommended.get(customerGroupKey(older[0]))?.original.id).toBe('o3');
+  });
+  it('entscheidet am gleichen Datum über die höhere Angebotsnummer', () => {
+    const sameDay = buildRows([{ ...orig(9, '2026-12-28'), customerId: 'a' }, { ...orig(10, '2026-12-28'), customerId: 'a' }], [], [], today);
+    expect(recommendedOffers(sameDay).get('customer:a')?.original.id).toBe('o10');
+    expect(sortByCustomer(sameDay, 'desc')[0].original.id).toBe('o10');
+  });
+  it('verbindet weder gleichnamige unterschiedliche Kunden noch fehlende Kunden-IDs', () => {
+    const separate = buildRows([orig(1, '2026-12-01'), { ...orig(2, '2026-12-02'), customer: 'Kunde 1' }, { ...orig(3, '2026-12-03'), customerId: 'a', customer: 'Kunde 1' }, { ...orig(4, '2026-12-04'), customerId: 'b', customer: 'Kunde 1' }], [], [], today);
+    expect(new Set(separate.map(customerGroupKey)).size).toBe(4);
+  });
+  it('empfiehlt ohne gültiges Datum nichts und stellt undatierte Angebote nach hinten', () => {
+    const undated = buildRows([{ ...orig(1, ''), customerId: 'a' }, { ...orig(2, 'ungültig'), customerId: 'b' }, { ...orig(3, '2026-12-28'), customerId: 'a' }], [], [], today);
+    expect(recommendedOffers(undated).has('customer:b')).toBe(false);
+    expect(sortByCustomer(undated, 'desc').map((r) => r.original.id)).toEqual(['o3', 'o1', 'o2']);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -23,7 +23,7 @@ import { buildListPdf, buildSpecialOfferPdf } from '@/lib/last-offer/pdf';
 import { berlinToday, CHANNEL_LABEL, CHANNELS, fmtDate, fmtMoney, isoPlusDays, STATUS_META, TENANT_SENDERS, toCsv, type Channel, type DiscountSpec, type DisplayStatus } from '@/lib/last-offer/rules';
 import {
   buildRows, canCreate, filterRows, FOLLOWUP_HEADERS, FOLLOWUP_LABEL, followupRows, MESSAGE_HEADERS, messageRows, pageOf, REACTIVATION_HEADERS,
-  reactivationRows, selectedIn, sortByOriginalDate, statRows, stats, toggleAll, type Filters, type LoOffer, type OverviewRow,
+  reactivationRows, selectedIn, sortByCustomer, customerGroupKey, recommendedOffers, statRows, stats, toggleAll, type Filters, type LoOffer, type OverviewRow,
 } from '@/lib/last-offer/view';
 
 const AGE_OPTIONS = [0, 2, 3, 5, 7, 14, 30];
@@ -69,7 +69,8 @@ export default function LastOfferManagement() {
   const rows = useMemo(() => buildRows(originals.data ?? [], los, messages), [originals.data, los, messages]);
   const filtered = useMemo(() => filterRows(rows, filters), [rows, JSON.stringify(filters)]); // eslint-disable-line react-hooks/exhaustive-deps
   const dateDirection = params.get('datum_sort') === 'desc' ? 'desc' : 'asc';
-  const sorted = useMemo(() => sortByOriginalDate(filtered, dateDirection), [filtered, dateDirection]);
+  const sorted = useMemo(() => sortByCustomer(filtered, dateDirection), [filtered, dateDirection]);
+  const recommendations = useMemo(() => recommendedOffers(rows), [rows]);
   const pages = Math.max(1, Math.ceil(filtered.length / size));
   const visible = pageOf(sorted, Math.min(page, pages), size);
 
@@ -316,6 +317,7 @@ export default function LastOfferManagement() {
               </div>
 
               <div className="overflow-x-auto rounded-lg border border-border">
+                <p className="border-b border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">Nach Kunden zusammengefasst · je Kunde neuestes Angebot zuerst und empfohlen. Bei gleichem Datum entscheidet die höhere Angebotsnummer. Ältere Angebote bleiben auswählbar.</p>
                 <table className="w-full min-w-[640px] text-sm">
                   <thead className="bg-muted/50 text-xs text-muted-foreground">
                     <tr>
@@ -335,10 +337,14 @@ export default function LastOfferManagement() {
                     {loading && <tr><td colSpan={9} className="p-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>}
                     {(originals.isError || reacts.isError) && <tr><td colSpan={9} className="p-6 text-center text-destructive">Daten konnten nicht geladen werden.</td></tr>}
                     {!loading && visible.length === 0 && <tr><td colSpan={9} className="p-6 text-center text-muted-foreground">{test && rows.length === 0 ? 'Noch keine Testangebote – in den Einstellungen anlegen.' : 'Keine Angebote für diese Filter.'}</td></tr>}
-                    {visible.map((r) => (
+                    {visible.map((r, index) => (
+                      <Fragment key={r.original.id}>
+                      {(index === 0 || customerGroupKey(visible[index - 1]) !== customerGroupKey(r)) && <tr className="border-t border-border bg-muted/50"><td colSpan={9} className="px-3 py-2 font-semibold">{r.original.customer}</td></tr>}
                       <tr key={r.original.id} className="border-t border-border/60 hover:bg-muted/30">
                         <td className="p-2"><Checkbox aria-label={`${r.original.number} markieren`} checked={selected.has(r.original.id)} onCheckedChange={() => setSelected(toggleAll(selected, [r.original.id]))} /></td>
-                        <td className="whitespace-nowrap p-2"><div className="font-medium">{r.original.number}</div></td>
+                        <td className="whitespace-nowrap p-2"><div className="font-medium">{r.original.number}</div>{recommendations.get(customerGroupKey(r))?.original.id === r.original.id
+                          ? <span className="mt-1 inline-flex rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">Empfohlen · neuestes Angebot</span>
+                          : <div className="mt-1 text-xs text-muted-foreground">{recommendations.has(customerGroupKey(r)) ? `Empfohlen: ${recommendations.get(customerGroupKey(r))!.original.number}` : 'Datum fehlt · keine Empfehlung'}</div>}</td>
                         <td className="whitespace-nowrap p-2 tabular-nums">{fmtDate(r.original.date)}</td>
                         <td className="max-w-[220px] p-2"><div className="truncate">{r.original.customer}</div><div className="truncate text-xs text-muted-foreground">{r.original.device ?? ''}</div></td>
                         <td className="p-2 text-right tabular-nums">{r.age} T.</td>
@@ -351,6 +357,7 @@ export default function LastOfferManagement() {
                         <td className="p-2">{r.lo ? <ChannelChips channels={r.channels} /> : <span className="text-xs text-muted-foreground">–</span>}</td>
                         <td className="hidden p-2 text-right tabular-nums lg:table-cell">{r.lo ? <><div>{fmtMoney(r.lo.new_gross, r.lo.currency)}</div><div className="text-xs text-muted-foreground">{r.lo.lo_number}</div></> : '–'}</td>
                       </tr>
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
