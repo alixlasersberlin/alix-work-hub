@@ -140,6 +140,22 @@ try:
     assert claim('finance_reminder', 'K:EUR', 1, 'email', True, M)['claimed']; passed('advance notice and due-date notice are not a reminder stage and do not consume one')
     d = U(); c = claim('deposit_order', 'O1', d, 'email', False); assert c['claimed'] and reason(claim('deposit_order', 'O1', d, 'sms', False)) == 'recent' and claim('deposit_order', 'O1', U(), 'sms', False)['claimed'] and claim('deposit_order', 'O2', d, 'sms', False)['claimed']
     passed('deposit reminders: one per order and stage across channels; other stage or order stays possible')
+    # Sammel-Mail, SMS, Anzahlungsmahnung und Mahnlauf nennen dieselbe Anzahlung über ihren Auftrag und die aktuelle Stufe
+    # (supabase/functions/_shared/deposit-claim.ts) – auch ohne jede Rechnungsnummer.
+    n(); O, O2 = U(), U()
+    m = claim('deposit_order', O, 'stage1', 'email', False); assert m['claimed']; finish(m['claim_id'], 'sent')
+    assert reason(claim('deposit_order', O, 'stage1', 'sms', False)) == 'recent' and reason(claim('deposit_order', O, 'stage1', 'email', True)) == 'recent'
+    passed('deposit without invoice number: collective mail blocks SMS (24 h) and the automatic run for the same stage')
+    age(m['claim_id'], '3 days'); assert reason(claim('deposit_order', O, 'stage1', 'email', True)) == 'recent'; passed('deposit: automatic run three days after the collective mail stays blocked for that stage')
+    assert claim('deposit_order', O2, 'stage1', 'email', True)['claimed'] and claim('deposit_order', O, 'stage2', 'email', True)['claimed']; passed('deposit: a separate deposit of another order and the real next stage stay possible')
+    age(m['claim_id'], '7 days 1 hour'); assert claim('deposit_order', O, 'stage1', 'email', True)['claimed']; passed('deposit: the same stage is possible again after seven days')
+    n(); O = U(); u = claim('deposit_order', O, 'stage1', 'email', False); assert u['claimed'] and reason(claim('deposit_order', O, 'stage1', 'email', True)) == 'recent'
+    finish(u['claim_id'], 'failed'); assert claim('deposit_order', O, 'stage1', 'sms', False)['claimed']; passed('deposit: an unconfirmed send keeps the stage reserved, an explicit refusal frees it')
+    n(); O = U()
+    def one(k): return json.loads(q(f"SELECT finance_dunning_claim('deposit_order','{O}','stage1','{'email' if k % 2 else 'sms'}',{'true' if k % 3 == 0 else 'false'},NULL,NULL,NULL)"))['claimed']
+    with concurrent.futures.ThreadPoolExecutor(12) as ex: won = sum(ex.map(one, range(18)))
+    assert won == 1, won; passed('deposit: 18 simultaneous mail, SMS and run requests for one deposit and stage reserve exactly once')
+    assert reason(claim('deposit_order', U(), 'x|y'.replace('|', ' '), 'email', False)) == 'level_unclear'; passed('deposit: a stage that cannot be resolved is not sent')
     X = n(); assert claim('return_debit_mail', 'R1', 1, 'email', False, X)['claimed'] and reason(claim('return_debit', 'R1', 1, 'email', True, X)) == 'recent'; passed('both return-debit senders share one ladder')
     assert claim('finance_reminder', 'K9:EUR', 2, 'email', True, n())['claimed'] and claim('collect_case', 'F9', 'dunning_1', 'sms', True, n())['claimed']; passed('other receivables are not blocked')
 

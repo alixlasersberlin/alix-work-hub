@@ -1,0 +1,57 @@
+import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
+import { currentDepositStage, depositClaim, depositNamedBy } from './deposit-claim.ts';
+
+const T1 = '10000000-0000-4000-8000-000000000001', T2 = '20000000-0000-4000-8000-000000000002';
+const O1 = 'A0000000-0000-4000-8000-00000000000A', O2 = 'b0000000-0000-4000-8000-00000000000b';
+const D1 = 'd0000000-0000-4000-8000-000000000001', D2 = 'd0000000-0000-4000-8000-000000000002';
+const stages = [
+  { id: 'stage2', enabled: true, days_after_due: 14 },
+  { id: 'stage1', enabled: true, days_after_due: 7 },
+  { id: 'stage3', enabled: false, days_after_due: 21 },
+];
+const now = Date.parse('2026-12-28T12:00:00Z');
+const dep = { id: D1, order_id: O1, tenant_id: T1, due_date: '2026-12-18', invoice_id: null, linked_invoice_id: null, invoice_number: null, order_number: 'SO-1', deposit_number: 'ANZ-1' };
+
+Deno.test('stage follows the reminder run: latest reached enabled stage, first stage before anything is due', () => {
+  assertEquals(currentDepositStage(stages, '2026-12-18', now), 'stage1');
+  assertEquals(currentDepositStage(stages, '2026-12-10', now), 'stage2');
+  assertEquals(currentDepositStage(stages, '2026-11-01', now), 'stage2'); // disabled stage3 never counts
+  assertEquals(currentDepositStage(stages, '2026-12-27', now), 'stage1');
+  assertEquals(currentDepositStage(stages, null, now), 'stage1');
+});
+Deno.test('missing, disabled or unusable stage settings give no stage', () => {
+  assertEquals(currentDepositStage(null, '2026-12-18', now), null);
+  assertEquals(currentDepositStage([], '2026-12-18', now), null);
+  assertEquals(currentDepositStage([{ id: 'stage1', enabled: false, days_after_due: 7 }], '2026-12-18', now), null);
+  assertEquals(currentDepositStage([...stages, { id: 'x|y', enabled: true, days_after_due: 1 }], '2026-12-18', now), null);
+  assertEquals(currentDepositStage([{ enabled: true, days_after_due: 1 }], '2026-12-18', now), null);
+});
+Deno.test('collective mail, SMS and reminder run name the same claim for one deposit, without an invoice number', () => {
+  const fromScreen = depositClaim(dep, stages, [T1], now);
+  const fromRun = { record: (dep.order_id ?? dep.id).toLowerCase(), level: 'stage1' }; // anzahlung-mahn-engine: dep.order_id ?? dep.id, stage.id
+  assertEquals([fromScreen?.scope, fromScreen?.record, fromScreen?.level], ['deposit_order', fromRun.record, fromRun.level]);
+  assertEquals(fromScreen?.invoiceIds, []);
+  assertEquals(fromScreen?.invoiceNumbers, ['AZ-SO-1']);
+});
+Deno.test('a separate deposit of another order is a separate claim', () => {
+  const a = depositClaim(dep, stages, [T1], now), b = depositClaim({ ...dep, id: D2, order_id: O2 }, stages, [T1], now);
+  assertEquals(a?.record === b?.record, false);
+});
+Deno.test('a deposit without an order is identified by its own record', () => {
+  assertEquals(depositClaim({ ...dep, order_id: null }, stages, [T1], now)?.record, D1);
+});
+Deno.test('another tenant, a missing tenant, a broken identity or missing stages are not resolvable', () => {
+  assertEquals(depositClaim(dep, stages, [T2], now), null);
+  assertEquals(depositClaim({ ...dep, tenant_id: null }, stages, [T1], now), null);
+  assertEquals(depositClaim({ ...dep, id: 'ANZ-1' }, stages, [T1], now), null);
+  assertEquals(depositClaim({ ...dep, order_id: 'SO-1' }, stages, [T1], now), null);
+  assertEquals(depositClaim(dep, null, [T1], now), null);
+  assertEquals(depositClaim(null, stages, [T1], now), null);
+});
+Deno.test('a server job may resolve across tenants; invoice links are carried for the review hold', () => {
+  const c = depositClaim({ ...dep, tenant_id: T2, invoice_id: 'i1', linked_invoice_id: 'i2', invoice_number: ' AZ-9 ' }, stages, null, now);
+  assertEquals([c?.invoiceIds, c?.invoiceNumbers], [['i1', 'i2'], ['AZ-9', 'AZ-SO-1']]);
+});
+Deno.test('a reminder must name the deposit by one of its own numbers, never by amount or customer', () => {
+  assertEquals([depositNamedBy(dep, 'ANZ-1'), depositNamedBy(dep, ' SO-1 '), depositNamedBy(dep, 'ANZ-2'), depositNamedBy(dep, ''), depositNamedBy(dep, null)], [true, true, false, false, false]);
+});

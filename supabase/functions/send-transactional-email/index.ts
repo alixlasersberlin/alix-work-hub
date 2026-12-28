@@ -12,6 +12,7 @@ import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
 import { assertFinancialRecipientAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
 import { assertInvoiceReviewAllowed, claimDunning, finishDunning, hasOpenReservation } from '../_shared/dunning-claim.ts';
+import { DEPOSIT_FIELDS, depositClaim, depositNamedBy, loadDepositStages } from '../_shared/deposit-claim.ts';
 
 
 
@@ -92,6 +93,7 @@ Deno.serve(async (req) => {
   let recipientEmail: string
   let idempotencyKey: string
   let dunningClaimId: unknown = null
+  let depositId: unknown = undefined
   let templateData: Record<string, any> = {}
   let extraCc: string[] = []
   let bccEmails: string[] = []
@@ -107,6 +109,7 @@ Deno.serve(async (req) => {
     recipientEmail = body.recipientEmail || body.recipient_email
     idempotencyKey = body.idempotencyKey || body.idempotency_key || crypto.randomUUID()
     dunningClaimId = body.dunningClaimId ?? null
+    depositId = body.depositId
     if (body.templateData && typeof body.templateData === 'object') {
       templateData = body.templateData
     }
@@ -249,7 +252,30 @@ Deno.serve(async (req) => {
     }
     // Mahnung direkt aus der Oberfläche (z. B. Sammel-Mail zu Anzahlungen): ohne eigene, noch offene Reservierung dieses
     // Nutzers reserviert der Versand hier zentral – dieselbe Stufe derselben Forderung geht über keinen Weg zweimal hinaus.
-    if (templateName === 'finance-reminder' && !access.machine) {
+    if (templateName === 'finance-reminder' && !access.machine && depositId !== undefined && depositId !== null) {
+      // Erinnerung zu einer Anzahlung: dieselbe Forderung wie Anzahlungsmahnung und Mahnlauf (Auftrag der Anzahlung, aktuelle
+      // Anzahlungsstufe). Der Datensatz wird mit den Rechten des Aufrufers gelesen; nichts wird über Betrag oder Name zugeordnet.
+      // Nicht sicher auflösbar = kein Versand.
+      const refuse = (message: string, status = 409) => new Response(JSON.stringify({ error: message }), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      const unclear = 'Die Anzahlung ist nicht eindeutig bestimmbar; bitte einzeln klären – nichts versendet.';
+      if (typeof depositId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(depositId)) return refuse(unclear);
+      const items = Array.isArray(templateData.items) ? templateData.items : [];
+      const { data: dep, error: depError } = await access.client.from('finance_deposits').select(DEPOSIT_FIELDS).eq('id', depositId).maybeSingle();
+      if (depError) return refuse('Anzahlung konnte nicht geprüft werden; nichts versendet.', 503);
+      if (!dep || items.length !== 1 || !depositNamedBy(dep, items[0]?.invoice_number)) return refuse(unclear);
+      const claimClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+      const identity = depositClaim(dep, await loadDepositStages(claimClient), access.tenantIds);
+      if (!identity) return refuse(unclear);
+      try {
+        const handover = splitByHandover([...identity.invoiceIds.map((v) => ({ invoice_id: v })), ...(identity.invoiceIds.length ? [] : identity.invoiceNumbers.map((n) => ({ invoice_number: n })))], await loadHandedOverInvoices(claimClient));
+        if (handover.handed.length) return refuse(`${handoverNotice(handover.partner)} – nichts versendet.`, 423);
+      } catch (_error) {
+        return refuse('Abgabe-Kennzeichen konnte nicht geprüft werden; nichts versendet', 503);
+      }
+      const claim = await claimDunning(claimClient, { ...identity, channel: 'email', automatic: false, actor: access.userId });
+      if (!claim.claimed) return refuse(`${claim.message}.`, claim.status);
+      manualDunningClaim = { client: claimClient, id: claim.id };
+    } else if (templateName === 'finance-reminder' && !access.machine) {
       const claimClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
       const reserved = await hasOpenReservation(claimClient, { sendKey: idempotencyKey, claimId: dunningClaimId, userId: access.userId, recipient: effectiveRecipient, invoiceNumbers: Array.from(numbers) });
       if (!reserved) {

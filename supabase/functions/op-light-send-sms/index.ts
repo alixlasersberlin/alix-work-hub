@@ -1,3 +1,4 @@
+import { DEPOSIT_FIELDS, depositClaim, loadDepositStages } from '../_shared/deposit-claim.ts';
 import { knownPhoneRecipient } from '../_shared/known-recipient.ts';
 import { FIXED_PAYMENT_SMS } from '../_shared/fixed-messages.ts';
 // FIBU LIGHT – SMS-Versand an Kunden mit offenen Posten (Twilio)
@@ -118,7 +119,19 @@ Deno.serve(async (req) => {
     // Zentrale Mahnreservierung direkt vor dem Versand: dieselbe Forderung und Stufe nur einmal im Mindestabstand,
     // über alle Kanäle und Mahnwege. Reine Vorankündigungen sind keine Mahnung und bleiben davon unberührt.
     let claimId: string | null = null;
-    if (body.record_type !== 'prenotification') {
+    if (body.record_type === 'deposit') {
+      // Anzahlung: dieselbe Forderung und Stufe wie Anzahlungsmahnung, Mahnlauf und Sammel-Mail (Auftrag der Anzahlung,
+      // aktuelle Anzahlungsstufe); der Datensatz wird mit den Rechten des Aufrufers gelesen. Nicht auflösbar = kein Versand.
+      const unclear = 'Die Anzahlung ist nicht eindeutig bestimmbar; bitte einzeln klären – nichts versendet.';
+      if ((body.record_ids ?? []).some((id) => id !== body.record_id)) return json({ error: unclear }, 409);
+      const { data: dep, error: depError } = await access.caller.from('finance_deposits').select(DEPOSIT_FIELDS).eq('id', body.record_id).maybeSingle();
+      if (depError) return json({ error: 'Anzahlung konnte nicht geprüft werden; nichts versendet.' }, 503);
+      const identity = depositClaim(dep, await loadDepositStages(admin), access.tenants.map((t: { id: string }) => t.id));
+      if (!identity) return json({ error: unclear }, 409);
+      const claim = await claimDunning(admin, { ...identity, channel: 'sms', automatic: false, actor: access.user.id });
+      if (!claim.claimed) return json({ error: claim.message }, claim.status);
+      claimId = claim.id;
+    } else if (body.record_type !== 'prenotification') {
       const fromOpLight = body.record_type === 'invoice' && body.dunning_claim_id && body.dunning_level;
       const claim = await claimDunning(admin, {
         scope: fromOpLight ? 'op_light_sms' : `op_light_sms_${body.record_type}`,

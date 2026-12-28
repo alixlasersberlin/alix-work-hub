@@ -508,6 +508,8 @@ export default function OffenePostenLight() {
           body: {
             templateName: 'finance-reminder',
             recipientEmail: r.email,
+            // Der Server bestimmt daraus die Forderung der Anzahlung – dieselbe wie bei Anzahlungsmahnung und Mahnlauf.
+            depositId: r.row.id,
             templateData: {
               customerName: r.row.customer_name,
               level: 1,

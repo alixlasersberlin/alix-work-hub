@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { toast } from 'sonner';
 import { downloadReviewCsv } from '@/lib/bank/reviewExport';
 import { canComplete } from '../../../../supabase/functions/bank-single-review/rules';
+import CoverageConfirm from './CoverageConfirm';
 const fmt=(v:number,c='EUR')=>new Intl.NumberFormat('de-DE',{style:'currency',currency:c}).format(v);
 async function request(body: Record<string,unknown>) {
   const {data,error}=await supabase.functions.invoke('bank-single-review',{body});
@@ -32,7 +33,8 @@ export default function Einzelpruefung() {
     <div className="flex flex-wrap gap-3"><Input aria-label="Prüffälle suchen" placeholder="Name, Rechnung oder Bankzeile suchen" value={search} onChange={e=>setParam('suche',e.target.value)} className="max-w-sm"/>
     <select aria-label="Prüfstatus" value={filter} onChange={e=>setParam('pruefstatus',e.target.value)} className="rounded-md border bg-background p-2 text-sm"><option value="offen">Offene Prüfungen</option><option value="abgeschlossen">Abgeschlossene Prüfungen</option><option value="alle">Alle Prüfungen</option></select>
     <Button variant="outline" onClick={()=>query.refetch()} disabled={query.isFetching}>Aktualisieren</Button>
-    <Button variant="outline" disabled={!rows.length} onClick={()=>downloadReviewCsv(rows,`Einzelpruefung_${region}_${new Date().toISOString().slice(0,10)}.csv`)}>Prüfliste herunterladen</Button></div>
+    <Button variant="outline" disabled={!rows.length} onClick={()=>downloadReviewCsv(rows,`Einzelpruefung_${region}_${new Date().toISOString().slice(0,10)}.csv`)}>Prüfliste herunterladen</Button>
+    <CoverageConfirm/></div>
     {query.isPending&&<p role="status">Prüfliste wird geladen …</p>}
     {query.isError&&<p role="alert">{query.error.message}</p>}
     {query.data&&<><p className="text-sm">{rows.length} angezeigte Prüffälle · {(query.data.rows??[]).filter((r:any)=>!r.completion).length} insgesamt offen</p>
