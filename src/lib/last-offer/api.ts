@@ -3,6 +3,7 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { isOpenOffer } from './rules';
+import { customersWithOrders, orderProblem } from '../../../supabase/functions/last-offer/eligibility';
 import type { LoMessage, LoOffer, OriginalRow } from './view';
 
 export async function loCall<T = any>(action: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -41,7 +42,8 @@ export async function loadOriginals(test: boolean): Promise<OriginalRow[]> {
     all<any>((a, b) => db.from('offer_outcomes').select('offer_number,outcome').order('offer_number').range(a, b)),
   ]);
   const oc = new Map(outcomes.map((o) => [o.offer_number, o.outcome]));
-  return offers.filter((o) => isOpenOffer(o, oc.get(o.offer_number))).map((o) => ({
+  const blocked = await customersWithOrders(db, offers.map((o) => o.customer_id));
+  return offers.filter((o) => isOpenOffer(o, oc.get(o.offer_number)) && !orderProblem(o.customer_id, blocked)).map((o) => ({
     id: o.id, number: o.offer_number, date: o.offer_date, customer: o.customer_name || 'Kunde', email: o.customer_email, customerId: o.customer_id,
     net: Number(o.total_net), tax: Number(o.total_tax), gross: Number(o.total_gross), advisor: o.sales_advisor || null, device: o.device || null,
   }));
@@ -52,6 +54,7 @@ export async function loadReactivations(test: boolean): Promise<{ los: LoOffer[]
     all<LoOffer>((a, b) => db.from('lo_offers').select('id,lo_number,is_test,original_offer_id,original_offer_number,customer_id,customer_name,customer_email,customer_phone,country,device,advisor,batch_id,currency,old_net,old_tax,old_gross,existing_discount_gross,extra_discount_net,new_net,new_tax,new_gross,savings_gross,lines,reason,valid_until,responsible_user_id,created_by,created_at,status,first_accepted_at,opened_at,replied_at,reply_channel,followup_state,followup_due_at,followup_note,expired_at,closed_at,outcome,close_reason,revenue_gross,link_revoked_at,link_expires_at,pdf_path,contract_offer_number').eq('is_test', test).order('created_at', { ascending: false }).order('id').range(a, b)),
     all<LoMessage>((a, b) => db.from('lo_messages').select('*').eq('is_test', test).order('created_at').order('id').range(a, b), 1000),
   ]);
+  // Historical messages and successful conversions remain auditable; only selection is filtered.
   return { los, messages };
 }
 

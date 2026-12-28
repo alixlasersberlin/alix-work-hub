@@ -1,6 +1,7 @@
 // ALIX Last Offer Management – Alix Austria: gesonderter Übernahmefall je Angebot.
 // Nur Entwurf und Nachweise: kein Angebot, kein Kunde, keine Sperre und kein Versand wird berührt; geschrieben wird ausschließlich lo_at_takeovers und das Protokoll.
 import { z } from 'npm:zod@3';
+import { customersWithOrders, orderProblem } from './eligibility.ts';
 import { atGermanCustomerProblem, atTakeoverMissing, AT_CONFIRM_PHRASE, AT_SOURCE, isOpenOffer } from '../_shared/last-offer-rules.ts';
 
 export interface AtCtx {
@@ -24,6 +25,8 @@ export async function handleAt(action: string, body: any, ctx: AtCtx): Promise<R
       const { data: o } = await access.caller.from('offers').select(offerCols).eq('id', id).maybeSingle();
       if (!o) return { error: 'Originalangebot nicht zugänglich' } as const;
       if (o.tenant_id !== atTenant.id) return { error: 'Dieser Prozess gilt nur für Angebote des Mandanten Alix Austria' } as const;
+      const problem = orderProblem(o.customer_id, await customersWithOrders(access.caller, [o.customer_id]));
+      if (problem) return { error: problem } as const;
       const { data: oc } = await access.caller.from('offer_outcomes').select('outcome').eq('offer_number', o.offer_number).limit(1);
       if (!isOpenOffer(o, oc?.[0]?.outcome)) return { error: 'Originalangebot ist nicht mehr offen' } as const;
       return { offer: o } as const;
@@ -50,9 +53,10 @@ export async function handleAt(action: string, body: any, ctx: AtCtx): Promise<R
       }
       const { data: cases, error: ce } = await admin.from('lo_at_takeovers').select('*').order('created_at', { ascending: false }).limit(1000);
       if (ce) return json({ error: 'Übernahmefälle nicht lesbar' }, 500);
+      const blocked = await customersWithOrders(access.caller, offers.map((o) => o.customer_id));
       return json({
         ok: true, confirm_phrase: AT_CONFIRM_PHRASE,
-        open_offers: offers.filter((o) => isOpenOffer(o, outcomes.get(o.offer_number))).map((o) => ({ id: o.id, number: o.offer_number, date: o.offer_date, customer: o.customer_name, gross: Number(o.total_gross) })),
+        open_offers: offers.filter((o) => isOpenOffer(o, outcomes.get(o.offer_number)) && !orderProblem(o.customer_id, blocked)).map((o) => ({ id: o.id, number: o.offer_number, date: o.offer_date, customer: o.customer_name, gross: Number(o.total_gross) })),
         cases: (cases ?? []).map((c: any) => ({ ...c, tax_rate: c.tax_rate === null ? null : Number(c.tax_rate), missing: atTakeoverMissing({ ...c, tax_rate: c.tax_rate === null ? null : Number(c.tax_rate) }) })),
       });
     }

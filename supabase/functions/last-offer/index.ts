@@ -13,6 +13,7 @@ import {
   type Channel, type DiscountSpec, type PriceResult, type ReadinessFacts, type TemplateVars,
 } from '../_shared/last-offer-rules.ts';
 import { handleAt } from './at.ts';
+import { customersWithOrders, orderProblem } from './eligibility.ts';
 import { collectFacts, sendEmail, sendSms, sendWhatsapp, twilioCfg, twilioWaCfg, waSender, waTemplates, waTemplateSubmit, type Delivery } from '../_shared/last-offer-providers.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -38,7 +39,7 @@ const channelSchema = z.enum(['email', 'whatsapp', 'sms']);
 type Original = {
   id: string; number: string; date: string | null; customerId: string | null; name: string; email: string | null; phone: string | null;
   payload: any; tenantId: string | null; tenantCode: string | null; country: string | null; device: string | null; advisor: string | null;
-  currency: 'EUR' | 'CHF'; rowGross: number; open: boolean;
+  currency: 'EUR' | 'CHF'; rowGross: number; open: boolean; orderProblem?: string | null;
 };
 
 async function loadOriginals(caller: any, test: boolean, ids: string[]): Promise<Map<string, Original>> {
@@ -62,6 +63,7 @@ async function loadOriginals(caller: any, test: boolean, ids: string[]): Promise
   const rows = data ?? [];
   const numbers = rows.map((r: any) => r.offer_number);
   const custIds = [...new Set(rows.map((r: any) => r.customer_id).filter(Boolean))];
+  const blocked = await customersWithOrders(caller, custIds as string[]);
   const [{ data: outcomes }, { data: customers }, { data: tenants }] = await Promise.all([
     caller.from('offer_outcomes').select('offer_number,outcome').in('offer_number', numbers),
     custIds.length ? caller.from('customers').select('id,email,phone,accounting_region,billing_address,company_name,contact_name').in('id', custIds) : Promise.resolve({ data: [] }),
@@ -80,12 +82,14 @@ async function loadOriginals(caller: any, test: boolean, ids: string[]): Promise
       payload: r.payload ?? {}, tenantId: r.tenant_id, tenantCode: tn.get(r.tenant_id) ?? null,
       country: c?.billing_address?.country ?? null, device: lines[0]?.name ?? null, advisor: r.payload?.salesAdvisor ?? null,
       currency: c?.accounting_region === 'CH' ? 'CHF' : 'EUR', rowGross: Number(r.total_gross), open: isOpenOffer(r, oc.get(r.offer_number)),
+      orderProblem: orderProblem(r.customer_id, blocked),
     });
   }
   return out;
 }
 
 function price(o: Original, spec: DiscountSpec): PriceResult | { ok: false; error: string } {
+  if (o.orderProblem) return { ok: false, error: o.orderProblem };
   if (!o.open) return { ok: false, error: 'Angebot ist nicht mehr offen' };
   if (o.tenantCode === 'AT') return { ok: false, error: tenantBlock('AT')! };
   const p = priceOffer({ priceMode: o.payload?.priceMode, lines: o.payload?.lines, paymentDiscount: o.payload?.payment?.discount, currency: o.currency }, spec);
@@ -376,6 +380,10 @@ Deno.serve(async (req) => {
       const { data: lo } = await admin.from('lo_offers').select('*').eq('id', p.data.id).maybeSingle();
       if (!lo) return json({ error: 'Nicht gefunden' }, 404);
       const link = `${APP_ORIGIN}/sonderangebot/${await linkToken(SERVICE, lo.id, lo.link_nonce)}`;
+      if (!lo.is_test) {
+        const problem = orderProblem(lo.customer_id, await customersWithOrders(access.caller, [lo.customer_id]));
+        if (problem) return json({ error: problem }, 409);
+      }
       const vars = templateVars(lo, link);
       const tenantCode = lo.is_test ? 'TEST' : (await tenantCodes()).get(lo.tenant_id) ?? null;
       const g = await gates(lo.is_test, settings, await providerState(settings), { email: lo.customer_email, phone: lo.customer_phone, tenantCode }, Boolean(lo.pdf_path));
@@ -675,6 +683,10 @@ Deno.serve(async (req) => {
       const { data: lo } = await admin.from('lo_offers').select('*').eq('id', p.data.id).maybeSingle();
       if (!lo) return json({ error: 'Nicht gefunden' }, 404);
       if (lo.outcome !== 'accepted') return json({ error: 'Nur angenommene Sonderangebote werden in den Vertragsabschluss übernommen' }, 409);
+      if (!lo.is_test) {
+        const problem = orderProblem(lo.customer_id, await customersWithOrders(access.caller, [lo.customer_id]));
+        if (problem) return json({ error: problem }, 409);
+      }
       const brief = { id: lo.id, lo_number: lo.lo_number, original_offer_number: lo.original_offer_number, new_net: lo.new_net, new_gross: lo.new_gross, old_gross: lo.old_gross, savings_gross: lo.savings_gross, valid_until: lo.valid_until };
       if (lo.is_test) {
         // Testbereich: nur Vorschau, es entsteht nie ein echtes Angebot.
