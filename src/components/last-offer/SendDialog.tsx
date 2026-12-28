@@ -54,6 +54,14 @@ export function SendDialog({ open, onClose, los, templates, liveEnabled, onDone 
   const ready = summary.reduce((s, x) => s + x.ready, 0);
   const missingProof = los.flatMap((l) => (checks[l.id] ?? []).filter((p) => !p.gate.ok && /Nachweis/.test(p.gate.reason ?? '') && p.gate.recipient).map((p) => ({ customer_id: l.customer_id, channel: p.channel, contact: p.gate.recipient! })));
 
+  /** Sagt in einem Satz, welcher Schritt vor dem Versand noch fehlt. */
+  const blocker = sending ? null
+    : !checked ? 'Nächster Schritt: „Vorschau und Prüfung“ anklicken. Nach jeder Änderung an Text oder Kanal ist die Prüfung erneut nötig.'
+    : ready === 0 && missingProof.length > 0 ? 'Versand gesperrt: Für den Empfänger fehlt der Nachweis der zulässigen Ansprache. Bitte oben Grundlage wählen, Fundstelle eintragen und „Nachweis speichern“ anklicken.'
+    : ready === 0 ? 'Versand gesperrt: Kein Kanal ist versandbereit. Der Grund steht oben im Prüfergebnis.'
+    : !confirmed ? 'Nächster Schritt: den Haken bei „Ich habe Texte und Empfänger geprüft …“ setzen.'
+    : null;
+
   const saveProof = async () => {
     if (proof.evidence.trim().length < 5) { toast.error('Bitte den Nachweis beschreiben (mindestens 5 Zeichen).'); return; }
     try {
@@ -129,7 +137,7 @@ export function SendDialog({ open, onClose, los, templates, liveEnabled, onDone 
               </div>
             ))}
 
-            <Button variant="outline" onClick={runCheck} disabled={checking || sending}>
+            <Button variant={checked ? 'outline' : 'default'} onClick={runCheck} disabled={checking || sending}>
               {checking ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />} Vorschau und Prüfung
             </Button>
 
@@ -186,6 +194,7 @@ export function SendDialog({ open, onClose, los, templates, liveEnabled, onDone 
               </div>
             )}
             {sending && <p className="text-sm text-muted-foreground">Versand läuft: {progress} von {los.length} …</p>}
+            {blocker && <p role="status" data-testid="send-blocker" className="rounded-md border border-primary/40 bg-primary/10 p-3 text-sm font-medium text-foreground">{blocker}</p>}
             <DialogFooter>
               <Button variant="ghost" onClick={onClose} disabled={sending}>Abbrechen</Button>
               <Button onClick={send} disabled={!checked || !confirmed || sending || ready === 0}>
