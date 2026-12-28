@@ -3,7 +3,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { machineAuthorized } from '../_shared/job-auth.ts';
-import { assertCollectActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { assertCollectActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
 
     for (const l of links) {
       if (!l.case_id) { failures.push('Fallzuordnung nicht bestätigt'); continue; }
-      try { await assertCollectActionAllowed(admin, l.case_id); }
+      try { await assertBankDataFresh(admin); await assertCollectActionAllowed(admin, l.case_id); }
       catch (error) { if (error instanceof CollectSecurityError && error.status === 423) { failures.push('Dauerhafte Sicherheitssperre aktiv'); continue; } throw error; }
       if (!isCron) {
         const { data: parent, error: parentError } = await readClient.from('collect_cases').select('tenant_id').eq('id', l.case_id).maybeSingle();

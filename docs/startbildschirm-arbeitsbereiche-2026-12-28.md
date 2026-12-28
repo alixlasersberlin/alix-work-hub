@@ -1,6 +1,6 @@
 # Startbildschirm, Arbeitsbereiche und vereinfachte Buchhaltung – Stand 28.12.2026
 
-Auftrag: Ronny Eitner, 28.12.2026. Umsetzung rein additiv im bestehenden Projekt. Keine Datenbankänderung, keine neue Automatik, kein Versand, keine Buchung.
+Auftrag: Ronny Eitner, 28.12.2026. Abschnitte 1–6 beschreiben die ursprüngliche Oberflächenumsetzung. Die späteren additiven Datenbanksicherungen und die aktuelle eingeschränkte Finanz-Abnahme stehen in Abschnitt 9. Kein Testversand, keine Geldbewegung und keine historische Saldenkorrektur.
 
 ## 1. Was neu ist
 
@@ -12,7 +12,7 @@ Auftrag: Ronny Eitner, 28.12.2026. Umsetzung rein additiv im bestehenden Projekt
 | Bereichswechsel | Leiste unter der Kopfzeile | ALIXWORK/Start, Aufträge, Buchhaltung, Service, MDR / CE, Administration (Schloss), „Gesamtes Menü“ |
 
 Routen im Projekt: vorher 1250, nachher 1253 (drei neue, keine entfernt oder geändert).
-Nach dem Login führt der normale Einstieg auf `/home` (vorher `/willkommen`). Unverändert: gemerkte Rücksprungziele des Vertriebsportals, der Einstieg über `app.alixwork.de` (Teamkalender), MFA-Schritte, öffentliche Formulare und Portale, alle direkten Links. `/willkommen`, `/start` und `/dashboard` bleiben aufrufbar.
+Nach dem Login führt der normale Einstieg auf `/home` (vorher `/willkommen`). Unverändert: gemerkte Rücksprungziele des Vertriebsportals, MFA-Schritte, öffentliche Formulare und Portale, alle direkten Links. `/willkommen`, `/start` und `/dashboard` bleiben aufrufbar.
 
 ## 2. Zugriffsregeln
 
@@ -179,3 +179,95 @@ Mehrere Versände über Wochen beweisen allein keinen technischen Doppelversand.
 
 - Vollständige Vitest-Suite: **849 Tests in 143 Dateien bestanden**, keine Fehler; daneben die 11 separaten lokalen PostgreSQL-Integrationsszenarien.
 - Unabhängige Prüfung: ein hoher Befund bei positiver Gegenbuchung nach Teil-Rücklastschrift. Behoben durch Beschränkung der Sperre auf `rechnung`/`invoice`; beide betroffenen Szenarien als lokale Datenbankregression ergänzt und bestanden. Zweite additive Migration ersetzt nur die Triggerfunktion; kein Daten-UPDATE. Keine zweite unabhängige Prüfung der Korrektur.
+
+
+## 9. Konkreter Eigentümerauftrag 05:21 UTC – Reparaturen und eingeschränkte Freigabe
+
+### 9.1 Bestätigter Ausgangsstand
+- Lokaler Stand zu Beginn: `767918e65`, sauber; Vorgänger `90446c89b`. Die Datenbank-Duplikatsperre beider Vorgängermigrationen ist vorhanden. Keine zweite Ausführung einer früheren Korrektur.
+- Veröffentlichte App laut Veröffentlichungseinstellungen: **ab4bb36fd**, veröffentlicht 28.12.2026 05:04:09 UTC. Die späteren Veröffentlichungsanforderungen sind damit nicht als abgeschlossen bestätigt.
+- Der neue Eigentümerentscheid ersetzt **45 EUR durch 42 EUR ausschließlich für zukünftige rechtlich/vertraglich freigegebene EUR-Fälle**. Abschnitt 8 dokumentiert den früheren Entscheid und bleibt historische Dokumentation.
+- Design der fünf Kacheln, Login, MFA, Return-/Deep Links, Kalender, Portale und öffentliche Formulare wurden in diesem Auftrag nicht geändert. Die frühere `/home`-Weiterleitung bleibt bestehen.
+
+### 9.2 Bankbestand und konkrete Zuordnungsvorschau – keine Zuordnung angewandt
+
+| Bankkonto / Gruppe | ID | Umsätze | Währung | Summe | Firma/Mandant alt | Neuer Wert / Entscheidung |
+|---|---|---:|---|---:|---|---|
+| SPK AL / Berliner Sparkasse | 67b37194-e9f6-40a0-84f6-12af4062e94b | 1.019 | EUR | 413.169,98 | beide NULL | Unverändert; juristischer Kontoinhaber und Ledger-/Mandantennachweis fehlen |
+| Ohne Bankkonto | bank_account_id IS NULL | 123 | EUR | −56.203,67 | beide NULL | Unverändert; zuerst tatsächliches Empfängerkonto belegen |
+| DB AL / Deutsche Bank | 7b329c07-bbb7-4853-9812-feb657055e59 | 0 | EUR | 0,00 | beide NULL | Unverändert; Kontoinhaber und Mandant fehlen |
+
+Gesamt 1.142 Umsätze, alle ohne Mandant und company_id. Beide Konten haben eine IBAN, aber weder company_id noch tenant_id; Kontoname und Herkunft sind **kein rechtlicher Nachweis**. Germany hat im Mandantenstamm kein legal_name und keine bank_details. Keine Gesellschaft wurde erfunden oder aus EUR/DE/Zoho-Quelle abgeleitet. Kein Bankkonto wurde aktiviert oder auf einen anderen Mandanten umgestellt.
+
+Letzter verarbeiteter Import: **bbf3808e-74d1-4c55-a078-d23e3864161e**, Konto Sparkasse, importiert 17.12.2026 10:38:21 UTC, Kontoauszug bis **15.12.2026**, 117 Umsätze. Keine Einstellung `bank_api_connections` vorhanden; ein Zeitplan `bank-api-fetch` existiert (05:30 UTC), aber das beweist keinen funktionierenden Bankfeed. Kein Bankabruf und keine Geheimnisabfrage im Auftrag. Kontoauszüge sind veraltet, nicht „kein Zahlungseingang“.
+
+**Erforderlicher Eigentümernachweis:** je SPK AL und DB AL der exakte juristische Kontoinhaber, zugehöriger bestehender Mandant und ein Kontostammdaten-/Ledgernachweis; für die 123 kontolosen Umsätze der tatsächliche Konto-/Importbezug. Nicht benötigt: Bankpasswörter oder Zugriffstoken. Erst danach atomare Zuordnungsänderung mit Einzel-IDs, Kontosummen und auditierbarer Rücknahme. Mangels Nachweis ist aktuell **keine Bankgesellschaft freigegeben**.
+
+### 9.3 Drei Netto-Dubletten erneut belegt, nicht korrigiert
+
+| Rechnung / Tabelle | Rechnungs-ID | Banktransaktions-ID | Redundante Allocation | Alt netto EUR | Geplante Gegenbuchung EUR | Ziel netto EUR | Rechnung total / offen EUR |
+|---|---|---|---|---:|---:|---:|---|
+| INV-11283 / zoho_recurring_invoices | 9f97fb62-11dc-4dc8-875b-e90433379be0 | df980d9c-158e-4b42-9b5d-183c97a14e79 | 932c2974-2fb4-4d62-94fe-7194adbf8fe1 | 896,68 | −448,34 | 448,34 | 448,34 / 0,00 |
+| INV-11380 / zoho_invoices | 65a52fcd-3ef9-4bfe-99a0-502ae9a5c03d | 0a6b4c2e-9962-4546-ab2e-d027cd88e27a | 59d95f7e-a979-473f-8d02-a2769d916ae7 | 829,18 | −414,59 | 414,59 | 414,59 / 0,00 |
+| INV-12556 / zoho_recurring_invoices | 50c5a113-959d-4e6e-a36e-b13882c34cdd | 7371197d-4bb5-4110-bfd8-48ab8f8e69cf | bc613376-6f1d-4111-a346-3a251240caa4 | 416,26 | −208,13 | 208,13 | 208,13 / 0,00 |
+
+Alle drei Rechnungen: EUR, zoho_eu_1, Mandant 8e2ae7d9-8c34-46d1-9e6a-180e4871a905. Original-Bankbetrag entspricht jeweils einer vollen Rechnung. Es sind dieselben Banktransaktions-IDs, keine zweite echte Zahlung. Zwei weitere Verdachtsfälle INV-11261 / INV-11521 haben bereits Gegenbuchungen (Abschnitt 8), keine weitere Korrektur vorgesehen.
+
+Die drei redundanten Zeilen sind **weiter vorhanden**, Summe Überzuordnung **1.071,06 EUR**. Gegenbuchungszahl vorher/nachher **0 / 0** für diese drei reversal_of-IDs. Keine Einzelhistorie oder Salden wurden durch UI-Anpassung „bereinigt“. Offen: vollständige historische Zahlungs-/Rücklastschrift-/Sperrprüfung und isolierte Abnahme der originalen invoice-balance-/GoBD-/COLLECT-Triggerkette für diese spezifischen Gegenbuchungen. Die jetzigen isolierten Tests prüfen neue Zahlungsbuchungen, nicht diesen gesamten Altfall-Korrekturpfad. Deshalb keine produktive Gegenbuchung trotz grundsätzlich erteilter Korrekturfreigabe. Eine vollständige Originalzahlung muss erhalten bleiben; **keine pauschale Wiedereröffnung** der jetzt voll bezahlten Rechnungen. Rückfall wäre eine neue signierte auditable Gegenkorrektur, niemals Löschen der Originalzeilen.
+
+### 9.4 Tatsächliche Reparaturen / serverseitige Sicherungen
+- Neue Rechnungsallocations: Eltern-Bankumsatz wird gesperrt; tatsächliches aktives Bankkonto, nichtleere Firma/IBAN, identischer Konto-/Umsatzmandant, identische company_id und Währung, eindeutige Rechnungs-ID und kein Storno/Draft/Return/Duplikat. Ein positiver Betrag und auch die Summe über mehrere Rechnungen dürfen den Bankbetrag nicht überschreiten.
+- Bestehende Duplikatsperre bleibt erhalten, echte zweite Banktransaktions-ID und Gegenbuchungen bleiben möglich. Metadatenupdates alter Allocations bleiben möglich; keine Backfill-/Unique-Migration auf ungeklärten Altbestand.
+- **FIBU LIGHT**: bestehende transaktionale RPC weiterverwendet, zusätzlich Konto-/Mandanten-/Währungsprüfungen vor jedem Zahlungsschreiben. Ungültige Sammelzuordnung rollt vollständig zurück. Die manuelle RPC verlangt die Rechnungswährung im strukturierten Nachweis; UI und Bank-RPC übergeben sie. Bestehende Rollen- und aktive-Account-Prüfung unverändert.
+- **bank-auto-reconcile**: nur Vorschläge/Matching-Metadaten, explizit `mode=shadow`. Der frühere mehrstufige Schreibblock konnte trotz ignoriertem Allocation-Fehler eine Rechnung auf Null setzen; dieser unsichere automatische Finanzschreibblock wird nicht ausgeführt. Kein zweiter Buchungsmotor. Automatische Konto-/Regelschalter wurden nicht aktiviert.
+- **Bankdatensperre**: service-only `bank_financial_data_held()` erkennt fehlende/widersprüchliche Kontoidentität, fehlende juristische Mandantenangaben, kontolose Umsätze und fehlenden/veralteten verarbeiteten Kontoauszug (innerhalb zwei Kalendertagen, keine Zukunftsdaten). Bei Abfragefehler gilt fail closed. Solange kontolose/unzugeordnete Umsätze keiner Firma zugeordnet werden können, gilt die Sperre bewusst **global**, nicht auf eine erfundene Firma begrenzt.
+- Gate in Finance-Mahnversand, ALIX-COLLECT-Mail/SMS/Geräteeskalation, Rücklastschrift-Mahneskalation/-resend, OP-Light-Mahn-SMS, RZ-Erinnerungsversand, Anzahlungsmahnversand, optionalem CMR-Autoversand und den zentralen finanziellen Erinnerungsvorlagen. Normale Rechnungs-E-Mails, sichere Vorschauen/Entwürfe und unveränderte Cron-Zeitpläne bleiben davon getrennt. Unklare Bankdaten erlauben keinen tatsächlichen Mahnversand.
+- **42-Euro-Gebühr**: vorhandene app_settings enthält bank_return_debit_fee_policy (42 EUR, automatic_fee_creation_enabled=false, approval_required=true, components=null). Kein neuer 15+27-Split erfunden. Neue Gebührenrechnungen und direkte ungeklärte Kundenbelastung bei Bestätigung sind durch Trigger gesperrt; die Gebührenoptionen sind im Dialog deaktiviert und werden vor jeder Teilbuchung zusätzlich abgewiesen. 139 historische Rechnungen zu 45 EUR behalten Total/Währung; Tokens/Salden können nach bisherigen Regeln weiter gepflegt werden. Historische Statusfortschreibung ohne Gebührenänderung bleibt erlaubt. Keine automatische Nachsendung historischer Gebührenbelege. UI-Vorgabe 42, Weiterberechnung standardmäßig aus; fehlende Freigabe wird als Finanz-Klärung gemeldet. Eine konkrete Vertrags-/Rechtsfreigabe und Komponenten-/Steuerabnahme ist hier **nicht nachgewiesen**.
+
+### 9.5 Mahnhistorie, Inkasso und SEPA – genaue Restgrenzen
+Die sechs wiederholten Stufe-4-Historien bleiben unverändert. Die Zählung allein beweist nicht für jeden Versand einen Fehler; keine Logs gelöscht, keine Mahnstufe zurückgesetzt, kein Test-/Wiederholungsversand:
+
+| Rechnungs-ID | Nummer | Versände Stufe 4 | Erster / letzter UTC |
+|---|---|---:|---|
+| d8338350-083b-4268-8b30-9038d9965d1f | 2025-12-0001 | 9 | 21.09.2026 00:50 / 20.11.2026 04:05 |
+| cd798582-096d-4541-8523-d4dad55a6b7e | 2026-06-0203 | 3 | 21.09.2026 01:39 / 20.11.2026 11:58 |
+| 3c577824-eca9-4f0b-a09b-92047f86e290 | 2025-06-0363 | 2 | 21.09.2026 18:28 / 20.11.2026 08:57 |
+| dd80eaa2-8316-4586-af18-80958c5c3e5c | 2026-02-0213 | 2 | 26.09.2026 02:03 / 20.11.2026 08:57 |
+| 61fe2f22-1014-49d1-b41c-de25bc7ad862 | 2026-05-0398 | 2 | 21.09.2026 18:29 / 26.09.2026 02:04 |
+| f5358a94-20eb-49ad-a8be-085988e0c741 | 2026-02-0368 | 2 | 21.09.2026 18:29 / 26.09.2026 02:04 |
+
+2025-12-0001 enthält sieben Versände am 21.09.; Inhalte, Freigabe und tatsächlich neue Mahnperiode müssen getrennt bewertet werden. **Nicht fertig:** neue atomare Claim-/Outbox-Semantik je Rechnung/Stufe/Mahnperiode, vollständige isolierte Parallelversand-Abnahme und globale Aktualisierung des aktiven Mahnstatus aus der Historie. Die Bankdatensperre verhindert jetzt externe Ausführung in den betroffenen geprüften Versandwegen, ersetzt diese noch nicht fertig geprüfte Sendekette aber nicht. Kein neuer automatischer externer Mahn- oder Inkassoweg aktiviert.
+
+Inkasso/Anwalt in normalen zoho_invoices (nicht Gesamtbestand aller Quellen): 173 offene Rechnungen / 140.335,96 EUR Anwalt, 30 / 93.063,23 EUR Inkasso Intern. Die frühere quellenübergreifende Angabe 512 / 454 aus Abschnitt 7 ist heute nicht als vollständiger RPC-Gesamtbestand erneut bestätigt: die direkte Gesamt-RPC ist hier berechtigungsbedingt nicht ausführbar. Keine Übergabe oder Statusänderung erfolgt; nachlaufende Zahlungs-/Eskaltionsabnahme über alle Quellen bleibt offen.
+
+SEPA: **0 Mandate, 0 Läufe** in finance_sepa_mandates / finance_sepa_runs; nichts erfunden oder initiiert. Nicht fertig: zusätzliche isolierte Integration der gesamten vorhandenen SEPA-Exportkette. Kein Geld bewegt. Bestehende Jobs wurden weder deaktiviert noch dupliziert. Vorhandener Tagesbericht wurde nicht mit echten Testnachrichten ausgeführt.
+
+### 9.6 Verifikation und unveränderter Bestand
+- **26 lokale PostgreSQL-Integrationsszenarien**: echte FIBU-RPC-Definitionen (vorher read-only aus Produktion), aktuelle Migrations-SQL, ausschließlich künstliche lokale Tabellen/Belege; Rollen-/Mandantentests mit synthetischer Caller-Identität. Voll-/Teilzahlung, bestehende Überzahlungs-Klärung, Fremdwährung/Fremdfirma, fehlendes Konto, ungültige Rechnung/Split und atomarer Rollback, Parallelaufrufe, direkter Zahlungsaufruf, alter/neuer Gebührenfall, Gebührenänderung/Status, Betragsüberschreitung, stale/future/fehlende Bankdaten und vorhandener Konto-Duplikatsindex. Kein Mutationstest in Produktion. Die lokalen Tabellen sind ein begrenztes Schemafixture, **kein vollständiger Klon aller produktiven RLS-/GoBD-/COLLECT-Trigger**.
+- **11 bestehende separate PostgreSQL-Szenarien** der Duplikatsperre erneut bestanden, inkl. fünf parallelen Doppelaufrufen und Teil-Rücklastschrift-Gegenbuchung.
+- **855 Vitest-Tests / 145 Dateien bestanden**, darunter Start-/Menü-/Buchhaltungsrechte, Return-/Login-Regeln und neue Gebührenregeln.
+- **15 gezielte Deno-Sicherheitstests bestanden**. Der zuerst gestartete Gesamt-_shared-Lauf scheiterte an lokaler npm:zod@3-Auflösung; die relevante Testdatei wurde anschließend isoliert mit `deno test --no-config --no-lock` erfolgreich ausgeführt. Kein fehlgeschlagener Test als bestanden gezählt.
+- Browser 1280×1800: /home und /bereich/buchhaltung zeigen ohne Sitzung die bestehende Mitarbeiteranmeldung /alix-control; keine Finanzdaten. Angemeldete Bestätigung/Rollen-UI/MFA-/Return-Endabnahme im extern verwalteten Supabase-Zugang **nicht durchgeführt**.
+- Automatische aktuelle Typprüfung: build OK. Alle zwölf geänderten Serverdienste mit den vollständigen Abhängigkeiten separat per Deno geprüft, erfolgreich. Die unabhängige Prüfung und Korrekturen stehen in Abschnitt 9.8.
+- Basic Security Scan 28.12.2026 abgeschlossen, keine Befunde in seinen begrenzten Basisprüfungen; kein frischer kompletter Deep Scan. Vorbestehende 175 Deep-Code-Warnungen und 303 Datenbank-Prüfhinweise nicht als bereinigt behauptet.
+- Read-only nach Sicherungen: Bankumsätze **1.142**, Allocations **1.022**, normale Rechnungen **8.422**, wiederkehrende Rechnungen **2.814**, historische 45-EUR-Gebührenbelege **139**, Mahnentwürfe **284**; drei Ziel-reversal_of weiterhin **0**. Kontosummen/Mandanten unverändert. Keine produktiven Testzeilen, Bankabrufe, Kundenmails, SMS, Lastschriften oder Gebührenrechnungen.
+
+### 9.7 Release-/Rückfallstatus
+- Neue finanzielle Schreibautomatik: **nicht aktiviert, kein einziges belegtes Bankkonto dafür freigegeben**. Sichere Zuordnungsvorschläge bleiben verfügbar; explizite Klärungs-/Frische-Gates ersetzen nicht fehlende Kontonachweise.
+- Datenbanksicherungen bereits angewandt: Migrationen 20261228052602 / 20261228052749 / 20261228052948_d06d785a-ebdc-482f-bde2-8fc0ff3c0c3c / 20261228053447_6fbf5572-1a03-44b1-8eeb-a473de0b4dea. Ein Frontend-Rollback hebt Datenbankgates nicht auf; Rücknahme nur durch separate geprüfte additive Migration nach Eigentümerentscheidung. Kein DROP von Tabellen, keine Historienlöschung.
+- Code-Rückfall: **767918e65** vor diesem Auftrag, veröffentlichter Ausgangsstand **ab4bb36fd**. Beide bleiben erhalten.
+- Gesamtveröffentlichung und tatsächliche Serverbereitstellung: Ergebnis der abschließenden Freigabegates unten ergänzen; derzeit nicht als live abgeschlossen bezeichnet.
+
+### 9.8 Unabhängige Prüfung und Korrekturen vor Release
+Die unabhängige Prüfung meldete drei hohe Befunde; alle drei wurden anschließend gezielt behoben:
+1. Gebührenoptionen konnten erst nach gespeicherten Teilgegenbuchungen am neuen Trigger scheitern. Jetzt sind beide Weiterberechnungsoptionen deaktiviert und confirmReturnDebit weist Kundenbelastung **vor der ersten Auth-Abfrage oder Schreiboperation** ab. Vier neue Tests prüfen beide Ablehnungen ohne SDK-Aufruf sowie intern/erlassen.
+2. Kontoauszugsimport enthielt eine zweite automatische Buchungsschleife. Diese wurde entfernt; Zuordnungsvorschläge und manueller Buchungsweg bleiben. Keine automatische Finanzbuchung in beiden geprüften Bankimport-/Abgleichwegen.
+3. FIBU-Ergänzungen hingen an deparstem Funktionstext. Eine weitere additive Migration installiert die vollständigen getesteten RPC-Definitionen mit denselben Nachweisen, Währungs- und Rollenprüfungen, ohne die älteren Migrationsdateien zu verändern. Die lokale Integration lädt jetzt auch diese vollständigen Definitionen.
+
+Menü-Nachprüfung: keine neue hohe Rechteerweiterung festgestellt; Startseiten und Seitenleiste verwenden dieselben persönlichen Grants/AT-Grenzen und bleiben während Laden gesperrt. Offene Prüffrage zu KONTAKT / ALIX AI DIENSTE / ALIX CONNECT aufgelöst durch Code-Lesen: diese Gruppen sind in der Seitenleiste ausgeblendet, aber bereits als separate Kopfmenüs „Alix iCom“, „Alix AI“, „Connect“ vorhanden. Es wurde keine neue Rolle oder Menüfreigabe erteilt. Kein zweiter unabhängiger Durchlauf der drei Korrekturen; deren gezielte Regressionen und vollständige SQL-Integration wurden ausgeführt.
+
+Alle zwölf geänderten Serverdienste mit isoliertem `deno check` erfolgreich geprüft und anschließend gezielt bereitgestellt (Tool bestätigt Quell-SHA). Keine echten Kundenvorgänge zum Bereitstellungstest. Die erneute Gesamtregression nach den drei Fixes ist abgeschlossen: 855 Vitest-Tests / 145 Dateien sowie 26 + 11 isolierte PostgreSQL-Szenarien bestanden. Codecommit und Veröffentlichungsstatus werden im Release-Nachtrag dokumentiert.
+
+Live-Abweisungsprüfung nach gezielter Serverbereitstellung: bank-auto-reconcile, finance-reminder-send und return-debit-dunning-resend jeweils **HTTP 401** mit explizit ungültiger Authorization; kein Werkzeug-Nutzertoken, kein Versand und keine Finanzmutation. Dies prüft die Zugangssperre, nicht einen angemeldeten finanziellen Livevorgang.
+
+Die echte Datenbank bestätigt: anon darf weder die FIBU-RPCs noch die neuen internen Sicherungsfunktionen aufrufen; authenticated behält ausschließlich die bisherigen FIBU-RPC-Rechte, interne Bankdatensperre nur service_role. Keine Rechteerweiterung.

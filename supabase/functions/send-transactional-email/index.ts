@@ -9,7 +9,7 @@ import { maskEmail } from '../_shared/security-core.ts';
 import { urgentMailHeaders } from '../_shared/mail-priority.ts';
 import { requireProcessAccess } from '../_shared/process-access.ts';
 import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
-import { assertFinancialRecipientAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { assertFinancialRecipientAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
 
 
@@ -195,6 +195,7 @@ Deno.serve(async (req) => {
     try {
       const holdClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
       await assertFinancialRecipientAllowed(holdClient, effectiveRecipient);
+      await assertBankDataFresh(holdClient);
     } catch (error) {
       return new Response(JSON.stringify({ error: error instanceof CollectSecurityError ? error.message : 'Sicherheitssperre konnte nicht geprüft werden' }), { status: error instanceof CollectSecurityError ? error.status : 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }

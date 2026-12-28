@@ -1,3 +1,4 @@
+import { assertBankDataFresh } from '../_shared/collect-security.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts';
@@ -74,6 +75,7 @@ Deno.serve(async (req) => {
       });
     }
 
+    if (!dryRun) await assertBankDataFresh(createClient(SUPABASE_URL, SERVICE_KEY));
     let debitQuery = supabase
       .from('bank_return_debits')
       .select('*')

@@ -46,3 +46,10 @@ export function collectRegionAllowed(roles: string[], currency: unknown, country
   const region = currency === 'CHF' || country === 'CH' ? 'CH' : 'EU';
   return roles.includes(region === 'CH' ? 'Buchhaltung CH' : 'Buchhaltung EU');
 }
+/** Bank account attribution is currently incomplete, so the safe hold is global.
+ * Never use this for ordinary invoice dispatch or draft preparation. */
+export async function assertBankDataFresh(client: HoldClient): Promise<void> {
+  const { data, error } = await client.rpc('bank_financial_data_held', {});
+  if (error || typeof data !== 'boolean') throw new CollectSecurityError(503, 'Bankdatenprüfung nicht verfügbar; keine Mahnung oder Eskalation ausgeführt');
+  if (data) throw new CollectSecurityError(423, 'Bankdaten ungeklärt oder veraltet; Mahnung und Eskalation gesperrt bis Konto-/Gesellschaftsnachweis und aktueller Kontoauszug vorliegen');
+}

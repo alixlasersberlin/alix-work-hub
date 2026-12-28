@@ -64,9 +64,9 @@ export default function ReturnDebitDialog({
 
   const [bankFee, setBankFee] = useState(0);
   const [additionalCosts, setAdditionalCosts] = useState(0);
-  const [chargeCustomer, setChargeCustomer] = useState(true);
+  const [chargeCustomer, setChargeCustomer] = useState(false);
   const [customerFee, setCustomerFee] = useState(0);
-  const [feeHandling, setFeeHandling] = useState<'intern' | 'weiterberechnen' | 'erlassen' | 'gebuehrenrechnung'>('weiterberechnen');
+  const [feeHandling, setFeeHandling] = useState<'intern' | 'weiterberechnen' | 'erlassen' | 'gebuehrenrechnung'>('intern');
   const [costCenter, setCostCenter] = useState('');
   const [bookingAccount, setBookingAccount] = useState('');
   const [note, setNote] = useState('');
@@ -249,7 +249,7 @@ export default function ReturnDebitDialog({
         : 'Rücklastschrift bestätigt – Rechnung ist wieder teilbezahlt');
       if (res.feeInvoice) {
         toast.success(
-          `Gebührenrechnung ${res.feeInvoice.invoiceNumber} (45,00 €) erstellt` +
+          `Gebührenrechnung ${res.feeInvoice.invoiceNumber} erstellt` +
           (res.feeInvoice.emailSentTo ? ` und an ${res.feeInvoice.emailSentTo} versendet` : ''),
           { duration: 8000 },
         );
@@ -560,8 +560,8 @@ export default function ReturnDebitDialog({
                   <select className="w-full h-10 rounded-md border border-border bg-background px-2 text-sm" disabled={readOnly}
                     value={feeHandling} onChange={e => setFeeHandling(e.target.value as any)}>
                     <option value="intern">Gebühr nur intern erfassen</option>
-                    <option value="weiterberechnen">Gebühr dem Kunden weiterberechnen (Nebenforderung)</option>
-                    <option value="gebuehrenrechnung">Separate Gebührenrechnung erstellen</option>
+                    <option value="weiterberechnen" disabled>Weiterberechnung gesperrt – Rechts-/Vertragsfreigabe fehlt</option>
+                    <option value="gebuehrenrechnung" disabled>Gebührenrechnung gesperrt – Rechts-/Vertragsfreigabe fehlt</option>
                     <option value="erlassen">Gebühr erlassen</option>
                   </select>
                 </div>

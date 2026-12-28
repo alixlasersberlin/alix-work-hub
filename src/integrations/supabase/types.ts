@@ -60084,6 +60084,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      bank_financial_data_held: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       bank_invoice_balance_ceiling: {
         Args: { p_balance: number; p_net_paid: number; p_total: number }
         Returns: number

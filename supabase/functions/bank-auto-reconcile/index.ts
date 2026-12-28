@@ -160,50 +160,16 @@ Deno.serve(async (req) => {
         const best = cands[0];
         await sb.from("bank_transactions").update({ matching_score: Math.round(best.score) } as any).eq("id", tx.id);
 
-        // Automatische Verbuchung nur bei sehr sicheren Treffern
-        const acc = accMap.get(tx.bank_account_id);
-        const threshold = Number(acc?.auto_book_threshold ?? 95);
-        const allowAuto = Boolean(acc?.automatic_booking_enabled) || Boolean(rule?.auto_book);
-        const amount = Math.abs(Number(tx.amount));
-        const balance = Number(best.invoice.balance ?? 0);
-        const exact = Math.abs(balance - amount) < 0.01;
+        // Existing matching is advisory only until verified account identity,
+        // fresh feed and a fully tested atomic booking path are available.
+        // Never zero an invoice after a failed/ignored allocation insert.
 
-        if (allowAuto && exact && best.score >= threshold && tx.transaction_type !== "ausgang") {
-          await sb.from("bank_transaction_allocations").insert({
-            bank_transaction_id: tx.id,
-            invoice_id: best.invoice.id,
-            invoice_number: best.invoice.invoice_number,
-            customer_id: null,
-            allocation_type: "rechnung",
-            allocated_amount: amount,
-            currency: tx.currency,
-            note: "Automatischer Tagesabgleich",
-          } as any);
-          await sb.from((best.invoice as any).__table ?? "zoho_invoices").update({
-            balance: 0,
-            payment_status: "paid",
-            status: "paid",
-            last_payment_date: tx.booking_date ?? new Date().toISOString().slice(0, 10),
-          } as any).eq("id", best.invoice.id);
-          await sb.from("bank_transactions").update({
-            status: "verbucht",
-            matched_invoice_id: best.invoice.id,
-          } as any).eq("id", tx.id);
-          await sb.from("bank_audit_log").insert({
-            action: "buchung_auto_verbucht",
-            bank_transaction_id: tx.id,
-            new_value: { invoice_id: best.invoice.id, score: best.score, amount },
-            user_email: "system:bank-auto-reconcile",
-          } as any);
-          best.invoice.balance = 0;
-          verbucht++;
-        }
       }
 
       summary.push({ area, geprueft: list.length, vorschlaege, verbucht });
     }
 
-    return new Response(JSON.stringify({ ok: true, summary }), {
+    return new Response(JSON.stringify({ ok: true, mode: "shadow", booking_blocked: "Kontonachweis/Frische/atomare Buchungsabnahme erforderlich", summary }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {

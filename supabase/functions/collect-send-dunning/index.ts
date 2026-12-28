@@ -2,7 +2,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
-import { assertCollectActionAllowed, CollectSecurityError, collectTenantAllowed, collectRegionAllowed, storedCollectRecipient } from '../_shared/collect-security.ts';
+import { assertCollectActionAllowed, assertBankDataFresh, CollectSecurityError, collectTenantAllowed, collectRegionAllowed, storedCollectRecipient } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -38,6 +38,7 @@ Deno.serve(async (req) => {
     if (!c) return json({ error: 'Fall nicht gefunden' }, 404);
     if (!collectTenantAllowed(c.tenant_id, access.tenants)) return json({ error: 'Fallfirma nicht bestätigt' }, 403);
     if (!collectRegionAllowed(access.roles, c.currency, c.country_code)) return json({ error: 'Kein Zugriff auf diesen Buchungskreis' }, 403);
+    if (!preview) await assertBankDataFresh(admin);
     await assertCollectActionAllowed(admin, case_id);
 
     const code = stage_code ?? c.stage_code ?? 'pre_due';
@@ -115,6 +116,7 @@ Deno.serve(async (req) => {
 
     const { error: intentError } = await admin.from('collect_events').insert({ case_id, event_type: 'email_requested', channel: 'email', actor: user.id, subject, meta: { to: recipient, stage: code } });
     if (intentError) return json({ error: 'Versandprotokoll nicht verfügbar; keine E-Mail gesendet' }, 503);
+    await assertBankDataFresh(admin);
     await assertCollectActionAllowed(admin, case_id);
     const mailRes = await fetch(`${SUPABASE_URL}/functions/v1/send-invoice-mail`, {
       method: 'POST',

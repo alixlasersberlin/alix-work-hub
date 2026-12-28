@@ -1,3 +1,4 @@
+import { assertReturnDebitFeeHandling } from './feePolicy';
 import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
 import { planReturnDebitReversals, type InvoicePaymentAllocation } from './returnDebitReversal';
@@ -459,6 +460,7 @@ export interface ConfirmInput {
  * Gegenbuchungen erzeugt und die betroffenen Forderungen neu berechnet.
  */
 export async function confirmReturnDebit(input: ConfirmInput) {
+  assertReturnDebitFeeHandling(input); // Reject before auth reads, reversals or any persisted writes.
   const { rd, tx } = input;
   if (rd.status === 'bestaetigt' || rd.status === 'erledigt') throw new Error('Diese Rücklastschrift wurde bereits bestätigt.');
   const sum = input.allocations.reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
@@ -659,7 +661,7 @@ export async function confirmReturnDebit(input: ConfirmInput) {
     warnings.push(`Gerätesperre konnte nicht angelegt werden: ${e?.message ?? e}`);
   }
 
-  // Automatische Gebührenrechnung (15 € Bank + 30 € Bearbeitung) + Versand an den Kunden
+  // Neue Gebühren nur nach konkreter Freigabe; Altbelege nie automatisch nachsenden.
   let feeInvoice: { invoiceNumber: string; emailSentTo?: string | null } | null = null;
   if (!handover.allHanded) try {
     const { createReturnDebitFeeInvoice } = await import('./feeInvoice');
@@ -880,14 +882,14 @@ export interface ReturnRules {
 export const DEFAULT_RETURN_RULES: ReturnRules = {
   firstWarn: true, secondBlock: true, secondNotifyAdmin: true, secondBlockDelivery: false,
   thirdRisk: true, thirdNotifySuperadmin: true, thirdNoAutoDebit: true, thirdApprovalRequired: true,
-  defaultBankFee: 8, defaultCustomerFee: 8, chargeCustomerByDefault: true,
+  defaultBankFee: 0, defaultCustomerFee: 42, chargeCustomerByDefault: false,
 };
 
 const RULES_KEY = 'bank_return_debit_rules';
 
 export async function loadReturnRules(): Promise<ReturnRules> {
   const { data } = await supabase.from('app_settings').select('value').eq('key', RULES_KEY).maybeSingle();
-  return { ...DEFAULT_RETURN_RULES, ...((data?.value as any) ?? {}) };
+  return { ...DEFAULT_RETURN_RULES, ...((data?.value as any) ?? {}), defaultCustomerFee: 42, chargeCustomerByDefault: false };
 }
 
 export async function saveReturnRules(rules: ReturnRules) {

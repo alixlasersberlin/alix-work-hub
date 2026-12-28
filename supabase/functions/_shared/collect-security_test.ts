@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { assertCollectActionAllowed, assertInvoiceActionAllowed, assertCustomerActionAllowed, assertFinancialRecipientAllowed, CollectSecurityError, storedCollectRecipient, collectTenantAllowed, collectRegionAllowed } from './collect-security.ts';
+import { assertCollectActionAllowed, assertInvoiceActionAllowed, assertCustomerActionAllowed, assertFinancialRecipientAllowed, CollectSecurityError, assertBankDataFresh, storedCollectRecipient, collectTenantAllowed, collectRegionAllowed } from './collect-security.ts';
 
 Deno.test('permanent incident hold blocks actions regardless of the old December pause', async () => {
   await assertRejects(() => assertCollectActionAllowed({ rpc: async () => ({ data: true, error: null }) }, 'case'), CollectSecurityError, 'Dauerhafter');
@@ -40,4 +40,18 @@ Deno.test('regional accounting cannot send across the EU and CH boundary', () =>
   assertEquals(collectRegionAllowed(['Buchhaltung EU'], 'CHF', 'CH'), false);
   assertEquals(collectRegionAllowed(['Buchhaltung CH'], 'EUR', 'DE'), false);
   assertEquals(collectRegionAllowed(['Buchhaltung EU'], 'EUR', 'DE'), true);
+});
+Deno.test('stale or unclear bank data blocks financial action', async () => {
+  await assertRejects(() => assertBankDataFresh({ rpc: async () => ({ data: true, error: null }) }), CollectSecurityError, 'Bankdaten ungeklärt');
+});
+Deno.test('unknown bank state cannot permit a send', async () => {
+  await assertRejects(() => assertBankDataFresh({ rpc: async () => ({ data: null, error: null }) }), CollectSecurityError, 'nicht verfügbar');
+});
+Deno.test('bank RPC failure cannot permit a send', async () => {
+  await assertRejects(() => assertBankDataFresh({ rpc: async () => ({ data: false, error: 'failure' }) }), CollectSecurityError);
+});
+Deno.test('fresh verified bank data uses server evidence', async () => {
+  let called = '';
+  await assertBankDataFresh({ rpc: async (name) => { called = name; return { data: false, error: null }; } });
+  assertEquals(called, 'bank_financial_data_held');
 });

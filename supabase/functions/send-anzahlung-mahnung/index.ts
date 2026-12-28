@@ -1,3 +1,4 @@
+import { assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 // Sendet eine Anzahlungsrechnungs-Mahnung manuell per E-Mail oder SMS.
 // Channel: 'email' | 'sms'. stage_id optional (sonst erste aktive Stufe).
 // Konfiguration kommt aus app_settings.key='anzahlung_mahnung_config'.
@@ -111,6 +112,7 @@ Deno.serve(async (req) => {
       if (handover.handed.length) return json({ error: `${handoverNotice(handover.partner)} – keine Anzahlungsmahnung.` }, 423);
     }
 
+    await assertBankDataFresh(admin);
     const cfg = await loadConfig();
     const stages = (cfg?.stages ?? []).filter(s => s.enabled);
     const stage = stage_id

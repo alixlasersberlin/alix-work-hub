@@ -5,7 +5,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts';
 import { z } from 'npm:zod@3';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { assertInvoiceActionAllowed, assertCollectActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { assertInvoiceActionAllowed, assertCollectActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 const ReminderBody = z.object({ reminder_ids: z.array(z.string().uuid()).min(1).max(100), preview: z.boolean().optional(), mode: z.enum(['auto', 'manual']).optional(), override: z.object({ to_email: z.string().email().optional(), subject: z.string().max(998).optional(), body_html: z.string().max(200_000).optional(), body_text: z.string().max(200_000).optional(), bcc: z.array(z.string().email()).max(10).optional() }).nullable().optional() });
 
 const json = (v: unknown, status = 200) =>
@@ -226,6 +226,7 @@ Deno.serve(async (req) => {
   for (const r of reminders) {
     const holdClient = createClient(supabaseUrl, serviceKey);
     try {
+      if (!preview) await assertBankDataFresh(holdClient);
       if (r.invoice_id) await assertInvoiceActionAllowed(holdClient, r.invoice_id);
       const { data: cases, error: caseError } = await holdClient.from('collect_cases').select('id').eq('customer_key', r.customer_id).limit(2);
       if (caseError) throw new CollectSecurityError(503, 'Sicherheitssperre nicht prüfbar');

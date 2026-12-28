@@ -630,7 +630,7 @@ export default function OffenePostenLight() {
         p_payment_date: payDate,
         p_method: payMethod,
         p_reference: payRef || null,
-        p_note: JSON.stringify({ note: payNote, evidence: payEvidence.trim(), request_id: paymentRequest.current }),
+        p_note: JSON.stringify({ note: payNote, evidence: payEvidence.trim(), request_id: paymentRequest.current, currency: selected.currency }),
         p_full: full,
       });
       if (error) throw error;

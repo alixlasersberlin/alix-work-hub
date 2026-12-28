@@ -1,3 +1,4 @@
+import { assertBankDataFresh } from '../_shared/collect-security.ts';
 import "../_shared/global-bcc.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { handoverNotice, loadHandedOverInvoices, returnDebitRefs, splitByHandover } from '../_shared/invoice-handover.ts'
@@ -35,6 +36,7 @@ Deno.serve(async (req) => {
       })
     }
 
+    await assertBankDataFresh(supabase);
     const { data: rd, error: rdErr } = await supabase
       .from('bank_return_debits').select('*').eq('id', id).maybeSingle()
     if (rdErr || !rd) throw new Error(rdErr?.message || 'Rücklastschrift nicht gefunden')

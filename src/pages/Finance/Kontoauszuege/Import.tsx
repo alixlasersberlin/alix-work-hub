@@ -227,23 +227,9 @@ export default function BankImport() {
         if (color === 'rot') unmatched++; else auto++;
       }
 
-      // 5. Optionale automatische Verbuchung
-      if (account.automatic_booking_enabled) {
-        const { data: greens } = await supabase.from('bank_transactions' as any)
-          .select('*').eq('bank_import_id', imp.id).eq('status', 'sicher')
-          .gte('matching_score', account.auto_book_threshold ?? 95);
-        for (const g of (greens ?? []) as any[]) {
-          try {
-            const { bookTransaction } = await import('@/lib/bank/api');
-            if (!g.matched_invoice_id) continue; // Auftrags-Treffer nur manuell verbuchen
-            await bookTransaction(g, [{
-              invoice_id: g.matched_invoice_id, allocation_type: 'rechnung',
-              allocated_amount: Math.abs(Number(g.amount)),
-            }]);
-            autoBooked++;
-          } catch { /* bei Fehlern bleibt die Buchung offen */ }
-        }
-      }
+      // 5. Automatic payment writes remain off until verified accounts, fresh
+      // statements and the isolated atomic booking path pass approval.
+      // Step 4 retains proposals; existing manual booking remains available.
 
       await supabase.from('bank_imports' as any).update({
         total_transactions: inserted, total_income: income, total_expenses: expense,

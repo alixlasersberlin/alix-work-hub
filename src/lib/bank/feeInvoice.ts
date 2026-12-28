@@ -4,11 +4,14 @@ import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
 import { RETURN_DUNNING_CC } from './returnDebit';
 import { assertReturnDebitNotHandedOver } from './returnDebitHandover';
+import { FUTURE_RETURN_DEBIT_FEE_EUR, assertFutureFeeCreationAllowed } from './feePolicy';
 
 /** Feste Gebührensätze für Rücklastschriften */
 export const RD_FEE_BANK = 15;
 export const RD_FEE_HANDLING = 30;
-export const RD_FEE_TOTAL = RD_FEE_BANK + RD_FEE_HANDLING;
+// Components remain historical only; no new split is assumed.
+export const RD_FEE_TOTAL = FUTURE_RETURN_DEBIT_FEE_EUR;
+const LEGACY_RD_FEE_TOTAL = RD_FEE_BANK + RD_FEE_HANDLING;
 
 const money = (n: number, cur = 'EUR') =>
   new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur || 'EUR' }).format(n);
@@ -145,7 +148,7 @@ export interface FeeInvoiceResult {
 
 /**
  * Erzeugt zu einer Rücklastschrift automatisch eine Gebührenrechnung
- * (15 € Bankgebühren + 30 € Bearbeitungsgebühren), verbucht sie als offene
+ * nur nach konkreter Rechts-/Vertragsfreigabe; derzeit gesperrt. Historische Belege bleiben offene
  * Rechnung und versendet sie per E-Mail an den Kunden (BCC Buchhaltung).
  * Idempotent: pro Rücklastschrift entsteht höchstens eine Gebührenrechnung.
  */
@@ -171,27 +174,21 @@ export async function createReturnDebitFeeInvoice(
       .update({
         fee_invoice_id: (existing as any).id,
         fee_invoice_number: (existing as any).invoice_number,
-        fee_invoice_total: Number((existing as any).total ?? RD_FEE_TOTAL),
+        fee_invoice_total: Number((existing as any).total ?? LEGACY_RD_FEE_TOTAL),
       })
       .eq('id', rd.id);
-    // Falls noch nie versendet: E-Mail automatisch nachholen
-    let emailSentTo: string | null = null;
-    if (!rd.fee_invoice_sent_at) {
-      try {
-        emailSentTo = await resendReturnDebitFeeInvoice({ ...rd, customer_id: rd.customer_id ?? customerId }, undefined, tx);
-      } catch (e) {
-        console.warn('Gebührenrechnung konnte nicht automatisch versendet werden:', e);
-      }
-    }
+    // Never automatically resend a historical or uncertain fee invoice.
+    const emailSentTo: string | null = null;
     return {
       invoiceId: (existing as any).id,
       invoiceNumber: (existing as any).invoice_number,
-      total: Number((existing as any).total ?? RD_FEE_TOTAL),
+      total: Number((existing as any).total ?? LEGACY_RD_FEE_TOTAL),
       emailSentTo,
       created: false,
     };
   }
 
+  assertFutureFeeCreationAllowed();
   const cust = await resolveCustomer(rd, customerId, tx);
   const invoiceNumber = await nextFeeInvoiceNumber();
   const today = new Date();
@@ -351,11 +348,11 @@ export async function resendReturnDebitFeeInvoice(rd: any, overrideEmail?: strin
         currency,
         bankFee: Number(raw.bank_fee ?? RD_FEE_BANK),
         handlingFee: Number(raw.handling_fee ?? RD_FEE_HANDLING),
-        total: Number((inv as any).total ?? RD_FEE_TOTAL),
+        total: Number((inv as any).total ?? LEGACY_RD_FEE_TOTAL),
         returnDate: rd.booking_date ? new Date(rd.booking_date).toLocaleDateString('de-DE') : null,
         returnReason: rd.return_reason ?? null,
         originalInvoice: rd.invoice_number ?? null,
-        amountText: money(Number((inv as any).total ?? RD_FEE_TOTAL), currency),
+        amountText: money(Number((inv as any).total ?? LEGACY_RD_FEE_TOTAL), currency),
         pdfUrl,
       },
     },

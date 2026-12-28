@@ -3,7 +3,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireProcessAccess, financeRoles, financeRegionAllowed } from '../_shared/process-access.ts';
-import { assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { assertCustomerActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { draftStaleReason, normCurrency } from '../_shared/overdue-rules.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -27,6 +27,7 @@ Deno.serve(async (req) => {
     const { data: rem, error: remErr } = await access.client.from('finance_reminders').select('*').eq('id', reminder_id).maybeSingle();
     if (remErr || !rem) throw new Error(remErr?.message ?? 'Mahnung nicht gefunden');
     if (!access.machine && (!access.tenantIds.includes(rem.tenant_id) || !financeRegionAllowed(access.roles, rem.accounting_region))) return new Response(JSON.stringify({ error: 'Keine Berechtigung für Fallfirma oder Buchungskreis' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    await assertBankDataFresh(admin);
     await assertCustomerActionAllowed(admin, rem.customer_id);
     // Harte Mahnsperre: enthält die Mahnung eine abgegebene Rechnung, wird nichts versendet
     const { data: handed, error: handedErr } = await admin.rpc('finance_reminder_handover', { p_reminder_ids: [reminder_id] });
@@ -78,6 +79,7 @@ Deno.serve(async (req) => {
     // Forward to send-transactional-email using the caller JWT
     const { error: intentError } = await admin.from('audit_logs').insert({ user_id: access.userId, action: 'finance_reminder_send_requested', module: 'finance', record_id: rem.id, details: { customer_id: rem.customer_id, reminder_id: rem.id } });
     if (intentError) throw new Error('Versandprotokoll nicht verfügbar; keine E-Mail gesendet');
+    await assertBankDataFresh(admin);
     await assertCustomerActionAllowed(admin, rem.customer_id);
     const sendRes = await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
       method: 'POST',

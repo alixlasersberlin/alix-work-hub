@@ -4,7 +4,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { storedPhone, maskPhone } from '../_shared/security-core.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { machineAuthorized } from '../_shared/job-auth.ts';
-import { assertCollectActionAllowed, CollectSecurityError, collectTenantAllowed } from '../_shared/collect-security.ts';
+import { assertCollectActionAllowed, assertBankDataFresh, CollectSecurityError, collectTenantAllowed } from '../_shared/collect-security.ts';
 import { reserveSmsSend, smsLimitWithCors } from '../_shared/sms-limit.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -61,6 +61,7 @@ Deno.serve(async (req) => {
     const { data: c } = await (callerClient ?? admin).from('collect_cases').select('*').eq('id', caseId).maybeSingle();
     if (!c) return json({ error: 'Fall nicht gefunden' }, 404);
     if (!isCron && !collectTenantAllowed(c.tenant_id, tenants)) return json({ error: 'Fallfirma nicht bestätigt' }, 403);
+    await assertBankDataFresh(admin);
     await assertCollectActionAllowed(admin, caseId);
 
     const phone = normalizePhone(body?.to || c.customer_phone || '');
@@ -99,6 +100,7 @@ Deno.serve(async (req) => {
     // One fixed service-principal bucket for scheduled sends, never a random identity.
     const limit = await reserveSmsSend(admin, actor ?? '00000000-0000-0000-0000-000000000001', phone);
     if (limit) return smsLimitWithCors(limit, corsHeaders);
+    await assertBankDataFresh(admin);
     await assertCollectActionAllowed(admin, caseId);
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
       method: 'POST',

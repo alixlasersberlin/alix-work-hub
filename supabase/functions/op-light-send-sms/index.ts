@@ -8,7 +8,7 @@ import { smsReview } from '../_shared/sms-policy.ts';
 import { reserveSmsSend, smsLimitWithCors } from '../_shared/sms-limit.ts';
 import { resolveSmsContext } from '../_shared/sms-context.ts';
 import { maskPhone } from '../_shared/security-core.ts';
-import { assertInvoiceActionAllowed, assertCustomerActionAllowed, CollectSecurityError } from '../_shared/collect-security.ts';
+import { assertInvoiceActionAllowed, assertCustomerActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { z } from 'npm:zod@3';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover, type InvoiceRef } from '../_shared/invoice-handover.ts';
 
@@ -60,6 +60,7 @@ Deno.serve(async (req) => {
     const context = await resolveSmsContext(access.caller,access.tenants,body.record_type,body.record_id);
     // Preview is a lookup: an unlinked record is an expected answer, not a failed request.
     if (!context) return json({error:'SMS-Vorgang oder Kunde nicht zugänglich'},body.preview ? 200 : 404);
+    if (!body.preview && body.record_type !== "prenotification") await assertBankDataFresh(admin);
     await assertCustomerActionAllowed(admin, context.customerId);
     if (body.record_type === 'invoice') await assertInvoiceActionAllowed(admin, body.record_id);
     // Grouped lock notices may contain only independently authorized records for this customer.

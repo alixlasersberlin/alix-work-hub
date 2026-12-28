@@ -1,13 +1,22 @@
-## Startbildschirm, Arbeitsbereiche, vereinfachte Buchhaltung (28.12.2026)
-- [x] Startbildschirm /home nach freigegebenem Entwurf, fünf Karten, Administration nur Super Admin; Bereichsseiten /bereich/…, Bereichswechsel in der Kopfzeile, Menü je Bereich, „Gesamtes Menü“ bleibt. Zentrale Zuordnung mit Vollständigkeitstest (26 Rollenkombinationen, kein Eintrag verloren/hinzugekommen).
-- [x] Buchhaltung: vier Hauptbereiche mit Live-Ständen (nur lesend) und Verweisen auf bestehende Funktionen; Tagesbericht im System. Keine Datenbankänderung, keine neue Automatik. Bericht: docs/startbildschirm-arbeitsbereiche-2026-12-28.md.
-- [ ] NICHT GEPRÜFT: angemeldeter Durchlauf im Browser (keine Anmeldung aus der Arbeitsumgebung); ersatzweise Tests, unabhängige Prüfung und Browserprüfung ohne Anmeldung, siehe Bericht Abschnitt 7.
-- [x] Anmeldung führt überall (auch app.alixwork.de, nach zweitem Faktor) auf /home; Buchhaltung: Gesellschaft nur belegt, Daten nur bei freigegebenem Menü, Schutz gegen doppelte Zuordnung im Bankabgleich.
-- [x] Eigentümer 28.12.2026: serverseitige Duplikatsperre freigegeben und per Trigger ergänzt; Gebühr 45 € bestätigt. 11 separate lokale PostgreSQL-Szenarien, 849 Regressionstests; hoher Prüfungsbefund zu Teil-Rücklastschrift-Gegenbuchung behoben und getestet. Keine produktiven Testzeilen.
-- [x] Historische Korrektur: ausschließlich Vorschläge vorbereiten (Eigentümer bestätigt); Gegenbuchungen berücksichtigen, Salden und Versandhistorie unverändert. Details Bericht Abschnitt 8.
-- [ ] WARTET AUF FACHLICHE ABNAHME: 3 Netto-Doppelzuordnungen; 2 frühere Verdachtsfälle sind bereits gegengebucht. Kein automatischer Mahnungsneustart.
-- [ ] WARTET AUF NUTZER: Bankbuchungen ohne Mandant / Bankimport seit 17.12.2026 und Währungsprüfung FIBU LIGHT.
-- [ ] OFFEN: Regeln für Zahlungsabgleich, Rücklastschriftgebühr, Mahnstopp und Inkassoübergabe wurden nicht neu geprüft; rechtliche Gesellschaft bei intern erzeugten Rechnungen fehlt in der bestehenden Abfrage; klinische Bewertung, EUDAMED und Behördenbereich existieren nicht.
+## Finanz-Abnahme – konkreter Eigentümerauftrag 28.12.2026 05:21 UTC
+- [x] Bestätigten Stand 767918e65 / veröffentlicht ab4bb36fd und vorhandene Duplikatsperre geprüft; keine doppelte Datenkorrektur.
+- [x] Read-only-Revalidierung: 1.142 unzugeordnete Bankumsätze, drei Netto-Dubletten plus zwei schon korrigierte Verdachtsfälle, alte Imports, 139 Gebührenbelege à 45 EUR, sechs Versandhistorien, 0 SEPA-Mandate/Läufe. IDs/Summen/Grenzen in Bericht Abschnitt 9.
+- [x] Additive Konto-/Mandanten-/Währungs-/Betragsgates für Allocations und bestehende FIBU-RPCs; direkte manuelle Zahlung benötigt Währungsnachweis. Keine RLS-Erweiterung, keine neue Tabelle.
+- [x] 42 EUR als künftige Vorgabe gespeichert, keine Komponenten erfunden; ungeklärte neue Gebühren/Belastungen gesperrt, Altbelege und Statusfortschreibung erhalten.
+- [x] Bankabgleich nur Shadow-Vorschläge; echte serverseitige Bankdaten-Mahnsperre in geprüften Mail/SMS/Eskalationswegen, sichere Vorschauen und normale Rechnungsversandwege getrennt, Zeitpläne erhalten.
+- [x] 26 isolierte echte-RPC-/SQL-Tests, 11 separate Duplikats-Integrationstests, 15 Deno-Sicherheitstests, 855 Vitest-Tests; Typprüfung OK; Browser ohne Sitzung verlangt Login.
+- [x] Unabhängige erneute Menü-/Finanzprüfung: 3 hohe Befunde behoben, gezielte Regressionen bestanden; vollständige Server-Typprüfung 12/12, gezielte Bereitstellung bestätigt, drei Live-401 ohne Nutzertoken. Kein zweiter unabhängiger Fix-Durchlauf.
+- [x] Letzte Gesamtregression: 855 Tests / 145 Dateien, 26 + 11 isolierte PostgreSQL-Szenarien bestanden; aktuelle Typprüfung OK.
+- [ ] Sichere Teilveröffentlichung (Shadow/Sicherungs-Gates, keine Finanzschreibautomatik) anfordern und Status dokumentieren.
+- [ ] WARTET AUF KONTONACHWEISE: juristischer Kontoinhaber/Mandant/Ledger je SPK AL und DB AL; Empfängerkonto der 123 kontolosen Umsätze. Keine Firmenzuordnung raten.
+- [ ] WARTET AUF AKTUELLE KONTOAUSZÜGE: letzter verarbeiteter Kontoauszug bis 15.12.2026, kein konfigurierter Bank-API-Feed. Automatische Finanzschreib-/Mahnfreigabe bleibt gesperrt.
+- [ ] NICHT ABGENOMMEN: vollständige historische Originalsaldo-/GoBD-/COLLECT-Kette für drei spezifische Gegenbuchungen; keine historischen Mutationen vorgenommen.
+- [ ] NICHT ABGENOMMEN: atomare Versand-Claim-/Outbox-Kette je Rechnung/Stufe/neuer Mahnperiode, Inhalt/Freigabe der sechs Versandhistorien, vollständige SEPA-Integration und quellenübergreifender Inkasso-Nachzahlungsabgleich. Keine automatische neue externe Eskalation aktivieren.
+- [ ] WARTET AUF VERTRAGS-/RECHTS- UND KOMPONENTENFREIGABE: konkrete Berechtigung zur 42-EUR-Gebühr; keine pauschale Belastung/andere Währungen.
+- [ ] NICHT GEPRÜFT: angemeldete Mitarbeiter-Browserabnahme (extern verwalteter Zugang nicht verfügbar).
+
+## Startbildschirm und Arbeitsbereiche
+- [x] Freigegebene fünf Kacheln, vier Buchhaltungshubs, /home-Weiterleitung und individuelle Menüfreigaben unverändert erhalten; Details Bericht Abschnitte 1–9.
 
 ## KI WATCH – persönliche Auswahl (28.12.2026)
 - [x] Auswahl „Nutzen / Nicht nutzen“ direkt hinter KI WATCH; persönliche Speicherung in bestehenden Einstellungen. Deaktivierung blendet Empfehlungen aus und stoppt KI-WATCH-Zählung; andere Menüeinstellungen unverändert.

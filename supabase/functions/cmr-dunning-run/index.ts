@@ -1,4 +1,5 @@
 import "../_shared/global-bcc.ts";
+import { assertBankDataFresh } from "../_shared/collect-security.ts";
 // CMR – Mahnlauf: erzeugt Zahlungserinnerungen / Mahnungen als Entwürfe.
 // Ist in den CMR-Einstellungen "dunning_auto_send" aktiv, werden sie zusätzlich per E-Mail versendet.
 // Rein additiv: betrifft ausschließlich den Mandanten CMR.
@@ -190,6 +191,7 @@ Deno.serve(async (req) => {
         let status = "gesendet";
         let errText: string | null = null;
         try {
+          await assertBankDataFresh(sb);
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
