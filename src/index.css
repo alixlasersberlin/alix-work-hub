@@ -2933,9 +2933,13 @@ html.light[data-theme="light"] .bg-card {
   color: hsl(var(--card-foreground));
 }
 
-/* Start cards keep their approved colors in both appearances. */
-.alix-start [data-testid^="start-card-"] h2 {
-  color: hsl(var(--primary-foreground));
+/* Fixed card foreground must also override decorative text-fill rules. */
+.alix-start {
+  --start-card-foreground: 0 0% 100%;
+}
+.alix-start [data-testid^="start-card-"] :is(h2, p, span) {
+  color: hsl(var(--start-card-foreground)) !important;
+  -webkit-text-fill-color: hsl(var(--start-card-foreground)) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
