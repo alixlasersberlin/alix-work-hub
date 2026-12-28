@@ -1,3 +1,4 @@
+import { ClipboardList, FileText, FolderOpen, LayoutGrid, Package, ShoppingCart, Truck, Users, type LucideIcon } from 'lucide-react';
 import type { AreaId } from './areas';
 
 /** Reine Darstellungsgruppierung der Bereichsseiten: Kategorie → Gruppentitel. Vergibt keine Rechte. */
@@ -12,6 +13,13 @@ const CATEGORIES: Partial<Record<AreaId, [string, string[]][]>> = {
     ['Dokumente & Medien', ['ALIXDOCS', 'OPERATIONS › DOKUMENTE & SIGNATUREN', 'OPERATIONS', 'OPERATIONS › SOCIAL MEDIA', 'OPERATIONS › LIZENZMANAGEMENT']],
   ],
 };
+
+/** Symbol je Kategorie, wie im Seitenmenü. */
+const ICONS: Record<string, LucideIcon> = {
+  'Kunden & Vertrieb': Users, 'Angebote': FileText, 'Aufträge': ClipboardList, 'Artikel & Produkte': Package,
+  'Einkauf & Lager': ShoppingCart, 'Lieferung & Termine': Truck, 'Dokumente & Medien': FolderOpen,
+};
+export const categoryIcon = (name: string | null): LucideIcon => (name && ICONS[name]) || LayoutGrid;
 
 export const OTHER_CATEGORY = 'Weitere Funktionen';
 

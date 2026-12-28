@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronDown, Lock } from 'lucide-react';
 import { useMenuAccess } from '@/hooks/useMenuAccess';
 import { useActiveArea } from '@/hooks/useActiveArea';
 import { areaDef, areaNavForRoles, canOpenArea, isAreaId, leafPaths } from '@/lib/start/areas';
-import { categorize } from '@/lib/start/areaCategories';
+import { categorize, categoryIcon } from '@/lib/start/areaCategories';
 import type { NavChild } from '@/lib/nav/navItems';
 import { HUBS } from '@/lib/buchhaltung/hubs';
 import { Card, CardContent } from '@/components/ui/card';
@@ -47,6 +47,8 @@ export function BuchhaltungTiles() {
     </div>
   );
 }
+
+const summaryCls = 'flex cursor-pointer list-none items-center justify-between rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden';
 
 /** Einstieg eines Arbeitsbereichs: zeigt nur, was die bestehenden Rollen des Benutzers erlauben. */
 export default function AreaHome() {
@@ -93,18 +95,15 @@ export default function AreaHome() {
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {area === 'buchhaltung' ? 'Weitere Funktionen der Buchhaltung' : 'Funktionen'} ({total})
         </h2>
-        {categories.map(cat => (
-        <div key={cat.name ?? 'alle'} className="space-y-2" data-testid="area-category">
-          {cat.name && <h3 className="pt-2 text-base font-semibold text-foreground">{cat.name}</h3>}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {cat.sections.map((s, idx) => (
-            <Card key={`${s.title}-${idx}`}>
-              <details className="group">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-6 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
-                  <span>{s.title}</span><ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+        <div className="space-y-2">
+          {categories.map(cat => {
+            const Icon = categoryIcon(cat.name);
+            const groups = (sec: typeof sections) => sec.map((s, idx) => (
+              <details key={`${s.title}-${idx}`} className="group/sub rounded-lg border border-border">
+                <summary className={`${summaryCls} px-4 py-3 text-sm font-semibold`}>
+                  <span>{s.title}</span><ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open/sub:rotate-180" aria-hidden />
                 </summary>
-              <CardContent className="pt-0">
-                <ul className="space-y-0.5">
+                <ul className="space-y-0.5 px-2 pb-2">
                   {s.items.filter(i => !i.path.startsWith('#')).map((i, k) => (
                     <li key={`${i.path}-${k}`}>
                       <Link to={i.path} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -113,13 +112,22 @@ export default function AreaHome() {
                     </li>
                   ))}
                 </ul>
-              </CardContent>
               </details>
-            </Card>
-          ))}
+            ));
+            if (!cat.name) return <div key="alle" className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3 [&>details]:bg-card">{groups(cat.sections)}</div>;
+            return (
+              <Card key={cat.name} data-testid="area-category">
+                <details className="group">
+                  <summary className={`${summaryCls} gap-3 px-5 py-4 text-base font-bold uppercase tracking-wide`}>
+                    <span className="flex items-center gap-3"><Icon className="h-5 w-5 shrink-0" aria-hidden />{cat.name}</span>
+                    <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+                  </summary>
+                  <CardContent className="grid grid-cols-1 items-start gap-2 pt-0 md:grid-cols-2 xl:grid-cols-3">{groups(cat.sections)}</CardContent>
+                </details>
+              </Card>
+            );
+          })}
         </div>
-        </div>
-        ))}
       </section>
 
       {NOT_AVAILABLE[area] && (
