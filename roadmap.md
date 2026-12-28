@@ -1,3 +1,9 @@
+## Fortsetzung 28.12.2026 07:21 UTC
+- [x] Veröffentlichung bestätigt: app.alixwork.de und alix-pro-hub.lovable.app liefern Version 6.06 mit der Mahnreservierung (Stand 4617290ee).
+- [x] Bereitstellung voice-callback-request / voice-customer-lookup erneut versucht: weiterhin abgelehnt (99 gespeicherte Schlüssel). Nichts gelöscht.
+- [ ] WARTET AUF ENTSCHEIDUNG: Schlüssel MFA_ENCRYPTION_KEY wird in keinem Programmteil gelesen – Löschung nur nach Freigabe (nicht wiederherstellbar). GOOGLE_MAPS_API_KEY_1 ebenfalls ungenutzt, aber nur über Verbindungen entfernbar.
+- [ ] BLOCKIERT: Abgleich der 19 entfernten Auszugszeilen – Löschprotokoll enthält keine Zeileninhalte, Originaldateien im privaten Speicher sind aus der Arbeitsumgebung nicht lesbar. Benötigt: Upload der beiden Dateien Outbank_Export_202608201.csv und Outbank_Export_202608052.csv.
+
 ## Finanzauftrag 28.12.2026 06:50 UTC + Ergänzung 07:06 UTC (Bericht Abschnitt 11)
 - [x] SPK AL (endet 9595) der Alix Lasers GmbH zugeordnet: 1 Konto, 22 Importe, 1.019 Umsätze, Firmierung am Mandanten DE; 1.043 Revisionseinträge; Rechnungen/Zuordnungen/Originale prüfsummenidentisch.
 - [x] Drei Gegenbuchungen bereits erledigt (Abschnitt 10) – nicht wiederholt.
