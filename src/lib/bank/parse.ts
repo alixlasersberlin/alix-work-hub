@@ -93,6 +93,9 @@ export function isReturnDebit(tx: ParsedTx): boolean {
   const raw = `${tx.booking_text ?? ''} ${tx.purpose ?? ''} ${JSON.stringify(tx.raw_data ?? {})}`;
   const hay = raw.toLowerCase();
   if (RETURN_DEBIT_WORDS.some(w => hay.includes(w))) return true;
+  // Bankkennzeichen REJECT nur als eigenständiges Wort bei einem Ausgang;
+  // keine Teiltreffer in Referenzen wie REJECTED oder PROJECTREJECT.
+  if (tx.amount < 0 && /(^|[^a-z0-9])reject([^a-z0-9]|$)/i.test(raw)) return true;
   const up = raw.toUpperCase();
   return RETURN_DEBIT_CODES.some(c => new RegExp(`(^|[^A-Z0-9])${c}([^A-Z0-9]|$)`).test(up));
 }

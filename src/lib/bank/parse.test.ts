@@ -64,4 +64,23 @@ describe('Kontoauszugsimport – Tabellen und PDF', () => {
     expect(isReturnDebit({ ...tx, booking_text: 'Rücklastschrift', purpose: 'Retoure SEPA Lastschrift AC04' })).toBe(true);
     expect(isReturnDebit(parseCamt(camt('500.00'))[0])).toBe(false);
   });
+  it.each(['REJECT', 'LS REJECT', 'sepa reject'])('erkennt das Bankkennzeichen %s bei einem Ausgang', (booking_text) => {
+    const [tx] = parseCamt(camt('464.33', 'EUR', 'R-10', 'DBIT'));
+    expect(isReturnDebit({ ...tx, booking_text })).toBe(true);
+  });
+  it('erkennt REJECT im Zweck und in den Rohdaten', () => {
+    const [tx] = parseCamt(camt('464.33', 'EUR', 'R-10', 'DBIT'));
+    expect(isReturnDebit({ ...tx, purpose: 'SEPA REJECT' })).toBe(true);
+    expect(isReturnDebit({ ...tx, raw_data: { Buchungstext: 'REJECT' } })).toBe(true);
+  });
+  it('verwechselt REJECT nicht mit Teilwörtern oder normalen Ausgängen', () => {
+    const [tx] = parseCamt(camt('464.33', 'EUR', 'R-10', 'DBIT'));
+    for (const booking_text of ['REJECTED', 'PROJECTREJECT', 'REJECT123', 'ÜBERWEISUNG']) {
+      expect(isReturnDebit({ ...tx, booking_text })).toBe(false);
+    }
+  });
+  it('klassifiziert einen Eingang nicht allein wegen REJECT als Rückbelastung', () => {
+    const [tx] = parseCamt(camt('464.33'));
+    expect(isReturnDebit({ ...tx, booking_text: 'REJECT' })).toBe(false);
+  });
 });
