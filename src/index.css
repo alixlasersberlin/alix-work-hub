@@ -2934,10 +2934,12 @@ html.light[data-theme="light"] .bg-card {
 }
 
 /* Fixed card foreground must also override decorative text-fill rules. */
-.alix-start {
+.alix-start,
+.alix-area-heading {
   --start-card-foreground: 0 0% 100%;
 }
-.alix-start [data-testid^="start-card-"] :is(h2, p, span) {
+.alix-start [data-testid^="start-card-"] :is(h2, p, span),
+.alix-area-heading :is(h1, p) {
   color: hsl(var(--start-card-foreground)) !important;
   -webkit-text-fill-color: hsl(var(--start-card-foreground)) !important;
 }

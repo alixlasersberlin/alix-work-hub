@@ -77,11 +77,11 @@ export default function AreaHome() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 md:p-6">
-      <header className="flex items-center gap-4 rounded-2xl p-4" style={{ backgroundColor: def.bg }}>
+      <header className="alix-area-heading flex items-center gap-4 rounded-2xl p-4" style={{ backgroundColor: def.bg }}>
         <def.icon style={{ color: def.iconColor, width: 36, height: 36 }} strokeWidth={1.75} aria-hidden />
         <div>
-          <h1 className="text-[22px] font-semibold text-white">{def.title}</h1>
-          <p className="text-sm" style={{ color: def.textColor }}>{def.description}</p>
+          <h1 className="text-[22px] font-semibold">{def.title}</h1>
+          <p className="text-sm">{def.description}</p>
         </div>
       </header>
 
