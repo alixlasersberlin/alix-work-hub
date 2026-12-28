@@ -48,6 +48,8 @@ import { useDesignVariant } from '@/hooks/useDesignVariant';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { useFavorites, type FavoriteEntry } from '@/hooks/useFavorites';
 import { usePageUsageTracker, useTopPages } from '@/hooks/usePageUsage';
+import { useKiWatchPreference } from '@/hooks/useKiWatchPreference';
+import { Select, SelectTrigger, SelectContent, SelectItem } from '@/components/ui/select';
 
 import { NotificationCenter } from '@/components/infinity/NotificationCenter';
 import { useNotificationFeed } from '@/hooks/useNotificationFeed';
@@ -230,8 +232,9 @@ export default function AppLayout() {
   const atOnly = useAtOnly();
 
   const { favorites, isFavorite, toggle: toggleFavorite } = useFavorites();
-  const trackPageUsage = usePageUsageTracker();
-  const { pages: topPages, reload: reloadTopPages } = useTopPages(30);
+  const kiWatch = useKiWatchPreference();
+  const trackPageUsage = usePageUsageTracker(kiWatch.enabled);
+  const { pages: topPages, reload: reloadTopPages } = useTopPages(30, kiWatch.enabled);
   useNotificationFeed();
 
   // Desktop: flexible Sidebar-Breite (px), per Drag anpassbar, in localStorage gespeichert
@@ -702,6 +705,7 @@ export default function AppLayout() {
 
   // KI WATCH – meistgenutzte Programme des Benutzers (automatisch gelernt)
   useEffect(() => {
+    if (!kiWatch.enabled) return;
     const path = location.pathname;
     if (!path || path === '/' || path === '/willkommen') return;
     // besten passenden Menüeintrag suchen (längster Präfix)
@@ -717,7 +721,7 @@ export default function AppLayout() {
     const t = window.setTimeout(() => { void reloadTopPages(); }, 2000);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname, allowedLeafMap]);
+  }, [location.pathname, allowedLeafMap, kiWatch.enabled]);
 
   const kiWatchItems = useMemo(() => {
     const seen = new Set<string>();
@@ -973,15 +977,23 @@ export default function AppLayout() {
                     <Brain className="w-5 h-5 flex-shrink-0 text-amber-300" />
                     {!isCollapsedView && (
                       <span className="truncate flex-1 text-left">
-                        KI WATCH <span className="text-muted-foreground">({kiWatchItems.length})</span>
+                        KI WATCH {kiWatch.enabled && <span className="text-muted-foreground">({kiWatchItems.length})</span>}
                       </span>
                     )}
                   </button>
                   {!isCollapsedView && (
-                    <ChevronDown className={cn("w-4 h-4 transition-transform", watchOpen && "rotate-180")} />
+                    <Select value={kiWatch.enabled ? 'on' : 'off'} onValueChange={v => kiWatch.setEnabled(v === 'on')} disabled={!kiWatch.ready || kiWatch.saving}>
+                      <SelectTrigger aria-label="KI WATCH nutzen" title="KI WATCH nutzen oder nicht nutzen" className="h-7 w-[72px] shrink-0 px-2 text-xs">
+                        <span>{kiWatch.saving ? '…' : !kiWatch.ready ? '–' : kiWatch.enabled ? 'Ein' : 'Aus'}</span>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="on">Nutzen</SelectItem>
+                        <SelectItem value="off">Nicht nutzen</SelectItem>
+                      </SelectContent>
+                    </Select>
                   )}
                 </div>
-                {!isCollapsedView && watchOpen && (
+                {!isCollapsedView && watchOpen && kiWatch.enabled && (
                   <div className="mt-0.5 ml-3 pl-3 border-l border-amber-400/30 space-y-0.5">
                     {kiWatchItems.length === 0 ? (
                       <p className="px-3.5 py-2 text-[12px] text-muted-foreground italic">

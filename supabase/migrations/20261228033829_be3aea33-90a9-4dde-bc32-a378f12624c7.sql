@@ -1,0 +1,1 @@
+ALTER TABLE public.user_ui_preferences ADD COLUMN ki_watch_enabled boolean NOT NULL DEFAULT true;

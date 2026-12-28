@@ -11,10 +11,10 @@ export type TopPage = {
 };
 
 /** Zählt Menü-/Seitenaufrufe pro Benutzer in Supabase und liefert die Top-Seiten. */
-export function usePageUsageTracker() {
+export function usePageUsageTracker(enabled = true) {
   const { user } = useAuth();
   return useCallback((path: string, label?: string, workspaceCode?: string | null) => {
-    if (!user || !path || path === '/' || path === '/willkommen') return;
+    if (!enabled || !user || !path || path === '/' || path === '/willkommen') return;
     // WICHTIG: supabase.rpc() ist "lazy" – ohne .then() wird die Anfrage nie gesendet.
     supabase
       .rpc('page_usage_track' as any, {
@@ -26,21 +26,21 @@ export function usePageUsageTracker() {
         ({ error }: any) => { if (error) console.warn('[KI WATCH] Zählung fehlgeschlagen:', error.message); },
         () => {},
       );
-  }, [user?.id]);
+  }, [user?.id, enabled]);
 }
 
-export function useTopPages(limit = 20) {
+export function useTopPages(limit = 20, enabled = true) {
   const { user } = useAuth();
   const [pages, setPages] = useState<TopPage[]>([]);
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    if (!user) { setPages([]); setLoading(false); return; }
+    if (!enabled || !user) { setPages([]); setLoading(false); return; }
     setLoading(true);
     const { data } = await supabase.rpc('page_usage_top' as any, { _limit: limit });
     setPages(((data as any) || []) as TopPage[]);
     setLoading(false);
-  }, [user?.id, limit]);
+  }, [user?.id, limit, enabled]);
 
   useEffect(() => { void reload(); }, [reload]);
 

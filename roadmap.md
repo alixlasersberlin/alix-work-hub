@@ -1,3 +1,7 @@
+## KI WATCH – persönliche Auswahl (28.12.2026)
+- [x] Auswahl „Nutzen / Nicht nutzen“ direkt hinter KI WATCH; persönliche Speicherung in bestehenden Einstellungen. Deaktivierung blendet Empfehlungen aus und stoppt KI-WATCH-Zählung; andere Menüeinstellungen unverändert.
+- [x] Sechs gezielte Tests bestanden; Typprüfung fehlerfrei. Angemeldete Browseransicht nicht verfügbar, da für den extern verwalteten Zugang keine Sitzung erstellt werden kann.
+
 ## Mediapaket – sofortiger Rechnungsversand (27.12.2026)
 - [x] Neue Erst- und Jahresrechnungen mit Original-PDF sofort versenden; sichere Sperre, Fehlerprotokoll, keine alten Rechnungen automatisch senden.
 - [x] 60 Mediapaket-Servertests, 31 Ansichtstests und 8 Shopify-Regeltests bestanden; unabhängige Prüfung ohne kritische/schwere Befunde, geschützt bereitgestellt (401 ohne gültigen Zugang). Kein echter Kundenversand für Tests. Lokale Paketauflösung nach Testlauf wiederhergestellt; Gesamt-Typprüfung fehlerfrei.
