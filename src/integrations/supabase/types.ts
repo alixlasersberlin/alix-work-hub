@@ -56736,6 +56736,7 @@ export type Database = {
       user_ui_preferences: {
         Row: {
           created_at: string
+          ki_watch_enabled: boolean
           menu_scale: number
           sidebar_auto_collapse: boolean
           sidebar_collapsed: boolean
@@ -56745,6 +56746,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          ki_watch_enabled?: boolean
           menu_scale?: number
           sidebar_auto_collapse?: boolean
           sidebar_collapsed?: boolean
@@ -56753,6 +56755,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          ki_watch_enabled?: boolean
           menu_scale?: number
           sidebar_auto_collapse?: boolean
           sidebar_collapsed?: boolean
