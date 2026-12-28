@@ -6,6 +6,7 @@ import {
 import { ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { sortOpenItems, type OpenItemSortKey, type SortDir } from '@/lib/finance/open-item-sort';
 import { supabase } from '@/integrations/supabase/client';
+import { claimRefusalMessage, isExplicitSendFailure, SendRejected, sendStatusLabel, UNCONFIRMED_SEND_NOTICE, type DunningClaim } from '@/lib/fibu-light/dunningClaim';
 import { SmsAlternativeFields } from '@/components/SmsAlternativeFields';
 import { prepareSmsReview, smsReview, type SmsReviewState } from '@/lib/sms-review';
 import { toast } from 'sonner';
@@ -666,11 +667,20 @@ export default function OffenePostenLight() {
     // Lesesignal: eindeutiger Token pro Versand, wird als 1x1-Pixel eingebettet.
     const trackToken = crypto.randomUUID();
     const pixelUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/op-light-mail-open?t=${trackToken}`;
+    // Reservierung vor dem Versand: je Rechnung, Mahnstufe und Weg höchstens eine Mahnung im Mindestabstand.
+    const { data: claim, error: claimError } = await rpc('fibu_light_claim_dunning', {
+      p_invoice_id: item.id, p_level: level, p_recipient: email, p_subject: subject,
+      p_message: message || null, p_open_amount: Number(item.balance || 0), p_track_token: trackToken,
+    });
+    if (claimError) return { ok: false as const, error: `Mahnung nicht reserviert, nichts versendet: ${claimError.message ?? claimError}` };
+    if (!(claim as DunningClaim | null)?.claimed) return { ok: false as const, error: claimRefusalMessage(claim as DunningClaim | null) };
+    const claimId = (claim as DunningClaim).claim_id;
     try {
       const { data, error } = await supabase.functions.invoke('send-transactional-email', {
         body: {
           templateName: 'finance-reminder',
           recipientEmail: email,
+          idempotencyKey: (claim as DunningClaim).idempotency_key,
           trackingPixelUrl: pixelUrl,
           templateData: {
             customerName: item.customer_name,
@@ -689,20 +699,14 @@ export default function OffenePostenLight() {
         },
       });
       if (error) throw error;
-      if ((data as any)?.error) throw new Error((data as any).error);
-      await rpc('fibu_light_log_dunning', {
-        p_invoice_id: item.id, p_level: level, p_recipient: email, p_subject: subject,
-        p_message: message || null, p_open_amount: Number(item.balance || 0),
-        p_send_status: 'sent', p_error: null, p_track_token: trackToken,
-      });
+      if ((data as any)?.error) throw new SendRejected((data as any).error);
+      await rpc('fibu_light_finish_dunning', { p_claim_id: claimId, p_send_status: 'sent', p_error: null });
       return { ok: true as const };
     } catch (e: any) {
       const msg = e?.message ?? String(e);
-      await rpc('fibu_light_log_dunning', {
-        p_invoice_id: item.id, p_level: level, p_recipient: email, p_subject: subject,
-        p_message: message || null, p_open_amount: Number(item.balance || 0),
-        p_send_status: 'failed', p_error: msg.slice(0, 500), p_track_token: null,
-      });
+      // Unklares Ergebnis: Reservierung bleibt bestehen, kein automatischer zweiter Versand.
+      if (!isExplicitSendFailure(e)) return { ok: false as const, error: UNCONFIRMED_SEND_NOTICE };
+      await rpc('fibu_light_finish_dunning', { p_claim_id: claimId, p_send_status: 'failed', p_error: msg.slice(0, 500) });
       return { ok: false as const, error: msg };
     }
   }, []);
@@ -1228,7 +1232,7 @@ export default function OffenePostenLight() {
                                       className="ml-2"
                                     >
                                       {failed
-                                        ? 'Versand fehlgeschlagen'
+                                        ? (m.send_status === 'claimed' ? 'Versand unbestätigt' : 'Versand fehlgeschlagen')
                                         : m.opened_at
                                           ? `Gelesen ${fmtDateTime(m.opened_at)}`
                                           : 'Noch nicht gelesen'}
@@ -1406,7 +1410,7 @@ export default function OffenePostenLight() {
                           <div key={d.id} className="border-b border-border/50 py-1">
                             <div className="flex justify-between">
                               <span>{LEVEL_LABEL[d.level]}</span>
-                              <span className={d.send_status === 'sent' ? 'text-emerald-500' : 'text-destructive'}>{d.send_status}</span>
+                              <span className={d.send_status === 'sent' ? 'text-emerald-500' : 'text-destructive'}>{sendStatusLabel(d.send_status)}</span>
                             </div>
                             <div className="text-muted-foreground">{fmtDateTime(d.sent_at)} · {d.recipient_email}</div>
                           </div>

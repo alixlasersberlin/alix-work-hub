@@ -15,6 +15,7 @@ import { listBankAccounts, logBank, type BankAccount } from '@/lib/bank/api';
 import { loadOpenInvoices, scoreInvoices, scoreColor } from '@/lib/bank/matching';
 import { loadMatchRules, payerKey } from '@/lib/bank/rules';
 import ColumnMapper from '@/components/bank/ColumnMapper';
+import { PARTIAL_STATEMENT_NOTICE, statementScope } from '@/lib/bank/statementScope';
 
 const fmt = (n: number, cur = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(n || 0);
 
@@ -296,6 +297,13 @@ export default function BankImport() {
               <Info l="Mögliche Dubletten" v={String(stats.dups)} />
               <Info l="Fehlerhafte Datensätze" v={String(stats.invalid)} />
             </div>
+
+            {file && !statementScope(file.name, result.format).complete && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+                <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5" />
+                <span>Kein vollständiger Kontoauszug: {statementScope(file.name, result.format).reason} {PARTIAL_STATEMENT_NOTICE}</span>
+              </div>
+            )}
 
             {result.requiresReview && (
               <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">

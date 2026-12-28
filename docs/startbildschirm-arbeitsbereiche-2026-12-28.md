@@ -315,3 +315,88 @@ Alle drei Rechnungen: weiterhin bezahlt, offener Betrag 0,00, Zahldatum unverän
 
 ### 10.5 Rückfall
 Nur durch eine neue, ebenfalls protokollierte Buchung – niemals durch Löschen.
+
+## 11. Eigentümerauftrag 06:50 UTC und Ergänzung 07:06 UTC – Kontozuordnung, Klärfälle, Mahnsperren
+
+### 11.1 Gegenprüfung des früheren Abschlussberichts
+Die drei Gegenbuchungen aus Abschnitt 10 sind vorhanden und wurden **nicht** wiederholt: je Fall drei Zuordnungszeilen mit genau einer Gegenbuchung, Netto 448,34 / 414,59 / 208,13 EUR, Rechnungen bezahlt, Saldo 0. INV-11261 und INV-11521 unverändert. Zuordnungen gesamt weiterhin 1.025 Zeilen / 345.330,75 EUR.
+
+### 11.2 Konto SPK AL → Alix Lasers GmbH (ausgeführt 28.12.2026, 07:02 UTC)
+**Nachweis.** Kontoinhaber „Alix Lasers GmbH“ und Datei-Prüfsummen laut Eigentümer aus den privaten Originaldateien (Abstimmliste Import 521a6fd5…, SHA256 e8207691…; Kontoauszug bbf3808e…, SHA256 9949d033…; Abgleichliste b277664d…, SHA256 c509cb30…). Diese Dateiinhalte wurden von der ausführenden Stelle **nicht selbst erneut gelesen**. Selbst in der Datenbank geprüft: IBAN-Fingerabdruck des Kontos (MD5 d49d13a3…, endet 9595) stimmt mit der Kontospalte von 877 Umsatzzeilen überein; 142 Zeilen gehören zum belegten Abgleich-Import; alle 22 Importe hängen an diesem Konto und liegen im privaten Speicher; 0 verknüpfte Rechnungen eines anderen Mandanten oder einer anderen Währung (838 Rechnungen, alle Mandant DE, EUR).
+
+**Entscheidung company_id.** Es gab bisher nirgends einen Wert. Verwendet wird die unveränderliche Kennung des bestehenden Mandanten als Text (`8e2ae7d9-8c34-46d1-9e6a-180e4871a905`); der Mandantencode „DE“ ist in der Mandantenpflege änderbar und daher ungeeignet. Kein zweiter Mandant angelegt.
+
+| Datensatz | Anzahl | Alt | Neu |
+|---|---:|---|---|
+| Bankkonto SPK AL (67b37194…) | 1 | Mandant/Firma leer | Mandant Alix Germany (8e2ae7d9…), Firma 8e2ae7d9… |
+| Kontoauszugs-Importe | 22 | leer | wie Konto |
+| Bankumsätze | 1.019 | leer | wie Konto |
+| Mandant Alix Germany, Firmierung | 1 | leer | Alix Lasers GmbH |
+
+Die Firmierung wird im Code nur in der Mandantenpflege angezeigt und von der Bankdatensperre gelesen; kein Dokument druckt sie.
+
+**Abgleich vorher / nachher (unmittelbar vor und nach der Anweisung gelesen).**
+| Kennzahl | Vorher | Nachher |
+|---|---|---|
+| Bankumsätze gesamt / Summe | 1.142 / 356.966,31 | identisch |
+| SPK AL: Anzahl / Summe / Eingänge / Ausgänge | 1.019 / 413.169,98 / 425.746,67 / −12.576,69 | identisch |
+| SPK AL nach Status | verbucht 849 / 350.846,95 · offen 62 / 16.123,64 · sicher 63 / 28.684,00 · vorschlag 43 / 17.641,85 · ignoriert 2 / −126,46 | identisch |
+| Prüfsumme aller Umsatz-Originalfelder (ohne Mandant/Firma/Änderungszeit) | b9213f6a… | identisch |
+| Prüfsumme der Import-Originalfelder | a40c0d20… | identisch |
+| Zuordnungen: Anzahl / Summe / Prüfsumme | 1.025 / 345.330,75 / 466106dc… | identisch |
+| 838 verknüpfte Rechnungen: offener Betrag / Prüfsumme inkl. Änderungszeit | 49.110,82 / 963208f5… | identisch – keine Rechnung wurde angefasst |
+| Alle 11.236 Rechnungen (Saldo, Status, Zahlstatus, Zahldatum) | 6c5dab86… | identisch |
+| Rücklastschriften / COLLECT-Fälle | c97f73e6… / 9e750b17… | identisch |
+| Revisionsprotokoll Bank | 2.777 | 3.820 (+1.043: 1.019 Umsätze, 22 Importe, 1 Konto, 1 Mandant) |
+| Umsätze ohne Mandant | 1.142 | 123 (nur die manuell erfassten, siehe 11.4) |
+
+Jeder Revisionseintrag (`gesellschaft_zugeordnet`) enthält Datensatz, alten und neuen Wert, Import- bzw. Umsatz-ID und die Belegquelle mit Prüfsummen.
+
+**Ausführung.** Eine einzige Anweisung (`scripts/security/bank-scope-backfill.sql`), die nichts ändert, wenn eine Belegprüfung abweicht (IBAN, Anzahl Umsätze/Importe, eigene Kontospalte je Zeile, fremder Mandant/Währung/unauflösbare Rechnung), und bei Wiederholung nichts ändert. Rückfall ohne Löschung: `bank-scope-backfill-undo.sql` (nicht ausgeführt).
+
+**Vorbereitende Regeländerung.** Die bestehende Saldoregel hätte bei der Zuordnung alle 838 Rechnungen neu geschrieben und damit COLLECT-Abgleich, Auftragsverknüpfung, GoBD-Prüfung und Statusbezeichnungen ausgelöst. Sie wurde so präzisiert, dass eine **Erstzuordnung** des Mandanten nur Rechnungen eines *anderen* Mandanten neu bewertet (nur dort ändert sich der Zahlungsnachweis). Alle anderen Änderungen wirken wie bisher. Nachweis in der isolierten Prüfung: gleicher Endzustand wie mit der alten Regel; gleiche Mandantenrechnungen werden gar nicht geschrieben.
+
+**Wirkung auf Rechte.** Keine Regel und kein Recht wurde geändert. Die bestehende Zugriffsregel für Bankumsätze verlangt aber einen Mandanten: Solange er leer war, sahen nur Super Admins die Umsätze; jetzt sehen sie auch Admins mit Zugriff auf Alix Germany im Buchungskreis EU – so, wie die Regel es vorsieht. Manuelle Zahlungsbuchungen auf SPK-Umsätzen sind damit wieder möglich (seit den Schutzregeln von heute früh waren sie mangels Kontonachweis gesperrt).
+
+### 11.3 Abgleichliste vom 01.09.2026 (142 Zeilen, 129 Bankbewegungen)
+Die 13 zusätzlichen Zeilen sind die Aufteilung von 10 Sammelzahlungen (Nr. CSV 1, 2, 3, 7, 8, 23, 110, 126, 128, 129). Je Gruppe: Summe der Zeilen = „Betrag Buchung“ exakt, ein Zahler, ein Datum; die Zuordnungen je Gruppe ergeben netto genau den Bankbetrag. Keine Doppelzahlung, nichts storniert. Sonst gefunden: keine Überzuordnung eines Umsatzes, keine identischen Umsätze über mehrere Importe außer 11.5; die fünf bekannten Mehrfachzuordnungen sind alle ausgeglichen.
+
+### 11.4 123 manuell erfasste Rücklastschriften ohne Konto (−56.203,67 EUR) – unverändert
+Keine Bankauszugszeilen, sondern manuelle Dokumentation bestätigter Rücklastschriften (ohne Import, ohne Bankreferenz). **Kein Konto zugeordnet**, keine Bankbewegung erzeugt. Klassifizierung in `docs/finanz-klaerliste-manuelle-ruecklastschriften-2026-12-28.csv` (IDs, Datum, Betrag, Rechnungshinweis, ohne Kundennamen):
+- 25 mit exakter Abstammung von einer SPK-Originalzahlung (Betrag, Währung, Reihenfolge),
+- 2 mit verknüpfter Originalzahlung, aber abweichendem Betrag oder Datum,
+- 96 ohne verknüpfte Originalzahlung.
+- 6 Zeilen (3 Paare: INV-11244, INV-11252, INV-11950) wurden im Abstand von Sekunden bis Minuten zweimal mit gleichem Betrag erfasst – mögliche Doppelerfassung, **nur gekennzeichnet, nicht geändert**.
+In der Buchungsliste tragen diese Zeilen jetzt den Hinweis „Manuell dokumentiert · Konto noch offen“. Sie halten die Mahnsperre weiter aufrecht (11.7) – bewusst kein Umgehen.
+
+### 11.5 Doppelt importierter Bankumsatz −633,22 EUR vom 05.08.2026 (gekennzeichnet)
+Gleicher Rohumsatz in zwei Importen. Verbuchte Zeile 42891571… mit Rücklastschrift eda7dbe3… (INV-11132, Mahnprozess) **unverändert**. Zweite Zeile bca38fc0… (schon „ignoriert“, keine Zuordnung) ist jetzt als Dublette der ersten gekennzeichnet; ihre offene Prüfung c64e3625… (ohne Rechnung, ohne Gebühr, nie bestätigt) steht auf „doppelt“. Damit kann daraus keine zweite Gebühr oder Mahnung entstehen. Revisionseintrag `dublette_gekennzeichnet`; nichts gelöscht.
+
+### 11.6 Importe ohne eigene Zeilen – keine „Lücken“, sondern gelöschte Zeilen
+9 Importe haben heute keine Umsatzzeilen (8 „verarbeitet“ mit zusammen 153 gemeldeten Umsätzen, dazu die PDF-Liste). Das Revisionsprotokoll zeigt **155 Löschungen durch Benutzer**: 7 am 05.08., **18 am 21.08.** (Tag des Imports von Outbank_Export_202608201.csv mit 18 Zeilen), **129 am 01.09.** (Tag des Imports von Outbank_Export_20260901.csv; danach wurde die Abgleichliste mit denselben 129 Bewegungen importiert), 1 am 05.11. Der Inhalt der gelöschten Zeilen ist im Protokoll nicht gespeichert. Am 28.08. wurden 18 Rücklastschriften manuell erfasst (−8.392,73 EUR).
+
+Folge: Die 19 vom Eigentümer benannten Originalumsätze (18 aus …202608201.csv: 17 Rückbelastungen −7.702,78 und eine Überweisung −2.000,00; 1 aus …202608052.csv: +396,67 vom 15.07.) fehlen als Bankzeilen, wurden aber **nach dem Import bewusst entfernt**. Die 17 Rückbelastungen sind sehr wahrscheinlich dieselben Vorgänge wie manuell erfasste Rücklastschriften (dort Rechnungsbetrag, auf dem Auszug Rechnungsbetrag plus Bankgebühr – deshalb kein Betragstreffer). **Nicht erneut importiert:** ein Wiederimport ohne Einzelabgleich würde dieselben Rücklastschriften doppelt führen. Die Originaldateien wurden von der ausführenden Stelle nicht geladen. Die Importe bleiben unverändert als „verarbeitet“ stehen; Status nicht umgeschrieben. Angebot: gezielte Wiederaufnahme Zeile für Zeile gegen die manuell erfassten Fälle nach Freigabe.
+
+### 11.7 Bankdatensperre – Stand je Konto
+- **SPK AL:** Kontoinhaber, Mandant, Firma belegt. Letzter vollständiger Kontoauszug bis **15.12.2026** → veraltet → Mahnungen/Eskalationen bleiben gesperrt, bis der angekündigte vollständige Auszug ab 16.12. importiert ist.
+- **DB AL:** bleibt erhalten, als „nicht freigegeben“ hinterlegt (Einstellung `bank_accounts_not_released`, Revisionseintrag). Blockiert SPK AL nicht mehr, solange dort keine Umsätze liegen und die automatische Buchung aus ist; Zahlungen können auf DB AL nicht gebucht werden.
+- **123 manuelle Zeilen ohne Konto:** halten die Sperre weiterhin aufrecht. Das ist die einzige verbleibende Sperrursache neben dem veralteten Auszug und braucht eine Eigentümerentscheidung (11.10).
+- Neu: Als aktueller Auszug zählt nur ein vollständiger Kontoauszug (CSV, MT940, CAMT.053). Dateien mit „nur_“, „gefiltert“, „Teil“, „Abgleich“, „Abstimm“ im Namen, Tabellen und PDF-Listen heben die Sperre nie auf (z. B. Outbank_Export_20261105_nur_Kunden.csv). Der Import zeigt dazu einen Hinweis.
+
+### 11.8 Mahnwesen
+**Sechs Stufe-4-Historien (nur beurteilt, nichts geändert):** alle 20 Versände durch denselben Benutzer, Vorlage identisch je Rechnung. 2025-12-0001 (offen 11,90 EUR): sieben Versände am 21.09. zwischen 00:50 und 06:25 UTC mit identischem Inhalt und Empfänger – sechs davon sind Wiederholungen ohne neuen Anlass; dazu je einer am 26.09. und 20.11. Die übrigen fünf Rechnungen: Versand am 21.09. und erneut am 26.09. (fünf Tage später, identischer Inhalt) bzw. am 20.11. (zwei Monate später; bei 2025-06-0363 mit geändertem Betrag). Ob fünf Tage eine neue Mahnperiode sind, ist eine fachliche Entscheidung (11.10).
+
+**Neu, live in der Datenbank:** Reservierung vor dem E-Mail-Versand in Offene Posten Light. Je Rechnung, Mahnstufe und Weg wird innerhalb des Mindestabstands (Vorgabe 24 Stunden, Einstellung `op_light_dunning_min_interval_hours`) höchstens eine Mahnung reserviert – auch bei gleichzeitigen Klicks. Keine Reservierung bei bezahlter, stornierter, abgegebener Rechnung oder aktiver Klärung/Mahnsperre. Ein unbestätigter Versand bleibt reserviert und wird nicht automatisch wiederholt; nur eine ausdrückliche Ablehnung gilt als fehlgeschlagen. Der Versand erhält einen festen Schlüssel je Reservierung. Die sieben Versände vom 21.09. wären damit nicht möglich gewesen.
+
+**Nicht umgesetzt:** dieselbe Reservierung für SMS aus Offene Posten Light und für den Versand aus dem Mahnwesen (dort bestehen Statusprüfung und fester Versandschlüssel je Mahnung); Ratenplan als serverseitiger Sperrgrund; Ableitung des aktiven Mahnstatus aus der Historie. Änderungen an Serverdiensten können derzeit nicht bereitgestellt werden (Supabase lehnt Bereitstellungen wegen zu vieler gespeicherter Schlüssel ab – Stand der letzten Versuche von heute früh, nicht erneut versucht).
+
+### 11.9 Prüfungen
+- Isolierte Wegwerf-Datenbank, künstliche Daten, wörtlich übernommene Live-Regeln: Kontozuordnung/Sperre **42**, Mahnreservierung **20** (inkl. acht parallele Versuche), Zahlungs-/Gebührensicherungen **26**, Dublettensperre **11**, Gegenbuchungskorrektur **18** – zusammen 117 bestanden.
+- App-Tests: **868 / 147 Dateien** bestanden (13 neue), Typprüfung „build OK“.
+- Produktion: keine Testzeilen, kein Versand, keine Bankbewegung, keine Gebühr, keine Rechnung geändert. Nicht isoliert nachgebaut wurden COLLECT-Abgleich und Auftragsverknüpfung – sie werden bei der Zuordnung nachweislich nicht ausgelöst.
+- Nicht geprüft: angemeldete Bedienung im Browser (kein Mitarbeiterzugang aus der Arbeitsumgebung); SEPA-Exportkette (weiterhin 0 Mandate, 0 Läufe, nichts erfunden).
+- 303 vorbestehende Datenbank-Prüfhinweise unverändert; die beiden neuen Hinweise der Mahnreservierung wurden behoben (Funktionskörper im geschützten Bereich, außen nur Weiterleitung mit Benutzerrechten).
+
+### 11.10 Was live ist – und was nicht
+Live: Kontozuordnung SPK AL, manuelle Zahlungsbuchung auf belegten SPK-Umsätzen, Dubletten-/Betrags-/Gesellschaftssperren, Vorschlagsabgleich, verschärfte Auszugsregel, Mahnreservierung (E-Mail, Offene Posten Light), 42-EUR-Vorgabe ohne automatische Gebühr.
+**Nicht live:** automatische Zahlungsbuchung und jeder automatische Mahn-/Eskalationsversand. Voraussetzungen: (1) vollständiger Sparkassen-Auszug ab 16.12.2026 als Upload; (2) Entscheidung, ob die 123 manuell dokumentierten Rücklastschriften die Mahnsperre weiter halten oder als reine Dokumentation gelten; (3) Mindestabstand zwischen zwei Mahnungen derselben Stufe; (4) Bereinigung der Supabase-Schlüsselgrenze für Serverdienste; (5) Vertrags-/Rechtsfreigabe der 42-EUR-Gebühr; (6) Entscheidung zur Wiederaufnahme der 19 entfernten Auszugszeilen.

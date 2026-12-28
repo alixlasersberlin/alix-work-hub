@@ -29,13 +29,15 @@ try:
  query("INSERT INTO bank_return_debits(status,customer_fee,charge_customer) VALUES('bestaetigt',45,true)")
  query("INSERT INTO zoho_invoices(id,zoho_invoice_id,currency,total,balance) VALUES(gen_random_uuid(),'rd-fee-historical','EUR',45,45)")
  candidates=[p for p in sorted((root/'supabase/migrations').glob('*.sql')) if 'FUNCTION public.bank_financial_data_held()' in p.read_text()]
- load(candidates[-1] if candidates else '/tmp/finance-safety.sql')
+ load(candidates[0] if candidates else '/tmp/finance-safety.sql')
  extensions=[p for p in sorted((root/'supabase/migrations').glob('*.sql')) if 'finance-safety-regression-extension' in p.read_text()]
  load(extensions[-1] if extensions else '/tmp/finance-safety-extension.sql')
  ls=[p for p in sorted((root/"supabase/migrations").glob("*.sql")) if "finance-safety-regression-legacy-fee" in p.read_text()]
  load(ls[-1] if ls else "/tmp/finance-legacy-fee.sql")
  full=[p for p in sorted((root/"supabase/migrations").glob("*.sql")) if "finance-safety-full-definitions" in p.read_text()]
  load(full[-1] if full else "/tmp/full-finance-functions.sql")
+ # Later refinement of the bank-data hold (complete statements only) replaces the first definition.
+ for p in [p for p in sorted((root/'supabase/migrations').glob('*.sql')) if 'bank-scope-first-assignment' in p.read_text()]: load(p)
  # Actual duplicate guard and its trigger, not a Python reimplementation.
  ds=[p for p in sorted((root/'supabase/migrations').glob('*.sql')) if 'FUNCTION public.bank_allocation_duplicate_guard()' in p.read_text()]
  for p in ds: load(p)

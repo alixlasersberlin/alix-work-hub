@@ -1,3 +1,4 @@
+import { isManualEntryWithoutAccount, MANUAL_ENTRY_LABEL } from '@/lib/bank/statementScope';
 import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -227,6 +228,7 @@ export default function TxListPage({
                     <td className="p-2 space-x-1">
                       {r.is_duplicate && <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">Dublette</Badge>}
                       {r.is_return_debit && <Badge className="bg-red-500/15 text-red-500 border-red-500/30">Rücklastschrift</Badge>}
+                      {isManualEntryWithoutAccount(r) && <Badge className="bg-muted text-muted-foreground border-border">{MANUAL_ENTRY_LABEL}</Badge>}
                     </td>
                   </tr>
                 ))}

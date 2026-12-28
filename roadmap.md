@@ -1,3 +1,19 @@
+## Finanzauftrag 28.12.2026 06:50 UTC + Ergänzung 07:06 UTC (Bericht Abschnitt 11)
+- [x] SPK AL (endet 9595) der Alix Lasers GmbH zugeordnet: 1 Konto, 22 Importe, 1.019 Umsätze, Firmierung am Mandanten DE; 1.043 Revisionseinträge; Rechnungen/Zuordnungen/Originale prüfsummenidentisch.
+- [x] Drei Gegenbuchungen bereits erledigt (Abschnitt 10) – nicht wiederholt.
+- [x] Mahnsperre: nur vollständiger Kontoauszug zählt; DB AL erhalten und als nicht freigegeben ausgeschlossen (Eigentümerentscheid 07:06 UTC).
+- [x] Doppelter Rohumsatz −633,22 vom 05.08.2026: Zweitzeile als Dublette, Zweitprüfung „doppelt“; Original unverändert.
+- [x] Mahnreservierung vor E-Mail-Versand in Offene Posten Light (Datenbank + Oberfläche); 20 isolierte Prüfungen.
+- [x] 123 manuelle Rücklastschriften klassifiziert (25/2/96, 3 mögliche Doppelerfassungen), Klärliste in docs; nichts geändert.
+- [x] 19 „Importlücken“: Zeilen wurden nach dem Import von Benutzern gelöscht (155 Löschprotokolle); kein Wiederimport wegen Doppelzählungsgefahr.
+- [x] 117 isolierte Datenbankprüfungen, 868 App-Tests / 147 Dateien, build OK.
+- [x] Letzter Anruf ohne Eintrag/E-Mail: Ursache Schutzgrenze 3 Meldungen je Rufnummer/Stunde (12× abgewiesen); nichts geändert.
+- [ ] WARTET AUF NUTZER: vollständiger Sparkassen-Kontoauszug ab 16.12.2026 (CSV/CAMT) als Upload – bis dahin Mahnungen/Eskalationen gesperrt.
+- [ ] WARTET AUF ENTSCHEIDUNG: 123 manuelle Zeilen ohne Konto halten die Mahnsperre; Mindestabstand je Mahnstufe (Vorgabe 24 h); Wiederaufnahme der 19 entfernten Auszugszeilen; Grenze der Rückrufmeldungen je Rufnummer.
+- [ ] NICHT UMGESETZT: Reservierung für SMS und Mahnwesen-Versand, Ratenplan als Serversperre – Serverdienste derzeit nicht bereitstellbar (Supabase-Schlüsselgrenze).
+- [ ] NICHT GEPRÜFT: angemeldete Bedienung im Browser; SEPA-Exportkette (0 Mandate/Läufe).
+- [ ] Automatische Zahlungsbuchung und automatischer Mahnversand bleiben AUS.
+
 ## Verbindliche Namensfrage und sichere Ergänzung (28.12.2026)
 - [x] Rückruf vor Anlage nur nach Namensfrage vorbereitet; verweigerte Angabe darf leer bleiben.
 - [x] Exakt gleichen Rückruf atomar nur bei leerem Namensfeld ergänzen vorbereitet, mit Verlauf und Versionsschutz; keine neue Benachrichtigung, persönliche Freigabe unverändert.
@@ -24,7 +40,7 @@
 - [x] Letzte Gesamtregression: 855 Tests / 145 Dateien, 26 + 11 isolierte PostgreSQL-Szenarien bestanden; aktuelle Typprüfung OK.
 - [x] Sichere Teilveröffentlichung von 256211845 (Shadow/Sicherungs-Gates, keine Finanzschreibautomatik) angefordert; Publishing scheduled. Vorherige Veröffentlichung 767918e65 nachträglich bestätigt; Bericht Abschnitt 9.9.
 - [ ] WARTET AUF HOSTING: vollständige Auslieferung von 256211845 noch nicht bestätigt. Keine vollständige Finanzautomatik behaupten.
-- [ ] WARTET AUF KONTONACHWEISE: juristischer Kontoinhaber/Mandant/Ledger je SPK AL und DB AL; Empfängerkonto der 123 kontolosen Umsätze. Keine Firmenzuordnung raten.
+- [x] Kontonachweis SPK AL erbracht und zugeordnet (Abschnitt 11); DB AL nicht freigegeben; 123 kontolose Zeilen bleiben Klärfall.
 - [ ] WARTET AUF AKTUELLE KONTOAUSZÜGE: letzter verarbeiteter Kontoauszug bis 15.12.2026, kein konfigurierter Bank-API-Feed. Automatische Finanzschreib-/Mahnfreigabe bleibt gesperrt.
 - [x] Drei Doppelzuordnungen (INV-11283, INV-11380, INV-12556; 1.071,06 EUR) nach Einzelabnahme des Eigentümers per protokollierter Gegenbuchung korrigiert; 18 isolierte Szenarien vorab bestanden, Rechnungen bleiben bezahlt, Originale erhalten. Bericht Abschnitt 10.
 - [ ] NICHT ABGENOMMEN: atomare Versand-Claim-/Outbox-Kette je Rechnung/Stufe/neuer Mahnperiode, Inhalt/Freigabe der sechs Versandhistorien, vollständige SEPA-Integration und quellenübergreifender Inkasso-Nachzahlungsabgleich. Keine automatische neue externe Eskalation aktivieren.

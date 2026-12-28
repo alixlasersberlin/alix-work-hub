@@ -61058,6 +61058,18 @@ export type Database = {
         }
         Returns: Json
       }
+      fibu_light_claim_dunning: {
+        Args: {
+          p_invoice_id: string
+          p_level: number
+          p_message?: string
+          p_open_amount?: number
+          p_recipient: string
+          p_subject: string
+          p_track_token?: string
+        }
+        Returns: Json
+      }
       fibu_light_clear_clarification: {
         Args: { p_invoice_id: string; p_note?: string }
         Returns: string
@@ -61083,6 +61095,10 @@ export type Database = {
           invoice_id: string
           metadata: Json
         }[]
+      }
+      fibu_light_finish_dunning: {
+        Args: { p_claim_id: string; p_error?: string; p_send_status: string }
+        Returns: boolean
       }
       fibu_light_handover_flags: {
         Args: Record<PropertyKey, never>

@@ -3,8 +3,9 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current
 CREATE FUNCTION public.can_use_fibu_light() RETURNS boolean LANGUAGE sql AS $$SELECT current_setting('test.role',true)='finance'$$;
 CREATE FUNCTION public.tenant_scope_id_ok(t uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT t::text=current_setting('test.tenant',true) $$;
 CREATE TABLE public.tenants(id uuid PRIMARY KEY,legal_name text,is_active boolean);
-CREATE TABLE public.bank_accounts(id uuid PRIMARY KEY,tenant_id uuid,company_id text,currency text,iban text,active boolean);
-CREATE TABLE public.bank_imports(id uuid PRIMARY KEY,bank_account_id uuid,tenant_id uuid,company_id text,status text,period_to date,imported_at timestamptz);
+CREATE TABLE public.bank_accounts(id uuid PRIMARY KEY,tenant_id uuid,company_id text,currency text,iban text,active boolean,automatic_booking_enabled boolean DEFAULT false);
+CREATE TABLE public.app_settings(key text PRIMARY KEY,value text);
+CREATE TABLE public.bank_imports(id uuid PRIMARY KEY,bank_account_id uuid,tenant_id uuid,company_id text,status text,period_to date,imported_at timestamptz,file_name text DEFAULT 'Synthetic_Export.csv',file_format text DEFAULT 'csv');
 CREATE TABLE public.bank_transactions(id uuid PRIMARY KEY,bank_account_id uuid,tenant_id uuid,company_id text,amount numeric,currency text,is_duplicate boolean DEFAULT false,is_return_debit boolean DEFAULT false,value_date date,booking_date date,purpose text,end_to_end_reference text,bank_reference text,status text,matched_invoice_id text,matching_score integer,updated_at timestamptz);
 CREATE TABLE public.zoho_invoices(id uuid PRIMARY KEY,tenant_id uuid,currency text,status text,balance numeric,total numeric,customer_id text,customer_name text,legal_invoice_number text,invoice_number text,zoho_invoice_id text,payment_status text,last_payment_date date,updated_at timestamptz,accounting_region text);
 CREATE TABLE public.zoho_recurring_invoices(LIKE public.zoho_invoices INCLUDING ALL);
