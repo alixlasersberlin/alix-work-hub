@@ -741,5 +741,6 @@
 ## Bankauszug BI-2026-01022 – Archiv und Sperre (28.12.2026, 14:10 UTC)
 - [x] Geprüft: Originaldatei liegt nicht im Bankarchiv (kein Dateipfad am Import, letzte archivierte Datei vom 17.12.2026).
 - [x] 96 Zeilen unverändert offen, 0 Zuordnungen, 0 Rücklastschrift-Fälle; zusätzliche Datenbanksperre für Zuordnungen und Rücklastschrift-Fälle, solange der Auszug in Prüfung ist – beide Proben abgewiesen, nichts gespeichert.
-- [ ] Wartet auf Nutzer: Originaldatei Outbank_Export_20261228 (1).csv erneut bereitstellen; Ablage im Archiv braucht einen Nachreich-Weg in der Importhistorie (noch nicht gebaut).
+- [x] 14:30 UTC: „Original nachreichen“ in der Importhistorie gebaut – nimmt nur eine Datei an, deren Zeilen exakt den gespeicherten entsprechen; ändert keine Zeile, Buchung oder Mahnung. Nicht veröffentlicht, nicht angemeldet geprüft.
+- [ ] Wartet auf Nutzer: nach Veröffentlichung Outbank_Export_20261228 (1).csv in Kontoauszüge → Importhistorie nachreichen.
 - [ ] Wartet auf Nutzer: ausdrückliche Freigabe des Auszugs beendet die Sperre.

@@ -3,8 +3,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Download, Loader2, History } from 'lucide-react';
+import { Download, Loader2, History, Upload } from 'lucide-react';
 import { listImports } from '@/lib/bank/api';
+import { archiveOriginal } from '@/lib/bank/archiveOriginal';
 import { supabase } from '@/integrations/supabase/client';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 
@@ -14,11 +15,22 @@ export default function Importhistorie() {
   const { region } = useAccountingRegion();
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filing, setFiling] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
     listImports((region as any)).then(setRows).catch(e => toast.error(e.message)).finally(() => setLoading(false));
   }, [region]);
+
+  const fileOriginal = async (imp: any, file?: File) => {
+    if (!file || filing) return;
+    setFiling(imp.id);
+    try {
+      const path = await archiveOriginal(imp, file);
+      setRows(prev => prev.map(r => r.id === imp.id ? { ...r, file_path: path } : r));
+      toast.success('Original im Bankarchiv abgelegt – Zeilen, Buchungen und Mahnungen unverändert.');
+    } catch (e: any) { toast.error(e.message); } finally { setFiling(null); }
+  };
 
   const download = async (path: string, name: string) => {
     const { data, error } = await supabase.storage.from('bank-statements').createSignedUrl(path, 60);
@@ -58,7 +70,12 @@ export default function Importhistorie() {
                 <td className="p-2">
                   {r.file_path
                     ? <Button size="sm" variant="ghost" onClick={() => download(r.file_path, r.file_name)}><Download className="w-3.5 h-3.5" /></Button>
-                    : <span className="text-muted-foreground">–</span>}
+                    : <label className="inline-flex items-center gap-1 cursor-pointer text-primary hover:underline">
+                        {filing === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        Original nachreichen
+                        <input type="file" className="sr-only" disabled={!!filing} aria-label={`Original nachreichen für ${r.file_name}`}
+                          onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; fileOriginal(r, f); }} />
+                      </label>}
                 </td>
               </tr>
             ))}
