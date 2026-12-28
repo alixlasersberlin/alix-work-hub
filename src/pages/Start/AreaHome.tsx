@@ -1,12 +1,12 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowUpRight, Lock } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Lock } from 'lucide-react';
 import { useMenuAccess } from '@/hooks/useMenuAccess';
 import { useActiveArea } from '@/hooks/useActiveArea';
 import { areaDef, areaNavForRoles, canOpenArea, isAreaId, leafPaths } from '@/lib/start/areas';
 import type { NavChild } from '@/lib/nav/navItems';
 import { HUBS } from '@/lib/buchhaltung/hubs';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 
 const flatten = (items: NavChild[]): NavChild[] => items.flatMap(i => (i.children?.length ? flatten(i.children) : [i]));
 
@@ -94,7 +94,10 @@ export default function AreaHome() {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {sections.map((s, idx) => (
             <Card key={`${s.title}-${idx}`}>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">{s.title}</CardTitle></CardHeader>
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-6 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+                  <span>{s.title}</span><ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
               <CardContent className="pt-0">
                 <ul className="space-y-0.5">
                   {s.items.filter(i => !i.path.startsWith('#')).map((i, k) => (
@@ -106,6 +109,7 @@ export default function AreaHome() {
                   ))}
                 </ul>
               </CardContent>
+              </details>
             </Card>
           ))}
         </div>

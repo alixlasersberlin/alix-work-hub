@@ -5,7 +5,7 @@ import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { canComplete, COMPLETE_ACTION } from './rules.ts';
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status,headers:{...corsHeaders,'Content-Type':'application/json'}});
 const input = z.discriminatedUnion('action', [
-  z.object({action:z.literal('list'),area:z.enum(['EU','CH'])}).strict(),
+  z.object({action:z.literal('list'),area:z.enum(['EU','CH','ALL'])}).strict(),
   z.object({action:z.literal('complete'),txId:z.uuid(),evidence:z.string().max(1000),note:z.string().max(3000),laterPaymentsChecked:z.boolean()}).strict(),
 ]);
 async function pages(query: (from: number,to: number) => any) {
@@ -38,11 +38,11 @@ Deno.serve(async req => {
     // All reads remain caller-scoped, including legacy accountless manual rows.
     const audit=await pages((f,t)=>sb.from('bank_audit_log').select('id,bank_transaction_id,action,new_value,created_at,user_email').in('action',['auszugszeile_pruefliste',COMPLETE_ACTION]).order('id').range(f,t));
     const fields='id,booking_date,amount,currency,sender_receiver_name,status,note,tenant_id,bank_account_id';
-    const manual=await pages((f,t)=>sb.from('bank_transactions').select(fields).eq('accounting_area',area).eq('raw_data->>source','manual_return_debit').order('id').range(f,t));
+    const manual=await pages((f,t)=>sb.from('bank_transactions').select(fields).in('accounting_area',area==='ALL'?['EU','CH']:[area]).eq('raw_data->>source','manual_return_debit').order('id').range(f,t));
     const byId=new Map(manual.map(r=>[r.id,{...r,kind:'Manuelle Rücklastschrift'}]));
     const ids=[...new Set(audit.filter(a=>a.action==='auszugszeile_pruefliste'&&a.bank_transaction_id).map(a=>a.bank_transaction_id))];
     for(let i=0;i<ids.length;i+=100){
-      const {data,error}=await sb.from('bank_transactions').select(fields).eq('accounting_area',area).in('id',ids.slice(i,i+100));
+      const {data,error}=await sb.from('bank_transactions').select(fields).in('accounting_area',area==='ALL'?['EU','CH']:[area]).in('id',ids.slice(i,i+100));
       if(error)throw new Error('Bankzeilen konnten nicht geladen werden');
       for(const r of data??[])if(!byId.has(r.id))byId.set(r.id,{...r,kind:'Entfernte Auszugszeile'});
     }
@@ -51,7 +51,7 @@ Deno.serve(async req => {
       completion:audit.find(a=>a.action===COMPLETE_ACTION&&a.bank_transaction_id===r.id)??null,
     })).sort((a,b)=>String(b.booking_date).localeCompare(String(a.booking_date))||a.id.localeCompare(b.id));
     // Unlinked notices cannot be completed without a verified bank parent.
-    const unlinked=area==='EU'?audit.filter(a=>a.action==='auszugszeile_pruefliste'&&!a.bank_transaction_id).map(a=>({id:a.id,review:a.new_value})):[];
+    const unlinked=area!=='CH'?audit.filter(a=>a.action==='auszugszeile_pruefliste'&&!a.bank_transaction_id).map(a=>({id:a.id,review:a.new_value})):[];
     return json({rows,unlinked});
   } catch {return json({error:'Prüfliste nicht verfügbar; keine Änderung ausgeführt'},503);}
 });

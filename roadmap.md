@@ -1,8 +1,12 @@
+## Menü 28.12.2026 13:42 UTC
+- [x] Alle Hauptgruppen auf Bereichsseiten und im Seitenmenü zunächst eingeklappt; einzeln wieder aufklappbar, Rechte und Links unverändert. Bereichsseite und tatsächlicher Arbeitsplatz-/KI-WATCH-Menüausschnitt isoliert im Browser geprüft, keine echte Anmeldung verfügbar.
+- [x] Gelbe Menüfarben entfernt, einschließlich ALIX Copilot und KI WATCH; Menüakzent in Hell und Dunkel blau, rote Rückrufmeldung unverändert. Isolierter Browsercheck bestätigt; build OK. Menüänderungen noch nicht veröffentlicht.
+
 ## Vier Schritte nach Eigentümerfreigabe 28.12.2026 12:40 UTC
 - [x] 96 Sparkassen-Bankzeilen in Prüfung übernommen (BI-2026-01022), Summen +12.933,55 / −39.375,46 EUR, 26 Rückbelastungen / 18 Altfälle nur vermerkt; 0 Zuordnungen / Fallanlagen / COLLECT-Ereignisse. Original-/Hash-/Feldkontrollsummen stimmen mit Einleser überein. Inkasso-Abgleich überspringt ungeprüfte Importe; Dienst bereitgestellt, ElevenLabs nicht getrennt. Original liegt in Files/Upload, noch nicht im bank-statements-Archiv (keine authentifizierte Sitzung verfügbar).
 - [x] Einzelprüfung: geschützte Oberfläche mit Beleg, Prüfergebnis und Nachzahlungsbestätigung; service-only atomarer Abschluss mit aktiver Admin-/Super-Admin-Identität und bestehendem Elternzugriff, immutable Abschlussnachweis; keine automatische Korrektur. 37 gezielte Tests, isolierter Browsercheck, Deno check, build OK; unabhängige Prüfung ohne hohe/kritische Befunde; neue Funktion live mit ungültiger Anmeldung 401. Echte angemeldete Browserprüfung nicht verfügbar.
-- [ ] Geprüfte Änderungen veröffentlichen, Version erhöhen; aktuelle Sicherheitsprüfung berücksichtigen.
-- [ ] Eine echte interne Testmail mit rein künstlichen Prüfzählern an buchhaltung@alix-operation.de senden, nicht automatisch wiederholen.
+- [x] Veröffentlichung 28.12.2026 13:32 UTC angefordert (821d0394c); bestehender Versionsautomat erhöht bei Commit/Publish, aktuelle Grund-Sicherheitsprüfung ohne Befund. Fertige Bereitstellung noch nicht bestätigt; ältere Detailwarnungen bestehen.
+- [x] Eine echte interne Testmail mit rein künstlichen Prüfzählern an buchhaltung@alix-operation.de über vorhandene Resend-Verbindung gesendet; 13:32:34 UTC, Provider-ID 01a2bcda-5420-759a-9677-97f7da8b8ae6. Einzelabruf bestätigt delivered; keine CC/BCC, keine Kundendaten. Nachweis in integration_logs. Kein erneutes Senden. Test deckt Connectorzustellung ab, nicht den authentifizierten produktiven notify-Endpunkt.
 
 ## Bankimport-Prüfbenachrichtigungen 28.12.2026
 - [x] Zuverlässigkeitsauftrag 12:24 UTC: bisherigen Status bei wiederholter Vorschau aus geschütztem Versandnachweis lesen; Annahme und Unsicherheit unterscheiden, niemals automatisch erneut senden; Anbieter-ID speichern.
@@ -14,8 +18,8 @@
 - [x] 37 gezielte Tests bestanden, einschließlich tatsächlicher Importansicht mit künstlichen Daten; Server-Typprüfung und build OK; unabhängige Prüfung ohne kritische/hohe Befunde.
 - [x] Nutzerfreigabe 28.12.2026 09:56 UTC ausgeführt: ElevenLabs kurz gelöst, bank-import-notify erfolgreich bereitgestellt und ElevenLabs unmittelbar wieder verbunden; Verknüpfung erneut geprüft, keine weiteren Schlüssel entfernt.
 - [x] Live-Schutz geprüft: ungültige Anmeldung HTTP 401; Browser-Vorabprüfung HTTP 200 mit CORS. Kein echter E-Mail-Versand bei Tests.
-- [ ] Oberfläche noch nicht veröffentlicht; Hinweise werden beim Erstellen neuer Vorschauen ausgelöst, nicht durch die offline erstellte CSV oder einen rückwirkenden Hintergrundlauf.
-- [ ] Echte Zustellung und angemeldete Browserprüfung bleiben ungeprüft; keine echten E-Mails, Importe, Zahlungsbuchungen oder Mahnungen für Tests.
+- [x] Benachrichtigungs-Oberfläche bereits 12:39:49 UTC veröffentlicht (c82ffcc1b). Hinweise entstehen bei neuen Vorschauen, kein rückwirkender Hintergrundlauf. Neue Einzelprüfung 13:32 UTC zur Veröffentlichung angefordert.
+- [x] Echte interne synthetische Testmail zugestellt (siehe vier Schritte); angemeldete Browserprüfung weiterhin nicht verfügbar. Tests selbst sind abgefangen; keine echten Zahlungsbuchungen oder Mahnungen.
 
 ## Hell / Dunkel 28.12.2026
 - [x] Eigentümerfreigabe gespeichert; fünf Startkarten, Funktionen und Rechte erhalten.
@@ -28,7 +32,7 @@
 - [x] Eigentümerentscheide festgehalten: 123 manuelle Rücklastschriften unverändert mit Einzelfall-Sperre; 7 Tage für automatische Wiederholung derselben Mahnstufe; ElevenLabs nicht trennen, keine Schlüssel löschen.
 - [x] 28.12.2026 09:50 UTC: Importvorschau Sparkassen-Auszug 15.–28.12. (96 Zeilen) nur lesend erstellt – 0 Duplikate zum Bestand, 26 Rückbelastungen (18 bereits manuell erfasst, 8 ohne Fall), 1 Rückbelastung („REJECT“) vom Import nicht erkannt; nichts importiert
 - [x] Erkennung „REJECT“ als eigenständiges Bankkennzeichen bei Ausgängen ergänzt; reine Importvorschau als neue Dateiversion aktualisiert, ohne Import oder finanzielle Aktion.
-- [ ] Wartet auf Nutzer: Freigabe des Imports; 18 Bankzeilen bestehenden Fällen zuordnen statt neu buchen, 8 neue Rückbelastungen und 30 Eingänge einzeln entscheiden.
+- [x] Reiner Import am 28.12.2026 nach Eigentümerfreigabe übernommen (BI-2026-01022), 18 Altfälle nur vermerkt. Die fachlichen Entscheidungen zu 8 neuen Rückbelastungen und 30 Eingängen bleiben der Buchhaltung vorbehalten.
 - [x] Prüfliste der 19 entfernten Auszugszeilen im Bankprotokoll angelegt (17 mit ursprünglichem Zahlungsumsatz, 7.615,06 EUR; 7 ohne Rücklastschrift-Fall, 3.174,72 EUR); vorher gegen die Datenbank geprüft; keine Rechnung, Zahlung, Gebühr oder Altfall geändert.
 - [x] Einzelfall-Sperre je Rechnung live in der Datenbank: 140 Bankumsätze in offener Einzelprüfung, 127 Rechnungen; wirkt in der Mahnreservierung der offenen Posten.
 - [x] Einheitliche Mahnreservierung in der Datenbank live; neun Versanddienste im Repository umgesetzt und typgeprüft.
@@ -37,7 +41,7 @@
 - [x] 874 App-Tests / 148 Dateien, 145 isolierte Datenbankprüfungen, 25 Serverdienst-Tests, Basis-Sicherheitsscan ohne Befund.
 - [x] Unabhängige Nachprüfung: 0 kritische, 2 schwere Befunde (Rücklastschrift-Mahnung aus der Oberfläche, automatischer Anzahlungs-Mahnlauf/Anzahlungs-SMS) im Repository behoben; zusätzlich send-transactional-email und anzahlung-mahn-engine bereitzustellen (insgesamt elf Dienste). Kein zweiter Durchlauf.
 - [x] Elf Versanddienste am 28.12.2026 09:07 UTC bereitgestellt (ElevenLabs kurz gelöst und wieder verknüpft). Frühere Blockade: Bereitstellung der neun Versanddienste (op-light-send-sms, finance-reminder-send, collect-send-dunning, collect-send-sms, bank-return-dunning-escalate, return-debit-dunning-resend, send-anzahlung-mahnung, rz-reminder-send, cmr-dunning-run) – abgelehnt 28.12. 08:49 UTC wegen Schlüsselgrenze. Braucht Freigabe: ElevenLabs kurz lösen oder ungenutzte Schlüssel entfernen.
-- [ ] OFFEN: Bedienoberfläche zum Abschluss einer Einzelprüfung (heute nur Protokolleintrag durch Admin/Super Admin); Einzelprüfung der 123 + 19 Fälle selbst.
+- [x] Bedienoberfläche Einzelprüfung mit geschütztem Abschlussnachweis ergänzt; die tatsächliche Beleg-/Nachzahlungsprüfung der 123 + 19 Fälle bleibt bei der Buchhaltung, kein Fall automatisch freigegeben.
 - [ ] OFFEN: wegübergreifende Sperre derselben Rechnung über verschiedene Mahnwege gibt es nicht (Reservierung je Vorgang des Mahnwegs).
 - [ ] WARTET AUF NUTZER: vollständiger Sparkassen-Kontoauszug ab 16.12.2026; Originaldateien Juli/August im Bankimport bereitstellen, falls die Zeilen wieder aufgenommen werden sollen.
 - [ ] Automatische Zahlungsbuchung, Mahnung, Inkasso und Gebührenerzeugung bleiben AUS.

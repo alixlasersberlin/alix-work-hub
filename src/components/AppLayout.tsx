@@ -229,7 +229,7 @@ export default function AppLayout() {
   };
   // Mobile: Drawer offen?
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ '__favorites': true });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   // Hauptbereich: nur einer offen (null = automatisch nach aktueller Seite)
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [lagerCounts, setLagerCounts] = useState<Record<string, number>>({});
@@ -558,7 +558,7 @@ export default function AppLayout() {
       return (
         <>
           {label}{' '}
-          <span className={(anfragen ?? 0) > 0 ? 'text-amber-500' : 'text-muted-foreground'} title="Offene Anfragen">
+          <span className={(anfragen ?? 0) > 0 ? 'text-primary' : 'text-muted-foreground'} title="Offene Anfragen">
             ({anfragen ?? 0})
           </span>
         </>
@@ -571,7 +571,7 @@ export default function AppLayout() {
       return (
         <>
           {label}{' '}
-          <span className={c > 0 ? 'text-amber-500' : 'text-muted-foreground'} title="Offene Anfragen">
+          <span className={c > 0 ? 'text-primary' : 'text-muted-foreground'} title="Offene Anfragen">
             ({c})
           </span>
         </>
@@ -593,9 +593,9 @@ export default function AppLayout() {
     const isProductionGroup = path === '/production' && label === 'PRODUCTION';
     const colorClass =
       path === '/verkauf/anfragen' || path === '/verkauf/angebote'
-        ? (c > 0 ? 'text-amber-500' : 'text-muted-foreground')
+        ? (c > 0 ? 'text-primary' : 'text-muted-foreground')
         : path === '/order/freigabe'
-          ? (c > 0 ? 'text-yellow-500' : 'text-muted-foreground')
+          ? (c > 0 ? 'text-primary' : 'text-muted-foreground')
           : c === 0
             ? 'text-red-500'
             : path === '/lager' || path === '/tourenplanung' || isProductionGroup
@@ -673,6 +673,7 @@ export default function AppLayout() {
   // Menü offen halten: alle Gruppen, die den aktiven Pfad enthalten, bleiben aufgeklappt
   useEffect(() => {
     const path = location.pathname;
+    if (location.pathname === '/home' || location.pathname.startsWith('/bereich/')) { setOpenGroups({}); return; }
     const matches = (p: string) => p !== '/' && !p.startsWith('#') && path.startsWith(p);
     const toOpen: string[] = [];
     const walk = (items: any[]) => {
@@ -801,7 +802,7 @@ export default function AppLayout() {
       <aside
         onMouseEnter={sidebarAutoCollapse ? () => setHoverExpand(true) : undefined}
         onMouseLeave={sidebarAutoCollapse ? () => setHoverExpand(false) : undefined}
-        style={!collapsed ? { ['--sb-w' as any]: `${sidebarWidth}px` } : undefined}
+        style={{ ['--primary' as any]: '214 76% 46%', ['--ring' as any]: '214 76% 46%', ...(!collapsed ? { ['--sb-w' as any]: `${sidebarWidth}px` } : {}) }}
         className={cn(
           "relative flex flex-col border-r border-border bg-sidebar transition-transform duration-200 flex-shrink-0",
           // Mobile: fixed Drawer, slide-in/out
@@ -817,7 +818,7 @@ export default function AppLayout() {
           collapsed ? "md:px-2 md:justify-center px-4" : "px-4"
         )}>
           {collapsed && !mobileOpen ? (
-            <div className="w-9 h-9 rounded-lg gold-gradient flex items-center justify-center flex-shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center flex-shrink-0">
               <Shield className="w-5 h-5 text-primary-foreground" />
             </div>
           ) : (
@@ -882,15 +883,15 @@ export default function AppLayout() {
                 onClick={() => window.dispatchEvent(new CustomEvent('alix-copilot:open'))}
                 title={isCollapsedView ? 'ALIX Copilot' : undefined}
                 className={cn(
-                  "mb-2 w-full flex items-center gap-2.5 rounded-lg border border-amber-400/30 bg-gradient-to-r from-amber-500/10 to-transparent text-amber-200 hover:border-amber-400/60 hover:from-amber-500/20 transition-all duration-150",
+                  "mb-2 w-full flex items-center gap-2.5 rounded-lg border border-primary/30 bg-gradient-to-r from-primary/10 to-transparent text-primary hover:border-primary/60 hover:from-primary/20 transition-all duration-150",
                   isCollapsedView ? "md:px-0 md:py-2.5 md:justify-center px-3.5 py-2.5" : "px-3 py-2.5"
                 )}
               >
-                <Sparkles className="w-4 h-4 flex-shrink-0 text-amber-300" />
+                <Sparkles className="w-4 h-4 flex-shrink-0 text-primary" />
                 {!isCollapsedView && (
                   <>
-                    <span className="text-[13px] font-medium truncate flex-1 text-left sig-mark">ALIX Copilot</span>
-                    <kbd className="text-[10px] text-amber-200/70 border border-amber-400/30 rounded px-1.5 py-0.5">⌘J</kbd>
+                    <span className="text-[13px] font-medium truncate flex-1 text-left">ALIX Copilot</span>
+                    <kbd className="text-[10px] text-primary/70 border border-primary/30 rounded px-1.5 py-0.5">⌘J</kbd>
                   </>
                 )}
               </button>
@@ -899,7 +900,7 @@ export default function AppLayout() {
           {/* Mein Arbeitsplatz – persönliche Favoriten */}
           {(() => {
             const isCollapsedView = collapsed && !mobileOpen;
-            const favOpen = openGroups['__favorites'] ?? true;
+            const favOpen = openGroups['__favorites'] ?? false;
             return (
               <div className="mb-2">
                 <div
@@ -961,12 +962,12 @@ export default function AppLayout() {
           {/* KI WATCH – automatisch gelernte, meistgenutzte Programme */}
           {(() => {
             const isCollapsedView = collapsed && !mobileOpen;
-            const watchOpen = openGroups['__kiwatch'] ?? true;
+            const watchOpen = openGroups['__kiwatch'] ?? false;
             return (
               <div className="mb-2">
                 <div
                   className={cn(
-                    "w-full flex items-center gap-2.5 rounded-lg text-[14.5px] font-medium transition-all duration-150 bg-amber-500/5 text-amber-300",
+                    "w-full flex items-center gap-2.5 rounded-lg text-[14.5px] font-medium transition-all duration-150 bg-primary/5 text-primary",
                     isCollapsedView ? "md:px-0 md:py-2.5 md:justify-center px-3.5 py-3" : "px-3.5 py-3 md:py-2.5"
                   )}
                 >
@@ -976,7 +977,7 @@ export default function AppLayout() {
                     title={isCollapsedView ? 'KI WATCH' : undefined}
                     className="flex items-center gap-2.5 flex-1 min-w-0"
                   >
-                    <Brain className="w-5 h-5 flex-shrink-0 text-amber-300" />
+                    <Brain className="w-5 h-5 flex-shrink-0 text-primary" />
                     {!isCollapsedView && (
                       <span className="truncate flex-1 text-left">
                         KI WATCH {kiWatch.enabled && <span className="text-muted-foreground">({kiWatchItems.length})</span>}
@@ -996,7 +997,7 @@ export default function AppLayout() {
                   )}
                 </div>
                 {!isCollapsedView && watchOpen && kiWatch.enabled && (
-                  <div className="mt-0.5 ml-3 pl-3 border-l border-amber-400/30 space-y-0.5">
+                  <div className="mt-0.5 ml-3 pl-3 border-l border-primary/30 space-y-0.5">
                     {kiWatchItems.length === 0 ? (
                       <p className="px-3.5 py-2 text-[12px] text-muted-foreground italic">
                         Wird automatisch gefüllt – hier erscheinen deine meistgenutzten Programme.
@@ -1011,11 +1012,11 @@ export default function AppLayout() {
                             className={cn(
                               "flex items-center gap-2.5 rounded-lg text-[14.5px] font-medium transition-all duration-150 px-3.5 py-2.5 flex-1 min-w-0",
                               wActive
-                                ? "bg-amber-500/10 text-amber-300 shadow-[inset_0_0_0_1px_hsl(45_93%_58%/0.2)]"
-                                : "text-sidebar-foreground hover:text-amber-300 hover:bg-amber-500/10"
+                                ? "bg-primary/10 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.2)]"
+                                : "text-sidebar-foreground hover:text-primary hover:bg-primary/10"
                             )}
                           >
-                            <Icon className={cn("w-5 h-5 flex-shrink-0", wActive && "text-amber-300")} />
+                            <Icon className={cn("w-5 h-5 flex-shrink-0", wActive && "text-primary")} />
                             <span className="truncate flex-1">{labelWithCount(w.path, w.label)}</span>
                             <span className="text-[10px] text-muted-foreground shrink-0">{w.hits}</span>
                           </Link>
@@ -1034,7 +1035,7 @@ export default function AppLayout() {
             const active = isActive(item.path);
             const hasChildren = item.children && item.children.length > 0;
             const childActive = hasChildren && item.children!.some(c => isActive(c.path));
-            const isOpen = openGroups[item.path] ?? childActive;
+            const isOpen = openGroups[item.path] ?? false;
             const isCollapsedView = collapsed && !mobileOpen;
 
             if (hasChildren) {
@@ -1121,7 +1122,7 @@ export default function AppLayout() {
                                       <span className="text-muted-foreground">{r.label}</span>
                                       <span className={
                                         r.critical ? 'font-semibold text-destructive' :
-                                        r.warn ? 'font-semibold text-yellow-500' :
+                                        r.warn ? 'font-semibold text-primary' :
                                         'font-medium text-foreground'
                                       }>
                                         {r.value}
@@ -1148,7 +1149,7 @@ export default function AppLayout() {
                         const cActive = isActive(child.path);
                         const cHasChildren = child.children && child.children.length > 0;
                         const cGroupActive = cHasChildren && child.children!.some(g => isActive(g.path));
-                        const cIsOpen = openGroups[child.path] ?? (cActive || cGroupActive);
+                        const cIsOpen = openGroups[child.path] ?? false;
 
                         if (cHasChildren) {
                           const isPool = child.path === '/lager/equipment-area';
@@ -1188,9 +1189,9 @@ export default function AppLayout() {
                                         icon: 'text-green-500',
                                       },
                                       '/lager/equipment-area/unterwegs': {
-                                        active: 'bg-yellow-500/15 text-yellow-500 shadow-[inset_0_0_0_1px_hsl(48_96%_53%/0.4)]',
-                                        inactive: 'text-yellow-500 hover:text-yellow-500 hover:bg-yellow-500/10',
-                                        icon: 'text-yellow-500',
+                                        active: 'bg-primary/15 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.4)]',
+                                        inactive: 'text-primary hover:text-primary hover:bg-primary/10',
+                                        icon: 'text-primary',
                                       },
                                       '/lager/equipment-area/produktion': {
                                         active: 'bg-blue-500/15 text-blue-500 shadow-[inset_0_0_0_1px_hsl(217_91%_60%/0.4)]',
@@ -1242,14 +1243,14 @@ export default function AppLayout() {
                             icon: 'text-blue-500',
                           },
                           '/lager/equipment-area/produktion': {
-                            active: 'bg-amber-800/20 text-amber-700 shadow-[inset_0_0_0_1px_hsl(28_45%_35%/0.5)]',
-                            inactive: 'text-amber-700 hover:text-amber-600 hover:bg-amber-800/10',
-                            icon: 'text-amber-700',
+                            active: 'bg-primary/20 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.5)]',
+                            inactive: 'text-primary hover:text-primary hover:bg-primary/10',
+                            icon: 'text-primary',
                           },
                           '/lager/equipment-area/warehouse': {
-                            active: 'bg-yellow-500/15 text-yellow-500 shadow-[inset_0_0_0_1px_hsl(48_96%_53%/0.4)]',
-                            inactive: 'text-yellow-500 hover:text-yellow-500 hover:bg-yellow-500/10',
-                            icon: 'text-yellow-500',
+                            active: 'bg-primary/15 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.4)]',
+                            inactive: 'text-primary hover:text-primary hover:bg-primary/10',
+                            icon: 'text-primary',
                           },
                           '/lager/equipment-area/hold': {
                             active: 'bg-red-500/15 text-red-500 shadow-[inset_0_0_0_1px_hsl(0_84%_60%/0.4)]',
@@ -1470,7 +1471,7 @@ export default function AppLayout() {
             </Button>
             <MenuScaleControl compact={collapsed} />
             <div className="flex items-center gap-1 text-[11px] flex-shrink-0 px-1">
-              {!collapsed && <span className="font-display font-bold gold-text">AlixWork</span>}
+              {!collapsed && <span className="font-display font-bold text-primary">AlixWork</span>}
               <span className="text-muted-foreground font-mono">v{APP_VERSION}</span>
             </div>
 
