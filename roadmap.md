@@ -718,3 +718,8 @@
 - [x] Bestätigte Änderung der Ziel-Domain mit unveränderter Projekt-/Abrechnungssituation und geschützter Speicherung
 - [x] Validierung, Statusrücksetzung, Historie und Domainprüfung: 27 Frontend- und 43 isolierte Servertests erfolgreich; bereitgestellte Aktion verweigert anonyme Anfrage (401)
 - [x] Unabhängige Sicherheitsprüfung: keine kritischen oder schweren Befunde
+
+## Schlüsselgrenze bei Bereitstellungen (28.12.2026, 10:40 UTC)
+- [x] Nicht benötigte, von Lovable verwaltete Google-Maps-Verbindung vom Projekt gelöst (Freigabe des Nutzers); Tourenplanung erhält unverändert denselben eigenen Kartenzugang (Vorher-Nachher-Prüfwert identisch). Projektliste: 98 → 95 Schlüssel. ElevenLabs blieb verbunden.
+- [ ] NICHT GELÖST: Bereitstellung wird weiterhin mit „too many secrets“ abgelehnt (4 Versuche mit maps-browser-key). Der laufende Kartendienst liefert noch die alte Kanalkennung – die gelösten Schlüssel sind im Supabase-Projekt offenbar noch vorhanden; aus diesem Projekt nicht löschbar („not found“).
+- [ ] Wartet auf Nutzer: im Supabase-Dashboard (Edge Functions → Secrets) die tatsächliche Schlüsselliste prüfen und dort die Reste GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_BROWSER_KEY, GOOGLE_MAPS_TRACKING_ID (ohne _1) entfernen; danach Bereitstellung erneut testen. Keine weiteren Zugänge auf Verdacht löschen.
