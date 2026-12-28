@@ -32,13 +32,20 @@ export async function handleA2(req: Request): Promise<Response> {
     // 1. Zahlungseingänge laden (Gutschriften)
     const { data: txs, error: txErr } = await admin
       .from('bank_transactions')
-      .select('id, tenant_id, booking_date, amount, currency, sender_receiver_name, purpose, invoice_number_hint, end_to_end_reference, customer_reference, is_return_debit')
+      .select('id, tenant_id, booking_date, amount, currency, sender_receiver_name, purpose, invoice_number_hint, end_to_end_reference, customer_reference, is_return_debit, bank_import_id')
       .gte('booking_date', since)
       .gt('amount', 0)
       .or('is_return_debit.is.null,is_return_debit.eq.false')
       .order('booking_date', { ascending: false })
       .limit(2000);
     if (txErr) throw new Error(txErr.message);
+
+    // Imports still under review are plain bank lines: they must not reduce or
+    // close a case until accounting has released the import. A failed lookup stops the run.
+    const { data: heldImports, error: heldErr } = await admin
+      .from('bank_imports').select('id').eq('status', 'pruefung_erforderlich').limit(5000);
+    if (heldErr) throw new Error(heldErr.message);
+    const held = new Set((heldImports ?? []).map((i: any) => i.id));
 
     // 2. Bereits verarbeitete Transaktionen ausfiltern
     const { data: doneEvents } = await admin
@@ -87,6 +94,7 @@ export async function handleA2(req: Request): Promise<Response> {
 
     for (const tx of txs ?? []) {
       if (done.has(tx.id)) continue;
+      if (tx.bank_import_id && held.has(tx.bank_import_id)) continue;
 
       const haystack = norm(`${tx.purpose ?? ''} ${tx.invoice_number_hint ?? ''} ${tx.end_to_end_reference ?? ''} ${tx.customer_reference ?? ''}`);
       let item: any = null;
