@@ -72,7 +72,7 @@ export default function AreaHome() {
     if (direct.length) out.push({ title: top.label, items: direct });
     for (const g of groups) out.push({ title: `${top.label} › ${g.label}`, items: flatten(g.children!) });
     return out;
-  });
+  }).sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base', numeric: true }));
   const total = new Set(leafPaths(nav)).size;
 
   return (
