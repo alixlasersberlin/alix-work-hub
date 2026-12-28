@@ -721,5 +721,6 @@
 
 ## Schlüsselgrenze bei Bereitstellungen (28.12.2026, 10:40 UTC)
 - [x] Nicht benötigte, von Lovable verwaltete Google-Maps-Verbindung vom Projekt gelöst (Freigabe des Nutzers); Tourenplanung erhält unverändert denselben eigenen Kartenzugang (Vorher-Nachher-Prüfwert identisch). Projektliste: 98 → 95 Schlüssel. ElevenLabs blieb verbunden.
-- [ ] NICHT GELÖST: Bereitstellung wird weiterhin mit „too many secrets“ abgelehnt (4 Versuche mit maps-browser-key). Der laufende Kartendienst liefert noch die alte Kanalkennung – die gelösten Schlüssel sind im Supabase-Projekt offenbar noch vorhanden; aus diesem Projekt nicht löschbar („not found“).
-- [ ] Wartet auf Nutzer: im Supabase-Dashboard (Edge Functions → Secrets) die tatsächliche Schlüsselliste prüfen und dort die Reste GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_BROWSER_KEY, GOOGLE_MAPS_TRACKING_ID (ohne _1) entfernen; danach Bereitstellung erneut testen. Keine weiteren Zugänge auf Verdacht löschen.
+- [x] 28.12.2026, 10:52 UTC: Nutzer hat die drei Reste im Supabase-Projekt entfernt; dort 97 Schlüssel. Testbereitstellung (maps-browser-key) mit verbundenem ElevenLabs erfolgreich, Kartendienst liefert weiter den eigenen Kartenzugang.
+- Ursache der früheren Ablehnungen: Supabase-Projekt stand an der Grenze von 100; der ElevenLabs-Schlüssel hatte dort keinen Platz mehr. Reserve jetzt klein (ca. 2–3 Plätze) – vor neuen Schlüsseln Platz prüfen.
+- [ ] Wartet auf Nutzer: nur in Supabase vorhandene Einträge MFA_ENCRYPTION_KEY, CLOUDFLARE_API_KEY, UDC_UPTIMEROBOT_API_KEY ohne Fundstelle im Programm – Verwendung klären, nichts auf Verdacht löschen.
