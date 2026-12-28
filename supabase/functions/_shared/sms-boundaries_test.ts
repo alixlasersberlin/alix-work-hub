@@ -14,7 +14,7 @@ async function loadHandlers(){
   Deno.serve=((handler:Handler)=>{captured=handler;return {finished:Promise.resolve()};}) as unknown as typeof Deno.serve;
   try{for(const name of ['send-customer-sms','op-light-send-sms']){captured=undefined;await import(`../${name}/index.ts`);if(!captured)throw new Error('Missing SMS handler');handlers.set(name,captured);}}finally{Deno.serve=original;}
 }
-type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;hold:boolean;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean;lockVisible:boolean;lockInvoice:string|null;lockCustomer:string|null;customerVisible:boolean;lockNumber:string|null;invoiceSource?:string;invoiceTenant?:string;numberMatches?:{id:string;source_system:string;tenant_id?:string}[];mirrorMatches?:{id:string;source_system:string;tenant_id?:string}[];conflictingCustomer?:boolean;bankHeld:boolean;reviewHold:boolean;claim:unknown;claims:Record<string,unknown>[];finishes:Record<string,unknown>[];providerStatus:number};
+type State={active:boolean;role:string;assigned:boolean;visible:boolean;source:string;hold:boolean;limit:unknown;limitFails:boolean;intentFails:boolean;providerCalls:number;quota:Record<string,unknown>[];audits:Record<string,unknown>[];callerParentRead:boolean;lockVisible:boolean;lockInvoice:string|null;lockCustomer:string|null;customerVisible:boolean;lockNumber:string|null;invoiceSource?:string;invoiceTenant?:string;numberMatches?:{id:string;source_system:string;tenant_id?:string}[];mirrorMatches?:{id:string;source_system:string;tenant_id?:string}[];conflictingCustomer?:boolean;bankHeld:boolean;reviewHold:boolean;claim:unknown;claims:Record<string,unknown>[];finishes:Record<string,unknown>[];providerStatus:number;depositTenant?:string;depositMulti?:boolean;legacyDeposit?:boolean;depositSettingsMissing?:boolean};
 async function fixture(run:(s:State)=>Promise<void>){
  const s:State={active:true,role:'Admin',assigned:true,visible:true,source:'fixture-source',hold:false,limit:{allowed:true},limitFails:false,intentFails:false,providerCalls:0,quota:[],audits:[],callerParentRead:false,lockVisible:true,lockInvoice:null,lockCustomer:customer,customerVisible:true,lockNumber:'external-fixture',bankHeld:false,reviewHold:false,claim:{claimed:true,claim_id:'66666666-6666-4666-8666-666666666666',idempotency_key:'dunning-fixture'},claims:[],finishes:[],providerStatus:200};
  const previous=globalThis.fetch;
@@ -37,7 +37,13 @@ async function fixture(run:(s:State)=>Promise<void>){
   if(u.pathname.endsWith('/rpc/security_has_permission')){assertEquals(machine,false);return j(false);}
   if(u.pathname.endsWith('/rpc/sms_effective_config')){assert(machine);return j({account_sid:'boundary-account',auth_token:'boundary-token',from_number:'FIXTURE'});}
   if(u.pathname.endsWith('/rpc/sms_reserve_send')){assert(machine);s.quota.push(await r.json());return s.limitFails?j({message:'quota unavailable'},503):j(s.limit);}
-  if(u.pathname.endsWith('/audit_logs')){assert(machine);s.audits.push(await r.json());return s.intentFails?j({message:'intent unavailable'},503):new Response(null,{status:201});}
+  if(u.pathname.endsWith('/audit_logs')){assert(machine);if(r.method==='GET')return j(s.legacyDeposit?[{id:record}]:[]);s.audits.push(await r.json());return s.intentFails?j({message:'intent unavailable'},503):new Response(null,{status:201});}
+  if(u.pathname.endsWith('/app_settings'))return j(s.depositSettingsMissing?null:{value:JSON.stringify({stages:[{id:'stage1',name:'Zahlungserinnerung',enabled:true,days_after_due:7},{id:'stage2',name:'1. Mahnung',enabled:true,days_after_due:14}]})});
+  if(u.pathname.endsWith('/finance_deposits')) {
+    const d={id:record,order_id:order,customer_id:customer,tenant_id:s.depositTenant??tenant,due_date:'2026-01-01',invoice_id:null,linked_invoice_id:null,invoice_number:null,order_number:null,deposit_number:'SYN-DEP'};
+    return j(r.headers.get('accept')?.includes('object')?d:[d,...(s.depositMulti && !u.searchParams.get('id')?.startsWith('eq.')?[{...d,id:customer}]:[])]);
+  }
+  if(machine && u.pathname.endsWith('/orders'))return j({id:order,customer_id:customer,source_system:s.source});
   if(machine && u.pathname.endsWith('/device_locks')){assertEquals(r.method,'GET');return j([{invoice_id:s.lockInvoice,invoice_number:'LOCK-FIXTURE'}]);}
   if(machine && (u.pathname.endsWith('/zoho_invoices') || u.pathname.endsWith('/zoho_recurring_invoices'))){assertEquals(r.method,'GET');assert(u.searchParams.has('handed_over_to'));return j([]);}
   if(u.pathname.endsWith('/customer_sms_logs')){assert(machine);return new Response(null,{status:201});}
@@ -101,3 +107,24 @@ Deno.test('unavailable reservation never authorizes a reminder SMS',()=>fixture(
 Deno.test('unclear provider answer keeps the reminder reserved; explicit refusal releases it',()=>fixture(async s=>{s.providerStatus=502;await call('op-light-send-sms');assertEquals(s.finishes.length,0);s.providerStatus=400;await call('op-light-send-sms');assertEquals(s.finishes,[{p_claim_id:'66666666-6666-4666-8666-666666666666',p_status:'failed'}]);assertEquals(s.providerCalls,2);}));
 Deno.test('stale bank data blocks the reminder SMS before any reservation',()=>fixture(async s=>{s.bankHeld=true;assertEquals((await call('op-light-send-sms')).status,423);assertEquals(s.claims.length,0);assertEquals(s.providerCalls,0);}));
 Deno.test('lock notice SMS reserves every linked invoice',()=>fixture(async s=>{assertEquals((await call('op-light-send-sms',{record_type:'device_lock'})).status,200);const c=s.claims[0];assertEquals([c.p_scope,c.p_invoice_numbers],['op_light_sms_device_lock',['LOCK-FIXTURE']]);}));
+
+Deno.test('deposit SMS uses the verified shared claim without invoice number, with the actual friendly stage',()=>fixture(async s=>{
+  const r=await call('op-light-send-sms',{record_type:'deposit'});assertEquals(r.status,200);assertEquals(s.providerCalls,1);
+  const c=s.claims[0];assertEquals([c.p_scope,c.p_record,c.p_level],['deposit_order',order,'stage1']);
+  assertEquals(c.p_invoice_ids,[`deposit:${tenant}:${record}`]);assertEquals(c.p_invoice_numbers,[]);
+}));
+Deno.test('separate deposit of a multi-deposit order uses its own scoped identity, not an order-wide claim',()=>fixture(async s=>{
+  s.depositMulti=true;const r=await call('op-light-send-sms',{record_type:'deposit'});assertEquals(r.status,200);
+  assertEquals(s.claims[0].p_record,`${tenant}:${record}`);
+}));
+Deno.test('deposit SMS refuses unknown settings, foreign company and legacy ambiguous order claims without sending',()=>fixture(async s=>{
+  s.depositSettingsMissing=true;assertEquals((await call('op-light-send-sms',{record_type:'deposit'})).status,409);s.depositSettingsMissing=false;
+  s.depositTenant=order;assertEquals((await call('op-light-send-sms',{record_type:'deposit'})).status,404);s.depositTenant=tenant;
+  s.depositMulti=true;s.legacyDeposit=true;assertEquals((await call('op-light-send-sms',{record_type:'deposit'})).status,409);
+  assertEquals(s.providerCalls,0);assertEquals(s.claims.length,0);
+}));
+Deno.test('deposit SMS and bank coverage hold cannot send when blocked',()=>fixture(async s=>{
+  s.bankHeld=true;assertEquals((await call('op-light-send-sms',{record_type:'deposit'})).status,423);s.bankHeld=false;
+  s.claim={claimed:false,reason:'recent'};assertEquals((await call('op-light-send-sms',{record_type:'deposit'})).status,409);
+  assertEquals(s.providerCalls,0);
+}));

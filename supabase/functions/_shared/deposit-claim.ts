@@ -73,9 +73,16 @@ export async function loadDepositStages(client: { from: (t: string) => any }): P
 /** Verify the stored company/customer/order relationship and count deposits of that exact order. A multi-deposit
  *  order must never become one global order claim; if it has an older unresolvable order-only claim we refuse it. */
 // deno-lint-ignore no-explicit-any
-export async function resolveDepositClaim(client: { from: (t: string) => any }, dep: (DepositRef & { customer_id?: unknown }) | null, stages: unknown, tenantIds: string[] | null, now: number = Date.now()): Promise<DepositClaim | null> {
+export async function resolveDepositClaim(client: { from: (t: string) => any }, dep: (DepositRef & { customer_id?: unknown }) | null, stages: unknown, tenantIds: string[] | null, now: number = Date.now(), semanticLevel?: 'reminder'): Promise<DepositClaim | null> {
   const base = depositClaim(dep, stages, tenantIds, now);
   if (!base || !dep || typeof dep.tenant_id !== 'string' || !UUID.test(dep.tenant_id)) return null;
+  if (semanticLevel === 'reminder') {
+    // OP Light sends an actual Zahlungserinnerung, not an arbitrary latest escalation stage.
+    // Match the verified configured meaning, never stage number or timing.
+    const matches = Array.isArray(stages) ? stages.filter(s => s?.enabled === true && typeof s?.name === 'string' && s.name.trim().toLowerCase() === 'zahlungserinnerung') : [];
+    if (matches.length !== 1 || typeof matches[0].id !== 'string' || !STAGE_ID.test(matches[0].id)) return null;
+    base.level = matches[0].id;
+  }
   try {
     if (dep.order_id) {
       const { data: order, error } = await client.from('orders').select('id,customer_id,source_system').eq('id', dep.order_id).maybeSingle();

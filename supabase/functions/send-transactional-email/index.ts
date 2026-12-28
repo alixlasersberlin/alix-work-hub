@@ -264,7 +264,7 @@ Deno.serve(async (req) => {
       if (depError) return refuse('Anzahlung konnte nicht geprüft werden; nichts versendet.', 503);
       if (!dep || items.length !== 1 || !depositNamedBy(dep, items[0]?.invoice_number)) return refuse(unclear);
       const claimClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
-      const identity = await resolveDepositClaim(claimClient, dep, await loadDepositStages(claimClient), access.tenantIds);
+      const identity = await resolveDepositClaim(claimClient, dep, await loadDepositStages(claimClient), access.tenantIds, Date.now(), 'reminder');
       if (!identity) return refuse(unclear);
       try {
         const handover = splitByHandover([...identity.invoiceIds.map((v) => ({ invoice_id: v })), ...(identity.invoiceIds.length ? [] : identity.invoiceNumbers.map((n) => ({ invoice_number: n })))], await loadHandedOverInvoices(claimClient));

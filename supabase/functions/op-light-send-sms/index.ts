@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
       if ((body.record_ids ?? []).some((id) => id !== body.record_id)) return json({ error: unclear }, 409);
       const { data: dep, error: depError } = await access.caller.from('finance_deposits').select(DEPOSIT_FIELDS).eq('id', body.record_id).maybeSingle();
       if (depError) return json({ error: 'Anzahlung konnte nicht geprüft werden; nichts versendet.' }, 503);
-      const identity = await resolveDepositClaim(admin, dep, await loadDepositStages(admin), access.tenants.map((t: { id: string }) => t.id));
+      const identity = await resolveDepositClaim(admin, dep, await loadDepositStages(admin), access.tenants.map((t: { id: string }) => t.id), Date.now(), 'reminder');
       if (!identity) return json({ error: unclear }, 409);
       const claim = await claimDunning(admin, { ...identity, channel: 'sms', automatic: false, actor: access.user.id });
       if (!claim.claimed) return json({ error: claim.message }, claim.status);

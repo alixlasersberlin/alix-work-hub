@@ -83,3 +83,13 @@ Deno.test('ambiguous historical order-only claim, mismatched customer/company/pe
     assertEquals(await resolveDepositClaim(store(opts), { ...dep, customer_id: C }, stages, [T1], now), null);
   }
 });
+
+Deno.test('friendly OP Light reminder maps to configured Zahlungserinnerung, never the latest escalation', async () => {
+  const configured = [{ id: 'stage1', name: 'Zahlungserinnerung', enabled: true, days_after_due: 7 }, { id: 'stage2', name: '1. Mahnung', enabled: true, days_after_due: 14 }];
+  const old = { ...dep, customer_id: C, due_date: '2026-11-01' };
+  const mail = await resolveDepositClaim(store(), old, configured, [T1], now, 'reminder');
+  const run = await resolveDepositClaim(store(), old, configured, [T1], now);
+  assertEquals([mail?.record, mail?.level, run?.record, run?.level], [O1.toLowerCase(), 'stage1', O1.toLowerCase(), 'stage2']);
+  assertEquals(await resolveDepositClaim(store(), old, stages, [T1], now, 'reminder'), null);
+  assertEquals(await resolveDepositClaim(store(), old, [...configured, { ...configured[0], id: 'duplicate' }], [T1], now, 'reminder'), null);
+});
