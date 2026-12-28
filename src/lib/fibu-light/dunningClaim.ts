@@ -4,7 +4,7 @@ export interface DunningClaim {
   claimed: boolean;
   claim_id?: string;
   idempotency_key?: string;
-  reason?: 'recent' | 'paid' | 'invalid' | 'handed_over' | 'case_active' | string;
+  reason?: 'recent' | 'paid' | 'invalid' | 'handed_over' | 'case_active' | 'plan_active' | string;
   last_at?: string;
   interval_hours?: number;
 }
@@ -23,6 +23,7 @@ export function claimRefusalMessage(claim: DunningClaim | null | undefined): str
     case 'invalid': return 'Rechnung ist ein Entwurf oder storniert – keine Mahnung.';
     case 'handed_over': return 'Forderung ist abgegeben – keine Mahnung.';
     case 'case_active': return 'Klärung / Mahnsperre aktiv – keine Mahnung.';
+    case 'plan_active': return 'Ratenplan läuft und wird eingehalten – keine Mahnung.';
     default: return 'Mahnung konnte nicht reserviert werden – nichts versendet.';
   }
 }
@@ -46,4 +47,12 @@ export function sendStatusLabel(status: string | null | undefined): string {
   if (status === 'claimed') return 'Versand unbestätigt';
   if (status === 'failed') return 'fehlgeschlagen';
   return status ?? '—';
+}
+
+/** Antwort des SMS-Dienstes: nur eine ausdrücklich gemeldete Ablehnung gilt als nicht versendet;
+ *  die Meldung „Versandergebnis nicht bestätigt“ bleibt unklar und hält die Reservierung. */
+export function smsResultIsExplicitFailure(data: unknown): boolean {
+  const error = (data as { error?: unknown } | null)?.error;
+  if (!error) return false;
+  return !(typeof error === 'string' && /nicht bestätigt/i.test(error));
 }

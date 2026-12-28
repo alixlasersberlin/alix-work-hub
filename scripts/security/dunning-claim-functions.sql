@@ -20,6 +20,10 @@ BEGIN
   IF v_inv.handed_over_to IS NOT NULL THEN RETURN jsonb_build_object('claimed', false, 'reason', 'handed_over'); END IF;
   SELECT ce.action, ce.pause_until INTO v_case FROM public.op_light_case_events ce WHERE ce.invoice_id = p_invoice_id ORDER BY ce.created_at DESC LIMIT 1;
   IF FOUND AND v_case.action = 'set' AND (v_case.pause_until IS NULL OR v_case.pause_until >= current_date) THEN RETURN jsonb_build_object('claimed', false, 'reason', 'case_active'); END IF;
+  -- Ratenplan: solange ein aktiver Plan eingehalten wird (keine unbezahlte Rate ueberfaellig), keine Mahnung.
+  IF EXISTS (SELECT 1 FROM public.op_light_installment_plans pl WHERE pl.invoice_id = p_invoice_id AND pl.status = 'active'
+              AND NOT EXISTS (SELECT 1 FROM public.op_light_installments it WHERE it.plan_id = pl.id AND it.paid_at IS NULL AND it.due_date < current_date))
+  THEN RETURN jsonb_build_object('claimed', false, 'reason', 'plan_active'); END IF;
   BEGIN
     SELECT nullif(value,'')::numeric INTO v_hours FROM public.app_settings WHERE key = 'op_light_dunning_min_interval_hours' LIMIT 1;
   EXCEPTION WHEN others THEN v_hours := NULL;

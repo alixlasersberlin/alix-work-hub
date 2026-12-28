@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimRefusalMessage, isExplicitSendFailure, SendRejected, sendStatusLabel } from './dunningClaim';
+import { claimRefusalMessage, isExplicitSendFailure, SendRejected, sendStatusLabel, smsResultIsExplicitFailure } from './dunningClaim';
 
 describe('Mahnungsreservierung', () => {
   it('nennt bei wiederholter Mahnstufe keinen zweiten Versand', () => {
@@ -27,5 +27,13 @@ describe('Mahnungsreservierung', () => {
     expect(sendStatusLabel('claimed')).toBe('Versand unbestätigt');
     expect(sendStatusLabel('sent')).toBe('versendet');
     expect(sendStatusLabel('failed')).toBe('fehlgeschlagen');
+  });
+  it('sperrt die Mahnung bei eingehaltenem Ratenplan', () => {
+    expect(claimRefusalMessage({ claimed: false, reason: 'plan_active' })).toMatch(/Ratenplan/);
+  });
+  it('hält die SMS-Reservierung bei unbestätigtem Versandergebnis', () => {
+    expect(smsResultIsExplicitFailure({ error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' })).toBe(false);
+    expect(smsResultIsExplicitFailure({ success: false, error: 'Ungültige Mobilnummer' })).toBe(true);
+    expect(smsResultIsExplicitFailure({ success: true })).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import {
 import { ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { sortOpenItems, type OpenItemSortKey, type SortDir } from '@/lib/finance/open-item-sort';
 import { supabase } from '@/integrations/supabase/client';
-import { claimRefusalMessage, isExplicitSendFailure, SendRejected, sendStatusLabel, UNCONFIRMED_SEND_NOTICE, type DunningClaim } from '@/lib/fibu-light/dunningClaim';
+import { claimRefusalMessage, isExplicitSendFailure, SendRejected, sendStatusLabel, smsResultIsExplicitFailure, UNCONFIRMED_SEND_NOTICE, type DunningClaim } from '@/lib/fibu-light/dunningClaim';
 import { SmsAlternativeFields } from '@/components/SmsAlternativeFields';
 import { prepareSmsReview, smsReview, type SmsReviewState } from '@/lib/sms-review';
 import { toast } from 'sonner';
@@ -876,7 +876,8 @@ export default function OffenePostenLight() {
     if (!smsText.trim()) { toast.error('Bitte einen Text für die SMS eingeben.'); return; }
     for (const row of smsRows) {if (!row.phone.trim()) continue;const check=smsReview(row.phone,[row.review.storedPhone],row.review.canOverride,row.review.confirmed,row.review.reason);if ('error' in check){toast.error(check.error);return;}}
     setSmsBusy(true);
-    let ok = 0, fail = 0, skipped = 0;
+    let ok = 0, fail = 0, skipped = 0, blocked = 0, unconfirmed = 0;
+    let firstBlock = '';
     for (const row of smsRows) {
       const phone = row.phone.trim();
       if (phone.replace(/\D/g, '').length < 7) { skipped += 1; continue; }
@@ -884,41 +885,42 @@ export default function OffenePostenLight() {
         .replace(/\{rechnung\}/g, invNo(row.item))
         .replace(/\{betrag\}/g, fmt(row.item.balance, row.item.currency))
         .replace(/\{kunde\}/g, row.item.customer_name ?? '');
+      const level = Math.max(1, Number(row.item.next_action_level || 1));
+      // Reservierung vor dem Versand: je Rechnung, Mahnstufe und Weg höchstens eine SMS im Mindestabstand.
+      const { data: claim, error: claimError } = await rpc('fibu_light_claim_dunning', {
+        p_invoice_id: row.item.id, p_level: level, p_recipient: phone, p_subject: `SMS – Rechnung ${invNo(row.item)}`,
+        p_message: message, p_open_amount: Number(row.item.balance || 0), p_track_token: null,
+      });
+      if (claimError || !(claim as DunningClaim | null)?.claimed) {
+        blocked += 1;
+        if (!firstBlock) firstBlock = claimError ? `Mahnung nicht reserviert, nichts versendet: ${claimError.message ?? claimError}` : claimRefusalMessage(claim as DunningClaim | null);
+        continue;
+      }
+      const claimId = (claim as DunningClaim).claim_id;
       try {
         const { data, error } = await supabase.functions.invoke('op-light-send-sms', {
           body: { to: phone, message,record_type:'invoice',record_id:row.item.id,alternative_phone_confirmed:row.review.confirmed,alternative_phone_reason:row.review.reason },
         });
         if (error) throw error;
-        if ((data as any)?.error) throw new Error((data as any).error);
+        if ((data as any)?.error) {
+          if (smsResultIsExplicitFailure(data)) throw new SendRejected((data as any).error);
+          throw new Error((data as any).error);
+        }
         ok += 1;
-        await rpc('fibu_light_log_dunning', {
-          p_invoice_id: row.item.id,
-          p_level: Math.max(1, Number(row.item.next_action_level || 1)),
-          p_recipient: phone,
-          p_subject: `SMS – Rechnung ${invNo(row.item)}`,
-          p_message: message,
-          p_open_amount: Number(row.item.balance || 0),
-          p_send_status: 'sent',
-          p_error: null,
-        });
+        await rpc('fibu_light_finish_dunning', { p_claim_id: claimId, p_send_status: 'sent', p_error: null });
       } catch (e: any) {
+        // Unklares Ergebnis: Reservierung bleibt bestehen, kein automatischer zweiter Versand.
+        if (!isExplicitSendFailure(e)) { unconfirmed += 1; continue; }
         fail += 1;
-        await rpc('fibu_light_log_dunning', {
-          p_invoice_id: row.item.id,
-          p_level: Math.max(1, Number(row.item.next_action_level || 1)),
-          p_recipient: phone,
-          p_subject: `SMS – Rechnung ${invNo(row.item)}`,
-          p_message: message,
-          p_open_amount: Number(row.item.balance || 0),
-          p_send_status: 'failed',
-          p_error: String(e?.message ?? e).slice(0, 500),
-        });
+        await rpc('fibu_light_finish_dunning', { p_claim_id: claimId, p_send_status: 'failed', p_error: String(e?.message ?? e).slice(0, 500) });
       }
     }
     setSmsBusy(false);
     setSmsOpen(false);
     setListChecked({});
-    toast[fail ? 'warning' : 'success'](`SMS versendet: ${ok} · Fehlgeschlagen: ${fail} · Ohne Nummer: ${skipped}`);
+    toast[fail || blocked || unconfirmed ? 'warning' : 'success'](`SMS versendet: ${ok} · Fehlgeschlagen: ${fail} · Gesperrt: ${blocked} · Unbestätigt: ${unconfirmed} · Ohne Nummer: ${skipped}`);
+    if (firstBlock) toast.warning(firstBlock);
+    if (unconfirmed) toast.warning(UNCONFIRMED_SEND_NOTICE);
     await load();
   };
 

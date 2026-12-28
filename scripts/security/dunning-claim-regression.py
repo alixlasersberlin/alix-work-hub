@@ -34,6 +34,8 @@ try:
     CREATE FUNCTION public.log_audit_event(a text,m text,r text,d jsonb,b text,c text) RETURNS void LANGUAGE sql AS $$ INSERT INTO public.audit_logs(user_id,action,details) VALUES(auth.uid(),a,d) $$;
     CREATE TABLE public.zoho_invoices(id uuid PRIMARY KEY,invoice_number text,legal_invoice_number text,customer_name text,balance numeric,total numeric,status text,due_date date,handed_over_to text);
     CREATE TABLE public.op_light_case_events(id uuid DEFAULT gen_random_uuid(),invoice_id uuid,action text,pause_until date,created_at timestamptz DEFAULT now());
+    CREATE TABLE public.op_light_installment_plans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id uuid,status text DEFAULT 'active');
+    CREATE TABLE public.op_light_installments(id uuid DEFAULT gen_random_uuid(),plan_id uuid,invoice_id uuid,due_date date,paid_at timestamptz);
     CREATE TABLE public.op_light_dunning_log(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id uuid NOT NULL,invoice_number text,customer_name text,recipient_email text NOT NULL,level smallint NOT NULL CHECK (level BETWEEN 1 AND 4),subject text,message text,template text,open_amount numeric,due_date date,send_status text NOT NULL DEFAULT 'sent',error_message text,sent_at timestamptz NOT NULL DEFAULT now(),sent_by uuid DEFAULT auth.uid(),created_at timestamptz NOT NULL DEFAULT now(),track_token uuid,opened_at timestamptz,last_opened_at timestamptz,open_count integer NOT NULL DEFAULT 0);""")
     q((here / 'dunning-claim-functions.sql').read_text().split('-- GRANTS')[0])
     i = inv(); c = claim(i); assert c['claimed'] and c['idempotency_key'] == 'op-light-dunning-' + c['claim_id'] and rows(i, 'claimed') == 1
@@ -59,6 +61,11 @@ try:
     passed('active clarification blocks; a lifted clarification allows again')
     i = inv(); q(f"INSERT INTO op_light_case_events(invoice_id,action,pause_until) VALUES('{i}','set',current_date-1)"); assert claim(i)['claimed']; passed('expired pause no longer blocks')
     i = inv(); c = claim(i); q(f"UPDATE zoho_invoices SET balance=0 WHERE id='{i}'"); finish(c['claim_id'], 'failed'); assert claim(i)['reason'] == 'paid'; passed('payment received between attempts stops the reminder')
+    i = inv(); pl = str(uuid.uuid4()); q(f"INSERT INTO op_light_installment_plans(id,invoice_id) VALUES('{pl}','{i}'); INSERT INTO op_light_installments(plan_id,invoice_id,due_date) VALUES('{pl}','{i}',current_date+10)")
+    assert claim(i)['reason'] == 'plan_active' and rows(i) == 0; passed('kept installment plan blocks the reminder')
+    q(f"UPDATE op_light_installments SET due_date=current_date-1 WHERE plan_id='{pl}'"); assert claim(i)['claimed']; passed('overdue unpaid installment allows the reminder again')
+    i = inv(); pl = str(uuid.uuid4()); q(f"INSERT INTO op_light_installment_plans(id,invoice_id,status) VALUES('{pl}','{i}','replaced'); INSERT INTO op_light_installments(plan_id,invoice_id,due_date) VALUES('{pl}','{i}',current_date+10)")
+    assert claim(i)['claimed']; passed('replaced plan does not block')
     claim(inv(), role='readonly', expected='Keine Berechtigung'); claim(str(uuid.uuid4()), expected='nicht gefunden'); claim(inv(), level=5, expected='Mahnstufe'); claim(inv(), rcpt=' ', expected='Mahnstufe')
     passed('role gate, unknown invoice, invalid level and empty recipient rejected')
     q(as_(A) + f"SELECT fibu_light_finish_dunning('{uuid.uuid4()}','claimed',NULL)", 'Unzulaessiger'); passed('claim cannot be re-opened through completion')
