@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:bankhinweise": "vitest run src/lib/bank/importNotification.test.ts src/lib/bank/importNotificationView.test.tsx src/lib/bank/importNotificationRun.test.ts --maxWorkers=2"
   },
   "dependencies": {
     "@capacitor/android": "8.4.3",
