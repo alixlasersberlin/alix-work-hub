@@ -61,9 +61,39 @@ export default function Importhistorie() {
     a.href = data.signedUrl; a.download = name; a.target = '_blank'; a.click();
   };
 
+  const releaseButton = (r: any) => (
+    <Button size="sm" variant="outline" className="ml-2 h-6 px-2 text-xs" disabled={!r.file_path}
+                      title={r.file_path ? undefined : 'Zuerst das Original nachreichen'}
+                      onClick={() => { setNote(''); setReleasing(r); }}>
+                      <ShieldCheck className="w-3.5 h-3.5 mr-1" />Auszug freigeben
+                    </Button>
+  );
+  const uploadLabel = (r: any) => (
+    <label className="inline-flex items-center gap-1 cursor-pointer text-primary hover:underline">
+                        {filing === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        Original nachreichen
+                        <input type="file" className="sr-only" disabled={!!filing} aria-label={`Original nachreichen für ${r.file_name}`}
+                          onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; fileOriginal(r, f); }} />
+                      </label>
+  );
+  const pending = rows.filter(r => r.status === 'pruefung_erforderlich');
+
   return (
     <Card>
       <CardHeader><CardTitle className="text-base flex items-center gap-2"><History className="w-4 h-4" />Importhistorie · Buchhaltung {region}</CardTitle></CardHeader>
+      {pending.length > 0 && (
+        <div className="mx-4 mb-4 space-y-2 rounded-lg border border-border p-3" data-testid="pending-statements">
+          <div className="text-sm font-semibold">Auszüge in Prüfung</div>
+          {pending.map(r => (
+            <div key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <span className="font-medium">{r.import_number}</span>
+              <span className="text-muted-foreground">{r.file_name} · {r.total_transactions ?? 0} Buchungen</span>
+              {r.file_path ? <span className="text-muted-foreground">Original abgelegt</span> : <span>1. {uploadLabel(r)}</span>}
+              <span>2. {releaseButton(r)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <CardContent className="p-0 overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-muted/40"><tr className="text-left">
@@ -90,23 +120,12 @@ export default function Importhistorie() {
                 <td className="p-2 text-right">{r.duplicates_count ?? 0}</td>
                 <td className="p-2 whitespace-nowrap">
                   <Badge variant="outline">{STATUS[r.status] ?? r.status}</Badge>
-                  {r.status === 'pruefung_erforderlich' && (
-                    <Button size="sm" variant="outline" className="ml-2 h-6 px-2 text-xs" disabled={!r.file_path}
-                      title={r.file_path ? undefined : 'Zuerst das Original nachreichen'}
-                      onClick={() => { setNote(''); setReleasing(r); }}>
-                      <ShieldCheck className="w-3.5 h-3.5 mr-1" />Auszug freigeben
-                    </Button>
-                  )}
+                  {r.status === 'pruefung_erforderlich' && releaseButton(r)}
                 </td>
                 <td className="p-2">
                   {r.file_path
                     ? <Button size="sm" variant="ghost" onClick={() => download(r.file_path, r.file_name)}><Download className="w-3.5 h-3.5" /></Button>
-                    : <label className="inline-flex items-center gap-1 cursor-pointer text-primary hover:underline">
-                        {filing === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                        Original nachreichen
-                        <input type="file" className="sr-only" disabled={!!filing} aria-label={`Original nachreichen für ${r.file_name}`}
-                          onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; fileOriginal(r, f); }} />
-                      </label>}
+                    : uploadLabel(r)}
                 </td>
               </tr>
             ))}
