@@ -17,7 +17,7 @@
 - [x] Letzter Anruf ohne Eintrag/E-Mail: Ursache Schutzgrenze 3 Meldungen je Rufnummer/Stunde (12× abgewiesen); nichts geändert.
 - [ ] WARTET AUF NUTZER: vollständiger Sparkassen-Kontoauszug ab 16.12.2026 (CSV/CAMT) als Upload – bis dahin Mahnungen/Eskalationen gesperrt.
 - [ ] WARTET AUF ENTSCHEIDUNG: 123 manuelle Zeilen ohne Konto halten die Mahnsperre; Mindestabstand je Mahnstufe (Vorgabe 24 h); Wiederaufnahme der 19 entfernten Auszugszeilen; Grenze der Rückrufmeldungen je Rufnummer.
-- [x] 28.12. 09:35: Mahn-SMS aus Offene Posten Light wird vor dem Versand reserviert (gleiche Regel wie E-Mail); eingehaltener Ratenplan sperrt die Mahnung in der Datenbank (überfällige Rate hebt die Sperre auf). 23 isolierte Prüfungen.
+- [x] 28.12. 09:35: Mahn-SMS aus Offene Posten Light wird vor dem Versand reserviert (gleiche Regel wie E-Mail); eingehaltener Ratenplan sperrt die Mahnung in der Datenbank, solange die fälligen Raten durch eingegangene Zahlungen gedeckt sind (Prüfbefund behoben). 25 isolierte Prüfungen.
 - [ ] NICHT UMGESETZT: Reservierung in den übrigen Mahnwegen (Mahnwesen-Versand, ALIX COLLECT, Rücklastschrift-, Anzahlungs- und RZ-Mahnung) – braucht Serverbereitstellung; Schlüsselgrenze beachten.
 - [ ] NICHT GEPRÜFT: angemeldete Bedienung im Browser; SEPA-Exportkette (0 Mandate/Läufe).
 - [ ] Automatische Zahlungsbuchung und automatischer Mahnversand bleiben AUS.
