@@ -2865,6 +2865,79 @@ html[data-booking-alix] body {
 /* Seitenwechsel: kurz, unmittelbar, nie verspielt */
 .mobil-page-enter { animation: mobil-fade-up 180ms ease-out both; }
 
+/* ALIXWORK Hell: the owner's start-screen palette, shared by all workspaces.
+   Explicit appearance wins over optional decorative layers, without removing them. */
+html.light[data-theme="light"] {
+  --background: 216 26% 96%;
+  --foreground: 221 39% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 221 39% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 221 39% 11%;
+  --primary: 214 76% 46%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 216 24% 94%;
+  --secondary-foreground: 221 39% 18%;
+  --muted: 216 24% 94%;
+  --muted-foreground: 220 9% 42%;
+  --accent: 214 80% 95%;
+  --accent-foreground: 214 70% 30%;
+  --border: 220 13% 89%;
+  --input: 220 13% 86%;
+  --ring: 214 76% 46%;
+  --gold: 214 76% 46%;
+  --gold-light: 214 70% 40%;
+  --gold-dark: 214 70% 30%;
+  --gold-muted: 214 80% 95%;
+  --surface-1: 0 0% 100%;
+  --surface-2: 216 26% 96%;
+  --surface-3: 216 24% 94%;
+  --sidebar-background: 0 0% 100%;
+  --sidebar-foreground: 221 39% 18%;
+  --sidebar-primary: 214 76% 46%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 214 80% 95%;
+  --sidebar-accent-foreground: 214 70% 30%;
+  --sidebar-border: 220 13% 89%;
+  --sidebar-ring: 214 76% 46%;
+  --shadow-card: 0 2px 8px hsl(221 39% 11% / 0.04);
+  --shadow-neu-sm: var(--shadow-card);
+  --shadow-neu: 0 4px 16px hsl(221 39% 11% / 0.06);
+  --shadow-gold: 0 4px 16px hsl(214 76% 46% / 0.12);
+}
+
+html.light[data-theme="light"] body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+html.light[data-theme="light"] body::before,
+html.light[data-theme="light"] body::after {
+  display: none;
+}
+html.light[data-theme="light"] h1,
+html.light[data-theme="light"] h2,
+html.light[data-theme="light"] h3,
+html.light[data-theme="light"] h4,
+html.light[data-theme="light"] h5,
+html.light[data-theme="light"] h6 {
+  color: inherit;
+}
+html.light[data-theme="light"] aside.bg-sidebar,
+html.light[data-theme="light"] [data-sidebar="sidebar"] {
+  background: hsl(var(--sidebar-background));
+  color: hsl(var(--sidebar-foreground));
+  border-color: hsl(var(--sidebar-border));
+}
+html.light[data-theme="light"] .bg-card {
+  background-color: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+}
+
+/* Start cards keep their approved colors in both appearances. */
+.alix-start [data-testid^="start-card-"] h2 {
+  color: hsl(var(--primary-foreground));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mobil-page-enter { animation: none; }
 }

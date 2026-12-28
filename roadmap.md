@@ -1,3 +1,10 @@
+## Hell / Dunkel 28.12.2026
+- [x] Eigentümerfreigabe gespeichert; fünf Startkarten, Funktionen und Rechte erhalten.
+- [x] Zentrale Hell-Dunkel-Auswahl im Start, in den Arbeitsbereichen und in der Personalisierung; Wiederherstellung und Farbschema für Hinweise.
+- [x] Helle Grundgestaltung mit weißen Flächen, hellgrauem Hintergrund, dunkler Schrift und blauem Akzent.
+- [x] Fehlerkontrolle: build OK; vollständige Regression 878 Tests / 149 Dateien; isolierter Browsercheck mit echtem Umschalter/Farbregeln (Hell/Dunkel, Neuladen, vier Dekorvarianten, 390 px). Geschützte Gesamtseiten nicht im Browser abgenommen: für externe Supabase keine Prüfanmeldung verfügbar.
+- [x] Keine Veröffentlichung in diesem Auftrag ausgelöst; Vorschauänderungen gespeichert.
+
 ## Fortsetzung Buchhaltung 28.12.2026 08:40 UTC (Bericht Abschnitt 12)
 - [x] Eigentümerentscheide festgehalten: 123 manuelle Rücklastschriften unverändert mit Einzelfall-Sperre; 7 Tage für automatische Wiederholung derselben Mahnstufe; ElevenLabs nicht trennen, keine Schlüssel löschen.
 - [x] Prüfliste der 19 entfernten Auszugszeilen im Bankprotokoll angelegt (17 mit ursprünglichem Zahlungsumsatz, 7.615,06 EUR; 7 ohne Rücklastschrift-Fall, 3.174,72 EUR); vorher gegen die Datenbank geprüft; keine Rechnung, Zahlung, Gebühr oder Altfall geändert.

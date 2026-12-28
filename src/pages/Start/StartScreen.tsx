@@ -6,6 +6,7 @@ import { useMenuAccess } from '@/hooks/useMenuAccess';
 import { useActiveArea } from '@/hooks/useActiveArea';
 import { useKiWatchPreference } from '@/hooks/useKiWatchPreference';
 import { AREAS, canOpenArea, type AreaDef } from '@/lib/start/areas';
+import ThemeSelector from '@/components/ThemeSelector';
 import { NotificationCenter } from '@/components/infinity/NotificationCenter';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -86,22 +87,23 @@ export default function StartScreen() {
   const admin = AREAS.find(a => a.id === 'administration')!;
 
   return (
-    <div className="alix-start relative z-10 min-h-screen w-full px-4 py-6 sm:px-6 sm:py-10" style={{ backgroundColor: '#f3f5f8', color: '#111827', isolation: 'isolate' }}>
-      {/* Der freigegebene helle Entwurf bleibt unabhängig vom gewählten App-Design. */}
-      <style>{`html.alix-start-active::before,html.alix-start-active::after{display:none!important}.alix-start .alix-start-bell button{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;opacity:1!important}.alix-start .alix-start-bell button svg{color:#374151!important;stroke:#374151!important;width:24px!important;height:24px!important;opacity:1!important}`}</style>
-      <div className="mx-auto w-full max-w-[960px] rounded-3xl bg-white p-5 shadow-sm sm:p-10" style={{ border: '1px solid #e5e7eb' }}>
-        <header className="flex items-center justify-between pb-5" style={{ borderBottom: '1px solid #e5e7eb' }}>
+    <div className="alix-start relative z-10 min-h-screen w-full bg-background text-foreground px-4 py-6 sm:px-6 sm:py-10" style={{ isolation: 'isolate' }}>
+      {/* Die fünf farbigen Karten bleiben in beiden Ansichten unverändert. */}
+      <style>{`html.alix-start-active::before,html.alix-start-active::after{display:none!important}.alix-start .alix-start-bell button{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;opacity:1!important}.alix-start .alix-start-bell button svg{color:hsl(var(--foreground))!important;stroke:hsl(var(--foreground))!important;width:24px!important;height:24px!important;opacity:1!important}`}</style>
+      <div className="mx-auto w-full max-w-[960px] rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-10">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-5">
           <div className="text-2xl font-bold tracking-tight" aria-label="ALIXWORK">
-            <span style={{ color: '#111827' }}>ALIX</span><span style={{ color: '#3182ed' }}>WORK</span>
+            <span className="text-foreground">ALIX</span><span className="text-primary">WORK</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeSelector />
             <div className="alix-start-bell">
               <NotificationCenter />
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" aria-label="Profil" className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3182ed]">
-                  <CircleUser className="h-6 w-6" style={{ color: '#374151' }} />
+                <button type="button" aria-label="Profil" className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <CircleUser className="h-6 w-6 text-foreground" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
@@ -121,8 +123,8 @@ export default function StartScreen() {
 
         <div role="main" className="pt-8 sm:pt-10">
           <div className="text-center">
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl" style={{ color: '#111827' }}>Willkommen bei ALIXWORK</h1>
-            <p className="mt-2 text-base" style={{ color: '#6b7280' }}>Wähle deinen Arbeitsbereich.</p>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl text-foreground">Willkommen bei ALIXWORK</h1>
+            <p className="mt-2 text-base text-muted-foreground">Wähle deinen Arbeitsbereich.</p>
           </div>
 
           <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:auto-rows-fr">
@@ -133,7 +135,7 @@ export default function StartScreen() {
           </div>
         </div>
 
-        <footer className="pt-8 text-center text-xs tracking-wide" style={{ color: '#9ca3af' }}>ALIXWORK 2027 · ALIX LASERS GROUP</footer>
+        <footer className="pt-8 text-center text-xs tracking-wide text-muted-foreground">ALIXWORK 2027 · ALIX LASERS GROUP</footer>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
 
-type Theme = 'dark' | 'light';
+export type Theme = 'dark' | 'light';
 
 interface ThemeContextType {
   theme: Theme;
@@ -9,13 +9,13 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  theme: 'dark',
+  theme: 'light',
   toggleTheme: () => {},
   setTheme: () => {},
 });
 
-function parse(_v: string | null): Theme {
-  return 'dark';
+export function parseTheme(value: string | null): Theme {
+  return value === 'dark' ? 'dark' : 'light';
 }
 
 function apply(theme: Theme) {
@@ -24,11 +24,12 @@ function apply(theme: Theme) {
   root.classList.remove(theme === 'dark' ? 'light' : 'dark');
   root.classList.add(theme);
   root.setAttribute('data-theme', theme);
+  root.style.colorScheme = theme;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
-    try { return parse(localStorage.getItem('app-theme')); } catch { return 'dark'; }
+    try { return parseTheme(localStorage.getItem('app-theme')); } catch { return 'light'; }
   });
 
   useEffect(() => {
@@ -36,8 +37,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem('app-theme', theme); } catch { /* ignore */ }
   }, [theme]);
 
-  const setTheme = useCallback((_t: Theme) => setThemeState('dark'), []);
-  const toggleTheme = useCallback(() => setThemeState('dark'), []);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'app-theme') setThemeState(parseTheme(event.newValue));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const setTheme = useCallback((value: Theme) => setThemeState(value), []);
+  const toggleTheme = useCallback(() => setThemeState(value => value === 'light' ? 'dark' : 'light'), []);
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
@@ -50,7 +59,7 @@ export const useTheme = () => useContext(ThemeContext);
 
 export function bootTheme() {
   try {
-    const t = parse(typeof localStorage !== 'undefined' ? localStorage.getItem('app-theme') : null);
+    const t = parseTheme(typeof localStorage !== 'undefined' ? localStorage.getItem('app-theme') : null);
     apply(t);
-  } catch { /* ignore */ }
+  } catch { apply('light'); }
 }

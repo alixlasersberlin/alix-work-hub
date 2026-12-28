@@ -5,6 +5,7 @@ import UiPrefsPanel from "@/components/UiPrefsPanel";
 import { AIBackgroundPanel } from "@/components/infinity/AIBackgroundPanel";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
+import ThemeSelector from "@/components/ThemeSelector";
 
 const Card = ({
   icon: Icon,
@@ -49,6 +50,11 @@ export default function Personalisierung() {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <section className="md:col-span-2 rounded-2xl border border-border bg-card p-5 text-card-foreground">
+          <h2 className="text-base font-semibold">Erscheinungsbild</h2>
+          <p className="mt-1 mb-4 text-sm text-muted-foreground">Hell mit weißen Flächen und blauem Akzent oder Dunkel. Die Auswahl gilt für die gesamte Anwendung auf diesem Gerät.</p>
+          <ThemeSelector />
+        </section>
         {/* A11y */}
         <div className="md:col-span-2">
           <A11yPrefsPanel />
