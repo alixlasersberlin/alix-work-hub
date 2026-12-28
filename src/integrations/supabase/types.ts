@@ -60139,6 +60139,10 @@ export type Database = {
         Args: { p_invoice_ids: string[]; p_invoice_numbers: string[] }
         Returns: boolean
       }
+      bank_release_statement: {
+        Args: { p_actor: string; p_import: string; p_note: string }
+        Returns: Json
+      }
       calc_media_package_progress: { Args: { _mp_id: string }; Returns: number }
       can_access_ai_service: {
         Args: Record<PropertyKey, never>

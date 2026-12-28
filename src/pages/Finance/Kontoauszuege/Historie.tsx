@@ -3,12 +3,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Download, Loader2, History, Upload } from 'lucide-react';
+import { Download, Loader2, History, Upload, ShieldCheck } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
+import { canRelease } from '../../../../supabase/functions/bank-single-review/rules';
 import { listImports } from '@/lib/bank/api';
 import { archiveOriginal } from '@/lib/bank/archiveOriginal';
 import { supabase } from '@/integrations/supabase/client';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 
+const STATUS: Record<string, string> = { pruefung_erforderlich: 'In Prüfung', freigegeben_manuell: 'Freigegeben – nur von Hand', verarbeitet: 'Verarbeitet', importiert: 'Importiert' };
 const fmt = (n: number, cur = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(n || 0);
 
 export default function Importhistorie() {
@@ -16,6 +20,9 @@ export default function Importhistorie() {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filing, setFiling] = useState<string | null>(null);
+  const [releasing, setReleasing] = useState<any | null>(null);
+  const [note, setNote] = useState('');
+  const [releaseBusy, setReleaseBusy] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -30,6 +37,21 @@ export default function Importhistorie() {
       setRows(prev => prev.map(r => r.id === imp.id ? { ...r, file_path: path } : r));
       toast.success('Original im Bankarchiv abgelegt – Zeilen, Buchungen und Mahnungen unverändert.');
     } catch (e: any) { toast.error(e.message); } finally { setFiling(null); }
+  };
+
+  const release = async () => {
+    if (!releasing || releaseBusy || !canRelease(releasing, note)) return;
+    setReleaseBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('bank-single-review', { body: { action: 'release', importId: releasing.id, note } });
+      if (error || data?.error || !['released', 'already_released'].includes(data?.state)) {
+        // An unconfirmed release is never repeated automatically; the list shows the stored state.
+        throw new Error(data?.error ?? 'Freigabe nicht bestätigt – bitte Liste neu laden und Stand prüfen.');
+      }
+      setRows(prev => prev.map(r => r.id === releasing.id ? { ...r, status: 'freigegeben_manuell' } : r));
+      setReleasing(null); setNote('');
+      toast.success('Auszug freigegeben – Zuordnung nur von Hand, keine Buchung oder Mahnung ausgelöst.');
+    } catch (e: any) { toast.error(e.message); } finally { setReleaseBusy(false); }
   };
 
   const download = async (path: string, name: string) => {
@@ -66,7 +88,16 @@ export default function Importhistorie() {
                 <td className="p-2 text-right text-red-500">{fmt(Number(r.total_expenses ?? 0))}</td>
                 <td className="p-2 text-right">{r.auto_matched_count ?? 0}</td>
                 <td className="p-2 text-right">{r.duplicates_count ?? 0}</td>
-                <td className="p-2"><Badge variant="outline">{r.status}</Badge></td>
+                <td className="p-2 whitespace-nowrap">
+                  <Badge variant="outline">{STATUS[r.status] ?? r.status}</Badge>
+                  {r.status === 'pruefung_erforderlich' && (
+                    <Button size="sm" variant="outline" className="ml-2 h-6 px-2 text-xs" disabled={!r.file_path}
+                      title={r.file_path ? undefined : 'Zuerst das Original nachreichen'}
+                      onClick={() => { setNote(''); setReleasing(r); }}>
+                      <ShieldCheck className="w-3.5 h-3.5 mr-1" />Auszug freigeben
+                    </Button>
+                  )}
+                </td>
                 <td className="p-2">
                   {r.file_path
                     ? <Button size="sm" variant="ghost" onClick={() => download(r.file_path, r.file_name)}><Download className="w-3.5 h-3.5" /></Button>
@@ -82,6 +113,25 @@ export default function Importhistorie() {
           </tbody>
         </table>
       </CardContent>
+      <Dialog open={!!releasing} onOpenChange={o => { if (!o && !releaseBusy) setReleasing(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Auszug {releasing?.import_number} freigeben</DialogTitle>
+            <DialogDescription>
+              Die Freigabe beendet die Prüfsperre für {releasing?.total_transactions ?? 0} Bankzeilen. Sie bucht keine Zahlung, legt keinen Fall an und löst keine Mahnung aus.
+              Eingänge werden danach ausschließlich von Hand zugeordnet; der nächtliche Inkasso-Abgleich bucht aus diesem Auszug nichts. Die Freigabe kann nicht zurückgenommen werden.
+            </DialogDescription>
+          </DialogHeader>
+          <label className="text-sm font-medium" htmlFor="release-note">Begründung der Freigabe</label>
+          <Textarea id="release-note" value={note} maxLength={3000} onChange={e => setNote(e.target.value)} placeholder="z. B. Auszug mit Original abgeglichen, Rückbelastungen geprüft" />
+          <DialogFooter>
+            <Button variant="outline" disabled={releaseBusy} onClick={() => setReleasing(null)}>Abbrechen</Button>
+            <Button disabled={releaseBusy || !releasing || !canRelease(releasing, note)} onClick={release}>
+              {releaseBusy && <Loader2 className="w-4 h-4 animate-spin mr-1" />}Verbindlich freigeben
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

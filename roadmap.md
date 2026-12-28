@@ -1,3 +1,9 @@
+## Buchhaltung abarbeiten 28.12.2026 14:50 UTC
+- [ ] Freigabe des Auszugs BI-2026-01022: Eigentümerentscheid 14:50 UTC – Eingänge nur von Hand zuordnen, nächtlicher Inkasso-Abgleich bucht aus diesem Auszug nichts.
+- [ ] Wegübergreifende Sperre gegen Doppelmahnung derselben Rechnung.
+- [ ] Prüfliste der 123 manuellen Rücklastschriften für die Buchhaltung.
+- [ ] 19 entfernte Zeilen: wartet auf Upload der beiden Originaldateien Juli/August.
+
 ## Menü 28.12.2026 13:42 UTC
 - [x] Alle Hauptgruppen auf Bereichsseiten und im Seitenmenü zunächst eingeklappt; einzeln wieder aufklappbar, Rechte und Links unverändert. Bereichsseite und tatsächlicher Arbeitsplatz-/KI-WATCH-Menüausschnitt isoliert im Browser geprüft, keine echte Anmeldung verfügbar.
 - [x] Gelbe Menüfarben entfernt, einschließlich ALIX Copilot und KI WATCH; Menüakzent in Hell und Dunkel blau, rote Rückrufmeldung unverändert. Isolierter Browsercheck bestätigt; build OK. Menüänderungen noch nicht veröffentlicht.

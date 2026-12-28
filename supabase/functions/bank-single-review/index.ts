@@ -2,10 +2,11 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@4';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
-import { canComplete, COMPLETE_ACTION } from './rules.ts';
+import { canComplete, canRelease, COMPLETE_ACTION } from './rules.ts';
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status,headers:{...corsHeaders,'Content-Type':'application/json'}});
 const input = z.discriminatedUnion('action', [
   z.object({action:z.literal('list'),area:z.enum(['EU','CH','ALL'])}).strict(),
+  z.object({action:z.literal('release'),importId:z.uuid(),note:z.string().max(3000)}).strict(),
   z.object({action:z.literal('complete'),txId:z.uuid(),evidence:z.string().max(1000),note:z.string().max(3000),laterPaymentsChecked:z.boolean()}).strict(),
 ]);
 async function pages(query: (from: number,to: number) => any) {
@@ -24,6 +25,18 @@ Deno.serve(async req => {
   const parsed=input.safeParse(await req.json().catch(()=>null)); if(!parsed.success)return json({error:'Ungültige Prüfanfrage'},400);
   const sb=access.caller;
   try {
+    if(parsed.data.action==='release') {
+      const b=parsed.data;
+      // Existing RLS must show this exact statement to the caller before any service write.
+      const {data:imp,error}=await sb.from('bank_imports').select('id,status,file_path').eq('id',b.importId).maybeSingle();
+      if(error||!imp)return json({error:'Kontoauszug nicht zugänglich'},403);
+      if(imp.status==='freigegeben_manuell')return json({state:'already_released'});
+      if(!canRelease(imp,b.note))return json({error:'Freigabe nur für Auszüge in Prüfung mit abgelegtem Original und Begründung'},400);
+      const admin=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
+      const result=await admin.rpc('bank_release_statement',{p_import:b.importId,p_actor:access.user.id,p_note:b.note});
+      if(result.error)return json({error:'Freigabe nicht ausgeführt. Bitte Auszug, Original und Berechtigung prüfen.'},409);
+      return json(result.data);
+    }
     if(parsed.data.action==='complete') {
       const b=parsed.data;if(!canComplete(b))return json({error:'Beleg, Prüfergebnis und Nachzahlungsbestätigung erforderlich'},400);
       // Existing RLS must allow this exact parent before any service write.
