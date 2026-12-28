@@ -59,6 +59,9 @@ const AlixSmartRegister = lazy(() => import("./pages/AlixSmartRegister"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const FinanceRevision = lazy(() => import('./pages/Finance/Revision'));
 const Startseite = lazy(() => import("./pages/Startseite"));
+const StartScreen = lazy(() => import("./pages/Start/StartScreen"));
+const AreaHome = lazy(() => import("./pages/Start/AreaHome"));
+const BuchhaltungHub = lazy(() => import("./pages/Start/BuchhaltungHub"));
 const Willkommen = lazy(() => import("./pages/Willkommen"));
 const VerkaufDashboard = lazy(() => import("./pages/VerkaufDashboard"));
 const BestellungenDashboard = lazy(() => import("./pages/BestellungenDashboard"));
@@ -1510,8 +1513,12 @@ function AppRoutes() {
           <Route path="audit" element={<ComplianceAuditTrail />} />
         </Route>
 
+        {/* Startbildschirm nach dem Login: eigene helle Ansicht ohne Seitenmenü */}
+        <Route path="/home" element={<ProtectedRoute><StartScreen /></ProtectedRoute>} />
         <Route element={<ProtectedRoute><ForceWelcomeGate><AppLayout /></ForceWelcomeGate></ProtectedRoute>}>
           <Route path="/start" element={<Startseite />} />
+          <Route path="/bereich/buchhaltung/:hub" element={<ProtectedRoute requiredRoles={[...FINANCE_ROLES, 'FIBU LIGHT']}><BuchhaltungHub /></ProtectedRoute>} />
+          <Route path="/bereich/:area" element={<AreaHome />} />
           <Route path="/willkommen" element={<Willkommen />} />
 
           <Route path="/dashboard" element={<HomeRoute />} />

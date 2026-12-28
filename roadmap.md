@@ -1,3 +1,10 @@
+## Startbildschirm, Arbeitsbereiche, vereinfachte Buchhaltung (28.12.2026)
+- [x] Startbildschirm /home nach freigegebenem Entwurf, fünf Karten, Administration nur Super Admin; Bereichsseiten /bereich/…, Bereichswechsel in der Kopfzeile, Menü je Bereich, „Gesamtes Menü“ bleibt. Zentrale Zuordnung mit Vollständigkeitstest (26 Rollenkombinationen, kein Eintrag verloren/hinzugekommen).
+- [x] Buchhaltung: vier Hauptbereiche mit Live-Ständen (nur lesend) und Verweisen auf bestehende Funktionen; Tagesbericht im System. Keine Datenbankänderung, keine neue Automatik. Bericht: docs/startbildschirm-arbeitsbereiche-2026-12-28.md.
+- [ ] NICHT GEPRÜFT: angemeldeter Durchlauf (Leiste im Menü, vier Buchhaltungsbereiche mit echten Daten), weil keine Anmeldung aus der Arbeitsumgebung möglich ist; deshalb nicht veröffentlicht.
+- [ ] WARTET AUF NUTZER: Abnahme in der Vorschau; Entscheidung, ob der Einstieg über app.alixwork.de ebenfalls auf den Startbildschirm führen soll (bisher Teamkalender).
+- [ ] OFFEN: Regeln für Zahlungsabgleich, Rücklastschriftgebühr, Mahnstopp und Inkassoübergabe wurden nicht neu geprüft; rechtliche Gesellschaft bei intern erzeugten Rechnungen fehlt in der bestehenden Abfrage; klinische Bewertung, EUDAMED und Behördenbereich existieren nicht.
+
 ## KI WATCH – persönliche Auswahl (28.12.2026)
 - [x] Auswahl „Nutzen / Nicht nutzen“ direkt hinter KI WATCH; persönliche Speicherung in bestehenden Einstellungen. Deaktivierung blendet Empfehlungen aus und stoppt KI-WATCH-Zählung; andere Menüeinstellungen unverändert.
 - [x] Sechs gezielte Tests bestanden; Typprüfung fehlerfrei. Angemeldete Browseransicht nicht verfügbar, da für den extern verwalteten Zugang keine Sitzung erstellt werden kann.

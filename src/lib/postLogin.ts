@@ -1,7 +1,8 @@
 /**
- * Post-Login-Steuerung: Nach jedem erfolgreichen Login wird die
- * Willkommens-Seite (/willkommen) erzwungen – unabhängig davon, über
- * welchen Login-Alias oder MFA-Schritt der Nutzer hereinkommt.
+ * Post-Login-Steuerung: Nach einem normalen Login öffnet sich der
+ * Startbildschirm (/home) mit der Auswahl des Arbeitsbereichs. Gemerkte
+ * Rücksprungziele (Vertriebsportal) und der Kalender-Einstieg bleiben erhalten.
+ * Die frühere Willkommens-Seite (/willkommen) bleibt direkt aufrufbar.
  */
 import { pendingSalesReturn } from '@/lib/sales/portal-navigation';
 const KEY = 'alix_force_welcome';
@@ -12,7 +13,7 @@ export function postLoginTarget(): string {
   if (typeof window !== 'undefined' && window.location.hostname === 'app.alixwork.de') {
     return '/esc/kalender';
   }
-  return '/willkommen';
+  return '/home';
 }
 
 export function markPostLogin() {

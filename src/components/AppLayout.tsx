@@ -28,6 +28,9 @@ import { SidebarInfoBar } from '@/components/SidebarInfoBar';
 import TenantSwitcher from '@/components/TenantSwitcher';
 import GlobalSearch from '@/components/GlobalSearch';
 import WorkspaceBar from '@/components/workspace/WorkspaceBar';
+import AreaSwitcher from '@/components/start/AreaSwitcher';
+import { useActiveArea } from '@/hooks/useActiveArea';
+import { navForArea, SUPER_ADMIN } from '@/lib/start/areas';
 import WorkspaceContextBar from '@/components/workspace/WorkspaceContextBar';
 import WorkspaceNav from '@/components/workspace/WorkspaceNav';
 import MenuScaleControl from '@/components/MenuScaleControl';
@@ -653,6 +656,9 @@ export default function AppLayout() {
     // Hide groups whose children are all hidden by role
     .filter(item => !item.children || item.children.length > 0);
 
+  // Gewählter Arbeitsbereich schneidet nur die Anzeige zu – Rechte, Favoriten und KI WATCH nutzen weiter das volle Menü.
+  const { area: activeArea } = useActiveArea();
+  const menuItems = activeArea ? navForArea(visibleItems as any, activeArea, roles.includes(SUPER_ADMIN)) as typeof visibleItems : visibleItems;
 
   // Sammle alle erlaubten Leaf-Pfade (für "Mein Arbeitsplatz")
   const allowedLeafMap = useMemo(() => {
@@ -1332,7 +1338,7 @@ export default function AppLayout() {
               </div>
             );
           };
-            const byPath = new Map(visibleItems.map(i => [i.label, i] as const));
+            const byPath = new Map(menuItems.map(i => [i.label, i] as const));
             const used = new Set<string>();
             const take = (labels: string[]) => labels.map(l => byPath.get(l)).filter(Boolean).map(i => { used.add(i!.label); return i!; });
             const top = take(['DASHBOARDS']);
@@ -1348,7 +1354,7 @@ export default function AppLayout() {
                 return { ...it, children: it.children!.filter(c => c.path !== '/kunden') };
               });
             }
-            const rest = visibleItems.filter(i => !used.has(i.label));
+            const rest = menuItems.filter(i => !used.has(i.label));
             const opSec = sections.find(s => s.key === 'operation');
             if (opSec) opSec.items.push(...rest);
             const isCollapsedView = collapsed && !mobileOpen;
@@ -1627,6 +1633,7 @@ export default function AppLayout() {
           </div>
 
         </header>
+        <AreaSwitcher />
         <WorkspaceBar />
         <WorkspaceContextBar />
         <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-touch pb-safe">
