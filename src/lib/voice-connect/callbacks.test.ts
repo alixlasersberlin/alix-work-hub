@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conversationUrl, filterCallbacks, formatBerlin, priorityOf, sortCallbacks, type Callback } from './callbacks';
+import { conversationUrl, filterCalls, filterCallbacks, formatBerlin, priorityOf, sortCallbacks, type Callback } from './callbacks';
 
 const cb = (over: Partial<Callback>): Callback => ({
   id: 'x', conversation_id: 'conv_abc123', caller_name: 'Erika Beispiel', phone_e164: '+493023125007', concern: 'Liefertermin', department: 'lieferungen',
@@ -37,5 +37,12 @@ describe('Rückrufzentrale', () => {
     expect(conversationUrl(cb({}))).toBe('https://elevenlabs.io/app/agents/history/conv_abc123');
     expect(conversationUrl(cb({ is_test: true }))).toBeNull();
     expect(conversationUrl(cb({ conversation_id: 'a/../b' }))).toBeNull();
+  });
+  it('zeigt Anrufe ohne Rückrufwunsch neueste zuerst, ohne Testeinträge und mit Suche über den Kundenvorschlag', () => {
+    const call = (id: string, over = {}) => ({ id, conversation_id: `conv_${id}`, created_at: '2026-12-28T04:00:00Z', is_test: false, duration_seconds: null, known: false, customer_id: null, customer_name: null, ...over });
+    const list = [call('alt', { created_at: '2026-12-27T09:00:00Z' }), call('neu', { known: true, customer_name: 'Studio Beispiel' }), call('test', { is_test: true })];
+    expect(filterCalls(list, { q: '', showTests: false }).map((c) => c.id)).toEqual(['neu', 'alt']);
+    expect(filterCalls(list, { q: '', showTests: true })).toHaveLength(3);
+    expect(filterCalls(list, { q: 'beispiel', showTests: false }).map((c) => c.id)).toEqual(['neu']);
   });
 });

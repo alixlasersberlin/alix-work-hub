@@ -19,7 +19,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { voiceAdmin } from '@/lib/voice-connect/api';
 import {
-  conversationUrl, DEPARTMENTS, departmentsWithoutRecipients, filterCallbacks, formatBerlin, historyText, isOpen, priorityOf, sortCallbacks,
+  conversationUrl, DEPARTMENTS, departmentsWithoutRecipients, filterCalls, filterCallbacks, formatBerlin, historyText, isOpen, priorityOf, sortCallbacks,
   STATUS_LABEL, VIEW_LABEL, VIEWS, type Callback, type CallbackConfig, type CallbackOverview, type CallbackStatus, type Priority, type View,
 } from '@/lib/voice-connect/callbacks';
 
@@ -241,6 +241,7 @@ function Detail({ c, data, onClose, onDelete }: { c: Callback; data: CallbackOve
 export default function Rueckrufzentrale() {
   const [params, setParams] = useSearchParams();
   const set = (key: string, value: string | null) => setParams((p) => { if (value) p.set(key, value); else p.delete(key); return p; }, { replace: true });
+  const callsView = params.get('status') === 'anrufe';
   const view = (VIEWS.includes(params.get('status') as View) ? params.get('status') : 'offen') as View;
   const department = params.get('abteilung') && DEPARTMENTS[params.get('abteilung')!] ? params.get('abteilung')! : 'alle';
   const q = params.get('q') ?? '';
@@ -274,6 +275,7 @@ export default function Rueckrufzentrale() {
   const scope = { department, q, showTests };
   const rows = sortCallbacks(filterCallbacks(data.callbacks, { view, ...scope }));
   const count = (v: View) => filterCallbacks(data.callbacks, { view: v, ...scope }).length;
+  const calls = filterCalls(data.calls ?? [], scope);
   const real = data.callbacks.filter((c) => !c.is_test);
   const overdue = real.filter((c) => c.overdue).length;
   const tests = data.callbacks.length - real.length;
@@ -318,9 +320,10 @@ export default function Rueckrufzentrale() {
 
       <DataCard>
         <div className="flex flex-wrap items-center gap-3 mb-4">
-          <Tabs value={view} onValueChange={(v) => set('status', v === 'offen' ? null : v)}>
+          <Tabs value={callsView ? 'anrufe' : view} onValueChange={(v) => set('status', v === 'offen' ? null : v)}>
             <TabsList className="flex flex-wrap h-auto">
               {VIEWS.map((v) => <TabsTrigger key={v} value={v}>{VIEW_LABEL[v]} ({count(v)})</TabsTrigger>)}
+              {data.calls && (!data.departments || data.departments.includes('allgemein')) && <TabsTrigger value="anrufe">Anrufe ohne Rückrufwunsch ({calls.length})</TabsTrigger>}
             </TabsList>
           </Tabs>
           <Select value={department} onValueChange={(v) => set('abteilung', v === 'alle' ? null : v)}>
@@ -340,7 +343,32 @@ export default function Rueckrufzentrale() {
           </label>
         </div>
 
-        {rows.length === 0 ? <PageEmpty icon={PhoneIncoming} message="Keine Rückrufwünsche für diese Auswahl." /> : (
+        {callsView ? (calls.length === 0 ? <PageEmpty icon={PhoneIncoming} message="Keine Anrufe ohne Rückrufwunsch." /> : (
+          <>
+            <Table>
+              <TableHeader><TableRow><TableHead>Eingang</TableHead><TableHead>Anrufer</TableHead><TableHead>Dauer</TableHead><TableHead>Gespräch</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {calls.map((c) => {
+                  const url = conversationUrl(c);
+                  return (
+                    <TableRow key={c.id} className={c.is_test ? 'opacity-70' : undefined}>
+                      <TableCell className="whitespace-nowrap">{formatBerlin(c.created_at)}{c.is_test && <span className="ml-2"><TestBadge /></span>}</TableCell>
+                      <TableCell>
+                        {c.customer_id && c.customer_name
+                          ? <><Link className="text-primary hover:underline" to={`/kunden/${c.customer_id}`}>{c.customer_name}</Link><div className="text-xs text-muted-foreground">Vorschlag über die Rufnummer – kein Identitätsnachweis</div></>
+                          : c.known ? <span className="text-muted-foreground">Bekannte Rufnummer – Kunde für Ihre Anmeldung nicht einsehbar</span>
+                          : <span className="text-muted-foreground">Unbekannte Rufnummer (nicht gespeichert)</span>}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">{c.duration_seconds != null ? `${Math.floor(c.duration_seconds / 60)}:${String(c.duration_seconds % 60).padStart(2, '0')} min` : '—'}</TableCell>
+                      <TableCell>{url ? <a className="text-primary hover:underline inline-flex items-center gap-1.5" href={url} target="_blank" rel="noopener noreferrer">Bei ElevenLabs öffnen <ExternalLink className="w-3.5 h-3.5" /></a> : <span className="text-muted-foreground">—</span>}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            <p className="text-xs text-muted-foreground mt-3">Diese Anrufer haben keinen Rückruf gewünscht oder vorher aufgelegt. Dafür gibt es keine Frist und keine Benachrichtigung. Die Rufnummer wird nicht gespeichert; bei bekannten Kunden steht sie in der Kundenakte.</p>
+          </>
+        )) : rows.length === 0 ? <PageEmpty icon={PhoneIncoming} message="Keine Rückrufwünsche für diese Auswahl." /> : (
           <Table>
             <TableHeader><TableRow>
               <TableHead>Eingang</TableHead><TableHead>Frist</TableHead><TableHead>Name</TableHead><TableHead>Rufnummer</TableHead>

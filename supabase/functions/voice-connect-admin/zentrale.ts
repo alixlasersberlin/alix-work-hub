@@ -48,6 +48,12 @@ export function configToSave(raw: unknown, previous: unknown, eligibleIds: strin
   return { config: { ...c, escalation_since: since } };
 }
 
+/** Anrufe ohne Rückrufwunsch: jedes Gespräch, zu dem es keinen Rückrufeintrag gibt. Reine Anzeige – keine Frist, keine Benachrichtigung. */
+export function callsWithoutCallback<T extends { conversation_id: string }>(events: T[], callbackConversations: Iterable<string>): T[] {
+  const taken = new Set(callbackConversations);
+  return events.filter((e) => !taken.has(e.conversation_id));
+}
+
 export async function readableCustomers(ctx: Ctx, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!ids.length) return out;
@@ -106,8 +112,26 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
     const names = new Map<string, string>(staff.map((s) => [s.id, s.name]));
     const missing = handlerIds.filter((id) => !names.has(id));
     if (missing.length) for (const p of must(await admin.from('user_profiles').select('id,full_name').in('id', missing)) as any[]) names.set(p.id, (p.full_name ?? '').trim() || 'Ohne Namen');
-    const customers = await readableCustomers(ctx, [...new Set(list.map((r) => r.customer_id).filter(Boolean))]);
+    // Anrufe ohne Rückrufwunsch haben keine Abteilung und laufen deshalb unter „Allgemein“; die Rufnummer wird nie gespeichert.
+    let plain: any[] = [];
+    if (departments.includes('allgemein')) {
+      const events = must(await admin.from('voice_call_events').select('id,conversation_id,lookup_status,matched_customer_id,duration_seconds,is_test,created_at')
+        .eq('tenant_id', tenant.id).order('created_at', { ascending: false }).limit(500)) as any[];
+      const conversations = [...new Set(events.map((e) => e.conversation_id))];
+      const taken: string[] = [];
+      // Über alle Abteilungen geprüft, damit ein Rückruf einer fremden Abteilung hier nicht als Anruf sichtbar wird.
+      for (let i = 0; i < conversations.length; i += 100) {
+        taken.push(...(must(await admin.from('voice_callback_requests').select('conversation_id').eq('tenant_id', tenant.id).in('conversation_id', conversations.slice(i, i + 100))) as any[]).map((r) => r.conversation_id));
+      }
+      plain = callsWithoutCallback(events, taken);
+    }
+    const customers = await readableCustomers(ctx, [...new Set([...list.map((r) => r.customer_id), ...plain.map((e) => e.matched_customer_id)].filter(Boolean))]);
     return reply({
+      // Ein Telefontreffer ist nur ein Vorschlag; Name und Verweis nur für Kunden, die der Aufrufer im CRM selbst sehen darf.
+      calls: plain.map((e) => {
+        const name = e.matched_customer_id ? customers.get(e.matched_customer_id) ?? null : null;
+        return { id: e.id, conversation_id: e.conversation_id, created_at: e.created_at, is_test: e.is_test, duration_seconds: e.duration_seconds, known: e.lookup_status === 'known', customer_id: name ? e.matched_customer_id : null, customer_name: name };
+      }),
       callbacks: list.map((r) => ({
         ...r, due_at: dueAt(r.created_at, config), overdue: isOverdue(r, config, now),
         handler_name: r.handled_by ? names.get(r.handled_by) ?? 'Unbekannt' : null,

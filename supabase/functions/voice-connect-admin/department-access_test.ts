@@ -1,7 +1,7 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 import { callbackAllowed, callbackDepartments, CallbackConfig } from '../_shared/voice-connect/rueckruf.ts';
 import { notifyNew, escalateDue } from '../_shared/voice-connect/notify.ts';
-import { configToSave, handleZentrale } from './zentrale.ts';
+import { callsWithoutCallback, configToSave, handleZentrale } from './zentrale.ts';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const ADMIN = '22222222-2222-4222-8222-222222222222';
@@ -158,4 +158,29 @@ Deno.test('Löschen ausschließlich Super Admin, mit Bestätigung und unverände
   assertEquals((await handleZentrale({ action: 'callback_delete', id: 'cb-0', expected_updated_at: stamp, confirmed: true }, f.ctx)).status, 404);
   const staff = fixture();
   assertEquals((await (await handleZentrale({ action: 'callbacks_list' }, staff.ctx)).json()).can_delete, false);
+});
+
+Deno.test('Anrufe ohne Rückrufwunsch: nur Gespräche ohne Rückrufeintrag, nur mit Zugriff auf Allgemein, ohne Rufnummer', async () => {
+  assertEquals(callsWithoutCallback([{ conversation_id: 'a' }, { conversation_id: 'b' }], ['b']).map((e) => e.conversation_id), ['a']);
+  const events = [
+    { id: 'e1', tenant_id: 'de', conversation_id: 'conv_plain', lookup_status: 'known', matched_customer_id: 'c1', duration_seconds: null, is_test: false, created_at: stamp },
+    { id: 'e2', tenant_id: 'de', conversation_id: 'conv_foreign', lookup_status: 'unknown', matched_customer_id: null, duration_seconds: null, is_test: false, created_at: stamp },
+    { id: 'e3', tenant_id: 'other', conversation_id: 'conv_other_tenant', lookup_status: 'unknown', matched_customer_id: null, duration_seconds: null, is_test: false, created_at: stamp },
+  ];
+  // Mitarbeiter nur mit Technik: sieht keine Anrufe ohne Abteilung.
+  const staff = fixture();
+  staff.tables.voice_call_events = events;
+  assertEquals((await (await handleZentrale({ action: 'callbacks_list' }, staff.ctx)).json()).calls, []);
+  // Admin: sieht den Anruf ohne Rückruf, nicht aber das Gespräch, das bereits ein Rückruf (auch fremder Abteilung) ist.
+  const admin = fixture(ADMIN, ['Admin']);
+  admin.tables.voice_call_events = events;
+  admin.tables.voice_callback_requests[1].conversation_id = 'conv_foreign';
+  admin.tables.customers = [{ id: 'c1', company_name: 'Studio Beispiel', contact_name: null, source_system: 'zoho_eu_1', contact_tenant_id: null }];
+  const body = await (await handleZentrale({ action: 'callbacks_list' }, admin.ctx)).json();
+  assertEquals(body.calls, [{ id: 'e1', conversation_id: 'conv_plain', created_at: stamp, is_test: false, duration_seconds: null, known: true, customer_id: 'c1', customer_name: 'Studio Beispiel' }]);
+  assertEquals(admin.writes, []);
+  // Kunde für den Aufrufer nicht lesbar: kein Name und kein Verweis.
+  admin.tables.customers = [];
+  const hidden = await (await handleZentrale({ action: 'callbacks_list' }, admin.ctx)).json();
+  assertEquals([hidden.calls[0].customer_id, hidden.calls[0].customer_name, hidden.calls[0].known], [null, null, true]);
 });
