@@ -132,3 +132,47 @@ Hinweis: Diese Zählung nimmt Entwürfe und stornierte Rechnungen nur über den 
 3. 45 € oder 42 € Rücklastschriftgebühr.
 4. Bankbuchungen ohne Mandant (dadurch kein automatischer Vorschlag) und aktueller Bankimport seit 17.12.2026.
 5. Währungs-/Gesellschaftsprüfung bei der FIBU-LIGHT-Bestätigung.
+
+## 8. Eigentümerentscheid und Nachprüfung (28.12.2026)
+
+### 8.1 Freigaben und Umsetzung
+- Punkt 1 bestätigt: zusätzliche serverseitige Duplikatsperre umgesetzt mit `bank_alloc_no_duplicate` / `bank_allocation_duplicate_guard`. Migration `20261228051702_b2e63e35-3d75-49bf-88d2-48bf38d3eca6.sql` erfolgreich ausgeführt. Kein Bestands-UPDATE/DELETE, keine neue Tabelle, keine neue Automatik, keine Rechteerweiterung.
+- Sperrt eine neue positive Zuordnung desselben Bankumsatzes zur selben Rechnungs-ID, wenn bereits ein positiver Nettobetrag zugeordnet ist. Parent-Row-Lock serialisiert konkurrierende Schreiber. Signierte Gegenbuchungen bleiben möglich; nach vollständiger Gegenbuchung ist eine erneute Zuordnung zulässig. Eine echte zweite Zahlung mit anderer Banktransaktions-ID bleibt möglich.
+- Metadatenänderungen bestehender Zuordnungen bleiben möglich. Repeatable-Read wird für neue positive Rechnungszuordnungen sicher abgewiesen (veraltete Snapshots); normale READ-COMMITTED-Zugriffe bleiben erhalten. SERIALIZABLE schützt über seine Datenbank-Konflikterkennung.
+- Punkt 2 präzisiert durch Eigentümer: zuerst Korrekturvorschläge, keine Änderung von Salden oder Versandhistorie.
+- Punkt 3 bestätigt: bestehende Rücklastschriftgebühr **45 €**; keine Änderung auf 42 €, keine neue Gebührenforderung.
+- 303 bestehende Datenbank-Prüfhinweise unverändert; Migration führte keine neuen Hinweise ein.
+
+### 8.2 Korrektur der früheren Verdachtsliste / Vorschläge, NICHT ausgeführt
+Die vorherige Zählung von fünf „Doppelbuchungen“ betrachtete positive Zeilen ohne ihre Gegenbuchungen. Zwei Fälle haben bereits eine belegte vollständige Gegenbuchung und sind **keine Netto-Dubletten**. Diese Korrektur betrifft nur den Bericht, keine Buchungsdaten.
+
+| Rechnung | Original-Bankbetrag EUR | Aktuelle Nettozuordnung EUR | Vorschlag |
+|---|---:|---:|---|
+| INV-11261 | 312,41 | 312,41 | Keine Korrektur: +312,41 / −312,41 / +312,41. |
+| INV-11521 | 504,00 | 504,00 | Keine Korrektur: +504 / −504 / +504. Frühere Behauptung einer Nettozuordnung von 1.008 € zurückgenommen. Gesamt 685,67, aktuell offen 0; andere Zahlungsnachweise vor jeder Neubewertung separat prüfen. |
+| INV-11283 | 448,34 | 896,68 | Nach Einzelabnahme −448,34 als signierte Gegenbuchung mit `reversal_of=932c2974-2fb4-4d62-94fe-7194adbf8fe1`, Original erhalten. |
+| INV-11380 | 414,59 | 829,18 | Nach Einzelabnahme −414,59 als signierte Gegenbuchung mit `reversal_of=59d95f7e-a979-473f-8d02-a2769d916ae7`, Original erhalten. |
+| INV-12556 | 208,13 | 416,26 | Nach Einzelabnahme −208,13 als signierte Gegenbuchung mit `reversal_of=bc613376-6f1d-4111-a346-3a251240caa4`, Original erhalten. |
+
+Drei echte Netto-Überzuordnungen: insgesamt **1.071,06 €** zu viel zugeordnet. Eine Gegenbuchung würde jeweils eine ursprüngliche vollständige Zahlung erhalten; sie rechtfertigt **keine pauschale Wiedereröffnung**. Rechnungssaldo, weitere Zahlungsnachweise, Rücklastschriften und GoBD-/Revisionsschutz müssen bei einer späteren Ausführung unter Sperre neu geprüft werden. Keine Gegenbuchung in dieser Runde vorgenommen.
+
+### 8.3 Mehrfach versendete Mahnungen / Vorschlag, NICHT ausgeführt
+Lesend bestätigt (send_status=sent), jeweils Stufe 4:
+
+| Rechnung | Versände |
+|---|---:|
+| 2025-12-0001 | 9 |
+| 2026-06-0203 | 3 |
+| 2025-06-0363 | 2 |
+| 2026-02-0213 | 2 |
+| 2026-05-0398 | 2 |
+| 2026-02-0368 | 2 |
+
+Mehrere Versände über Wochen beweisen allein keinen technischen Doppelversand. Vorschlag: Zeitpunkte, Inhalte, Freigaben und Zahlungslage je Versand vergleichen, fachlich als beabsichtigte Wiederholung oder Fehler klassifizieren. Versandhistorie erhalten, nichts löschen, keinen Nachversand starten, keine Mahnstufe zurücksetzen. Keine Änderung bestehender Versandregeln oder Jobs ohne gesonderte Abnahme.
+
+### 8.4 Prüfung und Grenzen
+- **Lokale PostgreSQL-Integration**, ausschließlich synthetische Tabellen, echte SQL-Funktion aus der ausgeführten Migration: 9 Szenarien bestanden (Wiederholung, zweite echte Zahlung, zweite Rechnung, Gegenbuchung+Neuzuordnung, Metadaten, Änderung historischer Mehrfachzuordnung, atomare Bulk-Abweisung, unabhängige parallele Sessions in 5 Läufen, sichere Abweisung von Repeatable-Read).
+- Wiederholbar über `python3 scripts/security/bank-allocation-guard-regression.py` an separatem lokalen PostgreSQL-Server; Skript verweigert entfernte Hosts. Kein Mutationstest an produktiven Daten und kein Test eines echten Kundenvorgangs.
+- Produktionsdaten nur gelesen; direkte Ausführungsrechte der internen Triggerfunktion für anon/authenticated weiterhin entzogen. Bestehende RLS unverändert.
+- Die Sperre macht den gesamten mehrstufigen Browser-Buchungsablauf nicht atomar und ersetzt keine vollständige Mandanten-/Währungsvalidierung. Bei einem abgebrochenen Mehrfachzuordnungsablauf bereits geschriebene Teilzuordnungen separat prüfen; keine automatische Wiederholung.
+- Neue UI unverändert. Weitere Finanzgrenzen aus Abschnitt 7.3 bleiben offen; kein neuer Bankabruf, keine Testgebühren, keine Kundenmails und keine historischen Korrekturen.
