@@ -196,6 +196,10 @@ try:
     q(db, f"UPDATE bank_accounts SET automatic_booking_enabled=false WHERE id='{OTHER_ACC}'")
     o = tx(db, 5, imp=None, account=OTHER_ACC); assert held() == 't'; passed('hold: any statement line on a not-released account blocks again')
     q(db, f"DELETE FROM bank_transactions WHERE id='{o}'"); assert held() == 'f'
+    q(db, f"UPDATE bank_accounts SET tenant_id='{T}', company_id='{T}' WHERE id='{OTHER_ACC}'")
+    o = tx(db, 5, imp=None, account=OTHER_ACC); q(db, f"UPDATE bank_transactions SET tenant_id='{T}', company_id='{T}' WHERE id='{o}'"); assert held() == 't'
+    passed('hold: a not-released account with company and matching lines but no current statement blocks again')
+    q(db, f"DELETE FROM bank_transactions WHERE id='{o}'"); q(db, f"UPDATE bank_accounts SET tenant_id=NULL, company_id=NULL WHERE id='{OTHER_ACC}'"); assert held() == 'f'
     q(db, "UPDATE app_settings SET value='not json' WHERE key='bank_accounts_not_released'"); q(db, 'SELECT bank_financial_data_held()', 'invalid input syntax')
     passed('hold: unreadable release setting fails closed (error, never a release)')
     q(db, "DELETE FROM app_settings WHERE key='bank_accounts_not_released'"); assert held() == 't'

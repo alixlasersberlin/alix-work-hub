@@ -48,7 +48,9 @@ AS $function$
    WHERE a.active
      -- An account the owner explicitly keeps but does not release (app_settings.bank_accounts_not_released) is not
      -- part of the automation: it must have automatic booking off; any line on it still blocks below (no tenant).
-     AND NOT (NOT coalesce(a.automatic_booking_enabled,false) AND EXISTS(SELECT 1 FROM public.app_settings s
+     AND NOT (NOT coalesce(a.automatic_booking_enabled,false)
+          AND NOT EXISTS(SELECT 1 FROM public.bank_transactions x WHERE x.bank_account_id=a.id)
+          AND EXISTS(SELECT 1 FROM public.app_settings s
           CROSS JOIN LATERAL jsonb_array_elements(s.value::jsonb->'accounts') e
           WHERE s.key='bank_accounts_not_released' AND e->>'id'=a.id::text))
      AND (a.tenant_id IS NULL OR nullif(btrim(a.company_id),'') IS NULL
