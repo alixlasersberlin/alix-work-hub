@@ -15,6 +15,7 @@ export const CallbackBody = z.object({
   explicit_request: z.literal(true, { errorMap: () => ({ message: 'Rückruf nur nach ausdrücklichem Wunsch' }) }),
   phone: z.string().min(3).max(40),
   name: clean(120).optional().nullable(),
+  name_asked: z.boolean().optional(),
   concern: clean(500).optional().nullable(),
   department: z.enum(DEPARTMENTS).default('allgemein'),
 });
@@ -50,7 +51,18 @@ export async function handleCallback(req: Request, deps: { secret?: string | nul
 
     const key = await callbackKey(parsed.data.conversation_id, e164);
     const existing = await deps.store.findCallback(settings.tenant_id, key);
-    if (existing) return json({ accepted: true, duplicate: true, reference: existing.id.slice(0, 8) });
+    const duplicateResponse = async (id: string | null) => {
+      // Nur ein leeres Namensfeld dieses exakt gleichen Rückrufs ergänzen; nie erneut benachrichtigen.
+      const nameUpdated = !!(id && parsed.data.name && deps.store.fillCallbackName
+        && await deps.store.fillCallbackName(settings.tenant_id, key, parsed.data.conversation_id, e164,
+          settings.mode === 'test', parsed.data.name));
+      return json({ accepted: true, duplicate: true, name_updated: nameUpdated, send_email: false, reference: id?.slice(0, 8) ?? null });
+    };
+    if (existing) return await duplicateResponse(existing.id);
+    // Eine verweigerte Namensangabe verhindert keinen Rückruf, die Frage selbst ist verbindlich.
+    if (!parsed.data.name && parsed.data.name_asked !== true) {
+      return json({ accepted: false, status: 'name_question_required', send_email: false }, 400);
+    }
 
     const numberBucket = `voice-callback:n:${(await sha256Hex(e164)).slice(0, 32)}`;
     if (await deps.store.rateLimited(numberBucket, PER_NUMBER_LIMIT.max, PER_NUMBER_LIMIT.windowSeconds)
@@ -65,13 +77,13 @@ export async function handleCallback(req: Request, deps: { secret?: string | nul
     });
     if (saved === 'duplicate') {
       const again = await deps.store.findCallback(settings.tenant_id, key);
-      return json({ accepted: true, duplicate: true, reference: again?.id.slice(0, 8) ?? null });
+      return await duplicateResponse(again?.id ?? null);
     }
     // Interne Benachrichtigung nur für neue echte Rückrufe; ein Fehler dort ändert die Antwort an den Sprachagenten nie.
     if (settings.mode !== 'test' && deps.onCreated) {
       try { await deps.onCreated(saved.id); } catch { console.error('voice-callback-request: internal notification failed'); }
     }
-    return json({ accepted: true, duplicate: false, reference: saved.id.slice(0, 8) });
+    return json({ accepted: true, duplicate: false, send_email: true, reference: saved.id.slice(0, 8) });
   } catch {
     console.error('voice-callback-request: storage unavailable');
     return json({ accepted: false, status: 'unavailable' }, 503);

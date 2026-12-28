@@ -212,7 +212,7 @@ Deno.test('Begrüßung: Schlüsselprüfung unverändert – ohne oder mit falsch
 
 Deno.test('Begrüßung: Rückruf- und Zusammenfassungsweg lesen keine Freigaben und liefern keine Begrüßung', async () => {
   const { store, state } = memory();
-  const cb = await handleCallback(post({ agent_id: HELPER, conversation_id: 'conv-9', explicit_request: true, phone: '0171 5550100', department: 'technik' }),
+  const cb = await handleCallback(post({ agent_id: HELPER, conversation_id: 'conv-9', explicit_request: true, name_asked: true, phone: '0171 5550100', department: 'technik' }),
     { secret: SECRET, store, callbackOnlyAgents: CALLBACK_ONLY_AGENTS });
   const body = await cb.json();
   assertEquals([cb.status, body.accepted, 'caller_greeting' in body], [200, true, false]);

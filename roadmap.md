@@ -1,8 +1,16 @@
+## Verbindliche Namensfrage und sichere Ergänzung (28.12.2026)
+- [x] Rückruf vor Anlage nur nach Namensfrage vorbereitet; verweigerte Angabe darf leer bleiben.
+- [x] Exakt gleichen Rückruf atomar nur bei leerem Namensfeld ergänzen vorbereitet, mit Verlauf und Versionsschutz; keine neue Benachrichtigung, persönliche Freigabe unverändert.
+- [x] 77 isolierte Deno-Tests bestanden, Deno check und Build OK; unabhängige Prüfung 0 kritische/hohe Befunde. Keine echten Rückrufe oder Mails für Tests.
+- [ ] BLOCKIERT: voice-callback-request nicht bereitgestellt, Supabase lehnt wegen zu vieler Schlüssel ab. Keine Schlüssel gelöscht. Namenergänzung noch nicht live, auch bestehender Rückruf b0c53e1b nicht verändert.
+- [x] ElevenLabs-Anweisung und Werkzeugvertrag gespeichert und nachgelesen; übrige Gesprächskonfiguration unverändert. Namensfrage vor Anlage, bei duplicate true niemals weitere E-Mail, Namenergänzung nur bei name_updated true bestätigen.
+- [ ] Echten neuen Anruf mit Namensfrage prüfen: noch kein anschließender Testanruf; vorbereitete Speicherung erst nach erfolgreicher Bereitstellung testen.
+
 ## Rückrufnachtrag und Namensansprache (28.12.2026, 06:37 UTC)
 - [x] Dieter Altner nach Originalbeleg einmalig in Sales nachgetragen, Rufnummer vorhanden, keine erneute E-Mail; Gespräch conv_8601maxftg39ecat1ev0w9m4v74w, Rückruf a08faa5e-ce66-4875-aae5-61211fdcd6a3.
 - [x] Zweites getrenntes Kundengespräch als Voraussetzung implementiert: 70 isolierte Deno-Tests, Deno-Typprüfung und Build OK; unabhängige Prüfung 0 kritische/hohe Befunde. Persönliche Freigabe bleibt erforderlich.
 - [ ] WARTET AUF SUPABASE-SCHLÜSSELBEREINIGUNG: Bereitstellung voice-customer-lookup abgelehnt („too many secrets“), kein neuer Dienst bereitgestellt. Keine Schlüssel gelöscht; bestehende Live-Namensansprache unverändert.
-- [ ] WARTET AUF NUTZER: bestehende persönliche Freigabe beibehalten oder bei eindeutigen Zweitanrufen entfallen lassen. Keine Zustimmung erfinden.
+- [x] Eigentümer bestätigt: persönliche Freigabe je Kunde bleibt erforderlich.
 
 ## Finanz-Abnahme – konkreter Eigentümerauftrag 28.12.2026 05:21 UTC
 - [x] Rückrufzentrale: Rufnummer jedes Anrufers künftig speichern und im Reiter „Anrufe ohne Rückrufwunsch“ anzeigen (Eigentümerfreigabe 28.12.2026).

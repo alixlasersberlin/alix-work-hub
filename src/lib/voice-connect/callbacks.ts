@@ -1,6 +1,6 @@
 /** Anzeige-Regeln der Rückrufzentrale. Fälligkeit und Überfälligkeit berechnet der Server; hier wird nur gefiltert, sortiert und beschriftet. */
 export type CallbackStatus = 'new' | 'in_progress' | 'done' | 'dismissed';
-export type CallbackHistory = { at: string; by: string; by_name: string; action: 'status' | 'uebernommen' | 'notiz' | 'kunde'; from?: string | null; to?: string | null };
+export type CallbackHistory = { at: string; by: string; by_name: string; action: 'status' | 'uebernommen' | 'notiz' | 'kunde' | 'name_ergaenzt'; from?: string | null; to?: string | null };
 export type Callback = {
   id: string; conversation_id: string; caller_name: string | null; phone_e164: string; concern: string | null;
   department: string; status: CallbackStatus; is_test: boolean; handled_by: string | null; handled_at: string | null;
@@ -89,5 +89,6 @@ export function historyText(h: CallbackHistory, staff: Map<string, string>): str
   if (h.action === 'status') return `Status: ${STATUS_LABEL[h.from as CallbackStatus] ?? h.from} → ${STATUS_LABEL[h.to as CallbackStatus] ?? h.to}`;
   if (h.action === 'uebernommen') return h.from ? `Bearbeitung übernommen von ${staff.get(h.from) ?? 'anderer Person'}` : 'Bearbeitung übernommen';
   if (h.action === 'notiz') return 'Interne Notiz geändert';
+  if (h.action === 'name_ergaenzt') return 'Name des Anrufers ergänzt';
   return h.to ? 'Kunde zugeordnet' : 'Kundenzuordnung gelöst';
 }

@@ -130,7 +130,7 @@ function store(mode: 'test' | 'active'): VoiceStore {
   };
 }
 const request = (phone: string) => new Request('https://example.invalid/fn', { method: 'POST', headers: { 'x-voice-secret': SECRET },
-  body: JSON.stringify({ agent_id: 'agent_x', conversation_id: 'conv_1', explicit_request: true, phone, department: 'technik' }) });
+  body: JSON.stringify({ agent_id: 'agent_x', conversation_id: 'conv_1', explicit_request: true, name_asked: true, phone, department: 'technik' }) });
 
 Deno.test('Webhook: Benachrichtigung nur beim ersten echten Eingang; ein Fehler dort ändert die Antwort nicht', async () => {
   const calls: string[] = [];

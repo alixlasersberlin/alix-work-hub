@@ -30,6 +30,7 @@ export interface VoiceStore {
   recordLookup(e: { tenant_id: string; conversation_id: string; agent_id: string; lookup_status: string; matched_customer_id: string | null; is_test: boolean; caller_phone_e164?: string | null }): Promise<void>;
   rateLimited(bucket: string, max: number, windowSeconds: number): Promise<boolean>;
   findCallback(tenantId: string, key: string): Promise<{ id: string } | null>;
+  fillCallbackName?(tenantId: string, key: string, conversationId: string, phone: string, isTest: boolean, name: string): Promise<boolean>;
   insertCallback(row: CallbackInsert): Promise<{ id: string } | 'duplicate'>;
   summaryReceived(tenantId: string, conversationId: string): Promise<boolean>;
   saveSummary(e: { tenant_id: string; conversation_id: string; agent_id: string; summary: string | null; call_successful: string | null; duration_seconds: number | null; purge_after: string; is_test: boolean }): Promise<void>;
@@ -86,6 +87,26 @@ export function supabaseStore(admin: any = serviceClient()): VoiceStore {
     },
     async findCallback(tenantId, key) {
       return must(await admin.from('voice_callback_requests').select('id').eq('tenant_id', tenantId).eq('idempotency_key', key).maybeSingle());
+    },
+    async fillCallbackName(tenantId, key, conversationId, phone, isTest, name) {
+      const scope = () => admin.from('voice_callback_requests').select('id,history,updated_at')
+        .eq('tenant_id', tenantId).eq('idempotency_key', key).eq('conversation_id', conversationId)
+        .eq('phone_e164', phone).eq('is_test', isTest).is('caller_name', null).maybeSingle();
+      // Bei paralleler Mitarbeiterbearbeitung begrenzt neu lesen, nie einen Verlauf überschreiben.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const row = must(await scope()) as any;
+        if (!row) return false;
+        const history = [...(Array.isArray(row.history) ? row.history : []), {
+          at: new Date().toISOString(), by: 'voice-agent', by_name: 'Sprachassistent',
+          action: 'name_ergaenzt', from: null, to: null,
+        }];
+        const rows = must(await admin.from('voice_callback_requests').update({ caller_name: name, history })
+          .eq('id', row.id).eq('tenant_id', tenantId).eq('idempotency_key', key).eq('conversation_id', conversationId)
+          .eq('phone_e164', phone).eq('is_test', isTest).eq('updated_at', row.updated_at)
+          .is('caller_name', null).select('id')) as any[];
+        if (rows.length === 1) return true;
+      }
+      throw new Error('callback_concurrent_change');
     },
     async insertCallback(row) {
       const { data, error } = await admin.from('voice_callback_requests').insert(row).select('id').single();
