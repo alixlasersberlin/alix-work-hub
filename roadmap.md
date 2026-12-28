@@ -7,7 +7,8 @@
 - [x] 26 isolierte echte-RPC-/SQL-Tests, 11 separate Duplikats-Integrationstests, 15 Deno-Sicherheitstests, 855 Vitest-Tests; Typprüfung OK; Browser ohne Sitzung verlangt Login.
 - [x] Unabhängige erneute Menü-/Finanzprüfung: 3 hohe Befunde behoben, gezielte Regressionen bestanden; vollständige Server-Typprüfung 12/12, gezielte Bereitstellung bestätigt, drei Live-401 ohne Nutzertoken. Kein zweiter unabhängiger Fix-Durchlauf.
 - [x] Letzte Gesamtregression: 855 Tests / 145 Dateien, 26 + 11 isolierte PostgreSQL-Szenarien bestanden; aktuelle Typprüfung OK.
-- [ ] Sichere Teilveröffentlichung (Shadow/Sicherungs-Gates, keine Finanzschreibautomatik) anfordern und Status dokumentieren.
+- [x] Sichere Teilveröffentlichung von 256211845 (Shadow/Sicherungs-Gates, keine Finanzschreibautomatik) angefordert; Publishing scheduled. Vorherige Veröffentlichung 767918e65 nachträglich bestätigt; Bericht Abschnitt 9.9.
+- [ ] WARTET AUF HOSTING: vollständige Auslieferung von 256211845 noch nicht bestätigt. Keine vollständige Finanzautomatik behaupten.
 - [ ] WARTET AUF KONTONACHWEISE: juristischer Kontoinhaber/Mandant/Ledger je SPK AL und DB AL; Empfängerkonto der 123 kontolosen Umsätze. Keine Firmenzuordnung raten.
 - [ ] WARTET AUF AKTUELLE KONTOAUSZÜGE: letzter verarbeiteter Kontoauszug bis 15.12.2026, kein konfigurierter Bank-API-Feed. Automatische Finanzschreib-/Mahnfreigabe bleibt gesperrt.
 - [ ] NICHT ABGENOMMEN: vollständige historische Originalsaldo-/GoBD-/COLLECT-Kette für drei spezifische Gegenbuchungen; keine historischen Mutationen vorgenommen.
