@@ -1,7 +1,7 @@
 ## Buchhaltung abarbeiten 28.12.2026 14:50 UTC
 - [x] Freigabe des Auszugs gebaut (Importhistorie → „Auszug freigeben“): Eigentümerentscheid 14:50 UTC – Eingänge nur von Hand, Inkasso-Abgleich bucht aus freigegebenen Auszügen nichts; Status nur über geschützte Freigabe änderbar (Sperrprobe abgewiesen), Original + Begründung Pflicht, unveränderlicher Protokolleintrag. Dienste bereitgestellt. Angemeldete Bedienung ungeprüft, nicht veröffentlicht.
 - [ ] WARTET AUF NUTZER: veröffentlichen, Original zu BI-2026-01022 nachreichen, dann freigeben. Die 8 neuen Rückbelastungen stehen nicht in der Einzelprüfung; Fälle dazu erst nach Freigabe von Hand.
-- [ ] WARTET AUF NUTZER: Regel für wegübergreifende Sperre gegen Doppelmahnung (Sperrdauer, E-Mail+SMS am selben Tag).
+- [ ] Wegübergreifende Sperre gegen Doppelmahnung: Eigentümerentscheid 28.12.2026 15:07 UTC – 24 Stunden Sperre der Rechnung für alle anderen Mahnwege.
 - [x] Prüfliste der Einzelprüfung (123 manuelle Rücklastschriften + Prüflistenzeilen) als Excel-lesbare Datei aus der Einzelprüfseite herunterladbar; Abschluss je Fall bleibt bei der Buchhaltung.
 - [ ] 19 entfernte Zeilen: wartet auf Upload der beiden Originaldateien Juli/August.
 

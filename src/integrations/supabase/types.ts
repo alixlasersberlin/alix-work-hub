@@ -61329,6 +61329,10 @@ export type Database = {
         Args: { p_claim_id: string; p_status: string }
         Returns: boolean
       }
+      finance_dunning_invoice_tokens: {
+        Args: { p_invoice_ids: string[]; p_invoice_numbers: string[] }
+        Returns: string[]
+      }
       finance_move_region: {
         Args: {
           p_customer_names?: string[]
