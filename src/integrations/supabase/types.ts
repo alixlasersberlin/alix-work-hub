@@ -60099,9 +60099,30 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      bank_confirm_account_coverage: {
+        Args: {
+          p_account: string
+          p_actor: string
+          p_evidence: string
+          p_from: string
+          p_note: string
+          p_to: string
+        }
+        Returns: Json
+      }
       bank_financial_data_held: {
         Args: Record<PropertyKey, never>
         Returns: boolean
+      }
+      bank_finish_review_notice: {
+        Args: {
+          p_actor: string
+          p_evidence: string
+          p_later_payments_checked: boolean
+          p_note: string
+          p_review: string
+        }
+        Returns: Json
       }
       bank_finish_single_review: {
         Args: {
@@ -61344,6 +61365,10 @@ export type Database = {
       finance_dunning_invoice_tokens: {
         Args: { p_invoice_ids: string[]; p_invoice_numbers: string[] }
         Returns: string[]
+      }
+      finance_dunning_level: {
+        Args: { p_level: string; p_scope: string }
+        Returns: string
       }
       finance_dunning_path: { Args: { p_scope: string }; Returns: string }
       finance_move_region: {

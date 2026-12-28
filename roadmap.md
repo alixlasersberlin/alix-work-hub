@@ -1,3 +1,13 @@
+## Abschluss Mahnstufen + Einzelfall-Sperre 28.12.2026 20:45 UTC
+- [x] Kanonische Mahnstufe je Mahnweg live (Mahnwesen/OP Light 1–4 = Inkasso reminder_friendly/dunning_1–3, CMR 1–3; Rücklastschrift/Anzahlung/Ratenerinnerung eigene Leitern); unklare Stufe oder Rechnung = kein Versand.
+- [x] Einzelfall-Sperre auch für Prüflistenzeilen ohne Bankzeile (INV-10846), firmengenau; gezielter protokollierter Abschluss durch Admin/Super Admin.
+- [x] Globale Sperre endet nur mit protokollierter Super-Admin-Bestätigung lückenloser Abdeckung je Konto; neuer Export oder Statuswechsel genügt nicht.
+- [x] Direkter Mahn-Mailversand aus der Oberfläche (Sammel-Mail Anzahlungen) reserviert jetzt zentral.
+- [x] Tests: 52 + 44 isolierte Datenbankprüfungen, 63 Serverprüfungen, 105 Bank-/Mahn-App-Tests, Live-Probe (zurückgerollt), 12 Dienste neu bereitgestellt, 16 Dienste 401.
+- [ ] WARTET AUF NUTZER: vollständige Sparkassen-Auszüge 01.–28.12. (v. a. 02.–14.12., Ein- und Ausgänge), Originalquellen Juli/August, Nachweise DB AL; Auszug BI-2026-01002 (PDF-Abstimmliste, 0 Zeilen) steht noch „in Prüfung“ und verhindert die Abdeckungsbestätigung.
+- [ ] Nicht gebaut: Schaltfläche für die Abdeckungsbestätigung (Dienst vorhanden, Super Admin); nicht geprüft: angemeldete Bedienung „Hinweis abschließen“.
+- [ ] Bekannte Grenze: Sammel-Mail zu Anzahlungen und Anzahlungsmahnung erkennen sich nur über eine gemeinsame Rechnungsnummer.
+
 ## Fortsetzung Finanzauftrag 28.12.2026 19:44 UTC (zwei Befunde)
 - [x] Saldo nach Rücklastschrift: Datenbank öffnet einmalig nur den zurückgebuchten Hauptbetrag, übrige Zahlungshistorie bleibt; Oberfläche schreibt den Saldo nicht mehr selbst. 26 Bestandsrechnungen nur markiert, Salden unverändert (nachgelesen).
 - [x] Zentrale Mahnsperre je Forderung + Stufe über alle Kanäle/Wege (7 Tage automatisch, 24 h manuell); Mahn-SMS (Offene Posten Light, Anzahlungen, Gerätesperren) eingebunden, Vorankündigungen ausgenommen.

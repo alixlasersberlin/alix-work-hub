@@ -98,6 +98,7 @@ Deno.serve(async (req) => {
         templateName: 'finance-reminder',
         recipientEmail: cust.email,
         idempotencyKey: `finance-reminder-${reminder_id}`,
+        dunningClaimId: claim.id,
         templateData,
       }),
     });

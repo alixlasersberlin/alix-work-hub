@@ -11,7 +11,7 @@ import { requireProcessAccess } from '../_shared/process-access.ts';
 import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
 import { assertFinancialRecipientAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
-import { assertInvoiceReviewAllowed, claimDunning, finishDunning } from '../_shared/dunning-claim.ts';
+import { assertInvoiceReviewAllowed, claimDunning, finishDunning, hasOpenReservation } from '../_shared/dunning-claim.ts';
 
 
 
@@ -91,6 +91,7 @@ Deno.serve(async (req) => {
   let templateName: string
   let recipientEmail: string
   let idempotencyKey: string
+  let dunningClaimId: unknown = null
   let templateData: Record<string, any> = {}
   let extraCc: string[] = []
   let bccEmails: string[] = []
@@ -105,6 +106,7 @@ Deno.serve(async (req) => {
     templateName = body.templateName || body.template_name
     recipientEmail = body.recipientEmail || body.recipient_email
     idempotencyKey = body.idempotencyKey || body.idempotency_key || crypto.randomUUID()
+    dunningClaimId = body.dunningClaimId ?? null
     if (body.templateData && typeof body.templateData === 'object') {
       templateData = body.templateData
     }
@@ -243,6 +245,24 @@ Deno.serve(async (req) => {
           return new Response(JSON.stringify({ error: `${claim.message}.` }), { status: claim.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
         }
         manualDunningClaim = { client: reviewClient, id: claim.id };
+      }
+    }
+    // Mahnung direkt aus der Oberfläche (z. B. Sammel-Mail zu Anzahlungen): ohne eigene, noch offene Reservierung dieses
+    // Nutzers reserviert der Versand hier zentral – dieselbe Stufe derselben Forderung geht über keinen Weg zweimal hinaus.
+    if (templateName === 'finance-reminder' && !access.machine) {
+      const claimClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+      const reserved = await hasOpenReservation(claimClient, { sendKey: idempotencyKey, claimId: dunningClaimId, userId: access.userId, recipient: effectiveRecipient, invoiceNumbers: Array.from(numbers) });
+      if (!reserved) {
+        const claim = await claimDunning(claimClient, {
+          scope: 'finance_reminder',
+          record: `mail:${String(effectiveRecipient).trim().toLowerCase()}:${Array.from(numbers).sort().join(',')}`.replaceAll('|', '/'),
+          level: String(templateData.level ?? '').replaceAll('|', '/') || 'unbekannt', channel: 'email', automatic: false, actor: access.userId,
+          invoiceNumbers: Array.from(numbers),
+        });
+        if (!claim.claimed) {
+          return new Response(JSON.stringify({ error: `${claim.message}.` }), { status: claim.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
+        manualDunningClaim = { client: claimClient, id: claim.id };
       }
     }
   }

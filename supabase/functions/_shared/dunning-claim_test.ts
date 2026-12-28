@@ -41,3 +41,49 @@ Deno.test('invoice dunned through another path within 24 hours refuses the send'
   const r = await claimDunning(client({ claimed: false, reason: 'other_path' }), input);
   assertEquals([r.claimed, 'status' in r && r.status, 'message' in r && /anderen Mahnweg/.test(r.message)], [false, 409, true]);
 });
+
+Deno.test('unresolvable level or receivable refuses the send for clarification', async () => {
+  for (const reason of ['level_unclear', 'claim_unclear']) {
+    const r = await claimDunning(client({ claimed: false, reason }), input);
+    assertEquals([r.claimed, (r as { reason: string }).reason, (r as { status: number }).status, /klären – nichts versendet/.test((r as { message: string }).message)], [false, reason, 409, true]);
+  }
+});
+
+// Table stub: answers per table; records the filters it was asked for.
+const tables = (rows: Record<string, unknown>, fail = false) => ({
+  from: (table: string) => {
+    const q: Record<string, unknown> = {};
+    const api: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'gte', 'limit']) api[m] = (...a: unknown[]) => { if (m === 'eq') q[String(a[0])] = a[1]; return api; };
+    const answer = () => fail ? { data: null, error: 'down' } : { data: typeof rows[table] === 'function' ? (rows[table] as (q: Record<string, unknown>) => unknown)(q) : rows[table], error: null };
+    api.maybeSingle = async () => answer();
+    api.then = (ok: (v: unknown) => unknown) => Promise.resolve(answer()).then(ok);
+    return api;
+  },
+});
+const U1 = '11111111-1111-4111-8111-111111111111', C1 = '22222222-2222-4222-8222-222222222222';
+
+Deno.test('a screen mail counts as reserved only with an open reservation of the same user', async () => {
+  const { hasOpenReservation } = await import('./dunning-claim.ts');
+  const opLight = tables({ op_light_dunning_log: (q: Record<string, unknown>) => q.sent_by === U1 && q.send_status === 'claimed' ? { id: C1, recipient_email: ' Kunde@Example.invalid ' } : null });
+  assertEquals(await hasOpenReservation(opLight, { sendKey: `op-light-dunning-${C1}`, userId: U1, recipient: 'kunde@example.invalid' }), true);
+  assertEquals(await hasOpenReservation(opLight, { sendKey: `op-light-dunning-${C1}`, userId: U1, recipient: 'other@example.invalid' }), false);
+  assertEquals(await hasOpenReservation(opLight, { sendKey: `op-light-dunning-${C1}`, userId: C1, recipient: 'kunde@example.invalid' }), false);
+  assertEquals(await hasOpenReservation(opLight, { sendKey: 'op-light-dunning-x', userId: U1, recipient: 'kunde@example.invalid' }), false);
+  assertEquals(await hasOpenReservation(opLight, { sendKey: crypto.randomUUID(), userId: U1, recipient: 'kunde@example.invalid' }), false);
+  assertEquals(await hasOpenReservation(opLight, { sendKey: `op-light-dunning-${C1}`, userId: null, recipient: 'kunde@example.invalid' }), false);
+  assertEquals(await hasOpenReservation(tables({}, true), { sendKey: `op-light-dunning-${C1}`, userId: U1, recipient: 'kunde@example.invalid' }), false);
+});
+
+Deno.test('a forwarded central claim counts only for its user, its invoices and while unfinished', async () => {
+  const { hasOpenReservation } = await import('./dunning-claim.ts');
+  const audit = (finished: boolean, user: string | null = U1) => tables({ audit_logs: (q: Record<string, unknown>) => q.action === 'dunning_claim'
+    ? { id: C1, user_id: user, details: { invoice_tokens: ['INV-1', 'INV-2'] } } : (finished ? [{ id: 'r' }] : []) });
+  assertEquals(await hasOpenReservation(audit(false), { claimId: C1, userId: U1, invoiceNumbers: ['inv-1', ' INV-2 '] }), true);
+  assertEquals(await hasOpenReservation(audit(false), { claimId: C1, userId: U1, invoiceNumbers: ['INV-1', 'INV-9'] }), false);
+  assertEquals(await hasOpenReservation(audit(false), { claimId: C1, userId: U1, invoiceNumbers: [] }), false);
+  assertEquals(await hasOpenReservation(audit(true), { claimId: C1, userId: U1, invoiceNumbers: ['INV-1'] }), false);
+  assertEquals(await hasOpenReservation(audit(false, C1), { claimId: C1, userId: U1, invoiceNumbers: ['INV-1'] }), false);
+  assertEquals(await hasOpenReservation(audit(false, null), { claimId: C1, userId: U1, invoiceNumbers: ['INV-1'] }), false);
+  assertEquals(await hasOpenReservation(audit(false), { claimId: 'not-a-uuid', userId: U1, invoiceNumbers: ['INV-1'] }), false);
+});

@@ -68,6 +68,9 @@ try:
     CREATE TABLE public.review_hold(ref text);
     CREATE FUNCTION public.bank_invoice_review_hold(p_ids text[], p_nums text[]) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS(SELECT 1 FROM public.review_hold h WHERE h.ref = ANY(p_ids) OR h.ref = ANY(p_nums)) $$;""")
     q((here / 'finance-claim-balance-live-functions.sql').read_text())
+    # Stand 28.12.2026 20:30 UTC: kanonische Mahnstufen ersetzen den reinen Textvergleich der Stufe.
+    q("CREATE TABLE public.collect_stage_config(code text); INSERT INTO collect_stage_config VALUES('pre_due'),('due'),('reminder_friendly'),('dunning_1'),('dunning_2'),('dunning_3'),('call_task')")
+    q((here / 'finance-level-hold-functions.sql').read_text().split('-- SECTION hold')[0])
     q("""CREATE TRIGGER zz_a BEFORE INSERT OR UPDATE ON public.zoho_invoices FOR EACH ROW EXECUTE FUNCTION public.bank_invoice_preserve_booked_balance();
     CREATE TRIGGER zz_b BEFORE INSERT OR UPDATE ON public.zoho_recurring_invoices FOR EACH ROW EXECUTE FUNCTION public.bank_invoice_preserve_booked_balance();""")
 
@@ -123,18 +126,18 @@ try:
     n = lambda: ['SYN-' + U()[:8]]
     N = n(); c = claim('finance_reminder', 'K1:EUR', 2, 'email', True, N); assert c['claimed']
     assert [reason(claim('finance_reminder', 'K1:EUR', 2, ch, True, N)) for ch in ('email', 'sms', 'whatsapp', 'letter')] == ['recent'] * 4; passed('same level of the same receivable: no second automatic send through any channel while the first is unconfirmed')
-    assert reason(claim('collect_case', 'F1', 2, 'sms', True, N)) == 'other_path' and reason(claim('collect_case', 'F1', 'x', 'whatsapp', False, N)) == 'other_path'; passed('another reminder path within 24 hours is refused for the same invoice')
+    assert reason(claim('collect_case', 'F1', 'dunning_1', 'sms', True, N)) == 'other_path' and reason(claim('collect_case', 'F1', 'due', 'whatsapp', False, N)) == 'other_path'; passed('another reminder path within 24 hours is refused for the same invoice')
     finish(c['claim_id'], 'sent'); age(c['claim_id'], '3 days')
-    assert [reason(claim(s, r, 2, ch, True, N)) for s, r, ch in (('finance_reminder', 'K1:EUR', 'sms'), ('collect_case', 'F1', 'whatsapp'), ('op_light_sms_invoice', 'x', 'sms'))] == ['recent'] * 3; passed('within 7 days the same level is refused automatically across channels and paths')
-    c3 = claim('collect_case', 'F1', 3, 'sms', True, N); assert c3['claimed']; passed('the next level is a new reminder')
-    assert reason(claim('collect_case', 'F1', 3, 'whatsapp', True, N)) == 'recent'; passed('unclear send result keeps the level reserved')
-    assert finish(c3['claim_id'], 'failed') == 't' and claim('collect_case', 'F1', 3, 'whatsapp', True, N)['claimed']; passed('explicit refusal releases the level in a controlled way')
+    assert [reason(claim(s, r, lv, ch, True, N)) for s, r, lv, ch in (('finance_reminder', 'K1:EUR', 2, 'sms'), ('collect_case', 'F1', 'dunning_1', 'whatsapp'), ('cmr_document', 'x', 2, 'email'))] == ['recent'] * 3; passed('within 7 days the same level is refused automatically across channels and paths')
+    c3 = claim('collect_case', 'F1', 'dunning_2', 'sms', True, N); assert c3['claimed']; passed('the next level is a new reminder')
+    assert reason(claim('collect_case', 'F1', 'dunning_2', 'whatsapp', True, N)) == 'recent'; passed('unclear send result keeps the level reserved')
+    assert finish(c3['claim_id'], 'failed') == 't' and claim('collect_case', 'F1', 'dunning_2', 'whatsapp', True, N)['claimed']; passed('explicit refusal releases the level in a controlled way')
     M = n(); c = claim('finance_reminder', 'K2:EUR', 2, 'email', False, M); assert reason(claim('finance_reminder', 'K2:EUR', 2, 'sms', False, M)) == 'recent'
     age(c['claim_id'], '25 hours'); assert claim('finance_reminder', 'K2:EUR', 2, 'sms', False, M)['claimed']; passed('manual reminders keep the 24-hour minimum, also across channels')
     assert reason(claim('finance_reminder', 'K2:EUR', 2, 'email', True, M)) == 'recent'; passed('automatic run does not repeat a level sent by hand within 7 days')
-    assert claim('finance_reminder', 'K3:EUR', 2, 'email', True, n())['claimed'] and claim('collect_case', 'F9', 2, 'sms', True, n())['claimed']; passed('other due receivables are not blocked')
+    assert claim('finance_reminder', 'K3:EUR', 2, 'email', True, n())['claimed'] and claim('collect_case', 'F9', 'dunning_1', 'sms', True, n())['claimed']; passed('other due receivables are not blocked')
     c = claim('deposit_order', 'O1', 's1', 'email', False); assert c['claimed'] and reason(claim('deposit_order', 'O1', 's1', 'sms', False)) == 'recent' and claim('deposit_order', 'O1', 's2', 'sms', False)['claimed'] and claim('deposit_order', 'O2', 's1', 'sms', False)['claimed']; passed('deposit reminders without an invoice: one send per order and stage across channels')
-    assert reason(claim('return_debit_mail', 'R1', 1, 'email', False, n())) == 'claimed' and reason(claim('return_debit', 'R1', 1, 'email', True)) == 'recent'; passed('both return-debit senders count as one path')
+    X = n(); assert reason(claim('return_debit_mail', 'R1', 1, 'email', False, X)) == 'claimed' and reason(claim('return_debit', 'R1', 1, 'email', True, X)) == 'recent'; passed('both return-debit senders count as one path')
     H = n(); q(f"INSERT INTO review_hold VALUES('{H[0]}')"); assert reason(claim('finance_reminder', 'K4:EUR', 1, 'email', True, H)) == 'review_hold'; passed('open bank review holds the invoice')
 
     # Offene Posten Light: E-Mail und SMS
@@ -153,9 +156,9 @@ try:
     i = invoice(100, 100); assert claim('op_light_sms_invoice', i, 'zahlungserinnerung', 'sms', False, ids=[i], actor=A)['claimed'] and reason(op(i)) == 'other_path'; passed('direct reminder SMS blocks OP Light for 24 hours')
 
     # Gleichzeitige Anfragen
-    R = n(); jobs = [('finance_reminder', 'K7:EUR', 'email'), ('finance_reminder', 'K7:EUR', 'sms'), ('collect_case', 'F7', 'sms'), ('collect_case', 'F7', 'whatsapp'), ('op_light_sms_invoice', 'x7', 'sms'), ('rz_reminder', 'r7', 'email')] * 4
+    R = n(); jobs = [('finance_reminder', 'K7:EUR', 'email', 2), ('finance_reminder', 'K7:EUR', 'sms', 2), ('collect_case', 'F7', 'sms', 'dunning_1'), ('collect_case', 'F7', 'whatsapp', 'dunning_1'), ('op_light_sms_invoice', 'x7', 'sms', 'zahlungserinnerung'), ('rz_reminder', 'r7', 'email', 'erinnerung')] * 4
     with concurrent.futures.ThreadPoolExecutor(max_workers=24) as pool:
-        res = list(pool.map(lambda j: claim(j[0], j[1], 2, j[2], True, R)['claimed'], jobs))
+        res = list(pool.map(lambda j: claim(j[0], j[1], j[3], j[2], True, R)['claimed'], jobs))
     assert res.count(True) == 1 and int(q(f"SELECT count(*) FROM audit_logs WHERE action='dunning_claim' AND details->'invoice_tokens' ? '{R[0].upper()}'")) == 1, res; passed('24 simultaneous requests over 4 paths and 3 channels: exactly one reservation')
     jobs = [('deposit_order', 'O7', ch) for ch in ('email', 'sms', 'whatsapp')] * 6
     with concurrent.futures.ThreadPoolExecutor(max_workers=18) as pool:
