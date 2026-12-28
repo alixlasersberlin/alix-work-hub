@@ -1,3 +1,10 @@
+## Finanzauftrag 28.12.2026 19:29 UTC (Eigentümerfreigabe)
+- [x] 3 eindeutige Zahlungseingänge (1.428,54 EUR) und Rücklastschrift Tamo (516,33 EUR) einmalig gebucht, Probelauf vorher, Protokoll mit Vorher/Nachher-Saldo; 0 automatische Buchungen, keine Gebühr/Mahnung/Gerätesperre. Nicht wiederholen.
+- [x] Tests: 175 Bank-/Finanzprüfungen, 49 Serverprüfungen, 18 Dienste live mit 401, Mahn- und Buchungssperren als Rollback-Probe; 12 Dienste neu bereitgestellt. Bericht in Files (ALIXWORK_Finanz_Abschlussbericht_2026-12-28.md).
+- [ ] AUTOMATIK GESPERRT: vollständiger Sparkassen-Auszug 01.12.–heute fehlt (02.–14.12. keine Zeilen, 01./15.12. nur Eingänge); 123 manuelle Rücklastschriften ohne Konto.
+- [ ] WARTET AUF ENTSCHEIDUNG: 27 Eingänge (11.505,01 EUR) und 7 Rücklastschrift-Fälle in Prüfung – Über-/Unterzahlungen, Gebührenrechnungen ohne Gesellschaft, Saldo-Neuberechnung bei Rechnungen mit Zahlungen außerhalb der Bank (INV-5354), Wedel (Widerspruch), Farah Beauty (Rechnung fehlt); zweiter Kanal derselben Mahnstufe.
+- [ ] Nicht getestet: parallele Mahnanfragen, Offene Posten Light und Einzel-/Sammelansicht (Anmeldung nötig).
+
 ## Buchhaltung abarbeiten 28.12.2026 14:50 UTC
 - [x] Freigabe des Auszugs gebaut (Importhistorie → „Auszug freigeben“): Eigentümerentscheid 14:50 UTC – Eingänge nur von Hand, Inkasso-Abgleich bucht aus freigegebenen Auszügen nichts; Status nur über geschützte Freigabe änderbar (Sperrprobe abgewiesen), Original + Begründung Pflicht, unveränderlicher Protokolleintrag. Dienste bereitgestellt. Angemeldete Bedienung ungeprüft, nicht veröffentlicht.
 - [x] 28.12.2026 15:59 UTC: Original zu BI-2026-01022 vom Nutzer nachgereicht und Auszug von Hand freigegeben (Status freigegeben_manuell, Protokolleintrag vorhanden; 96 Zeilen, 0 Zuordnungen, 0 Fälle – nachgelesen).
