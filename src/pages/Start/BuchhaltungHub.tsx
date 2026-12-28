@@ -74,7 +74,7 @@ function BankFreshness() {
     },
   });
   if (!q.isSuccess) return q.isError ? <p role="alert" className="text-xs text-destructive">Der Stand der Bankdaten konnte nicht gelesen werden.</p> : null;
-  if (!q.data) return <p role="status" className="rounded-lg border border-amber-500/40 p-3 text-sm">Es sind keine Bankbuchungen sichtbar.</p>;
+  if (!q.data) return <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Der Stand der Bankdaten ist mit Ihren Rechten nicht einsehbar (Bankbuchungen sind nur für Admin und Super Admin lesbar).</p>;
   const days = Math.floor((new Date(`${berlinToday()}T00:00:00`).getTime() - new Date(`${q.data}T00:00:00`).getTime()) / 86_400_000);
   if (days <= STALE_DAYS) return <p className="text-xs text-muted-foreground">Letzte Bankbuchung im System: {fmtDate(q.data)}.</p>;
   return (
@@ -328,6 +328,10 @@ function DailyReport() {
     },
   });
   const v = (n: number | null | undefined) => (n === null || n === undefined ? 'nicht verfügbar' : String(n));
+  // Bankbuchungen und Rücklastschriften sind nach den bestehenden Regeln nur für Admin und Super Admin lesbar.
+  const { roles } = useMenuAccess();
+  const bankVisible = roles.some(r => r === 'Admin' || r === 'Super Admin');
+  const b = (n: number | null | undefined) => (bankVisible ? v(n) : 'nur für Admin sichtbar');
   const groups = summarizeOpenItems(open.data ?? []);
   const lawyer = (open.data ?? []).filter(i => i.escalation_stage === 'anwalt').length;
   const internal = (open.data ?? []).filter(i => i.escalation_stage === 'inkasso_intern').length;
@@ -353,8 +357,8 @@ function DailyReport() {
           </div>
         )}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <Kpi label="Zahlungseingänge heute" value={v(q.data?.payments)} hint="Bankbuchungen" />
-          <Kpi label="Rücklastschriften heute" value={v(q.data?.returns)} />
+          <Kpi label="Zahlungseingänge heute" value={b(q.data?.payments)} hint="Bankbuchungen mit heutigem Buchungsdatum" />
+          <Kpi label="Rücklastschriften heute" value={b(q.data?.returns)} />
           <Kpi label="Ungeklärte Zahlungen" value={v(q.data?.unclear)} />
           <Kpi label="Heute versandte Mahnungen" value={v(q.data?.sent)} />
           <Kpi label="Offene Rechnungen beim Anwalt" value={open.isSuccess ? String(lawyer) : 'nicht verfügbar'} />

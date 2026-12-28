@@ -85,7 +85,7 @@ Bereits vorhandene, unverändert laufende Abläufe (am 28.12.2026 als aktiv gele
 | ALIXSMART | EUR | 11 | 5 | 1.310,38 | 4 | 1.071,19 |
 | Shopify | EUR | 3 | 2 | 214,85 | 2 | 214,85 |
 
-Gleiche Rechnungsnummer und Währung in mehr als einer Quelle: 0. Als „abgegeben“ markierte Rechnungen: 0. Laufende Rechtsfälle: 0. Rücklastschriften gesamt: 145.
+Gleiche Rechnungsnummer und Währung in mehr als einer Quelle: 0. Als „abgegeben“ markierte Rechnungen (Feld handed_over_to): 0. Einträge in collect_legal_cases: 0. **Korrektur vom 28.12.2026 (Abnahme):** Das heißt nicht, dass es keine Übergaben gibt – über die bestehende Eskalation in Offene Posten Light stehen 512 offene Rechnungen beim Anwalt und 454 im internen Inkasso (siehe Abschnitt 7). Rücklastschriften gesamt: 145.
 Hinweis: Diese Zählung nimmt Entwürfe und stornierte Rechnungen nur über den Status „draft/void/paid“ aus; die Seite nutzt die etwas strengere bestehende Abfrage (zusätzlich „entwurf/storniert/cancelled“, Restbetrag über 0,009). Kleine Abweichungen zwischen dieser Tabelle und der Seite sind deshalb möglich und kein Buchungsfehler.
 
 ## 6. Offen / nicht umgesetzt
@@ -94,3 +94,41 @@ Hinweis: Diese Zählung nimmt Entwürfe und stornierte Rechnungen nur über den 
 - „Gesellschaft“ ist bei intern erzeugten, manuellen, ALIXSMART- und Shopify-Rechnungen die Rechnungsquelle. Die rechtliche Gesellschaft dieser Rechnungen liefert die bestehende Abfrage nicht; sie wird deshalb nicht geraten.
 - Tagesbericht: Anzeige im System. Kein neuer Versand; der bestehende Morgenbericht blieb unangetastet.
 - Angemeldete Prüfung im Browser war aus der Arbeitsumgebung nicht möglich (keine Sitzung für dieses Projekt). Startbildschirm und Bereichsseiten wurden in einer vorübergehenden, wieder entfernten Vorschau mit künstlichen Rollen bei 1280, 820 und 390 px geprüft; die vier Buchhaltungsbereiche mit echten Daten und die Leiste im angemeldeten Menü sind nicht im Browser geprüft.
+
+
+## 7. Abnahme vom 28.12.2026 (Eigentümerfreigabe: Weiterleitung für alle, Buchhaltung prüfen, danach live)
+
+### 7.1 Änderungen in dieser Runde
+- Normale Anmeldung führt auf allen Adressen, auch app.alixwork.de, und nach dem zweiten Faktor auf `/home`. Gemerkte Rücksprungziele des Vertriebsportals haben weiter Vorrang. `/esc/kalender` bleibt als Direktlink und in der Auftragsverwaltung. Kundenportal, öffentliche Formulare, Ticket-Adresse und die Anmeldeprüfungen sind unverändert.
+- Buchhaltungsbereiche laden Daten nur noch, wenn mindestens eine Funktion des Bereichs im eigenen Menü (Rolle plus Einzelfreigaben) freigegeben ist; solange Rollen/Freigaben laden: nichts.
+- „Gesellschaft“: nur Alix Deutschland (zoho_eu_1) und Alix Austria (zoho_eu_2) gelten als Gesellschaft. Intern erzeugt, manuell, ALIXSMART und Shopify stehen als eigene Gruppen „Gesellschaft nicht eindeutig“ mit Angabe der Quelle, hinter den Gesellschaften, in keiner Gesellschaftssumme. In der Datenbank tragen diese Rechnungen überwiegend den Mandanten „Alix Germany“ (intern: teils ohne Mandant, ALIXSMART: ohne); die bestehende Abfrage liefert den Mandanten aber nicht, und ein Mandant ist kein Nachweis der ausstellenden Gesellschaft – deshalb keine Zuordnung.
+- Tagesbericht: versandte Mahnungen werden mit dem tatsächlichen Status „Versendet“ gezählt; Anwalt und internes Inkasso getrennt; Bankwerte für Rollen ohne Leserecht als „nur für Admin sichtbar“ statt 0.
+- Hinweis zum Stand der Bankdaten in Zahlungsimport und Mahnwesen (letzte Bankbuchung, Warnung ab 3 Tagen).
+- Bankabgleich (`bookTransaction`, einziger Buchungsweg der Kontoauszugsseiten): liest vor dem Buchen den aktuellen Stand und weist bereits verbuchte, als Dublette markierte, derselben Rechnung schon zugeordnete oder gerade laufende Buchungen ab. Beträge, Salden und alle übrigen Abläufe unverändert. Keine Datenbankänderung.
+
+### 7.2 Befunde im Bestand (nur gelesen, nichts korrigiert)
+| Thema | Befund |
+|---|---|
+| Doppelte Zuordnung | 5 Bankumsätze sind derselben Rechnung je zweimal zugeordnet (INV-11283, INV-11261, INV-11380, INV-12556, INV-11521; 21.08., 01.09., 02.12.2026). Ursache: Buchung im Browser in mehreren Einzelschritten ohne Prüfung des aktuellen Stands. Bei INV-11521 (Gesamt 685,67; zweimal 504,00) kann der offene Betrag dadurch zu niedrig stehen – bitte fachlich prüfen. Historie nicht verändert. |
+| Dublettenschutz Import | Eindeutiger Schlüssel je Konto in der Datenbank (uq_bank_tx_hash). 123 ältere Bankbuchungen haben keinen Schlüssel. |
+| Automatischer Bankabgleich (05:10 UTC) | Bucht nie automatisch: kein Konto und keine Regel hat die automatische Verbuchung eingeschaltet, 0 automatische Buchungen bisher. Er erzeugt derzeit auch keine Vorschläge, weil alle 1.142 Bankbuchungen ohne Mandant gespeichert sind und der Lauf Mandantengleichheit verlangt. Sein Buchungsteil wäre bei Einschalten nicht gegen Parallelläufe gesichert. Unverändert gelassen. |
+| Bestätigung in FIBU LIGHT (fibu_light_bank_confirm / fibu_light_book_payment) | Serverseitig in einem Schritt: Sperre des Bankumsatzes, Abweisung bereits zugeordneter Umsätze, Summe höchstens Bankbetrag, Rest als Guthaben oder Klärung, Wiederholung derselben Buchung wirkungslos, kein Überzahlen einer Rechnung, Mandantenprüfung der Rechnung. Keine Prüfung, dass Währung und Gesellschaft von Bankumsatz und Rechnung übereinstimmen (bisher 0 Fälle mit abweichender Währung). Bisher nie benutzt (0 Protokolleinträge). |
+| Bankanbindung | 2 Konten (Berliner Sparkasse, Deutsche Bank), beide EUR. Kein Verbindungsstatus hinterlegt; täglicher Abruf läuft, letzte Bankbuchung und letzter Import vom 17.12.2026. Kein CHF-Konto angelegt. PDF-Auszüge gelten immer als prüfpflichtig. |
+| SEPA | Keine SEPA-Läufe und keine Mandate in den SEPA-Tabellen. |
+| Rücklastschrift | 145 Fälle, keine doppelt je Bankumsatz. Gebührenrechnung höchstens einmal je Fall (feste Kennung plus eindeutiger Index): 139 Gebührenrechnungen, 0 doppelt, 0 auf abgegebenen Rechnungen. **Der bestehende Betrag ist 45,00 € (15 € Bank + 30 € Bearbeitung), nicht 42 €.** Nicht geändert. |
+| Mahnwesen | 284 Mahnentwürfe, keiner versendet (Versand nur von Hand). In Offene Posten Light 73 Versände, zuletzt 20.11.2026; bei 6 Rechnungen wurde Stufe 4 mehrfach versendet (eine davon 9-mal). Mahnstopps bei Klärung, Ratenvereinbarung, Übergabe und Sicherheits-Sperre sind im Code vorhanden. Ein automatischer Stopp bei veraltetem Bankimport existiert nicht. |
+| Inkasso | 512 offene Rechnungen beim Anwalt (453.579,25, EUR und CHF gemischt gezählt – nur als Stückzahl verwenden), 454 im internen Inkasso (412.357,19, ebenso). 435 aktive und 251 geschlossene COLLECT-Fälle. |
+| Rechte | Bankbuchungen, Zuordnungen und Rücklastschriften sind nur für Admin/Super Admin lesbar; offene Posten für Admin, Buchhaltungsrollen und FIBU LIGHT. Die Offene-Posten-Abfrage liefert allen Berechtigten alle Mandanten (bestehendes Verhalten der Seite Offene Posten Light). 6 Benutzer haben Einzelfreigaben. |
+
+### 7.3 Tests
+- Unit-Tests mit nachgebildeten Daten (echte Funktionen des Ablaufs): `bookTransaction` (7: Teilzahlung, veraltete Bildschirmkopie, bereits zugeordnet, Doppelklick, erneute Zuordnung nach Gegenbuchung, zweite echte Zahlung, falsche Summe/Dublette), `scoreInvoices` (7: sicher nur mit Nummer+Betrag+Name, andere Währung, Teilzahlung, Überzahlung, falsche Nummer, zwei gleich hohe Rechnungen, Sammelzahlung), Import-Parser (10: CAMT, Währung, Soll/Haben, leere Datei, Dublettenschlüssel, ungültige Zeilen, PDF-Warnung, Rücklastschrift), Gesellschaft/Quelle (3), Buchhaltungsbereiche (4), Ziel nach Anmeldung (4).
+- Datenbank: nur lesende Abfragen und Lesen der Funktionen. **Kein Ausführungstest** der Datenbankfunktionen, Trigger und geplanten Läufe: es gibt keine getrennte Testdatenbank, und Testzeilen in der Produktion waren ausgeschlossen. Nicht getestet daher: paralleler Import derselben Datei, FIBU-LIGHT-Bestätigung, Rücklastschrift-Wiedereröffnung, Gebührenablauf, Mahn- und Inkassoläufe.
+- Browser ohne Anmeldung: `/home`, `/bereich/administration`, `/bereich/buchhaltung/offene-rechnungen`, `/esc/kalender` führen zur Anmeldung; `/portal`, `/book`, `/login` unverändert erreichbar. Angemeldeter Durchlauf weiterhin nicht möglich.
+- Unabhängige Prüfung der Änderungen: ohne kritische oder schwere Befunde.
+
+### 7.4 Offene Entscheidungen
+1. Serverseitige Sperre gegen doppelte Zuordnung (Datenbank) – braucht Freigabe, da nicht ohne Testdatenbank prüfbar.
+2. Fachliche Klärung der 5 doppelt zugeordneten Bankumsätze und der mehrfach versendeten letzten Mahnungen.
+3. 45 € oder 42 € Rücklastschriftgebühr.
+4. Bankbuchungen ohne Mandant (dadurch kein automatischer Vorschlag) und aktueller Bankimport seit 17.12.2026.
+5. Währungs-/Gesellschaftsprüfung bei der FIBU-LIGHT-Bestätigung.

@@ -1,8 +1,9 @@
 ## Startbildschirm, Arbeitsbereiche, vereinfachte Buchhaltung (28.12.2026)
 - [x] Startbildschirm /home nach freigegebenem Entwurf, fünf Karten, Administration nur Super Admin; Bereichsseiten /bereich/…, Bereichswechsel in der Kopfzeile, Menü je Bereich, „Gesamtes Menü“ bleibt. Zentrale Zuordnung mit Vollständigkeitstest (26 Rollenkombinationen, kein Eintrag verloren/hinzugekommen).
 - [x] Buchhaltung: vier Hauptbereiche mit Live-Ständen (nur lesend) und Verweisen auf bestehende Funktionen; Tagesbericht im System. Keine Datenbankänderung, keine neue Automatik. Bericht: docs/startbildschirm-arbeitsbereiche-2026-12-28.md.
-- [ ] NICHT GEPRÜFT: angemeldeter Durchlauf (Leiste im Menü, vier Buchhaltungsbereiche mit echten Daten), weil keine Anmeldung aus der Arbeitsumgebung möglich ist; deshalb nicht veröffentlicht.
-- [ ] WARTET AUF NUTZER: Abnahme in der Vorschau; Entscheidung, ob der Einstieg über app.alixwork.de ebenfalls auf den Startbildschirm führen soll (bisher Teamkalender).
+- [ ] NICHT GEPRÜFT: angemeldeter Durchlauf im Browser (keine Anmeldung aus der Arbeitsumgebung); ersatzweise Tests, unabhängige Prüfung und Browserprüfung ohne Anmeldung, siehe Bericht Abschnitt 7.
+- [x] Anmeldung führt überall (auch app.alixwork.de, nach zweitem Faktor) auf /home; Buchhaltung: Gesellschaft nur belegt, Daten nur bei freigegebenem Menü, Schutz gegen doppelte Zuordnung im Bankabgleich.
+- [ ] WARTET AUF NUTZER: Entscheidungen aus Bericht Abschnitt 7.4 (serverseitige Sperre gegen Doppelzuordnung, 5 doppelt zugeordnete Bankumsätze, 45 € statt 42 € Rücklastschriftgebühr, Bankbuchungen ohne Mandant / Import seit 17.12.2026, Währungsprüfung FIBU LIGHT).
 - [ ] OFFEN: Regeln für Zahlungsabgleich, Rücklastschriftgebühr, Mahnstopp und Inkassoübergabe wurden nicht neu geprüft; rechtliche Gesellschaft bei intern erzeugten Rechnungen fehlt in der bestehenden Abfrage; klinische Bewertung, EUDAMED und Behördenbereich existieren nicht.
 
 ## KI WATCH – persönliche Auswahl (28.12.2026)
@@ -16,7 +17,7 @@
 ## ALIX Last Offer Management (27.12.2026)
 - [x] Eigene Tabellen lo_* (nur Super Admin lesbar, kein Browser-Schreiben), Serverdienst last-offer, Kundenlink/Twilio-Gegenstelle last-offer-public, Rückmeldung im bestehenden resend-webhook ergänzt, Seite /verkauf/letztes-angebot, Kundenansicht /sonderangebot/:token, stündlicher Abgleich last-offer-tick (Minute 7).
 - [x] Geprüft: 47 automatische Tests (Preis/Steuer/Rabatt, Kanalprüfung, Texte, CSV, Signaturen, Filter/Auswahl/Blättern, Rollensperre der Seite), zurückgerollter Datenbank-Prüflauf mit künstlichen Vorgängen (Doppelversand, gelb erst nach Annahme, 5-Tage-Frist, Antwort-Abbruch, Ablauf, unveränderbarer Aktenvermerk), 9 Live-Abweisungen ohne Anmeldung/mit falscher Signatur, PDF und Kundenansicht im Browser mit künstlichen Daten.
-- [ ] NICHT GEPRÜFT: angemeldeter Durchlauf als Super Admin über die Seite (Anlegen → PDF → Testversand → simulierte Rückmeldungen), weil für dieses Projekt keine Anmeldung aus der Arbeitsumgebung möglich ist; deshalb nicht veröffentlicht.
+- [ ] NICHT GEPRÜFT: angemeldeter Durchlauf im Browser (keine Anmeldung aus der Arbeitsumgebung); ersatzweise Tests, unabhängige Prüfung und Browserprüfung ohne Anmeldung, siehe Bericht Abschnitt 7.
 - [ ] WARTET AUF NUTZER: Durchlauf im Testbereich der Vorschau, danach Veröffentlichung; Produktivversand erst nach Freigabe in den Einstellungen.
 - [ ] OFFEN (Anbieter): keine genehmigte WhatsApp-Vorlage und keine WhatsApp-Einwilligungen vorhanden → WhatsApp bleibt gesperrt; WhatsApp-Zustell-/Lesestatus und SMS-Antworten sind noch nicht angebunden; Nachweise der zulässigen Ansprache müssen je Kunde/Kanal erfasst werden; Übernahme eines angenommenen Sonderpreises in den bestehenden Unterschriftsweg erfolgt noch von Hand.
 
