@@ -737,3 +737,9 @@
 - [x] 28.12.2026, 10:52 UTC: Nutzer hat die drei Reste im Supabase-Projekt entfernt; dort 97 Schlüssel. Testbereitstellung (maps-browser-key) mit verbundenem ElevenLabs erfolgreich, Kartendienst liefert weiter den eigenen Kartenzugang.
 - Ursache der früheren Ablehnungen: Supabase-Projekt stand an der Grenze von 100; der ElevenLabs-Schlüssel hatte dort keinen Platz mehr. Reserve jetzt klein (ca. 2–3 Plätze) – vor neuen Schlüsseln Platz prüfen.
 - [ ] Wartet auf Nutzer: nur in Supabase vorhandene Einträge MFA_ENCRYPTION_KEY, CLOUDFLARE_API_KEY, UDC_UPTIMEROBOT_API_KEY ohne Fundstelle im Programm – Verwendung klären, nichts auf Verdacht löschen.
+
+## Bankauszug BI-2026-01022 – Archiv und Sperre (28.12.2026, 14:10 UTC)
+- [x] Geprüft: Originaldatei liegt nicht im Bankarchiv (kein Dateipfad am Import, letzte archivierte Datei vom 17.12.2026).
+- [x] 96 Zeilen unverändert offen, 0 Zuordnungen, 0 Rücklastschrift-Fälle; zusätzliche Datenbanksperre für Zuordnungen und Rücklastschrift-Fälle, solange der Auszug in Prüfung ist – beide Proben abgewiesen, nichts gespeichert.
+- [ ] Wartet auf Nutzer: Originaldatei Outbank_Export_20261228 (1).csv erneut bereitstellen; Ablage im Archiv braucht einen Nachreich-Weg in der Importhistorie (noch nicht gebaut).
+- [ ] Wartet auf Nutzer: ausdrückliche Freigabe des Auszugs beendet die Sperre.
