@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronDown, Lock } from 'lucide-react';
 import { useMenuAccess } from '@/hooks/useMenuAccess';
 import { useActiveArea } from '@/hooks/useActiveArea';
 import { areaDef, areaNavForRoles, canOpenArea, isAreaId, leafPaths } from '@/lib/start/areas';
+import { categorize } from '@/lib/start/areaCategories';
 import type { NavChild } from '@/lib/nav/navItems';
 import { HUBS } from '@/lib/buchhaltung/hubs';
 import { Card, CardContent } from '@/components/ui/card';
@@ -72,7 +73,8 @@ export default function AreaHome() {
     if (direct.length) out.push({ title: top.label, items: direct });
     for (const g of groups) out.push({ title: `${top.label} › ${g.label}`, items: flatten(g.children!) });
     return out;
-  }).sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base', numeric: true }));
+  });
+  const categories = categorize(area, sections);
   const total = new Set(leafPaths(nav)).size;
 
   return (
@@ -91,8 +93,11 @@ export default function AreaHome() {
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {area === 'buchhaltung' ? 'Weitere Funktionen der Buchhaltung' : 'Funktionen'} ({total})
         </h2>
+        {categories.map(cat => (
+        <div key={cat.name ?? 'alle'} className="space-y-2" data-testid="area-category">
+          {cat.name && <h3 className="pt-2 text-base font-semibold text-foreground">{cat.name}</h3>}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {sections.map((s, idx) => (
+          {cat.sections.map((s, idx) => (
             <Card key={`${s.title}-${idx}`}>
               <details className="group">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-6 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
@@ -113,6 +118,8 @@ export default function AreaHome() {
             </Card>
           ))}
         </div>
+        </div>
+        ))}
       </section>
 
       {NOT_AVAILABLE[area] && (

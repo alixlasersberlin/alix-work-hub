@@ -1,0 +1,27 @@
+import type { AreaId } from './areas';
+
+/** Reine Darstellungsgruppierung der Bereichsseiten: Kategorie → Gruppentitel. Vergibt keine Rechte. */
+const CATEGORIES: Partial<Record<AreaId, [string, string[]][]>> = {
+  auftraege: [
+    ['Kunden & Vertrieb', ['VERTRIEB', 'VERKAUF › KUNDEN', 'KONTAKT › ALIX i-COM', 'KONTAKT › BEWERTUNGEN', 'OPERATIONS › BERATUNG', 'OPERATIONS › CMR']],
+    ['Angebote', ['VERKAUF › ANGEBOTE', 'VERKAUF › KATALOG', 'VERKAUF › BONITÄT & FINANZIERUNG']],
+    ['Aufträge', ['VERKAUF › AUFTRÄGE', 'VERKAUF › AUFTRAGS STATUS', 'MAGIC STATUS', 'ALIX AI DIENSTE', 'DASHBOARDS', 'BUCHHALTUNG › PROVISION MITARBEITER']],
+    ['Artikel & Produkte', ['VERKAUF › ARTIKEL', 'ARTIKEL & PRODUKTE', 'PRODUCT HUB']],
+    ['Einkauf & Lager', ['EINKAUF › BESTELLWESEN', 'OPERATIONS › PRODUKTION & BESCHAFFUNG', 'LAGER & WERKSTATT › LAGERVERWALTUNG']],
+    ['Lieferung & Termine', ['TOURENPLANUNG', 'TOURENPLANUNG › ALIX DISPATCH CENTER', 'TOURENPLANUNG › VERSAND', 'TEAMKALENDER']],
+    ['Dokumente & Medien', ['ALIXDOCS', 'OPERATIONS › DOKUMENTE & SIGNATUREN', 'OPERATIONS', 'OPERATIONS › SOCIAL MEDIA', 'OPERATIONS › LIZENZMANAGEMENT']],
+  ],
+};
+
+export const OTHER_CATEGORY = 'Weitere Funktionen';
+
+/** Ordnet Gruppen in feste Kategorien; innerhalb alphabetisch, Unbekanntes unter „Weitere Funktionen“. Ohne Zuordnung: eine Kategorie ohne Namen. */
+export function categorize<T extends { title: string }>(area: AreaId, sections: T[]): { name: string | null; sections: T[] }[] {
+  const sorted = [...sections].sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base', numeric: true }));
+  const defs = CATEGORIES[area];
+  if (!defs) return [{ name: null, sections: sorted }];
+  const out = defs.map(([name, titles]) => ({ name, sections: sorted.filter(s => titles.includes(s.title)) }));
+  const known = new Set(defs.flatMap(d => d[1]));
+  out.push({ name: OTHER_CATEGORY, sections: sorted.filter(s => !known.has(s.title)) });
+  return out.filter(c => c.sections.length > 0);
+}
