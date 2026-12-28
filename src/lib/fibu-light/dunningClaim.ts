@@ -4,7 +4,7 @@ export interface DunningClaim {
   claimed: boolean;
   claim_id?: string;
   idempotency_key?: string;
-  reason?: 'recent' | 'paid' | 'invalid' | 'handed_over' | 'case_active' | 'plan_active' | string;
+  reason?: 'recent' | 'paid' | 'invalid' | 'handed_over' | 'case_active' | 'plan_active' | 'review_hold' | string;
   last_at?: string;
   interval_hours?: number;
 }
@@ -24,6 +24,7 @@ export function claimRefusalMessage(claim: DunningClaim | null | undefined): str
     case 'handed_over': return 'Forderung ist abgegeben – keine Mahnung.';
     case 'case_active': return 'Klärung / Mahnsperre aktiv – keine Mahnung.';
     case 'plan_active': return 'Ratenplan läuft und wird eingehalten – keine Mahnung.';
+    case 'review_hold': return 'Rechnung ist wegen offener Bank-Einzelprüfung (Rücklastschrift oder Auszugszeile der Prüfliste) gesperrt – keine Mahnung.';
     default: return 'Mahnung konnte nicht reserviert werden – nichts versendet.';
   }
 }

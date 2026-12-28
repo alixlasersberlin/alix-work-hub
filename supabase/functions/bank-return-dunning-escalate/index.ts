@@ -3,6 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts';
 import { loadHandedOverInvoices, returnDebitRefs, splitByHandover } from '../_shared/invoice-handover.ts';
+import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -88,6 +89,8 @@ Deno.serve(async (req) => {
     if (error) throw error;
 
     const gap = [cfg.level1AfterDays, cfg.level2AfterDays, cfg.level3AfterDays];
+    // Reservierungen sind nur für den Serverdienst freigegeben.
+    const claimClient = createClient(SUPABASE_URL, SERVICE_KEY);
     // Abgegebene Rechnungen (Inkasso/Anwalt/Insolvenzverwalter) werden nie gemahnt.
     const handedOver = await loadHandedOverInvoices(supabase);
 
@@ -181,6 +184,11 @@ Deno.serve(async (req) => {
         senderName: fill(emailCfg.senderName),
       };
 
+      // Reservierung vor dem Versand: je Rücklastschrift und Mahnstufe höchstens eine Mahnung im Mindestabstand.
+      const claim = await claimDunning(claimClient, { scope: 'return_debit', record: rd.id, level: nextLevel, channel: 'email', automatic: !!access.machine,
+        invoiceIds: [rd.invoice_id, ...(allAllocs ?? []).map((a: any) => a.invoice_id)],
+        invoiceNumbers: [rd.invoice_number, ...(allAllocs ?? []).map((a: any) => a.invoice_number)] });
+      if (!claim.claimed) { result.skipped++; result.errors.push(`${rd.id}: ${claim.message}`); continue; }
       const { error: mailErr } = await supabase.functions.invoke('send-transactional-email', {
         body: {
           templateName: 'ruecklastschrift-mahnung',
@@ -211,7 +219,12 @@ Deno.serve(async (req) => {
           },
         },
       });
-      if (mailErr) { result.errors.push(`${rd.id}: ${mailErr.message}`); continue; }
+      if (mailErr) {
+        // Nur eine ausdrückliche Ablehnung gibt die Mahnung wieder frei; ein unklares Ergebnis bleibt reserviert.
+        if (sendExplicitlyRejected((mailErr as { context?: { status?: number } }).context?.status)) await finishDunning(claimClient, claim.id, 'failed');
+        result.errors.push(`${rd.id}: ${mailErr.message}`); continue;
+      }
+      await finishDunning(claimClient, claim.id, 'sent');
 
       const nextDue = new Date();
       nextDue.setDate(nextDue.getDate() + (gap[nextLevel] ?? cfg.level3AfterDays));

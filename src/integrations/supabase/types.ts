@@ -60125,6 +60125,10 @@ export type Database = {
           rl_reversed: number
         }[]
       }
+      bank_invoice_review_hold: {
+        Args: { p_invoice_ids: string[]; p_invoice_numbers: string[] }
+        Returns: boolean
+      }
       calc_media_package_progress: { Args: { _mp_id: string }; Returns: number }
       can_access_ai_service: {
         Args: Record<PropertyKey, never>
@@ -61293,6 +61297,23 @@ export type Database = {
       finance_deposit_set_lock: {
         Args: { p_deposit_id: string; p_lock: boolean; p_note?: string }
         Returns: undefined
+      }
+      finance_dunning_claim: {
+        Args: {
+          p_actor?: string
+          p_automatic: boolean
+          p_channel: string
+          p_invoice_ids?: string[]
+          p_invoice_numbers?: string[]
+          p_level: string
+          p_record: string
+          p_scope: string
+        }
+        Returns: Json
+      }
+      finance_dunning_finish: {
+        Args: { p_claim_id: string; p_status: string }
+        Returns: boolean
       }
       finance_move_region: {
         Args: {

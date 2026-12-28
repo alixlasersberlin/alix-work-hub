@@ -6,6 +6,7 @@ import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts
 import { z } from 'npm:zod@3';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { assertInvoiceActionAllowed, assertCollectActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
+import { claimDunning, finishDunning, sendExplicitlyRejected } from "../_shared/dunning-claim.ts";
 const ReminderBody = z.object({ reminder_ids: z.array(z.string().uuid()).min(1).max(100), preview: z.boolean().optional(), mode: z.enum(['auto', 'manual']).optional(), override: z.object({ to_email: z.string().email().optional(), subject: z.string().max(998).optional(), body_html: z.string().max(200_000).optional(), body_text: z.string().max(200_000).optional(), bcc: z.array(z.string().email()).max(10).optional() }).nullable().optional() });
 
 const json = (v: unknown, status = 200) =>
@@ -270,6 +271,11 @@ Deno.serve(async (req) => {
       continue;
     }
 
+    // Reservierung vor dem Versand: je Kunde, Rechnung und Fälligkeit höchstens eine Erinnerung im Mindestabstand.
+    const claimClient = createClient(supabaseUrl, serviceKey);
+    const claim = await claimDunning(claimClient, { scope: "rz_reminder", record: `${r.customer_id ?? ""}:${r.invoice_number ?? r.id}:${r.due_date ?? ""}`, level: "erinnerung", channel: "email",
+      automatic: mode === "auto", actor: userId ?? null, invoiceIds: [r.invoice_id], invoiceNumbers: [r.invoice_number] });
+    if (!claim.claimed) { failed++; results.push({ id: r.id, ok: false, error: claim.message }); continue; }
     let ok = false, error: string | null = null;
     try {
       const mail = await fetch(`${supabaseUrl}/functions/v1/send-invoice-mail`, {
@@ -288,6 +294,8 @@ Deno.serve(async (req) => {
       const txt = await mail.text();
       ok = mail.ok;
       if (!ok) error = `${mail.status}: ${txt.slice(0, 300)}`;
+      if (ok) await finishDunning(claimClient, claim.id, "sent");
+      else if (sendExplicitlyRejected(mail.status)) await finishDunning(claimClient, claim.id, "failed");
     } catch (e) {
       error = (e as Error).message;
     }

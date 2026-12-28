@@ -16,6 +16,7 @@ import { loadOpenInvoices, scoreInvoices, scoreColor } from '@/lib/bank/matching
 import { loadMatchRules, payerKey } from '@/lib/bank/rules';
 import ColumnMapper from '@/components/bank/ColumnMapper';
 import { PARTIAL_STATEMENT_NOTICE, statementScope } from '@/lib/bank/statementScope';
+import { REVIEW_LIST_NOTICE, reviewListMatches, type ReviewListEntry } from '@/lib/bank/reviewList';
 
 const fmt = (n: number, cur = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(n || 0);
 
@@ -30,6 +31,7 @@ export default function BankImport() {
   const [parsed, setParsed] = useState<ParsedTx[]>([]);
   const [hashes, setHashes] = useState<string[]>([]);
   const [dupIdx, setDupIdx] = useState<Set<number>>(new Set());
+  const [reviewIdx, setReviewIdx] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [skipInvalid, setSkipInvalid] = useState(true);
@@ -52,7 +54,7 @@ export default function BankImport() {
   }, [accountId]);
 
   const reset = () => {
-    setFile(null); setResult(null); setParsed([]); setHashes([]); setDupIdx(new Set()); setProgress(0);
+    setFile(null); setResult(null); setParsed([]); setHashes([]); setDupIdx(new Set()); setReviewIdx(new Set()); setProgress(0);
     if (fileRef.current) fileRef.current.value = '';
   };
 
@@ -99,6 +101,9 @@ export default function BankImport() {
     const seen = new Map<string, number>();
     hs.forEach((h, idx) => { if (seen.has(h)) dup.add(idx); else seen.set(h, idx); });
     setDupIdx(dup);
+    // Prüfliste entfernter Auszugszeilen: reiner Hinweis in der Vorschau (nur für Berechtigte lesbar).
+    const { data: review } = await supabase.from('bank_audit_log' as any).select('new_value').eq('action', 'auszugszeile_pruefliste').limit(500);
+    setReviewIdx(reviewListMatches(txs, ((review ?? []) as any[]).map((r) => (r.new_value ?? {}) as ReviewListEntry)));
   };
 
   useEffect(() => {
@@ -296,12 +301,20 @@ export default function BankImport() {
               <Info l="Summe Ausgänge" v={fmt(stats.expense, account?.currency)} />
               <Info l="Mögliche Dubletten" v={String(stats.dups)} />
               <Info l="Fehlerhafte Datensätze" v={String(stats.invalid)} />
+              <Info l="Zeilen der Prüfliste" v={String(reviewIdx.size)} />
             </div>
 
             {file && !statementScope(file.name, result.format).complete && (
               <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
                 <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5" />
                 <span>Kein vollständiger Kontoauszug: {statementScope(file.name, result.format).reason} {PARTIAL_STATEMENT_NOTICE}</span>
+              </div>
+            )}
+
+            {reviewIdx.size > 0 && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+                <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5" />
+                <span>{REVIEW_LIST_NOTICE}</span>
               </div>
             )}
 
@@ -333,6 +346,7 @@ export default function BankImport() {
                       <td className={`p-2 text-right font-medium ${t.amount < 0 ? 'text-red-500' : 'text-emerald-500'}`}>{fmt(t.amount, t.currency)}</td>
                       <td className="p-2">
                         {dupIdx.has(i) && <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">Dublette</Badge>}
+                        {reviewIdx.has(i) && <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">Prüfliste · nur Vorschlag</Badge>}
                         {t.invalid && <Badge className="bg-red-500/15 text-red-500 border-red-500/30">Unvollständig</Badge>}
                       </td>
                     </tr>

@@ -2,6 +2,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
+import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 import { assertCollectActionAllowed, assertBankDataFresh, CollectSecurityError, collectTenantAllowed, collectRegionAllowed, storedCollectRecipient } from '../_shared/collect-security.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -118,6 +119,10 @@ Deno.serve(async (req) => {
     if (intentError) return json({ error: 'Versandprotokoll nicht verfügbar; keine E-Mail gesendet' }, 503);
     await assertBankDataFresh(admin);
     await assertCollectActionAllowed(admin, case_id);
+    // Reservierung vor dem Versand: je Fall, Stufe und Kanal höchstens ein Schreiben im Mindestabstand.
+    const claim = await claimDunning(admin, { scope: 'collect_case', record: case_id, level: code, channel: 'email', automatic: false, actor: user.id,
+      invoiceNumbers: (items ?? []).map((i: any) => i.invoice_number) });
+    if (!claim.claimed) return json({ ok: false, error: claim.message }, claim.status);
     const mailRes = await fetch(`${SUPABASE_URL}/functions/v1/send-invoice-mail`, {
       method: 'POST',
       headers: {
@@ -135,9 +140,11 @@ Deno.serve(async (req) => {
     const mailText = await mailRes.text();
     if (!mailRes.ok) {
       console.error('send-invoice-mail error', mailRes.status);
+      if (sendExplicitlyRejected(mailRes.status)) await finishDunning(admin, claim.id, 'failed');
       return json({ ok: false, error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' }, 502);
     }
     console.log('send-invoice-mail accepted');
+    await finishDunning(admin, claim.id, 'sent');
 
     await admin.from('collect_events').insert({
       case_id, event_type: 'email_sent', channel: 'email', direction: 'out', stage_code: code,

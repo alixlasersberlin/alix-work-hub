@@ -1,3 +1,17 @@
+## Fortsetzung Buchhaltung 28.12.2026 08:40 UTC (Bericht Abschnitt 12)
+- [x] Eigentümerentscheide festgehalten: 123 manuelle Rücklastschriften unverändert mit Einzelfall-Sperre; 7 Tage für automatische Wiederholung derselben Mahnstufe; ElevenLabs nicht trennen, keine Schlüssel löschen.
+- [x] Prüfliste der 19 entfernten Auszugszeilen im Bankprotokoll angelegt (17 mit ursprünglichem Zahlungsumsatz, 7.615,06 EUR; 7 ohne Rücklastschrift-Fall, 3.174,72 EUR); vorher gegen die Datenbank geprüft; keine Rechnung, Zahlung, Gebühr oder Altfall geändert.
+- [x] Einzelfall-Sperre je Rechnung live in der Datenbank: 140 Bankumsätze in offener Einzelprüfung, 127 Rechnungen; wirkt in der Mahnreservierung der offenen Posten.
+- [x] Einheitliche Mahnreservierung in der Datenbank live; neun Versanddienste im Repository umgesetzt und typgeprüft.
+- [x] Importvorschau kennzeichnet Zeilen der Prüfliste („nur Vorschlag“).
+- [x] 42-EUR-Vorgabe geprüft: Freigabe erforderlich, Automatik aus, Altbelege unverändert.
+- [x] 874 App-Tests / 148 Dateien, 145 isolierte Datenbankprüfungen, 25 Serverdienst-Tests, Basis-Sicherheitsscan ohne Befund.
+- [ ] BLOCKIERT: Bereitstellung der neun Versanddienste (op-light-send-sms, finance-reminder-send, collect-send-dunning, collect-send-sms, bank-return-dunning-escalate, return-debit-dunning-resend, send-anzahlung-mahnung, rz-reminder-send, cmr-dunning-run) – abgelehnt 28.12. 08:49 UTC wegen Schlüsselgrenze. Braucht Freigabe: ElevenLabs kurz lösen oder ungenutzte Schlüssel entfernen.
+- [ ] OFFEN: Bedienoberfläche zum Abschluss einer Einzelprüfung (heute nur Protokolleintrag durch Admin/Super Admin); Einzelprüfung der 123 + 19 Fälle selbst.
+- [ ] OFFEN: wegübergreifende Sperre derselben Rechnung über verschiedene Mahnwege gibt es nicht (Reservierung je Vorgang des Mahnwegs).
+- [ ] WARTET AUF NUTZER: vollständiger Sparkassen-Kontoauszug ab 16.12.2026; Originaldateien Juli/August im Bankimport bereitstellen, falls die Zeilen wieder aufgenommen werden sollen.
+- [ ] Automatische Zahlungsbuchung, Mahnung, Inkasso und Gebührenerzeugung bleiben AUS.
+
 ## Fortsetzung 28.12.2026 07:21 UTC
 - [x] Veröffentlichung bestätigt: app.alixwork.de und alix-pro-hub.lovable.app liefern Version 6.06 mit der Mahnreservierung (Stand 4617290ee).
 - [x] Bereitstellung voice-callback-request / voice-customer-lookup erneut versucht: weiterhin abgelehnt (99 gespeicherte Schlüssel). Nichts gelöscht.

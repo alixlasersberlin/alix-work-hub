@@ -5,6 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { requireProcessAccess, financeRoles, financeRegionAllowed } from '../_shared/process-access.ts';
 import { assertCustomerActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { draftStaleReason, normCurrency } from '../_shared/overdue-rules.ts';
+import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -81,6 +82,10 @@ Deno.serve(async (req) => {
     if (intentError) throw new Error('Versandprotokoll nicht verfügbar; keine E-Mail gesendet');
     await assertBankDataFresh(admin);
     await assertCustomerActionAllowed(admin, rem.customer_id);
+    // Reservierung vor dem Versand: je Kunde, Währung und Mahnstufe höchstens eine Mahnung im Mindestabstand.
+    const claim = await claimDunning(admin, { scope: 'finance_reminder', record: `${rem.customer_id}:${currency}`, level: rem.level ?? 0, channel: 'email',
+      automatic: !!access.machine, actor: access.userId ?? null, invoiceNumbers: (items ?? []).map((i) => i.invoice_number) });
+    if (!claim.claimed) return new Response(JSON.stringify({ ok: false, error: claim.message }), { status: claim.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     const sendRes = await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
       method: 'POST',
       headers: {
@@ -97,7 +102,11 @@ Deno.serve(async (req) => {
       }),
     });
     const sendBody = await sendRes.json().catch(() => ({}));
-    if (!sendRes.ok) throw new Error(`E-Mail-Versand fehlgeschlagen: ${sendRes.status} ${JSON.stringify(sendBody)}`);
+    if (!sendRes.ok) {
+      if (sendExplicitlyRejected(sendRes.status)) await finishDunning(admin, claim.id, 'failed');
+      throw new Error(`E-Mail-Versand fehlgeschlagen: ${sendRes.status} ${JSON.stringify(sendBody)}`);
+    }
+    await finishDunning(admin, claim.id, 'sent');
 
     // Update reminder + account
     await admin.from('finance_reminders').update({

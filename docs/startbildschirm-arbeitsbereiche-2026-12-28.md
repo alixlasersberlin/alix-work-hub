@@ -403,3 +403,67 @@ Live: Kontozuordnung SPK AL, manuelle Zahlungsbuchung auf belegten SPK-Umsätzen
 
 ### 11.11 Unabhängige Prüfung und Veröffentlichung
 Die unabhängige Prüfung meldete 0 kritische und 1 hohen Befund: Ein nicht freigegebenes Konto wäre auch dann von der Sperrprüfung ausgenommen geblieben, wenn es später einen Mandanten und passende Umsätze erhält. Behoben per weiterer additiver Regeländerung: Die Ausnahme gilt nur, solange auf dem Konto **keine** Umsätze liegen. Zusätzliche Prüfung ergänzt (Kontozuordnung/Sperre jetzt 43 Prüfungen, Zahlungssicherungen 26 erneut bestanden). Kein zweiter unabhängiger Durchlauf dieser Korrektur.
+
+## 12. Fortsetzung 28.12.2026 08:40 UTC – Eigentümerentscheide, Prüfliste, Einzelfall-Sperre, einheitliche Mahnreservierung
+
+### 12.1 Entscheide des Eigentümers
+1. Geprüfte Fassung nach erfolgreicher Sicherheitsprüfung veröffentlichen.
+2. Die 123 manuellen Rücklastschriften bleiben unverändert; Einzelfallprüfung, betroffene Rechnungen je Rechnung gesperrt.
+3. Mindestabstand 7 Tage für eine erneute automatische Mahnung derselben Stufe; manuelle Wiederholungen gegen Doppelversand geschützt.
+4. ElevenLabs-Verbindung nicht trennen, keine Schlüssel löschen.
+
+### 12.2 Prüfliste der 19 entfernten Auszugszeilen (live, nur Protokoll)
+- Ablage: bestehendes Bankprotokoll (`bank_audit_log`), Aktion `auszugszeile_pruefliste`, Liste `entfernte_auszugszeilen_2026_07_08`, Mandant DE. Lesbar nur für Admin und Super Admin. Keine neue Tabelle.
+- 19 Einträge, davon 17 mit ursprünglichem Zahlungsumsatz. Je Eintrag: CSV-Zeile, Datum, Bankbetrag, Hauptforderung, Bankentgelt, Rechnungsnummer, ursprünglicher Zahlungsumsatz (ID, Buchungsdatum, Betrag, Status, Rücklastschrift-Kennzeichen), vorhandene Rücklastschrift-Fälle (ID, Datum, Betrag, Status, Gebührenbeleg), Rechnungsstand zum Eintragszeitpunkt, Prüfvorschlag, Belegquelle.
+- Vor dem Eintrag gegen die Datenbank geprüft: alle 17 Zahlungsumsätze existieren, Buchungsdatum 17.08.2026, Betrag = Hauptforderung, je genau eine Rechnungszuordnung mit der genannten Rechnungsnummer, Konto und Mandant gesetzt.
+- Summen: Hauptforderung der 17 Zeilen 7.615,06 EUR; davon 7 Zeilen ohne erfassten Rücklastschrift-Fall mit 3.174,72 EUR (INV-11239, INV-11246, INV-11288, INV-11257, INV-11323, INV-11308, INV-11178).
+- Rücklastschrift-Kennzeichen am ursprünglichen positiven Zahlungsumsatz gesetzt bei 5 Zeilen: INV-10844, INV-11178, INV-11181, INV-11246, INV-11299 – als Prüfpunkt vermerkt, nicht geändert.
+- Sonderfälle als Vorschlag vermerkt: INV-11244 (zwei echte Rückbelastungen 439,91 und 206,67, zwei manuelle Fälle je 439,91), INV-11252 (eine Rückbelastung, zwei manuelle Fälle), INV-11181 (manuell 984,72 statt 484,72), INV-11242/INV-11299 (spätere Zahlung 15.09.), Zeile 3 (Bankausgang −2.000,00, keine Kundenzahlung), Zeile 19 (+396,67 vom 15.07., abweichender Zahler/Mandat, INV-10846).
+- Die Prüfsummen der Originaldateien stammen vom Eigentümer und wurden hier nicht nachgerechnet; die Originaldateien waren aus der Arbeitsumgebung nicht lesbar.
+- Nicht geändert: Rechnungen, Zahlungen, Zuordnungen, Rücklastschrift-Fälle, Gebührenbelege. Kontrollwerte nach dem Eintrag unverändert: 1.142 Umsätze / 356.966,31 EUR, 1.025 Zuordnungen / 345.330,75 EUR, 145 Rücklastschrift-Fälle, 139 Gebührenbelege mit einheitlichem Altbetrag.
+
+### 12.3 Einzelfall-Sperre je Rechnung (live in der Datenbank)
+- `bank_invoice_review_hold`: Eine Rechnung ist gesperrt, solange sie zu einer manuell erfassten Rücklastschrift oder zu einer Zeile der Prüfliste gehört und für diesen Bankumsatz kein Protokolleintrag `einzelpruefung_abgeschlossen` vorliegt. Die Sperre wird abgeleitet, nichts wird an der Rechnung gespeichert.
+- Stand: 140 Bankumsätze in offener Einzelprüfung (123 manuelle Rücklastschriften + 17 Prüfzeilen), 127 betroffene Rechnungen.
+- Freigabe je Fall: ein Protokolleintrag durch Admin oder Super Admin. Eine Bedienoberfläche für diesen Abschluss gibt es noch nicht.
+- Wirksam ab sofort in der Mahnreservierung der offenen Posten (E-Mail und SMS). In den Versanddiensten erst nach deren Bereitstellung (12.5).
+
+### 12.4 Einheitliche Mahnreservierung der Versanddienste
+- Datenbank (live): `finance_dunning_claim` / `finance_dunning_finish`, nur für die Serverdienste. Schlüssel: Vorgang + Stufe + Kanal. Automatische Läufe: 7 Tage (`dunning_auto_min_interval_hours`, Vorgabe 168). Manuelle Wiederholung: 24 Stunden Schutz gegen Doppelversand (`op_light_dunning_min_interval_hours`, Vorgabe 24). Unklares Versandergebnis bleibt reserviert; nur eine ausdrückliche Ablehnung gibt frei. Reservierungen sind unveränderliche Zeilen im bestehenden Protokoll.
+- Grenze: Der Schlüssel gilt je Vorgang des jeweiligen Mahnwegs (Mahnung je Kunde/Währung, Inkassofall, Rücklastschrift, Auftrag, Ratenerinnerung). Eine wegübergreifende Sperre „dieselbe Rechnung über zwei verschiedene Mahnwege“ gibt es nicht; die Einzelfall-Sperre (12.3) gilt dagegen für alle Wege.
+- Serverdienste im Repository umgesetzt und typgeprüft, **nicht bereitgestellt**:
+
+| Dienst | Vorgang | Stufe | Kanal | Art |
+|---|---|---|---|---|
+| finance-reminder-send | Kunde + Währung | Mahnstufe | E-Mail | automatisch bei Maschinenaufruf, sonst manuell |
+| collect-send-dunning | Inkassofall | Stufencode | E-Mail | manuell |
+| collect-send-sms | Inkassofall | Stufencode | SMS / WhatsApp | automatisch bei Zeitplan, sonst manuell |
+| bank-return-dunning-escalate | Rücklastschrift | nächste Stufe | E-Mail | automatisch bei Zeitplan |
+| return-debit-dunning-resend | Rücklastschrift | aktuelle Stufe | E-Mail | manuell |
+| send-anzahlung-mahnung | Auftrag | Stufen-ID | E-Mail / SMS | manuell |
+| rz-reminder-send | Kunde + Rechnung + Fälligkeit | Erinnerung | E-Mail | automatisch bei Modus auto |
+| cmr-dunning-run | Rechnungsdokument | nächste Stufe | E-Mail | automatisch |
+| op-light-send-sms | Rechnung | – | SMS | zusätzliche serverseitige Einzelfall-Sperre |
+
+### 12.5 Blockade der Bereitstellung
+- Versuch 28.12.2026 08:49 UTC über den regulären Weg, alle neun Dienste in einem Auftrag: abgelehnt mit „There are too many secrets to deploy edge functions“. Kein Dienst wurde bereitgestellt.
+- Ursache: Schlüsselgrenze des Projekts; seit der erneuten ElevenLabs-Verknüpfung wieder erreicht. Auftragsgemäß keine Verbindung getrennt, kein Schlüssel gelöscht.
+- Nötig: Freigabe, entweder die ElevenLabs-Verknüpfung kurz zu lösen oder ungenutzte Schlüssel zu entfernen; danach diese neun Dienste bereitstellen.
+- Dateien: `supabase/functions/_shared/dunning-claim.ts`, `_shared/dunning-claim_test.ts` und `index.ts` der neun Dienste aus 12.4.
+- Folge bis dahin: Die Versanddienste arbeiten mit dem bisherigen Stand. Mahnungen und Eskalationen bleiben durch die Bankdaten-Sperre insgesamt gesperrt (letzter Umsatz 15.12.2026).
+
+### 12.6 Importvorschau
+- Der bestehende Bankimport zeigt vor der Übernahme eine Vorschau und legt nur offene Buchungen mit Vorschlägen an; er bucht nichts. Neu: Zeilen, die nach Datum und Bankbetrag einer offenen Prüflisten-Zeile entsprechen, sind in der Vorschau als „Prüfliste · nur Vorschlag“ gekennzeichnet, mit Anzahl und Hinweis. Für die Wiederaufnahme lädt der Eigentümer die Originaldatei im Bankimport hoch; bereits vorhandene Zeilen werden als Dublette erkannt.
+
+### 12.7 Rücklastschriftgebühr
+- Einstellung geprüft: 42,00 EUR als künftige Vorgabe, Freigabe erforderlich, automatische Gebührenerzeugung aus, Altbelege unverändert. Keine Gebühr erzeugt.
+
+### 12.8 Prüfungen
+- App-Regression nach dem letzten Fix wiederholt: 874 Tests in 148 Dateien bestanden.
+- Isolierte Datenbankprüfungen (lokale Wegwerf-Datenbank, künstliche Daten): 26 + 11 + 18 + 43 + 26 + 21 = 145 bestanden, darunter je 8 parallele Reservierungen (genau eine gewinnt) und 6 parallele Abschlüsse (genau einer zählt).
+- Serverdienst-Tests: 25 bestanden (Reservierungsbaustein, Sicherheitssperren, Abgabe-Regeln). Typprüfung aller neun Dienste ohne Fehler.
+- Sicherheitsscan (Basisprüfung) 28.12.2026 08:51 UTC: keine Befunde. Tiefenscan nicht gestartet.
+- Nicht geprüft: angemeldete Bedienung im Browser; die Versanddienste im Echtbetrieb (nicht bereitgestellt); SEPA-Kette (0 Mandate/Läufe).
+
+### 12.9 Unverändert aus
+Automatische Zahlungsbuchung, automatischer Mahnversand, Inkassoübergabe, Gebührenerzeugung. Die drei Gegenbuchungen aus Abschnitt 10 wurden nicht wiederholt. DB AL bleibt erhalten und ausgeschlossen.

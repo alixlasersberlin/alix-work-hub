@@ -46,3 +46,4 @@
 
 
 - lo_inbound_record must never auto-assign a zoho_mail mailbox message without an explicit offer reference; retain candidates in the queue even when only one exists, while a bare STOP still blocks that channel. Webhook channels keep their existing unique-contact match.
+- dunning-claim.ts (claimDunning, finishDunning, sendExplicitlyRejected, assertInvoiceReviewAllowed) is the one reservation step of every dunning sender: claim with the service client directly before the provider call, pass all invoice ids/numbers so open bank reviews block, finish 'failed' only on an explicit 4xx refusal (not 408/409) and leave every unclear outcome claimed; an unavailable claim never authorizes a send.

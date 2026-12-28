@@ -2,6 +2,7 @@ import { assertBankDataFresh } from '../_shared/collect-security.ts';
 import "../_shared/global-bcc.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { handoverNotice, loadHandedOverInvoices, returnDebitRefs, splitByHandover } from '../_shared/invoice-handover.ts'
+import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -111,13 +112,22 @@ Deno.serve(async (req) => {
       due_date: null,
     }))
 
+    // Reservierung vor dem Versand: erneuter Versand derselben Stufe nur außerhalb des Schutzfensters gegen Doppelversand.
+    const claim = await claimDunning(supabase, { scope: 'return_debit', record: rd.id, level: Math.max(1, Number(rd.dunning_level || 0)), channel: 'email', automatic: false,
+      invoiceIds: [rd.invoice_id, ...(allAllocs ?? []).map((a: any) => a.invoice_id)],
+      invoiceNumbers: [rd.invoice_number, ...(allAllocs ?? []).map((a: any) => a.invoice_number)] })
+    if (!claim.claimed) {
+      return new Response(JSON.stringify({ error: claim.message }), {
+        status: claim.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
     const res = await fetch(`${url}/functions/v1/send-transactional-email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}` },
       body: JSON.stringify({
         templateName: 'ruecklastschrift-mahnung',
         recipientEmail: recipient,
-        idempotencyKey: `ruecklastschrift-mahnung-${rd.id}-${Date.now()}`,
+        idempotencyKey: `ruecklastschrift-mahnung-${claim.idempotencyKey}`,
         templateData: {
           customerName,
           returnDate: rd.booking_date ? new Date(rd.booking_date).toLocaleDateString('de-DE') : null,
@@ -139,11 +149,13 @@ Deno.serve(async (req) => {
     if (!res.ok) {
       // The provider answer can repeat the recipient address, so it is neither logged nor returned.
       console.error(`send-transactional-email failed [${res.status}]`)
+      if (sendExplicitlyRejected(res.status)) await finishDunning(supabase, claim.id, 'failed')
       return new Response(JSON.stringify({ error: 'Versand fehlgeschlagen', status: res.status }), {
         status: res.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
+    await finishDunning(supabase, claim.id, 'sent')
     await supabase.from('bank_return_debits').update({
       status: 'mahnprozess',
       reminder_process_started: true,

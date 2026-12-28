@@ -5,6 +5,7 @@ import { storedPhone, maskPhone } from '../_shared/security-core.ts';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
 import { machineAuthorized } from '../_shared/job-auth.ts';
 import { assertCollectActionAllowed, assertBankDataFresh, CollectSecurityError, collectTenantAllowed } from '../_shared/collect-security.ts';
+import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 import { reserveSmsSend, smsLimitWithCors } from '../_shared/sms-limit.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -97,9 +98,15 @@ Deno.serve(async (req) => {
     const attemptId = crypto.randomUUID();
     const { error: intentError } = await admin.from('collect_events').insert({ case_id: caseId, event_type: 'communication_requested', channel, actor, automated: isCron, subject: 'Inkasso-Kommunikation angefordert', meta: { attempt_id: attemptId, destination_masked: maskPhone(phone) } });
     if (intentError) return json({ error: 'Versandprotokoll nicht verfügbar; keine Nachricht gesendet' }, 503);
+    // Reservierung vor dem Versand: je Fall, Stufe und Kanal höchstens eine Nachricht im Mindestabstand.
+    const { data: caseItems, error: caseItemsError } = await admin.from('collect_case_items').select('invoice_number').eq('case_id', caseId).limit(500);
+    if (caseItemsError) return json({ error: 'Fallpositionen nicht prüfbar; keine Nachricht gesendet' }, 503);
+    const claim = await claimDunning(admin, { scope: 'collect_case', record: caseId, level: c.stage_code ?? 'kontakt', channel, automatic: isCron, actor,
+      invoiceNumbers: (caseItems ?? []).map((i: any) => i.invoice_number) });
+    if (!claim.claimed) return json({ error: claim.message }, claim.status);
     // One fixed service-principal bucket for scheduled sends, never a random identity.
     const limit = await reserveSmsSend(admin, actor ?? '00000000-0000-0000-0000-000000000001', phone);
-    if (limit) return smsLimitWithCors(limit, corsHeaders);
+    if (limit) { await finishDunning(admin, claim.id, 'failed'); return smsLimitWithCors(limit, corsHeaders); }
     await assertBankDataFresh(admin);
     await assertCollectActionAllowed(admin, caseId);
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
@@ -113,9 +120,11 @@ Deno.serve(async (req) => {
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
       console.error('twilio rejected collection communication', res.status);
+      if (sendExplicitlyRejected(res.status)) await finishDunning(admin, claim.id, 'failed');
       return json({ error: 'Versand nicht bestätigt; nicht automatisch erneut senden', status: res.status }, 502);
     }
 
+    await finishDunning(admin, claim.id, 'sent');
     await admin.from('collect_events').insert({
       case_id: caseId,
       event_type: channel === 'whatsapp' ? 'whatsapp_sent' : 'sms_sent',

@@ -1,5 +1,6 @@
 import "../_shared/global-bcc.ts";
 import { assertBankDataFresh } from "../_shared/collect-security.ts";
+import { claimDunning, finishDunning, sendExplicitlyRejected } from "../_shared/dunning-claim.ts";
 // CMR – Mahnlauf: erzeugt Zahlungserinnerungen / Mahnungen als Entwürfe.
 // Ist in den CMR-Einstellungen "dunning_auto_send" aktiv, werden sie zusätzlich per E-Mail versendet.
 // Rein additiv: betrifft ausschließlich den Mandanten CMR.
@@ -192,6 +193,9 @@ Deno.serve(async (req) => {
         let errText: string | null = null;
         try {
           await assertBankDataFresh(sb);
+          // Reservierung vor dem Versand: je Rechnung und Mahnstufe höchstens eine Mahnung im Mindestabstand.
+          const claim = await claimDunning(sb, { scope: "cmr_document", record: d.id, level: nextLevel, channel: "email", automatic: true, invoiceIds: [d.id], invoiceNumbers: [d.doc_number] });
+          if (!claim.claimed) throw new Error(claim.message);
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
@@ -204,7 +208,8 @@ Deno.serve(async (req) => {
               text,
             }),
           });
-          if (!res.ok) { status = "fehler"; errText = await res.text(); }
+          if (!res.ok) { status = "fehler"; errText = await res.text(); if (sendExplicitlyRejected(res.status)) await finishDunning(sb, claim.id, "failed"); }
+          else await finishDunning(sb, claim.id, "sent");
         } catch (e) {
           status = "fehler";
           errText = String((e as Error)?.message || e);

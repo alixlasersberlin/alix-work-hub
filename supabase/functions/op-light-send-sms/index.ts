@@ -10,6 +10,7 @@ import { resolveSmsContext } from '../_shared/sms-context.ts';
 import { maskPhone } from '../_shared/security-core.ts';
 import { assertInvoiceActionAllowed, assertCustomerActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { z } from 'npm:zod@3';
+import { assertInvoiceReviewAllowed } from '../_shared/dunning-claim.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover, type InvoiceRef } from '../_shared/invoice-handover.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -89,6 +90,11 @@ Deno.serve(async (req) => {
       }
       const handover = splitByHandover(refs, await loadHandedOverInvoices(admin));
       if (handover.handed.length) return json({ error: `${handoverNotice(handover.partner)} – keine SMS.` }, 423);
+    }
+    // Offene Bank-Einzelprüfung (manuelle Rücklastschrift oder Auszugszeile der Prüfliste): keine Mahn-SMS zu dieser Rechnung.
+    if (body.record_type === 'invoice' && !body.preview) {
+      const review = await assertInvoiceReviewAllowed(admin, [body.record_id, ...(body.record_ids ?? [])]);
+      if (!review.allowed) return json({ error: review.message }, review.status);
     }
     const {data: permission} = await access.caller.rpc('security_has_permission',{_user_id:access.user.id,_permission_key:'sms.send_alternative_phone'});
     const canOverride = access.roles.some(r => r === 'Admin' || r === 'Super Admin') || permission === true;

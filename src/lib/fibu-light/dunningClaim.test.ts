@@ -31,6 +31,9 @@ describe('Mahnungsreservierung', () => {
   it('sperrt die Mahnung bei eingehaltenem Ratenplan', () => {
     expect(claimRefusalMessage({ claimed: false, reason: 'plan_active' })).toMatch(/Ratenplan/);
   });
+  it('sperrt die Mahnung bei offener Bank-Einzelprüfung', () => {
+    expect(claimRefusalMessage({ claimed: false, reason: 'review_hold' })).toMatch(/Einzelprüfung/);
+  });
   it('hält die SMS-Reservierung bei unbestätigtem Versandergebnis', () => {
     expect(smsResultIsExplicitFailure({ error: 'Versandergebnis nicht bestätigt; nicht automatisch erneut senden' })).toBe(false);
     expect(smsResultIsExplicitFailure({ success: false, error: 'Ungültige Mobilnummer' })).toBe(true);

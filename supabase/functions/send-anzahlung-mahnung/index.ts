@@ -1,4 +1,5 @@
 import { assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
+import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 // Sendet eine Anzahlungsrechnungs-Mahnung manuell per E-Mail oder SMS.
 // Channel: 'email' | 'sms'. stage_id optional (sonst erste aktive Stufe).
 // Konfiguration kommt aus app_settings.key='anzahlung_mahnung_config'.
@@ -97,6 +98,8 @@ Deno.serve(async (req) => {
     if (bankError) return json({error:'Kundenbankverbindung nicht zugänglich'},403);
 
     // Forderung abgegeben: abgegebene Anzahlungsrechnungen werden nicht gemahnt
+    const reviewIds: unknown[] = [];
+    const reviewNumbers: unknown[] = [];
     {
       const { data: deps, error: depErr } = await admin.from('finance_deposits')
         .select('invoice_id, linked_invoice_id, invoice_number').eq('order_id', order_id).limit(50);
@@ -108,6 +111,7 @@ Deno.serve(async (req) => {
         if (!d.invoice_id && !d.linked_invoice_id && d.invoice_number) refs.push({ invoice_number: d.invoice_number });
       }
       if (order.order_number) refs.push({ invoice_number: `AZ-${order.order_number}` });
+      for (const r of refs) { reviewIds.push(r.invoice_id); reviewNumbers.push(r.invoice_number); }
       const handover = splitByHandover(refs, await loadHandedOverInvoices(admin));
       if (handover.handed.length) return json({ error: `${handoverNotice(handover.partner)} – keine Anzahlungsmahnung.` }, 423);
     }
@@ -139,9 +143,14 @@ Deno.serve(async (req) => {
       depositOkDate, iban, bic, bankName, senderName,
     };
 
+    // Reservierung vor dem Versand: je Auftrag, Mahnstufe und Kanal höchstens eine Anzahlungsmahnung im Mindestabstand.
+    const claimInput = { scope: 'deposit_order', record: order_id, level: stage.id, channel, automatic: false, actor: userId, invoiceIds: reviewIds, invoiceNumbers: reviewNumbers } as const;
+
     if (channel === 'email') {
       const recipient = (cust.email ?? '').trim();
       if (!recipient) return json({ error: 'Kunde hat keine E-Mail-Adresse' }, 400);
+      const claim = await claimDunning(admin, claimInput);
+      if (!claim.claimed) return json({ ok: false, error: claim.message }, claim.status);
 
       const subject = applyTemplate(stage.email_subject, vars);
       const bodyText = applyTemplate(stage.email_body, vars);
@@ -156,7 +165,7 @@ Deno.serve(async (req) => {
         body: JSON.stringify({
           templateName: 'anzahlung-mahnung',
           recipientEmail: recipient,
-          idempotencyKey: `anz-mahnung-${order_id}-${stage.id}-${Date.now()}`,
+          idempotencyKey: `anz-mahnung-${claim.idempotencyKey}`,
           templateData: {
             subject,
             bodyText,
@@ -168,6 +177,8 @@ Deno.serve(async (req) => {
       });
       const sendBody = await sendRes.json().catch(() => ({}));
       const ok = sendRes.ok;
+      if (ok) await finishDunning(admin, claim.id, 'sent');
+      else if (sendExplicitlyRejected(sendRes.status)) await finishDunning(admin, claim.id, 'failed');
       await admin.from('customer_communication_log').insert({
         customer_id: cust.id, order_id, channel: 'email', direction: 'outbound',
         subject,
@@ -197,13 +208,17 @@ Deno.serve(async (req) => {
     const url = `https://api.twilio.com/2010-04-01/Accounts/${tw.sid}/Messages.json`;
     const basic = btoa(`${tw.sid}:${tw.token}`);
     const form = new URLSearchParams({ To: to, From: tw.from, Body: text });
+    const smsClaim = await claimDunning(admin, claimInput);
+    if (!smsClaim.claimed) return json({ ok: false, error: smsClaim.message }, smsClaim.status);
     const res = await fetch(url, {
       method: 'POST',
       headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form,
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     const ok = res.ok;
+    if (ok) await finishDunning(admin, smsClaim.id, 'sent');
+    else if (sendExplicitlyRejected(res.status)) await finishDunning(admin, smsClaim.id, 'failed');
     await admin.from('customer_communication_log').insert({
       customer_id: cust.id, order_id, channel: 'sms', direction: 'outbound',
       subject: `Anzahlungs-Mahnung (${stage.name}) ${orderNumber}`,

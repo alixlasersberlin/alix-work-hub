@@ -20,6 +20,9 @@ BEGIN
   IF v_inv.handed_over_to IS NOT NULL THEN RETURN jsonb_build_object('claimed', false, 'reason', 'handed_over'); END IF;
   SELECT ce.action, ce.pause_until INTO v_case FROM public.op_light_case_events ce WHERE ce.invoice_id = p_invoice_id ORDER BY ce.created_at DESC LIMIT 1;
   IF FOUND AND v_case.action = 'set' AND (v_case.pause_until IS NULL OR v_case.pause_until >= current_date) THEN RETURN jsonb_build_object('claimed', false, 'reason', 'case_active'); END IF;
+  -- Einzelfall-Sperre aus der Bankpruefung (manuelle Ruecklastschrift oder Auszugszeile der Pruefliste, Einzelpruefung offen).
+  IF public.bank_invoice_review_hold(ARRAY[p_invoice_id::text], ARRAY[v_inv.invoice_number, v_inv.legal_invoice_number]) THEN
+    RETURN jsonb_build_object('claimed', false, 'reason', 'review_hold'); END IF;
   -- Ratenplan: solange die bis gestern faelligen Raten durch tatsaechliche Zahlungen gedeckt sind, keine Mahnung.
   IF EXISTS (SELECT 1 FROM public.op_light_installment_plans pl WHERE pl.invoice_id = p_invoice_id AND pl.status = 'active'
               AND coalesce((SELECT sum(it.amount) FROM public.op_light_installments it WHERE it.plan_id = pl.id AND it.due_date < current_date), 0)

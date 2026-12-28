@@ -37,6 +37,8 @@ try:
     CREATE TABLE public.op_light_installment_plans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id uuid,total_amount numeric,status text DEFAULT 'active');
     CREATE TABLE public.op_light_installments(id uuid DEFAULT gen_random_uuid(),plan_id uuid,invoice_id uuid,amount numeric,due_date date,paid_at timestamptz);
     CREATE TABLE public.op_light_dunning_log(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id uuid NOT NULL,invoice_number text,customer_name text,recipient_email text NOT NULL,level smallint NOT NULL CHECK (level BETWEEN 1 AND 4),subject text,message text,template text,open_amount numeric,due_date date,send_status text NOT NULL DEFAULT 'sent',error_message text,sent_at timestamptz NOT NULL DEFAULT now(),sent_by uuid DEFAULT auth.uid(),created_at timestamptz NOT NULL DEFAULT now(),track_token uuid,opened_at timestamptz,last_opened_at timestamptz,open_count integer NOT NULL DEFAULT 0);""")
+    q("""CREATE TABLE public.review_hold(invoice_id text);
+    CREATE FUNCTION public.bank_invoice_review_hold(p_ids text[], p_nums text[]) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS(SELECT 1 FROM public.review_hold h WHERE h.invoice_id = ANY(p_ids)) $$;""")
     q((here / 'dunning-claim-functions.sql').read_text().split('-- GRANTS')[0])
     i = inv(); c = claim(i); assert c['claimed'] and c['idempotency_key'] == 'op-light-dunning-' + c['claim_id'] and rows(i, 'claimed') == 1
     passed('first reminder is claimed before sending, with a stable send key')
@@ -69,6 +71,8 @@ try:
     assert claim(i)['reason'] == 'plan_active'; passed('paid first installment keeps the plan lock after its due date')
     q(f"UPDATE zoho_invoices SET balance=70 WHERE id='{i}'"); assert claim(i)['claimed']; passed('partially paid overdue installment allows the reminder')
     i = inv(); plan(i, 'replaced'); assert claim(i)['claimed']; passed('replaced plan does not block')
+    i = inv(); q(f"INSERT INTO review_hold VALUES('{i}')"); assert claim(i)['reason'] == 'review_hold' and rows(i) == 0
+    q('DELETE FROM review_hold'); assert claim(i)['claimed']; passed('open bank review holds the invoice; a completed review allows the reminder')
     claim(inv(), role='readonly', expected='Keine Berechtigung'); claim(str(uuid.uuid4()), expected='nicht gefunden'); claim(inv(), level=5, expected='Mahnstufe'); claim(inv(), rcpt=' ', expected='Mahnstufe')
     passed('role gate, unknown invoice, invalid level and empty recipient rejected')
     q(as_(A) + f"SELECT fibu_light_finish_dunning('{uuid.uuid4()}','claimed',NULL)", 'Unzulaessiger'); passed('claim cannot be re-opened through completion')
