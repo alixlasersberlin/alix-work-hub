@@ -1,7 +1,8 @@
 ## Fortsetzung 28.12.2026 07:21 UTC
 - [x] Veröffentlichung bestätigt: app.alixwork.de und alix-pro-hub.lovable.app liefern Version 6.06 mit der Mahnreservierung (Stand 4617290ee).
 - [x] Bereitstellung voice-callback-request / voice-customer-lookup erneut versucht: weiterhin abgelehnt (99 gespeicherte Schlüssel). Nichts gelöscht.
-- [ ] WARTET AUF ENTSCHEIDUNG: Schlüssel MFA_ENCRYPTION_KEY wird in keinem Programmteil gelesen – Löschung nur nach Freigabe (nicht wiederherstellbar). GOOGLE_MAPS_API_KEY_1 ebenfalls ungenutzt, aber nur über Verbindungen entfernbar.
+- [x] Eigentümerfreigabe 28.12.2026 07:27 UTC: ausschließlich MFA_ENCRYPTION_KEY gelöscht; anschließend Liste geprüft, Schlüssel nicht mehr vorhanden (98 gespeicherte Schlüssel). Keine weiteren Schlüssel gelöscht.
+- [ ] BLOCKIERT: voice-callback-request und voice-customer-lookup nach der Löschung erneut gemeinsam bereitgestellt; Supabase meldet weiterhin zu viele Schlüssel, ausdrücklich keine Funktion bereitgestellt. Namenergänzung und Zweitanruf-Regel bleiben nicht live. Weitere Bereinigung benötigt gesonderte Prüfung/Freigabe; GOOGLE_MAPS_API_KEY_1 wird nur über Verbindungen verwaltet.
 - [ ] BLOCKIERT: Abgleich der 19 entfernten Auszugszeilen – Löschprotokoll enthält keine Zeileninhalte, Originaldateien im privaten Speicher sind aus der Arbeitsumgebung nicht lesbar. Benötigt: Upload der beiden Dateien Outbank_Export_202608201.csv und Outbank_Export_202608052.csv.
 
 ## Finanzauftrag 28.12.2026 06:50 UTC + Ergänzung 07:06 UTC (Bericht Abschnitt 11)
