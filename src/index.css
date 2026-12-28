@@ -3001,3 +3001,12 @@ html.light[data-theme="light"] .bg-card {
 @media (prefers-reduced-motion: reduce) {
   .mobil-page-enter { animation: none; }
 }
+
+/* Gesperrte Knöpfe müssen als gesperrt erkennbar sein. Die Sichtbarkeitsregeln
+   oben erzwingen volle Deckkraft; die vierfache :disabled-Angabe hebt nur die
+   Spezifität darüber. */
+html:root button:disabled:disabled:disabled:disabled,
+html:root [role="button"][aria-disabled="true"][aria-disabled][aria-disabled][aria-disabled] {
+  opacity: 0.45 !important;
+  cursor: not-allowed;
+}
