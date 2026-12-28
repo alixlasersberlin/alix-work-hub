@@ -3,10 +3,11 @@
 // Identität = der gespeicherte Anzahlungsdatensatz: sein Auftrag, sonst der Datensatz selbst – derselbe Schlüssel,
 // den der Mahnlauf verwendet. Stufe = die Stufe der Anzahlungs-Einstellung, die für diese Anzahlung gerade gilt.
 // Nichts wird über Betrag oder Name zugeordnet; was nicht sicher auflösbar ist, liefert null und wird nicht versendet.
+import { tenantForSource } from './parent-tenant.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAGE_ID = /^[a-z0-9_-]{1,64}$/i;
 export const DEPOSIT_SCOPE = 'deposit_order';
-export const DEPOSIT_FIELDS = 'id,order_id,tenant_id,due_date,invoice_id,linked_invoice_id,invoice_number,order_number,deposit_number';
+export const DEPOSIT_FIELDS = 'id,order_id,customer_id,tenant_id,due_date,invoice_id,linked_invoice_id,invoice_number,order_number,deposit_number';
 
 export interface DepositRef {
   id?: unknown; order_id?: unknown; tenant_id?: unknown; due_date?: unknown;
@@ -66,5 +67,33 @@ export async function loadDepositStages(client: { from: (t: string) => any }): P
     if (error || !data?.value) return null;
     const cfg = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
     return Array.isArray(cfg?.stages) ? cfg.stages : null;
+  } catch { return null; }
+}
+
+/** Verify the stored company/customer/order relationship and count deposits of that exact order. A multi-deposit
+ *  order must never become one global order claim; if it has an older unresolvable order-only claim we refuse it. */
+// deno-lint-ignore no-explicit-any
+export async function resolveDepositClaim(client: { from: (t: string) => any }, dep: (DepositRef & { customer_id?: unknown }) | null, stages: unknown, tenantIds: string[] | null, now: number = Date.now()): Promise<DepositClaim | null> {
+  const base = depositClaim(dep, stages, tenantIds, now);
+  if (!base || !dep || typeof dep.tenant_id !== 'string' || !UUID.test(dep.tenant_id)) return null;
+  try {
+    if (dep.order_id) {
+      const { data: order, error } = await client.from('orders').select('id,customer_id,source_system').eq('id', dep.order_id).maybeSingle();
+      const { data: tenants, error: tenantError } = await client.from('tenants').select('id,code,zoho_source_system').eq('is_active', true);
+      if (error || tenantError || !order || !Array.isArray(tenants) || !dep.customer_id || dep.customer_id !== order.customer_id) return null;
+      if (tenantForSource(tenants, order.source_system)?.id !== dep.tenant_id) return null;
+      const { data: peers, error: peersError } = await client.from('finance_deposits').select('id,tenant_id,customer_id').eq('order_id', dep.order_id).limit(501);
+      if (peersError || !Array.isArray(peers) || peers.length === 0 || peers.length > 500 || !peers.some(p => p.id === dep.id) || peers.some(p => p.tenant_id !== dep.tenant_id || p.customer_id !== dep.customer_id)) return null;
+      if (peers.length > 1) {
+        const { data: legacy, error: legacyError } = await client.from('audit_logs').select('id').eq('action', 'dunning_claim').eq('module', 'finance')
+          .eq('details->>scope', DEPOSIT_SCOPE).eq('details->>record', dep.order_id).gte('created_at', new Date(now - 168 * 3600000).toISOString()).limit(1);
+        if (legacyError || !Array.isArray(legacy) || legacy.length) return null;
+        base.record = `${dep.tenant_id.toLowerCase()}:${String(dep.id).toLowerCase()}`;
+        // Only exact invoice links of this deposit; an order-wide AZ fallback would collide with its siblings.
+        base.invoiceNumbers = [text(dep.invoice_number)].filter((v): v is string => !!v);
+      }
+    }
+    base.invoiceIds.push(`deposit:${dep.tenant_id.toLowerCase()}:${String(dep.id).toLowerCase()}`);
+    return base;
   } catch { return null; }
 }

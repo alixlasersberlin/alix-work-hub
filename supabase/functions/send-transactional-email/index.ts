@@ -12,7 +12,7 @@ import { INVOICE_SEND_ROLES } from '../_shared/security-v42-invoice.ts';
 import { assertFinancialRecipientAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover } from '../_shared/invoice-handover.ts';
 import { assertInvoiceReviewAllowed, claimDunning, finishDunning, hasOpenReservation } from '../_shared/dunning-claim.ts';
-import { DEPOSIT_FIELDS, depositClaim, depositNamedBy, loadDepositStages } from '../_shared/deposit-claim.ts';
+import { DEPOSIT_FIELDS, resolveDepositClaim, depositNamedBy, loadDepositStages } from '../_shared/deposit-claim.ts';
 
 
 
@@ -264,7 +264,7 @@ Deno.serve(async (req) => {
       if (depError) return refuse('Anzahlung konnte nicht geprüft werden; nichts versendet.', 503);
       if (!dep || items.length !== 1 || !depositNamedBy(dep, items[0]?.invoice_number)) return refuse(unclear);
       const claimClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
-      const identity = depositClaim(dep, await loadDepositStages(claimClient), access.tenantIds);
+      const identity = await resolveDepositClaim(claimClient, dep, await loadDepositStages(claimClient), access.tenantIds);
       if (!identity) return refuse(unclear);
       try {
         const handover = splitByHandover([...identity.invoiceIds.map((v) => ({ invoice_id: v })), ...(identity.invoiceIds.length ? [] : identity.invoiceNumbers.map((n) => ({ invoice_number: n })))], await loadHandedOverInvoices(claimClient));

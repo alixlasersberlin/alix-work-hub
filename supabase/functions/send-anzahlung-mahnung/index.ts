@@ -1,3 +1,4 @@
+import { DEPOSIT_FIELDS, resolveDepositClaim } from '../_shared/deposit-claim.ts';
 import { assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 // Sendet eine Anzahlungsrechnungs-Mahnung manuell per E-Mail oder SMS.
@@ -144,7 +145,12 @@ Deno.serve(async (req) => {
     };
 
     // Reservierung vor dem Versand: je Auftrag, Mahnstufe und Kanal höchstens eine Anzahlungsmahnung im Mindestabstand.
-    const claimInput = { scope: 'deposit_order', record: order_id, level: stage.id, channel, automatic: false, actor: userId, invoiceIds: reviewIds, invoiceNumbers: reviewNumbers } as const;
+    const { data: claimDeps, error: claimDepError } = await access.caller.from('finance_deposits').select(DEPOSIT_FIELDS).eq('order_id', order_id).limit(2);
+    // This legacy action names only an order: several deposits cannot be safely selected from that identifier.
+    if (claimDepError || claimDeps?.length !== 1) return json({ error: 'Anzahlung zum Auftrag nicht eindeutig; bitte die einzelne Anzahlung prüfen – nichts versendet.' }, 409);
+    const identity = await resolveDepositClaim(admin, claimDeps[0], cfg?.stages, access.tenants.map(t => t.id));
+    if (!identity) return json({ error: 'Anzahlung oder Gesellschaft nicht eindeutig; bitte einzeln prüfen – nichts versendet.' }, 409);
+    const claimInput = { ...identity, level: stage.id, channel, automatic: false, actor: userId } as const;
 
     if (channel === 'email') {
       const recipient = (cust.email ?? '').trim();

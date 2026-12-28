@@ -55,3 +55,31 @@ Deno.test('a server job may resolve across tenants; invoice links are carried fo
 Deno.test('a reminder must name the deposit by one of its own numbers, never by amount or customer', () => {
   assertEquals([depositNamedBy(dep, 'ANZ-1'), depositNamedBy(dep, ' SO-1 '), depositNamedBy(dep, 'ANZ-2'), depositNamedBy(dep, ''), depositNamedBy(dep, null)], [true, true, false, false, false]);
 });
+
+import { resolveDepositClaim } from './deposit-claim.ts';
+const C = 'c0000000-0000-4000-8000-000000000001';
+function store(opts: { multi?: boolean; legacy?: boolean; orderTenant?: boolean; peerTenant?: boolean; customer?: boolean; error?: boolean } = {}) {
+  return { from: (table: string) => {
+    const data = table === 'orders' ? { id: O1, customer_id: opts.customer === false ? 'other' : C, source_system: opts.orderTenant === false ? 'zoho_other' : 'zoho_test' }
+      : table === 'tenants' ? [{ id: T1, zoho_source_system: 'zoho_test' }, { id: T2, zoho_source_system: 'zoho_other' }]
+      : table === 'finance_deposits' ? [{ id: D1, customer_id: C, tenant_id: T1 }, ...(opts.multi ? [{ id: D2, customer_id: C, tenant_id: opts.peerTenant === false ? T2 : T1 }] : [])]
+      : table === 'audit_logs' ? (opts.legacy ? [{ id: 'old' }] : []) : null;
+    const q: any = { select: () => q, eq: () => q, gte: () => q, limit: () => q, maybeSingle: () => q, then: (f: any) => Promise.resolve({ data, error: opts.error ? 'failure' : null }).then(f) }; return q;
+  } };
+}
+Deno.test('verified order/customer/tenant gives an exact scoped deposit token shared by all paths', async () => {
+  const c = await resolveDepositClaim(store(), { ...dep, customer_id: C }, stages, [T1], now);
+  assertEquals(c?.record, O1.toLowerCase());
+  assertEquals(c?.invoiceIds, [`deposit:${T1}:${D1}`]);
+});
+Deno.test('two deposits of the same order get distinct tenant-scoped records without order-wide invoice aliases', async () => {
+  const a = await resolveDepositClaim(store({ multi: true }), { ...dep, customer_id: C }, stages, [T1], now);
+  const b = await resolveDepositClaim(store({ multi: true }), { ...dep, id: D2, customer_id: C }, stages, [T1], now);
+  assertEquals([a?.record, b?.record], [`${T1}:${D1}`, `${T1}:${D2}`]);
+  assertEquals([a?.invoiceNumbers, b?.invoiceNumbers], [[], []]);
+});
+Deno.test('ambiguous historical order-only claim, mismatched customer/company/peers or lookup failure refuse', async () => {
+  for (const opts of [{ multi: true, legacy: true }, { orderTenant: false }, { customer: false }, { multi: true, peerTenant: false }, { error: true }]) {
+    assertEquals(await resolveDepositClaim(store(opts), { ...dep, customer_id: C }, stages, [T1], now), null);
+  }
+});

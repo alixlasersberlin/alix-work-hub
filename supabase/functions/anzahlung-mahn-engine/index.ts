@@ -1,3 +1,4 @@
+import { resolveDepositClaim } from '../_shared/deposit-claim.ts';
 // Automatische Mahnung offener Anzahlungen (täglicher Cron).
 // Liest finance_deposits (open_amount > 0, due_date überfällig), ermittelt die passende
 // Mahnstufe aus app_settings.key='anzahlung_mahnung_config' und versendet je Stufe genau
@@ -67,7 +68,7 @@ Deno.serve(async (req) => {
 
     const { data: deposits } = await admin
       .from('finance_deposits')
-      .select('id, deposit_number, order_id, order_number, customer_id, company_name, customer_name, open_amount, due_date, status, invoice_id, linked_invoice_id, invoice_number')
+      .select('id, tenant_id, deposit_number, order_id, order_number, customer_id, company_name, customer_name, open_amount, due_date, status, invoice_id, linked_invoice_id, invoice_number')
       .gt('open_amount', 0)
       .not('due_date', 'is', null)
       .lt('due_date', new Date().toISOString().slice(0, 10))
@@ -124,8 +125,9 @@ Deno.serve(async (req) => {
       if (dryRun) { results.push({ deposit: dep.deposit_number, stage: stage.name, recipient, would_send: true }); continue; }
 
       // Reservierung vor dem Versand: gleicher Schlüssel wie die manuelle Anzahlungsmahnung (Auftrag, Stufe, Kanal).
-      const claim = await claimDunning(admin, { scope: 'deposit_order', record: dep.order_id ?? dep.id, level: stage.id, channel: 'email', automatic: true,
-        invoiceIds: [dep.invoice_id, dep.linked_invoice_id], invoiceNumbers: [dep.invoice_number, dep.order_number ? `AZ-${dep.order_number}` : null] });
+      const identity = await resolveDepositClaim(admin, dep, cfg?.stages, null);
+      if (!identity) { results.push({ deposit: dep.deposit_number, skipped: 'Anzahlung oder Gesellschaft nicht eindeutig; Einzelprüfung erforderlich' }); continue; }
+      const claim = await claimDunning(admin, { ...identity, level: stage.id, channel: 'email', automatic: true });
       if (!claim.claimed) { results.push({ deposit: dep.deposit_number, stage: stage.name, skipped: claim.message }); continue; }
       const res = await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
         method: 'POST',
