@@ -61333,6 +61333,7 @@ export type Database = {
         Args: { p_invoice_ids: string[]; p_invoice_numbers: string[] }
         Returns: string[]
       }
+      finance_dunning_path: { Args: { p_scope: string }; Returns: string }
       finance_move_region: {
         Args: {
           p_customer_names?: string[]
