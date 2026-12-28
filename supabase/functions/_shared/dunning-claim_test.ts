@@ -37,3 +37,7 @@ Deno.test('open bank review blocks; unknown state blocks too', async () => {
   assertEquals((await assertInvoiceReviewAllowed(client(null), ['a'])).allowed, false);
   assertEquals((await assertInvoiceReviewAllowed(client(false, 'down'), ['a'])).allowed, false);
 });
+Deno.test('invoice dunned through another path within 24 hours refuses the send', async () => {
+  const r = await claimDunning(client({ claimed: false, reason: 'other_path' }), input);
+  assertEquals([r.claimed, 'status' in r && r.status, 'message' in r && /anderen Mahnweg/.test(r.message)], [false, 409, true]);
+});

@@ -39,4 +39,7 @@ describe('Mahnungsreservierung', () => {
     expect(smsResultIsExplicitFailure({ success: false, error: 'Ungültige Mobilnummer' })).toBe(true);
     expect(smsResultIsExplicitFailure({ success: true })).toBe(false);
   });
+  it('Rechnung bereits über anderen Mahnweg gemahnt: 24 Stunden keine zweite Mahnung', () => {
+    expect(claimRefusalMessage({ claimed: false, reason: 'other_path' })).toMatch(/24 Stunden.*anderen Mahnweg/);
+  });
 });

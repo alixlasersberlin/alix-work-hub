@@ -4,7 +4,7 @@ export interface DunningClaim {
   claimed: boolean;
   claim_id?: string;
   idempotency_key?: string;
-  reason?: 'recent' | 'paid' | 'invalid' | 'handed_over' | 'case_active' | 'plan_active' | 'review_hold' | string;
+  reason?: 'recent' | 'paid' | 'invalid' | 'handed_over' | 'case_active' | 'plan_active' | 'review_hold' | 'other_path' | string;
   last_at?: string;
   interval_hours?: number;
 }
@@ -19,6 +19,7 @@ export function claimRefusalMessage(claim: DunningClaim | null | undefined): str
       const when = at && !Number.isNaN(at.getTime()) ? ` (zuletzt ${at.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })})` : '';
       return `Diese Mahnstufe wurde für die Rechnung bereits versendet oder ist noch unbestätigt${when} – kein zweiter Versand.`;
     }
+    case 'other_path': return 'Diese Rechnung wurde in den letzten 24 Stunden bereits über einen anderen Mahnweg gemahnt oder der Versand ist noch unbestätigt – keine zweite Mahnung.';
     case 'paid': return 'Rechnung ist inzwischen bezahlt – keine Mahnung.';
     case 'invalid': return 'Rechnung ist ein Entwurf oder storniert – keine Mahnung.';
     case 'handed_over': return 'Forderung ist abgegeben – keine Mahnung.';

@@ -237,6 +237,7 @@ Deno.serve(async (req) => {
           scope: 'return_debit_mail',
           record: `${String(effectiveRecipient).trim().toLowerCase()}:${Array.from(numbers).sort().join(',')}`.replaceAll('|', '/'),
           level: String(templateData.dunningLevel ?? 'manuell').replaceAll('|', '/'), channel: 'email', automatic: false, actor: access.userId,
+          invoiceNumbers: Array.from(numbers),
         });
         if (!claim.claimed) {
           return new Response(JSON.stringify({ error: `${claim.message}.` }), { status: claim.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });

@@ -1,7 +1,7 @@
 ## Buchhaltung abarbeiten 28.12.2026 14:50 UTC
 - [x] Freigabe des Auszugs gebaut (Importhistorie → „Auszug freigeben“): Eigentümerentscheid 14:50 UTC – Eingänge nur von Hand, Inkasso-Abgleich bucht aus freigegebenen Auszügen nichts; Status nur über geschützte Freigabe änderbar (Sperrprobe abgewiesen), Original + Begründung Pflicht, unveränderlicher Protokolleintrag. Dienste bereitgestellt. Angemeldete Bedienung ungeprüft, nicht veröffentlicht.
 - [ ] WARTET AUF NUTZER: veröffentlichen, Original zu BI-2026-01022 nachreichen, dann freigeben. Die 8 neuen Rückbelastungen stehen nicht in der Einzelprüfung; Fälle dazu erst nach Freigabe von Hand.
-- [ ] Wegübergreifende Sperre gegen Doppelmahnung: Eigentümerentscheid 28.12.2026 15:07 UTC – 24 Stunden Sperre der Rechnung für alle anderen Mahnwege.
+- [x] Wegübergreifende Sperre gegen Doppelmahnung live in der Datenbank (Eigentümerentscheid 28.12.2026 15:07 UTC, 24 Stunden): Reservierungen merken Rechnungen, anderer Mahnweg wird abgewiesen, fehlgeschlagener Versand sperrt nicht; Rollback-Probe mit erfundenen Nummern bestätigt. Offene Posten Light in beide Richtungen eingebaut, dort nicht live geprobt (braucht Anmeldung). Zehn Versanddienste bereitgestellt.
 - [x] Prüfliste der Einzelprüfung (123 manuelle Rücklastschriften + Prüflistenzeilen) als Excel-lesbare Datei aus der Einzelprüfseite herunterladbar; Abschluss je Fall bleibt bei der Buchhaltung.
 - [ ] 19 entfernte Zeilen: wartet auf Upload der beiden Originaldateien Juli/August.
 
@@ -49,7 +49,7 @@
 - [x] Unabhängige Nachprüfung: 0 kritische, 2 schwere Befunde (Rücklastschrift-Mahnung aus der Oberfläche, automatischer Anzahlungs-Mahnlauf/Anzahlungs-SMS) im Repository behoben; zusätzlich send-transactional-email und anzahlung-mahn-engine bereitzustellen (insgesamt elf Dienste). Kein zweiter Durchlauf.
 - [x] Elf Versanddienste am 28.12.2026 09:07 UTC bereitgestellt (ElevenLabs kurz gelöst und wieder verknüpft). Frühere Blockade: Bereitstellung der neun Versanddienste (op-light-send-sms, finance-reminder-send, collect-send-dunning, collect-send-sms, bank-return-dunning-escalate, return-debit-dunning-resend, send-anzahlung-mahnung, rz-reminder-send, cmr-dunning-run) – abgelehnt 28.12. 08:49 UTC wegen Schlüsselgrenze. Braucht Freigabe: ElevenLabs kurz lösen oder ungenutzte Schlüssel entfernen.
 - [x] Bedienoberfläche Einzelprüfung mit geschütztem Abschlussnachweis ergänzt; die tatsächliche Beleg-/Nachzahlungsprüfung der 123 + 19 Fälle bleibt bei der Buchhaltung, kein Fall automatisch freigegeben.
-- [ ] OFFEN: wegübergreifende Sperre derselben Rechnung über verschiedene Mahnwege gibt es nicht (Reservierung je Vorgang des Mahnwegs).
+- [x] Wegübergreifende Sperre derselben Rechnung über verschiedene Mahnwege: siehe „Buchhaltung abarbeiten 28.12.2026“.
 - [ ] WARTET AUF NUTZER: vollständiger Sparkassen-Kontoauszug ab 16.12.2026; Originaldateien Juli/August im Bankimport bereitstellen, falls die Zeilen wieder aufgenommen werden sollen.
 - [ ] Automatische Zahlungsbuchung, Mahnung, Inkasso und Gebührenerzeugung bleiben AUS.
 
