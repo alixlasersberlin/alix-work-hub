@@ -1,4 +1,5 @@
 ## Finanz-Abnahme – konkreter Eigentümerauftrag 28.12.2026 05:21 UTC
+- [x] Rückrufzentrale: Rufnummer jedes Anrufers künftig speichern und im Reiter „Anrufe ohne Rückrufwunsch“ anzeigen (Eigentümerfreigabe 28.12.2026).
 - [x] Bestätigten Stand 767918e65 / veröffentlicht ab4bb36fd und vorhandene Duplikatsperre geprüft; keine doppelte Datenkorrektur.
 - [x] Read-only-Revalidierung: 1.142 unzugeordnete Bankumsätze, drei Netto-Dubletten plus zwei schon korrigierte Verdachtsfälle, alte Imports, 139 Gebührenbelege à 45 EUR, sechs Versandhistorien, 0 SEPA-Mandate/Läufe. IDs/Summen/Grenzen in Bericht Abschnitt 9.
 - [x] Additive Konto-/Mandanten-/Währungs-/Betragsgates für Allocations und bestehende FIBU-RPCs; direkte manuelle Zahlung benötigt Währungsnachweis. Keine RLS-Erweiterung, keine neue Tabelle.

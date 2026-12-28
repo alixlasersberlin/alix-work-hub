@@ -79,6 +79,8 @@ export async function handleLookup(req: Request, deps: { secret?: string | null;
         tenant_id: settings.tenant_id, conversation_id: conversationId, agent_id: parsed.data.agent_id,
         lookup_status: result.status, matched_customer_id: settings.mode === 'active' ? result.customerId : null,
         is_test: settings.mode === 'test',
+        // Für Rückrufe gespeichert (Freigabe 28.12.2026); unterdrückte oder ungültige Nummern bleiben leer. Geht nie an den Sprachagenten zurück.
+        caller_phone_e164: normalizeE164(parsed.data.caller_id),
       }).catch(() => undefined);
     }
     // Name nur im Livebetrieb, bei genau einem echten Treffer und aktiver, dokumentierter Freigabe dieses Kunden.

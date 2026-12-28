@@ -112,10 +112,10 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
     const names = new Map<string, string>(staff.map((s) => [s.id, s.name]));
     const missing = handlerIds.filter((id) => !names.has(id));
     if (missing.length) for (const p of must(await admin.from('user_profiles').select('id,full_name').in('id', missing)) as any[]) names.set(p.id, (p.full_name ?? '').trim() || 'Ohne Namen');
-    // Anrufe ohne Rückrufwunsch haben keine Abteilung und laufen deshalb unter „Allgemein“; die Rufnummer wird nie gespeichert.
+    // Anrufe ohne Rückrufwunsch haben keine Abteilung und laufen deshalb unter „Allgemein“; die Rufnummer gibt es nur für Anrufe ab der Freigabe vom 28.12.2026.
     let plain: any[] = [];
     if (departments.includes('allgemein')) {
-      const events = must(await admin.from('voice_call_events').select('id,conversation_id,lookup_status,matched_customer_id,duration_seconds,is_test,created_at')
+      const events = must(await admin.from('voice_call_events').select('id,conversation_id,lookup_status,matched_customer_id,caller_phone_e164,duration_seconds,is_test,created_at')
         .eq('tenant_id', tenant.id).order('created_at', { ascending: false }).limit(500)) as any[];
       const conversations = [...new Set(events.map((e) => e.conversation_id))];
       const taken: string[] = [];
@@ -130,7 +130,7 @@ export async function handleZentrale(input: any, ctx: Ctx): Promise<Response> {
       // Ein Telefontreffer ist nur ein Vorschlag; Name und Verweis nur für Kunden, die der Aufrufer im CRM selbst sehen darf.
       calls: plain.map((e) => {
         const name = e.matched_customer_id ? customers.get(e.matched_customer_id) ?? null : null;
-        return { id: e.id, conversation_id: e.conversation_id, created_at: e.created_at, is_test: e.is_test, duration_seconds: e.duration_seconds, known: e.lookup_status === 'known', customer_id: name ? e.matched_customer_id : null, customer_name: name };
+        return { id: e.id, conversation_id: e.conversation_id, created_at: e.created_at, is_test: e.is_test, duration_seconds: e.duration_seconds, known: e.lookup_status === 'known', phone_e164: e.caller_phone_e164 ?? null, customer_id: name ? e.matched_customer_id : null, customer_name: name };
       }),
       callbacks: list.map((r) => ({
         ...r, due_at: dueAt(r.created_at, config), overdue: isOverdue(r, config, now),

@@ -109,6 +109,9 @@ Deno.test('Lookup aktiv: eindeutiger Kontakt wird nur intern gemerkt, Antwort bl
   assertEquals(body.dynamic_variables, { lookup_status: 'known', identity_verified: false, alixwork_mode: 'active' });
   assertEquals(JSON.stringify(body).includes('c1'), false);
   assertEquals(state.events[0].matched_customer_id, 'c1');
+  // Rufnummer wird für Rückrufe intern gespeichert, geht aber nie an den Sprachagenten zurück.
+  assertEquals(state.events[0].caller_phone_e164, '+491715550100');
+  assertEquals(JSON.stringify(body).includes('1715550100'), false);
   const amb = await handleLookup(post({ caller_id: '01715550199', agent_id: AGENT, call_sid: 'sid-2' }), { secret: SECRET, store });
   assertEquals((await amb.json()).dynamic_variables.lookup_status, 'ambiguous');
   assertEquals(state.events[1].matched_customer_id, null);

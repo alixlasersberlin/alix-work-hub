@@ -57014,6 +57014,7 @@ export type Database = {
         Row: {
           agent_id: string | null
           call_successful: string | null
+          caller_phone_e164: string | null
           conversation_id: string
           created_at: string
           duration_seconds: number | null
@@ -57032,6 +57033,7 @@ export type Database = {
         Insert: {
           agent_id?: string | null
           call_successful?: string | null
+          caller_phone_e164?: string | null
           conversation_id: string
           created_at?: string
           duration_seconds?: number | null
@@ -57049,6 +57051,7 @@ export type Database = {
         Update: {
           agent_id?: string | null
           call_successful?: string | null
+          caller_phone_e164?: string | null
           conversation_id?: string
           created_at?: string
           duration_seconds?: number | null

@@ -28,7 +28,7 @@ vi.mock('@/lib/voice-connect/api', () => ({
     return {
       callbacks: [row({}), row({ id: 'test-1', is_test: true, caller_name: 'Testperson Konsole', conversation_id: 'test_konsole-1' })].filter((r) => !deleted || r.id !== 'real-1'),
       calls: [{ id: 'call-1', conversation_id: 'conv_plaincall1', created_at: '2026-12-28T04:00:00Z', is_test: false, duration_seconds: null, known: true, customer_id: 'cust-1', customer_name: 'Studio Beispiel' },
-        { id: 'call-2', conversation_id: 'conv_plaincall2', created_at: '2026-12-27T09:00:00Z', is_test: false, duration_seconds: null, known: false, customer_id: null, customer_name: null }],
+        { id: 'call-2', conversation_id: 'conv_plaincall2', created_at: '2026-12-27T09:00:00Z', is_test: false, duration_seconds: null, known: false, phone_e164: '+493023125009', customer_id: null, customer_name: null }],
       config: { notify_enabled: false, recipients: {}, deadline_hours: 2, business_start: '10:00', business_end: '17:00', business_days: [1, 2, 3, 4, 5], escalation_enabled: false, escalation_recipients: [], escalation_since: null },
       config_confirmed: false, staff: [{ id: 'u1', name: 'Mitarbeiter Eins' }], departments, can_configure: canConfigure, can_delete: canConfigure, me: 'u1', loaded_at: '2026-12-23T05:00:00Z',
     };
@@ -91,7 +91,7 @@ describe('Seite Rückrufzentrale', () => {
     fireEvent.click(within(detail).getByRole('button', { name: /Übernehmen/ }));
     await waitFor(() => expect(calls.some((c) => c.action === 'callback_update' && c.take_over === true && c.id === 'real-1' && c.expected_updated_at === '2026-12-23T04:38:00Z')).toBe(true));
   });
-  it('zeigt Anrufe ohne Rückrufwunsch nur mit Zugriff auf Allgemein, mit Kundenvorschlag und ohne Rufnummer', async () => {
+  it('zeigt Anrufe ohne Rückrufwunsch nur mit Zugriff auf Allgemein, nicht ohne diesen Zugriff', async () => {
     show();
     await screen.findByText('Erika Beispiel');
     expect(screen.queryByRole('tab', { name: /Anrufe ohne Rückrufwunsch/ })).not.toBeInTheDocument();
@@ -105,7 +105,9 @@ describe('Seite Rückrufzentrale', () => {
     );
     expect(await screen.findByRole('tab', { name: 'Anrufe ohne Rückrufwunsch (2)' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Studio Beispiel' })).toHaveAttribute('href', '/kunden/cust-1');
-    expect(screen.getByText('Unbekannte Rufnummer (nicht gespeichert)')).toBeInTheDocument();
+    expect(screen.getByText('Unbekannter Anrufer')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '+493023125009' })).toHaveAttribute('href', 'tel:+493023125009');
+    expect(screen.getByText('nicht gespeichert')).toBeInTheDocument();
     expect(screen.queryByText('Erika Beispiel')).not.toBeInTheDocument();
   });
 });

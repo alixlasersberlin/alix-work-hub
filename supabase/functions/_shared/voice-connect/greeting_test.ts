@@ -108,8 +108,8 @@ Deno.test('Begrüßung: eindeutiger Kunde mit aktiver Freigabe wird mit Namen be
   assertEquals(await vars(store, { caller_id: '+49 171 5550100', agent_id: MAIN, conversation_id: 'conv-1' }),
     { lookup_status: 'known', identity_verified: false, alixwork_mode: 'active', holiday_status: 'normal', caller_greeting: PERSONAL });
   assertEquals(state.consentReads, [`${TENANT}:c1`]);
-  // Intern wird wie bisher nur die Zuordnung gemerkt – kein Name, keine Begrüßung.
-  assertEquals(Object.keys(state.events[0]).sort(), ['agent_id', 'conversation_id', 'is_test', 'lookup_status', 'matched_customer_id', 'tenant_id']);
+  // Intern werden nur Zuordnung und Rufnummer (Freigabe 28.12.2026) gemerkt – kein Name, keine Begrüßung.
+  assertEquals(Object.keys(state.events[0]).sort(), ['agent_id', 'caller_phone_e164', 'conversation_id', 'is_test', 'lookup_status', 'matched_customer_id', 'tenant_id']);
 });
 
 Deno.test('Begrüßung: ohne Anrede wird der freigegebene Vor- und Nachname neutral verwendet', () => {

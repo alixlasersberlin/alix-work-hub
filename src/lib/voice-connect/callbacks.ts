@@ -12,8 +12,8 @@ export type CallbackConfig = {
   notify_enabled: boolean; recipients: Record<string, string[]>; department_members?: Record<string, string[]>; deadline_hours: number; business_start: string; business_end: string;
   business_days: number[]; escalation_enabled: boolean; escalation_recipients: string[]; escalation_since: string | null;
 };
-/** Anruf beim Sprachagenten ohne Rückrufwunsch. Die Rufnummer wird nicht gespeichert; ein Kundentreffer ist nur ein Vorschlag. */
-export type PlainCall = { id: string; conversation_id: string; created_at: string; is_test: boolean; duration_seconds: number | null; known: boolean; customer_id: string | null; customer_name: string | null };
+/** Anruf beim Sprachagenten ohne Rückrufwunsch. Rufnummer nur bei Anrufen ab dem 28.12.2026; ein Kundentreffer ist nur ein Vorschlag. */
+export type PlainCall = { id: string; conversation_id: string; created_at: string; is_test: boolean; duration_seconds: number | null; known: boolean; phone_e164?: string | null; customer_id: string | null; customer_name: string | null };
 export type CallbackOverview = {
   callbacks: Callback[]; calls?: PlainCall[]; config: CallbackConfig; config_confirmed: boolean; staff: { id: string; name: string }[];
   departments?: string[]; can_configure: boolean; can_delete?: boolean; me: string; loaded_at: string;
@@ -45,10 +45,12 @@ export function filterCallbacks(list: Callback[], f: Filter): Callback[] {
   });
 }
 
-/** Anrufe ohne Rückrufwunsch: Testeinträge ausgeblendet, Suche nur über den vorgeschlagenen Kundennamen, neueste zuerst. */
+/** Anrufe ohne Rückrufwunsch: Testeinträge ausgeblendet, Suche über Kundenvorschlag und Rufnummer, neueste zuerst. */
 export function filterCalls(list: PlainCall[], f: Pick<Filter, 'q' | 'showTests'>): PlainCall[] {
   const q = f.q.trim().toLowerCase();
-  return list.filter((c) => (f.showTests || !c.is_test) && (!q || (c.customer_name ?? '').toLowerCase().includes(q)))
+  const digits = q.replace(/\D/g, '').replace(/^0/, '');
+  return list.filter((c) => (f.showTests || !c.is_test) && (!q || (c.customer_name ?? '').toLowerCase().includes(q)
+    || (digits.length >= 3 && (c.phone_e164 ?? '').replace(/\D/g, '').includes(digits))))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 

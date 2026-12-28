@@ -160,10 +160,10 @@ Deno.test('Löschen ausschließlich Super Admin, mit Bestätigung und unverände
   assertEquals((await (await handleZentrale({ action: 'callbacks_list' }, staff.ctx)).json()).can_delete, false);
 });
 
-Deno.test('Anrufe ohne Rückrufwunsch: nur Gespräche ohne Rückrufeintrag, nur mit Zugriff auf Allgemein, ohne Rufnummer', async () => {
+Deno.test('Anrufe ohne Rückrufwunsch: nur Gespräche ohne Rückrufeintrag, nur mit Zugriff auf Allgemein', async () => {
   assertEquals(callsWithoutCallback([{ conversation_id: 'a' }, { conversation_id: 'b' }], ['b']).map((e) => e.conversation_id), ['a']);
   const events = [
-    { id: 'e1', tenant_id: 'de', conversation_id: 'conv_plain', lookup_status: 'known', matched_customer_id: 'c1', duration_seconds: null, is_test: false, created_at: stamp },
+    { id: 'e1', tenant_id: 'de', conversation_id: 'conv_plain', lookup_status: 'known', matched_customer_id: 'c1', caller_phone_e164: '+493023125007', duration_seconds: null, is_test: false, created_at: stamp },
     { id: 'e2', tenant_id: 'de', conversation_id: 'conv_foreign', lookup_status: 'unknown', matched_customer_id: null, duration_seconds: null, is_test: false, created_at: stamp },
     { id: 'e3', tenant_id: 'other', conversation_id: 'conv_other_tenant', lookup_status: 'unknown', matched_customer_id: null, duration_seconds: null, is_test: false, created_at: stamp },
   ];
@@ -177,7 +177,7 @@ Deno.test('Anrufe ohne Rückrufwunsch: nur Gespräche ohne Rückrufeintrag, nur 
   admin.tables.voice_callback_requests[1].conversation_id = 'conv_foreign';
   admin.tables.customers = [{ id: 'c1', company_name: 'Studio Beispiel', contact_name: null, source_system: 'zoho_eu_1', contact_tenant_id: null }];
   const body = await (await handleZentrale({ action: 'callbacks_list' }, admin.ctx)).json();
-  assertEquals(body.calls, [{ id: 'e1', conversation_id: 'conv_plain', created_at: stamp, is_test: false, duration_seconds: null, known: true, customer_id: 'c1', customer_name: 'Studio Beispiel' }]);
+  assertEquals(body.calls, [{ id: 'e1', conversation_id: 'conv_plain', created_at: stamp, is_test: false, duration_seconds: null, known: true, phone_e164: '+493023125007', customer_id: 'c1', customer_name: 'Studio Beispiel' }]);
   assertEquals(admin.writes, []);
   // Kunde für den Aufrufer nicht lesbar: kein Name und kein Verweis.
   admin.tables.customers = [];

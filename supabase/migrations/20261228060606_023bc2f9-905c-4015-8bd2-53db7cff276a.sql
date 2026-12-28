@@ -1,0 +1,2 @@
+ALTER TABLE public.voice_call_events ADD COLUMN IF NOT EXISTS caller_phone_e164 text;
+COMMENT ON COLUMN public.voice_call_events.caller_phone_e164 IS 'Rufnummer des Anrufers (E.164), gespeichert ab Eigentümerfreigabe 28.12.2026 für Rückrufe; kein Identitätsnachweis.';

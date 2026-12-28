@@ -25,7 +25,7 @@ export interface VoiceStore {
   customerPhones(): Promise<PhoneRow[]>;
   /** Freigegebene Anrede eines Kunden; null ohne aktive (nicht widerrufene) Freigabe. */
   greetingConsent?(tenantId: string, customerId: string): Promise<GreetingName | null>;
-  recordLookup(e: { tenant_id: string; conversation_id: string; agent_id: string; lookup_status: string; matched_customer_id: string | null; is_test: boolean }): Promise<void>;
+  recordLookup(e: { tenant_id: string; conversation_id: string; agent_id: string; lookup_status: string; matched_customer_id: string | null; is_test: boolean; caller_phone_e164?: string | null }): Promise<void>;
   rateLimited(bucket: string, max: number, windowSeconds: number): Promise<boolean>;
   findCallback(tenantId: string, key: string): Promise<{ id: string } | null>;
   insertCallback(row: CallbackInsert): Promise<{ id: string } | 'duplicate'>;
