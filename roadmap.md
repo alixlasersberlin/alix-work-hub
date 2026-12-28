@@ -3,7 +3,7 @@
 - [x] Buchhaltung: vier Hauptbereiche mit Live-Ständen (nur lesend) und Verweisen auf bestehende Funktionen; Tagesbericht im System. Keine Datenbankänderung, keine neue Automatik. Bericht: docs/startbildschirm-arbeitsbereiche-2026-12-28.md.
 - [ ] NICHT GEPRÜFT: angemeldeter Durchlauf im Browser (keine Anmeldung aus der Arbeitsumgebung); ersatzweise Tests, unabhängige Prüfung und Browserprüfung ohne Anmeldung, siehe Bericht Abschnitt 7.
 - [x] Anmeldung führt überall (auch app.alixwork.de, nach zweitem Faktor) auf /home; Buchhaltung: Gesellschaft nur belegt, Daten nur bei freigegebenem Menü, Schutz gegen doppelte Zuordnung im Bankabgleich.
-- [x] Eigentümer 28.12.2026: serverseitige Duplikatsperre freigegeben und per Trigger ergänzt; Gebühr 45 € bestätigt. Separate lokale PostgreSQL-Tests, keine produktiven Testzeilen.
+- [x] Eigentümer 28.12.2026: serverseitige Duplikatsperre freigegeben und per Trigger ergänzt; Gebühr 45 € bestätigt. 11 separate lokale PostgreSQL-Szenarien, 849 Regressionstests; hoher Prüfungsbefund zu Teil-Rücklastschrift-Gegenbuchung behoben und getestet. Keine produktiven Testzeilen.
 - [x] Historische Korrektur: ausschließlich Vorschläge vorbereiten (Eigentümer bestätigt); Gegenbuchungen berücksichtigen, Salden und Versandhistorie unverändert. Details Bericht Abschnitt 8.
 - [ ] WARTET AUF FACHLICHE ABNAHME: 3 Netto-Doppelzuordnungen; 2 frühere Verdachtsfälle sind bereits gegengebucht. Kein automatischer Mahnungsneustart.
 - [ ] WARTET AUF NUTZER: Bankbuchungen ohne Mandant / Bankimport seit 17.12.2026 und Währungsprüfung FIBU LIGHT.

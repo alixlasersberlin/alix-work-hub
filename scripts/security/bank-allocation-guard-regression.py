@@ -22,8 +22,8 @@ def sql(text, ok=True):
         assert r.returncode and 'bereits zugeordnet' in r.stderr, r.stderr
     return r
 
-def insert(tx, inv, amount):
-    return f"INSERT INTO public.bank_transaction_allocations(id,bank_transaction_id,invoice_id,allocated_amount) VALUES ('{uuid.uuid4()}','{tx}','{inv}',{amount});"
+def insert(tx, inv, amount, kind='rechnung'):
+    return f"INSERT INTO public.bank_transaction_allocations(id,bank_transaction_id,invoice_id,allocated_amount,allocation_type) VALUES ('{uuid.uuid4()}','{tx}','{inv}',{amount},'{kind}');"
 
 def transaction():
     tx = str(uuid.uuid4())
@@ -32,12 +32,13 @@ def transaction():
 
 # Tables must be fixtures only, with no real financial columns/data.
 assert sql("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='bank_transactions'").stdout.strip() == '1'
+sql("ALTER TABLE public.bank_transaction_allocations ADD COLUMN IF NOT EXISTS allocation_type text DEFAULT 'rechnung'")
 # Load the real deployed SQL from the migration; never rebuild the trigger in Python.
 root = pathlib.Path(__file__).resolve().parents[2]
 files = sorted((root / 'supabase/migrations').glob('*.sql'))
 actual = [p for p in files if 'FUNCTION public.bank_allocation_duplicate_guard()' in p.read_text()]
 assert actual, 'Actual migration missing'
-migration = actual[-1].read_text()
+migration = '\n'.join(p.read_text() for p in actual)
 sql('DROP TRIGGER IF EXISTS bank_alloc_no_duplicate ON public.bank_transaction_allocations; ' + migration)
 
 tx = transaction()
@@ -57,7 +58,7 @@ sql(f"UPDATE public.bank_transaction_allocations SET allocated_amount=401 WHERE 
 print('PASS changing legacy positive duplicates blocked')
 # Multiple rows in one statement must not evade the guard.
 tx2 = transaction()
-q = f"INSERT INTO public.bank_transaction_allocations VALUES ('{uuid.uuid4()}','{tx2}','multi',10,NULL),('{uuid.uuid4()}','{tx2}','multi',10,NULL);"
+q = f"INSERT INTO public.bank_transaction_allocations(id,bank_transaction_id,invoice_id,allocated_amount,allocation_type) VALUES ('{uuid.uuid4()}','{tx2}','multi',10,'rechnung'),('{uuid.uuid4()}','{tx2}','multi',10,'rechnung');"
 sql(q, ok=False)
 assert sql(f"SELECT count(*) FROM public.bank_transaction_allocations WHERE bank_transaction_id='{tx2}'").stdout.strip() == '0'
 print('PASS duplicate bulk statement rolled back')
@@ -78,4 +79,13 @@ print('PASS concurrent sessions: one accepted, one rejected (5 runs)')
 r = subprocess.run(args + ['-c', 'BEGIN ISOLATION LEVEL REPEATABLE READ; ' + insert(transaction(),'repeatable',100) + ' COMMIT;'], capture_output=True, text=True)
 assert r.returncode and 'READ COMMITTED' in r.stderr, r.stderr
 print('PASS unsafe repeatable-read isolation rejected')
-print('9 integration scenarios passed; no production writes')
+t = transaction()
+sql(insert(t, 'partial-return', 100))
+sql(insert(t, 'partial-return', -50, 'ruecklastschrift'))
+sql(insert(t, 'partial-return', 50, 'gegenbuchung'))
+assert sql(f"SELECT sum(allocated_amount) FROM public.bank_transaction_allocations WHERE bank_transaction_id='{t}'").stdout.strip() == '100'
+sql(insert(t, 'partial-return', 100, 'invoice'), ok=False)
+print('PASS partial return cancellation preserves positive counter-booking; duplicate payment still blocked')
+sql(f"UPDATE public.bank_transaction_allocations SET allocation_type='rechnung' WHERE bank_transaction_id='{t}' AND allocation_type='gegenbuchung'", ok=False)
+print('PASS reclassifying counter-booking as another payment blocked')
+print('11 integration scenarios passed; no production writes')
