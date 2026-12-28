@@ -7,6 +7,8 @@
 
 ## Fortsetzung Buchhaltung 28.12.2026 08:40 UTC (Bericht Abschnitt 12)
 - [x] Eigentümerentscheide festgehalten: 123 manuelle Rücklastschriften unverändert mit Einzelfall-Sperre; 7 Tage für automatische Wiederholung derselben Mahnstufe; ElevenLabs nicht trennen, keine Schlüssel löschen.
+- [x] 28.12.2026 09:50 UTC: Importvorschau Sparkassen-Auszug 15.–28.12. (96 Zeilen) nur lesend erstellt – 0 Duplikate zum Bestand, 26 Rückbelastungen (18 bereits manuell erfasst, 8 ohne Fall), 1 Rückbelastung („REJECT“) vom Import nicht erkannt; nichts importiert
+- [ ] Wartet auf Nutzer: Freigabe des Imports; 18 Bankzeilen bestehenden Fällen zuordnen statt neu buchen, 8 neue Rückbelastungen und 30 Eingänge einzeln entscheiden; Erkennung „REJECT“ vor dem Import ergänzen
 - [x] Prüfliste der 19 entfernten Auszugszeilen im Bankprotokoll angelegt (17 mit ursprünglichem Zahlungsumsatz, 7.615,06 EUR; 7 ohne Rücklastschrift-Fall, 3.174,72 EUR); vorher gegen die Datenbank geprüft; keine Rechnung, Zahlung, Gebühr oder Altfall geändert.
 - [x] Einzelfall-Sperre je Rechnung live in der Datenbank: 140 Bankumsätze in offener Einzelprüfung, 127 Rechnungen; wirkt in der Mahnreservierung der offenen Posten.
 - [x] Einheitliche Mahnreservierung in der Datenbank live; neun Versanddienste im Repository umgesetzt und typgeprüft.
