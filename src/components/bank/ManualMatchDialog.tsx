@@ -8,6 +8,7 @@ import { Plus, Trash2, Search } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { bookTransaction, type AllocationInput } from '@/lib/bank/api';
+import { OUTGOING_TYPES, REVIEW_LABEL, loadPaymentScope, tenantForOrderSource, type PaymentScope } from '@/lib/bank/paymentScope';
 
 const ALLOC_TYPES = [
   { v: 'rechnung', l: 'Rechnung' },
@@ -41,6 +42,21 @@ export function ManualMatchDialog({
   const [rows, setRows] = useState<Row[]>([]);
   const [saving, setSaving] = useState(false);
   const abs = Math.abs(Number(tx?.amount ?? 0));
+  // Richtung und Gesellschaft frisch aus der Datenbank; bis dahin (und bei Fehler) ist keine Kundenzahlung wählbar.
+  const [scope, setScope] = useState<PaymentScope | null>(null);
+  const [scopeError, setScopeError] = useState<string | null>(null);
+  const outgoing = Number(tx?.amount ?? 0) < 0;
+  const paymentBlock = scopeError ?? (scope ? scope.problem : 'Richtung und Gesellschaft werden geprüft …');
+
+  useEffect(() => {
+    if (!open || !tx?.id) return;
+    let stale = false;
+    setScope(null); setScopeError(null);
+    loadPaymentScope(tx.id)
+      .then(s => { if (!stale) setScope(s); })
+      .catch(() => { if (!stale) setScopeError('Richtung und Gesellschaft konnten nicht geprüft werden – Einzelprüfung.'); });
+    return () => { stale = true; };
+  }, [open, tx?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -50,9 +66,12 @@ export function ManualMatchDialog({
 
   useEffect(() => {
     if (!open) return;
+    // Ohne nachgewiesene Gesellschaft des Bankkontos wird nicht gesucht – die Region allein genügt nicht.
+    const tenantId = scope?.tenantId ?? null;
+    if (!tenantId) { setResults([]); return; }
     const t = setTimeout(async () => {
       setSearching(true);
-      const cols = 'id,invoice_number,customer_id,customer_name,invoice_date,due_date,currency,total,balance,status,payment_status,reference_number';
+      const cols = 'id,tenant_id,invoice_number,customer_id,customer_name,invoice_date,due_date,currency,total,balance,status,payment_status,reference_number';
       const s = term.trim().replace(/[%,]/g, ' ');
       const build = (table: 'zoho_invoices' | 'zoho_recurring_invoices') => {
         // Alle Rechnungen inkl. Ratenzahler – auch wenn Beträge abweichen
@@ -60,6 +79,8 @@ export function ManualMatchDialog({
         let q = supabase.from(table)
           .select(cols)
           .eq('accounting_region', region as any)
+          // Eigene Gesellschaft; Belege ohne Gesellschaft erscheinen nur als Einzelprüfung und sind nicht wählbar.
+          .or(`tenant_id.eq.${tenantId},tenant_id.is.null`)
           .order('invoice_date', { ascending: false })
           .limit(50);
         if (s) q = q.or(`invoice_number.ilike.%${s}%,customer_name.ilike.%${s}%,reference_number.ilike.%${s}%,customer_id.ilike.%${s}%`);
@@ -70,18 +91,19 @@ export function ManualMatchDialog({
         build('zoho_recurring_invoices'),
         (async () => {
           let oq = supabase.from('orders')
-            .select('id,order_number,customer_id,currency,total_amount,finance_open_amount,finance_remaining_amount,order_date,order_status,customers:customer_id(company_name,contact_name)')
+            .select('id,source_system,order_number,customer_id,currency,total_amount,finance_open_amount,finance_remaining_amount,order_date,order_status,customers:customer_id(company_name,contact_name)')
             .eq('accounting_region', region as any)
             .order('order_date', { ascending: false })
             .limit(20);
           if (s) oq = oq.or(`order_number.ilike.%${s}%,internal_number.ilike.%${s}%,case_number.ilike.%${s}%`);
           const { data } = await oq;
-          return (data ?? []) as any[];
+          return ((data ?? []) as any[]).map(o => ({ ...o, __tenant: tenantForOrderSource(scope?.tenants ?? [], o.source_system) }))
+            .filter(o => !o.__tenant || o.__tenant === tenantId);
         })(),
       ]);
       setResults([
-        ...((std.data ?? []) as any[]).map(i => ({ ...i, __src: 'zoho' })),
-        ...((rec.data ?? []) as any[]).map(i => ({ ...i, __src: 'recurring' })),
+        ...((std.data ?? []) as any[]).map(i => ({ ...i, __src: 'zoho', __review: i.tenant_id === tenantId ? null : 'Gesellschaft der Rechnung nicht belegt' })),
+        ...((rec.data ?? []) as any[]).map(i => ({ ...i, __src: 'recurring', __review: i.tenant_id === tenantId ? null : 'Gesellschaft der Rechnung nicht belegt' })),
         ...ord.map((o: any) => ({
           id: o.id,
           invoice_number: o.order_number,
@@ -95,18 +117,20 @@ export function ManualMatchDialog({
           status: o.order_status,
           payment_status: 'Auftrag',
           __src: 'order',
+          __review: o.__tenant === tenantId ? null : 'Gesellschaft des Auftrags nicht belegt',
         })),
       ]);
       setSearching(false);
     }, 300);
     return () => clearTimeout(t);
-  }, [term, open, region]);
+  }, [term, open, region, scope]);
 
 
   const sum = useMemo(() => rows.reduce((s, r) => s + Number(r.allocated_amount || 0), 0), [rows]);
   const diff = abs - sum;
 
   const addInvoice = (inv: any) => {
+    if (paymentBlock || inv.__review) return;
     if (rows.some(r => (r.invoice_id ?? r.order_id) === inv.id)) return;
     const rest = Math.max(0, diff);
     const amount = Number(Math.min(rest || abs, Number(inv.balance ?? abs) || abs).toFixed(2));
@@ -126,7 +150,7 @@ export function ManualMatchDialog({
   };
 
   const addOther = () => setRows(r => [...r, {
-    key: crypto.randomUUID(), allocation_type: 'guthaben',
+    key: crypto.randomUUID(), allocation_type: outgoing ? 'sonstige_ausgabe' : paymentBlock ? 'sonstige_einnahme' : 'guthaben',
     allocated_amount: Number(Math.max(0, diff).toFixed(2)),
   }]);
 
@@ -157,6 +181,12 @@ export function ManualMatchDialog({
           <div><span className="text-muted-foreground">Buchungsdatum:</span> {tx.booking_date || '–'} · IBAN: {tx.sender_receiver_iban || '–'}</div>
         </div>
 
+        {paymentBlock && (
+          <p role="status" data-testid="manual-payment-blocked" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+            <strong>{REVIEW_LABEL}:</strong> {paymentBlock} Rechnungen, Anzahlungen und Kundenguthaben sind für diese Buchung nicht wählbar.
+          </p>
+        )}
+
         <div className="space-y-2">
           <Label>Rechnung, Kunde, Kundennummer, Auftrag oder Betrag suchen</Label>
           <div className="relative">
@@ -181,6 +211,7 @@ export function ManualMatchDialog({
                       {inv.invoice_number}
                       {inv.__src === 'recurring' && <Badge variant="secondary" className="ml-1 text-[9px]">Rate</Badge>}
                       {inv.__src === 'order' && <Badge variant="outline" className="ml-1 text-[9px]">Auftrag</Badge>}
+                      {inv.__review && <Badge variant="outline" className="ml-1 text-[9px] border-amber-500/40 text-amber-500" title={inv.__review}>{REVIEW_LABEL}</Badge>}
                     </td>
                     <td className="p-2">{inv.customer_name}</td>
 
@@ -190,7 +221,7 @@ export function ManualMatchDialog({
                     <td className="p-2 text-right font-medium">{fmt(Number(inv.balance), inv.currency || 'EUR')}</td>
                     <td className="p-2"><Badge variant="outline" className="text-[10px]">{inv.payment_status || inv.status}</Badge></td>
                     <td className="p-2 text-right">
-                      <Button size="sm" variant="outline" onClick={() => addInvoice(inv)}><Plus className="w-3 h-3" /></Button>
+                      <Button size="sm" variant="outline" disabled={!!paymentBlock || !!inv.__review} title={inv.__review ?? paymentBlock ?? undefined} onClick={() => addInvoice(inv)}><Plus className="w-3 h-3" /></Button>
                     </td>
                   </tr>
                 ))}
@@ -213,7 +244,7 @@ export function ManualMatchDialog({
                 value={r.allocation_type}
                 onChange={e => setRows(rs => rs.map((x, j) => j === i ? { ...x, allocation_type: e.target.value } : x))}
               >
-                {ALLOC_TYPES.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}
+                {ALLOC_TYPES.filter(t => outgoing ? OUTGOING_TYPES.includes(t.v) : (!paymentBlock || !['rechnung', 'anzahlung', 'guthaben'].includes(t.v) || t.v === r.allocation_type)).map(t => <option key={t.v} value={t.v}>{t.l}</option>)}
               </select>
               <Input
                 type="number" step="0.01" className="h-8 w-32 text-xs"

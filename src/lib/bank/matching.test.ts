@@ -31,14 +31,17 @@ describe('Zuordnungsvorschläge beim Öffnen einer Bankbuchung', () => {
     expect(list[0].invoice.id).toBe('o1');
   });
 
-  it('berechnet nur für noch offene Buchungen neu', () => {
-    expect(needsFreshSuggestions({ status: 'sicher' })).toBe(true);
-    expect(needsFreshSuggestions({ status: 'offen' })).toBe(true);
-    expect(needsFreshSuggestions({ status: 'zurueckgestellt' })).toBe(true);
-    expect(needsFreshSuggestions({ status: 'verbucht' })).toBe(false);
-    expect(needsFreshSuggestions({ status: 'ignoriert' })).toBe(false);
-    expect(needsFreshSuggestions({ status: 'offen', is_duplicate: true })).toBe(false);
-    expect(needsFreshSuggestions({ status: 'offen', is_return_debit: true })).toBe(false);
+  it('berechnet nur für noch offene Zahlungseingänge neu', () => {
+    const inc = (o: Record<string, unknown> = {}) => ({ amount: 100, currency: 'EUR', transaction_type: 'eingang', ...o });
+    expect(needsFreshSuggestions(inc({ status: 'sicher' }))).toBe(true);
+    expect(needsFreshSuggestions(inc({ status: 'offen' }))).toBe(true);
+    expect(needsFreshSuggestions(inc({ status: 'zurueckgestellt' }))).toBe(true);
+    expect(needsFreshSuggestions(inc({ status: 'verbucht' }))).toBe(false);
+    expect(needsFreshSuggestions(inc({ status: 'ignoriert' }))).toBe(false);
+    expect(needsFreshSuggestions(inc({ status: 'offen', is_duplicate: true }))).toBe(false);
+    expect(needsFreshSuggestions(inc({ status: 'offen', is_return_debit: true }))).toBe(false);
+    expect(needsFreshSuggestions(inc({ status: 'sicher', amount: -100, transaction_type: 'ausgang' }))).toBe(false);
+    expect(needsFreshSuggestions({ status: 'offen' })).toBe(false);
   });
 });
 

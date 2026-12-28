@@ -14,6 +14,7 @@ import type { ColumnMapping, ParsedTx, ParseResult } from '@/lib/bank/types';
 import { listBankAccounts, logBank, type BankAccount } from '@/lib/bank/api';
 import { loadOpenInvoices, scoreInvoices, scoreColor } from '@/lib/bank/matching';
 import { loadMatchRules, payerKey } from '@/lib/bank/rules';
+import { isIncomingPayment, loadActiveTenants, verifiedTenant } from '@/lib/bank/paymentScope';
 import ColumnMapper from '@/components/bank/ColumnMapper';
 import { PARTIAL_STATEMENT_NOTICE, statementScope } from '@/lib/bank/statementScope';
 import { REVIEW_LIST_NOTICE, reviewListMatches, type ReviewListEntry } from '@/lib/bank/reviewList';
@@ -230,7 +231,7 @@ export default function BankImport() {
           is_return_debit: isReturnDebit(t),
           status: dupIdx.has(idx) ? 'dublette' : 'offen',
         }));
-        const { data, error } = await supabase.from('bank_transactions' as any).insert(chunk).select('id,amount,currency,purpose,booking_text,sender_receiver_name,sender_receiver_iban,end_to_end_reference,bank_reference,customer_reference,is_duplicate,is_return_debit,status');
+        const { data, error } = await supabase.from('bank_transactions' as any).insert(chunk).select('id,amount,currency,transaction_type,tenant_id,company_id,purpose,booking_text,sender_receiver_name,sender_receiver_iban,end_to_end_reference,bank_reference,customer_reference,is_duplicate,is_return_debit,status');
         if (error) throw error;
         (data ?? []).forEach((r: any) => {
           insertedRows.push(r);
@@ -242,11 +243,16 @@ export default function BankImport() {
 
       // 4. Automatischer Abgleich gegen offene Rechnungen
       setProgress(70);
-      const invoices = await loadOpenInvoices((region as any));
+      // Vorschläge nur für Zahlungseingänge und nur gegen Belege der nachgewiesenen Gesellschaft dieses Bankkontos.
+      const tenants = await loadActiveTenants();
+      const tenantId = verifiedTenant({ tenant_id: account.tenant_id, company_id: account.company_id }, account);
+      const companyScope = { tenantId: tenantId && tenants.some(t => t.id === tenantId) ? tenantId : null, tenants };
+      const invoices = await loadOpenInvoices((region as any), companyScope);
       const rules = await loadMatchRules((region as any));
       let auto = 0, unmatched = 0, autoBooked = 0;
       for (const row of insertedRows) {
-        if (row.is_duplicate || row.is_return_debit) { unmatched++; continue; }
+        // Ausgänge (Gebühren, Lieferanten, Erstattungen), Rücklastschriften und Dubletten sind keine Kundenzahlungen.
+        if (!isIncomingPayment(row) || verifiedTenant(row, account) !== companyScope.tenantId || !companyScope.tenantId) { unmatched++; continue; }
         const key = payerKey(row);
         const rule = key ? rules.get(key) : undefined;
         const cands = scoreInvoices(row, invoices, new Set(), rule?.customer_id ?? null);
@@ -259,7 +265,7 @@ export default function BankImport() {
             order_id: c.invoice.source === 'order' ? c.invoice.id : null,
             invoice_number: c.invoice.invoice_number,
             customer_id: c.invoice.source === 'order' ? (c.invoice.customer_id ?? null) : null,
-            suggested_amount: Math.abs(Number(row.amount)),
+            suggested_amount: Number(row.amount),
             matching_score: c.score, matching_reasons: c.reasons as any, status: 'vorschlag',
           }))
         );

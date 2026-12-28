@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { CheckCircle2, Undo2, PauseCircle, XCircle, Pencil } from 'lucide-react';
 import { getAllocations, getMatches, getTxAudit, setTxStatus, bookTransaction, reverseTransaction } from '@/lib/bank/api';
 import { clearSuggestionCache, freshSuggestions, needsFreshSuggestions } from '@/lib/bank/matching';
+import { loadPaymentScope, reviewStoredMatches, incomingProblem, REVIEW_LABEL } from '@/lib/bank/paymentScope';
 import BankStatusBadge from './BankStatusBadge';
 import ManualMatchDialog from './ManualMatchDialog';
 import ReturnDebitDialog from './ReturnDebitDialog';
@@ -25,26 +26,48 @@ export function TxDetailPanel({
   const [returnOpen, setReturnOpen] = useState(false);
   // 'live' = aus dem aktuellen Rechnungsstand, 'stored' = Stand vom Import
   const [suggest, setSuggest] = useState<'loading' | 'live' | 'stored' | 'failed'>('stored');
+  // Grund, warum diese Bankbuchung keine Kundenzahlung sein kann (Ausgang, Rücklastschrift, Gesellschaft unklar)
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [hidden, setHidden] = useState(0);
 
   useEffect(() => {
     if (!tx) return;
     let stale = false;
     const fresh = needsFreshSuggestions(tx);
-    setMatches([]);
+    setMatches([]); setHidden(0);
+    setBlocked(incomingProblem(tx));
     setSuggest(fresh ? 'loading' : 'stored');
     (async () => {
       const [m, a, l] = await Promise.all([getMatches(tx.id), getAllocations(tx.id), getTxAudit(tx.id)]);
       if (stale) return;
       setAllocs(a); setAudit(l);
-      if (!fresh) { setMatches(m); return; }
+      // Gespeicherte Vorschläge bleiben in der Datenbank erhalten, werden aber nur angeboten, wenn Richtung und
+      // Gesellschaft frisch belegt sind. Ohne diese Prüfung (auch bei Lesefehler) ist kein Vorschlag buchbar.
+      let scope: Awaited<ReturnType<typeof loadPaymentScope>>;
+      try { scope = await loadPaymentScope(tx.id); }
+      catch {
+        if (stale) return;
+        setBlocked('Richtung und Gesellschaft konnten nicht geprüft werden – Einzelprüfung.');
+        setHidden(m.length); setSuggest('failed');
+        return;
+      }
+      if (stale) return;
+      setBlocked(scope.problem);
+      const done = ['verbucht', 'ignoriert'].includes(String(scope.tx.status ?? tx.status));
+      if (scope.problem && !done) { setHidden(m.length); setSuggest('stored'); return; }
+      const stored = async () => {
+        const checked = await reviewStoredMatches(scope, m).catch(() => m.map(x => ({ ...x, review: 'Gesellschaft konnte nicht geprüft werden – Einzelprüfung.' })));
+        if (!stale) setMatches(checked);
+      };
+      if (!fresh || done) { await stored(); return; }
       // Noch offene Buchung: Vorschläge neu berechnen, damit später angelegte Belege erscheinen.
       try {
-        const live = await freshSuggestions(tx, region);
+        const live = await freshSuggestions(tx, region, scope);
         if (stale) return;
         setMatches(live); setSuggest('live');
       } catch {
         if (stale) return;
-        setMatches(m); setSuggest('failed');
+        await stored(); if (!stale) setSuggest('failed');
       }
     })();
     return () => { stale = true; };
@@ -66,7 +89,7 @@ export function TxDetailPanel({
               <SheetHeader>
                 <SheetTitle className="flex items-center gap-2">
                   {fmt(Number(tx.amount), tx.currency)}
-                  <BankStatusBadge status={tx.status} score={tx.matching_score} />
+                  <BankStatusBadge status={blocked && ['sicher', 'vorschlag'].includes(tx.status) ? 'einzelpruefung' : tx.status} score={tx.matching_score} />
                 </SheetTitle>
               </SheetHeader>
 
@@ -93,7 +116,13 @@ export function TxDetailPanel({
                   {suggest === 'loading' && <p className="text-muted-foreground text-xs">Vorschläge werden aus den aktuell offenen Rechnungen neu berechnet …</p>}
                   {suggest === 'live' && <p className="text-muted-foreground text-xs">Neu berechnet aus den aktuell offenen Rechnungen.</p>}
                   {suggest === 'failed' && <p className="text-amber-500 text-xs">Neuberechnung nicht möglich – angezeigt wird der Stand vom Import. Später angelegte Belege können fehlen.</p>}
-                  {suggest !== 'loading' && !matches.length && <p className="text-muted-foreground text-xs">Keine automatischen Treffer.</p>}
+                  {blocked && tx.status !== 'verbucht' && (
+                    <p role="status" data-testid="payment-blocked" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+                      <strong>{REVIEW_LABEL}:</strong> {blocked}
+                      {hidden > 0 && ` ${hidden} beim Import gespeicherte(r) Vorschlag/Vorschläge werden nicht angeboten; sie bleiben unverändert im Protokoll.`}
+                    </p>
+                  )}
+                  {suggest !== 'loading' && !matches.length && !hidden && <p className="text-muted-foreground text-xs">Keine automatischen Treffer.</p>}
                   {matches.map(m => (
                     <div key={m.id} className="rounded-md border border-border p-2">
                       <div className="flex items-center justify-between">
@@ -106,14 +135,15 @@ export function TxDetailPanel({
                       <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">
                         {(m.matching_reasons ?? []).map((r: string, i: number) => <li key={i}>{r}</li>)}
                       </ul>
-                      {tx.status !== 'verbucht' && (
+                      {m.review && <p className="mt-1 text-xs text-amber-500"><strong>{REVIEW_LABEL}:</strong> {m.review}</p>}
+                      {tx.status !== 'verbucht' && !m.review && !blocked && (
                         <Button size="sm" className="mt-2" variant="outline"
                           onClick={() => act(() => bookTransaction(tx, [{
                             invoice_id: m.invoice_id ?? null, order_id: m.order_id ?? null,
                             invoice_number: m.invoice_number,
                             customer_id: m.customer_id,
                             allocation_type: (!m.invoice_id && m.order_id) ? 'anzahlung' : 'rechnung',
-                            allocated_amount: Math.abs(Number(tx.amount)),
+                            allocated_amount: Number(tx.amount),
                           }]), 'Zahlung verbucht')}>
                           <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
                           {(!m.invoice_id && m.order_id) ? 'Auf diesen Auftrag verbuchen' : 'Diese Rechnung verbuchen'}

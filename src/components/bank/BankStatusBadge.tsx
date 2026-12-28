@@ -1,7 +1,7 @@
 import { AlertCircle, CheckCircle2, HelpCircle, Landmark, MinusCircle, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type BankStatus = 'offen' | 'sicher' | 'vorschlag' | 'verbucht' | 'zurueckgestellt' | 'ignoriert' | 'dublette';
+export type BankStatus = 'einzelpruefung' | 'offen' | 'sicher' | 'vorschlag' | 'verbucht' | 'zurueckgestellt' | 'ignoriert' | 'dublette';
 
 const MAP: Record<string, { label: string; cls: string; Icon: any }> = {
   sicher: { label: 'Übereinstimmung gefunden', cls: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30', Icon: CheckCircle2 },
@@ -10,6 +10,7 @@ const MAP: Record<string, { label: string; cls: string; Icon: any }> = {
   verbucht: { label: 'Verbucht', cls: 'bg-sky-500/15 text-sky-500 border-sky-500/30', Icon: Landmark },
   zurueckgestellt: { label: 'Zurückgestellt', cls: 'bg-muted text-muted-foreground border-border', Icon: MinusCircle },
   ignoriert: { label: 'Ignoriert', cls: 'bg-muted text-muted-foreground border-border', Icon: MinusCircle },
+  einzelpruefung: { label: 'Einzelprüfung', cls: 'bg-amber-500/15 text-amber-500 border-amber-500/30', Icon: HelpCircle },
   dublette: { label: 'Mögliche Dublette', cls: 'bg-amber-500/15 text-amber-500 border-amber-500/30', Icon: Copy },
 };
 
@@ -23,7 +24,7 @@ export function BankStatusBadge({ status, score, className }: { status: string; 
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />
       {cfg.label}
-      {typeof score === 'number' && score > 0 && status !== 'verbucht' && <span className="opacity-70">· {score}%</span>}
+      {typeof score === 'number' && score > 0 && status !== 'verbucht' && status !== 'einzelpruefung' && <span className="opacity-70">· {score}%</span>}
     </span>
   );
 }

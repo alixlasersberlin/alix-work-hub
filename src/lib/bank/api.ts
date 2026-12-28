@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { OUTGOING_TYPES, isCustomerPaymentType, loadPaymentScope, targetProblem, targetTenants } from './paymentScope';
 
 const T = (n: string) => supabase.from(n as any);
 
@@ -205,11 +206,34 @@ const bookingInFlight = new Set<string>();
  * heben sich auf und erlauben eine erneute Zuordnung.
  */
 export async function assertBookable(tx: any, allocations: AllocationInput[]) {
-  const { data: fresh, error } = await T('bank_transactions').select('id,status,is_duplicate').eq('id', tx.id).maybeSingle();
-  if (error) throw error;
-  if (!fresh) throw new Error('Bankbuchung nicht gefunden.');
-  if ((fresh as any).status === 'verbucht') throw new Error('Diese Buchung ist bereits verbucht.');
-  if ((fresh as any).is_duplicate) throw new Error('Mögliche Dublette – bitte zuerst prüfen und bestätigen.');
+  // Betrag, Richtung und Gesellschaft kommen frisch aus der Datenbank, nie aus der Bildschirmkopie.
+  const scope = await loadPaymentScope(tx.id);
+  const fresh = scope.tx;
+  if (fresh.status === 'verbucht') throw new Error('Diese Buchung ist bereits verbucht.');
+  if (fresh.is_duplicate) throw new Error('Mögliche Dublette – bitte zuerst prüfen und bestätigen.');
+  const amount = fresh.amount == null ? NaN : Number(fresh.amount);
+  if (!Number.isFinite(amount) || amount === 0) throw new Error('Betrag der Bankbuchung ist nicht belegt.');
+  if (allocations.some(a => !Number.isFinite(Number(a.allocated_amount)))) throw new Error('Zuordnungsbetrag ist ungültig.');
+  const total = allocations.reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
+  if (Math.abs(total - Math.abs(amount)) > 0.01) {
+    throw new Error(`Summe der Zuordnungen (${total.toFixed(2)}) weicht vom Buchungsbetrag (${Math.abs(amount).toFixed(2)}) ab.`);
+  }
+  const payments = allocations.filter(a => isCustomerPaymentType(a.allocation_type));
+  if (amount < 0) {
+    // Ein Ausgang ist nie eine Kundenzahlung; seine eigenen Buchungsarten bleiben möglich.
+    const wrong = allocations.find(a => !OUTGOING_TYPES.includes(String(a.allocation_type)));
+    if (wrong) throw new Error('Ein Zahlungsausgang kann nicht als Kundenzahlung oder Einnahme zugeordnet werden. Bitte Ausgabe, Lieferant, Bankgebühr, Erstattung oder Rücklastschrift wählen.');
+  }
+  if (payments.length) {
+    if (scope.problem) throw new Error(scope.problem);
+    if (payments.some(a => !(Number(a.allocated_amount) > 0))) throw new Error('Eine Kundenzahlung braucht einen positiven Betrag.');
+    const targets = payments.filter(a => a.invoice_id || a.order_id);
+    const found = await targetTenants(targets.map(a => a.invoice_id as string), targets.map(a => a.order_id as string), scope.tenants);
+    for (const a of targets) {
+      const problem = targetProblem(scope, a, found);
+      if (problem) throw new Error(`${a.invoice_number ?? 'Beleg'}: ${problem}`);
+    }
+  }
   const { data: rows, error: aErr } = await T('bank_transaction_allocations')
     .select('invoice_id,allocated_amount').eq('bank_transaction_id', tx.id);
   if (aErr) throw aErr;
@@ -223,22 +247,19 @@ export async function assertBookable(tx: any, allocations: AllocationInput[]) {
       throw new Error(`Diese Bankbuchung ist der Rechnung ${a.invoice_number ?? a.invoice_id} bereits zugeordnet.`);
     }
   }
+  return fresh;
 }
 
 /** Verbucht eine Bankbuchung mit einer oder mehreren Zuordnungen. */
 export async function bookTransaction(tx: any, allocations: AllocationInput[]) {
-  const total = allocations.reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
-  const abs = Math.abs(Number(tx.amount));
-  if (Math.abs(total - abs) > 0.01) {
-    throw new Error(`Summe der Zuordnungen (${total.toFixed(2)}) weicht vom Buchungsbetrag (${abs.toFixed(2)}) ab.`);
-  }
+  if (!allocations.length) throw new Error('Keine Zuordnung gewählt.');
   if (tx.status === 'verbucht') throw new Error('Diese Buchung ist bereits verbucht.');
   if (tx.is_duplicate) throw new Error('Mögliche Dublette – bitte zuerst prüfen und bestätigen.');
   if (bookingInFlight.has(String(tx.id))) throw new Error('Diese Buchung wird gerade verbucht.');
   bookingInFlight.add(String(tx.id));
   try {
-    await assertBookable(tx, allocations);
-    await bookChecked(tx, allocations);
+    const fresh = await assertBookable(tx, allocations);
+    await bookChecked({ ...tx, amount: fresh.amount, currency: fresh.currency, booking_date: fresh.booking_date ?? tx.booking_date }, allocations);
   } finally {
     bookingInFlight.delete(String(tx.id));
   }

@@ -60172,6 +60172,7 @@ export type Database = {
         Args: { p_invoice_ids: string[]; p_invoice_numbers: string[] }
         Returns: boolean
       }
+      bank_order_tenant: { Args: { _order: string }; Returns: string }
       bank_release_statement: {
         Args: { p_actor: string; p_import: string; p_note: string }
         Returns: Json

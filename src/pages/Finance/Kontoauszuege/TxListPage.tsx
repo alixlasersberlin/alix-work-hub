@@ -1,5 +1,5 @@
 import { isManualEntryWithoutAccount, MANUAL_ENTRY_LABEL } from '@/lib/bank/statementScope';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,7 @@ import { listBankAccounts, listTransactions, deleteTransactions, type BankAccoun
 import { useCanDelete } from '@/hooks/useCanDelete';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 import BankStatusBadge from '@/components/bank/BankStatusBadge';
+import { unverifiedSuggestionIds } from '@/lib/bank/paymentScope';
 import TxDetailPanel from '@/components/bank/TxDetailPanel';
 import BankLoadErrorPanel from '@/components/bank/BankLoadErrorPanel';
 import { describeBankLoadError, type BankLoadError } from '@/lib/bank/loadError';
@@ -34,6 +35,9 @@ export default function TxListPage({
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<any | null>(null);
+  // Buchungen, deren gespeicherter Vorschlag nicht (mehr) belegt ist: Ausgang oder Gesellschaft unklar
+  const [review, setReview] = useState<Set<string>>(new Set());
+  const reviewSeq = useRef(0);
   const [checked, setChecked] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
   const canDelete = useCanDelete();
@@ -63,7 +67,12 @@ export default function TxListPage({
         amountMax: amountMax ? Number(amountMax) : undefined,
         page, pageSize,
       });
+      // Bis die Prüfung vorliegt (und bei Lesefehler) gilt jeder gespeicherte Vorschlag als Einzelprüfung.
+      setReview(new Set(res.rows.filter((r: any) => ['sicher', 'vorschlag'].includes(r.status)).map((r: any) => String(r.id))));
       setRows(res.rows); setCount(res.count); setChecked([]);
+      const known = accounts.length ? accounts : await listBankAccounts(region as any).catch(() => [] as BankAccount[]);
+      const seq = ++reviewSeq.current;
+      unverifiedSuggestionIds(res.rows, known).then(ids => { if (seq === reviewSeq.current) setReview(ids); }).catch(() => undefined);
     } catch (e: any) {
       const err = describeBankLoadError(e, 'GET /rest/v1/bank_transactions');
       setLoadError(err);
@@ -224,7 +233,7 @@ export default function TxListPage({
                     <td className="p-2">{r.sender_receiver_name ?? '–'}</td>
                     <td className="p-2 max-w-sm truncate" title={r.purpose ?? ''}>{r.purpose ?? '–'}</td>
                     <td className={`p-2 text-right font-medium ${Number(r.amount) < 0 ? 'text-red-500' : 'text-emerald-500'}`}>{fmt(Number(r.amount), r.currency)}</td>
-                    <td className="p-2"><BankStatusBadge status={r.status} score={r.matching_score} /></td>
+                    <td className="p-2"><BankStatusBadge status={review.has(String(r.id)) ? 'einzelpruefung' : r.status} score={r.matching_score} /></td>
                     <td className="p-2 space-x-1">
                       {r.is_duplicate && <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">Dublette</Badge>}
                       {r.is_return_debit && <Badge className="bg-red-500/15 text-red-500 border-red-500/30">Rücklastschrift</Badge>}
