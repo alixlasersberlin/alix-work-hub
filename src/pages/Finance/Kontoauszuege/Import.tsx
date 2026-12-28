@@ -62,13 +62,22 @@ export default function BankImport() {
     if (fileRef.current) fileRef.current.value = '';
   };
 
+  useEffect(() => {
+    reset();
+    return () => { reviewGeneration.current++; };
+    // A region change or leaving the page invalidates all pending preview work.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [region]);
+
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
     if (!accountId) { toast.error('Bitte zuerst ein Bankkonto wählen.'); return; }
-    setBusy(true); setFile(f);
+    const fileGeneration = ++reviewGeneration.current;
+    setNotificationStatus(''); setBusy(true); setFile(f);
     try {
       const r = await parseBankFile(f, account?.currency ?? (region === 'CH' ? 'CHF' : 'EUR'));
+      if (fileGeneration !== reviewGeneration.current) return;
       setResult(r);
       if (r.needsMapping && r.headers) {
         const tpl = templates.find(t => t.file_format === r.format);
@@ -91,7 +100,7 @@ export default function BankImport() {
       ? applyMapping(r.rows, m, account?.currency ?? 'EUR')
       : r.transactions;
     const hs = await Promise.all(txs.map(t => duplicateHash(t, accountId)));
-    setParsed(txs); setHashes(hs);
+    if (generation !== reviewGeneration.current) return;
     const uniq = [...new Set(hs)];
     const dup = new Set<number>();
     if (uniq.length) {
@@ -106,12 +115,12 @@ export default function BankImport() {
     // Dubletten innerhalb der Datei
     const seen = new Map<string, number>();
     hs.forEach((h, idx) => { if (seen.has(h)) dup.add(idx); else seen.set(h, idx); });
-    setDupIdx(dup);
     // Prüfliste entfernter Auszugszeilen: reiner Hinweis in der Vorschau (nur für Berechtigte lesbar).
     const { data: review, error: reviewError } = await supabase.from('bank_audit_log' as any).select('new_value').eq('action', 'auszugszeile_pruefliste').limit(500);
     if (reviewError) throw new Error('Prüfliste nicht verfügbar: ' + reviewError.message);
     const reviewMatches = reviewListMatches(txs, ((review ?? []) as any[]).map((r) => (r.new_value ?? {}) as ReviewListEntry));
     if (generation !== reviewGeneration.current) return;
+    setParsed(txs); setHashes(hs); setDupIdx(dup);
     setReviewIdx(reviewMatches);
     if (!previewFile) return;
     const summary = importReviewSummary(r, txs, dup, reviewMatches, previewFile.name);
@@ -127,7 +136,9 @@ export default function BankImport() {
       if (generation !== reviewGeneration.current) return;
       if (error) throw error;
       setNotificationStatus(data?.state === 'accepted' ? 'Prüfhinweis vom E-Mail-Anbieter angenommen; Zustellung noch nicht bestätigt.' :
-        data?.state === 'already_attempted' ? 'Diese Prüfhinweise wurden bereits zum Versand reserviert. Keine erneute E-Mail.' :
+        data?.state === 'already_attempted' ? (data.previousState === 'accepted'
+          ? 'Diese Prüfhinweise wurden bereits vom E-Mail-Anbieter angenommen; Zustellung noch nicht bestätigt. Keine erneute E-Mail.'
+          : 'Vorheriger E-Mail-Versand unbestätigt oder noch in Bearbeitung. Keine automatische Wiederholung; Vorschau bleibt verfügbar.') :
         data?.state === 'no_findings' ? 'Keine neuen Prüfhinweise für den E-Mail-Versand.' :
         'E-Mail-Ergebnis unbestätigt. Keine automatische Wiederholung; Vorschau bleibt verfügbar.');
     } catch {
@@ -135,10 +146,10 @@ export default function BankImport() {
     }
   };
 
-  useEffect(() => {
-    if (result?.needsMapping) { recompute(result, mapping).catch(e => toast.error(e.message)); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapping]);
+  const changeMapping = (next: ColumnMapping) => {
+    setMapping(next);
+    if (result?.needsMapping) recompute(result, next).catch(e => toast.error(e.message));
+  };
 
   const stats = useMemo(() => {
     const income = parsed.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
@@ -313,7 +324,7 @@ export default function BankImport() {
             <CardTitle className="text-base">Zuordnungsassistent · Format {result.format.toUpperCase()}</CardTitle>
             <Button size="sm" variant="outline" onClick={saveTemplate}>Als Importvorlage speichern</Button>
           </CardHeader>
-          <CardContent><ColumnMapper headers={result.headers} mapping={mapping} onChange={setMapping} /></CardContent>
+          <CardContent><ColumnMapper headers={result.headers} mapping={mapping} onChange={changeMapping} /></CardContent>
         </Card>
       )}
 

@@ -28,14 +28,16 @@ export async function eventId(accountId: string, fingerprint: string, s: ReviewS
 }
 export interface NotifyDeps {
   claim(id: string): Promise<boolean>;
-  send(id: string, text: string): Promise<{ accepted: boolean; status?: number; details?: string }>;
-  finish(id: string, result: { accepted: boolean; status?: number; details?: string }): Promise<void>;
+  send(id: string, text: string): Promise<{ accepted: boolean; status?: number; details?: string; providerId?: string }>;
+  finish(id: string, result: { accepted: boolean; status?: number; details?: string; providerId?: string }): Promise<void>;
+  previous?(id: string): Promise<'accepted' | 'unconfirmed'>;
 }
 export async function notifyReview(id: string, summary: ReviewSummary, deps: NotifyDeps) {
   if (!hasFindings(summary)) return { state: 'no_findings' };
-  if (!await deps.claim(id)) return { state: 'already_attempted' };
+  if (!await deps.claim(id)) return { state: 'already_attempted',
+    ...(deps.previous ? { previousState: await deps.previous(id) } : {}) };
   // A reserved occurrence is never retried, even after a timeout or interrupted worker.
-  let result: { accepted: boolean; status?: number; details?: string };
+  let result: { accepted: boolean; status?: number; details?: string; providerId?: string };
   try { result = await deps.send(id, notificationText(summary)); }
   catch { result = { accepted: false, details: 'Versandergebnis unbestätigt' }; }
   await deps.finish(id, result);

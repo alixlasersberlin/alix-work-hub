@@ -3,7 +3,8 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@4';
 import { requireCallerAccess } from '../_shared/caller-access.ts';
-import { RECIPIENT, SOURCE, eventId, hasFindings, notifyReview } from './rules.ts';
+import { SOURCE, eventId, hasFindings, notifyReview } from './rules.ts';
+import { sendReview } from './send.ts';
 
 const count = z.number().int().min(0).max(1000000);
 const schema = z.object({
@@ -48,28 +49,19 @@ Deno.serve(async req => {
         if (error) throw new Error('Versandnachweis konnte nicht reserviert werden');
         return true;
       },
-      async send(id, text) {
-        const response = await fetch('https://connector-gateway.lovable.dev/resend/emails', {
-          method: 'POST', signal: AbortSignal.timeout(15000),
-          headers: { Authorization: `Bearer ${gatewayKey}`, 'X-Connection-Api-Key': connectionKey,
-            'Content-Type': 'application/json', 'Idempotency-Key': `bank-review-${id}` },
-          body: JSON.stringify({ from: 'Alix Lasers ® <noreply@alixwork.de>', to: [RECIPIENT],
-            subject: 'AlixWork · Neue Bankimport-Prüfhinweise', text,
-            headers: { 'X-Alix-No-System-Copies': '1' } }),
-        });
-        if (!response.ok) {
-          const details = await response.text();
-          console.error(`Bank review provider failed [${response.status}]: ${details}`);
-          return { accepted: false, status: response.status, details };
-        }
-        const body = await response.json();
-        return { accepted: typeof body.id === 'string', status: response.status };
+      send: (id, text) => sendReview(id, text, gatewayKey, connectionKey),
+      async previous(id) {
+        const { data, error } = await admin.from('integration_logs').select('status')
+          .eq('id', id).eq('source', SOURCE).eq('external_id', accountId)
+          .eq('tenant_id', account.tenant_id).maybeSingle();
+        if (error) throw new Error('Vorheriger Versandstatus nicht bestätigt');
+        return data?.status === 'accepted' ? 'accepted' : 'unconfirmed';
       },
       async finish(id, result) {
         const { error } = await admin.from('integration_logs').update({
           status: result.accepted ? 'accepted' : 'unconfirmed',
           message: result.accepted ? 'Anbieter hat Prüfhinweis angenommen' : 'Nicht bestätigt; keine automatische Wiederholung',
-          payload: { summary, providerStatus: result.status ?? null },
+          payload: { summary, providerStatus: result.status ?? null, providerId: result.providerId ?? null },
         }).eq('id', id).eq('source', SOURCE);
         if (error) throw new Error('Versandnachweis unbestätigt; keine automatische Wiederholung');
       },

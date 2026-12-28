@@ -1,4 +1,7 @@
 ## Bankimport-Prüfbenachrichtigungen 28.12.2026
+- [x] Zuverlässigkeitsauftrag 12:24 UTC: bisherigen Status bei wiederholter Vorschau aus geschütztem Versandnachweis lesen; Annahme und Unsicherheit unterscheiden, niemals automatisch erneut senden; Anbieter-ID speichern.
+- [x] Veraltetes Einlesen nach Konto-/Bereichswechsel abbrechen; initiale Spaltenzuordnung löst nur einen Prüfhinweis aus. Kein Import oder Finanzschreiben durch Hinweise.
+- [x] Versandadapter bereitgestellt, Deno check und build OK; 32 Tests mit künstlichen Daten und vollständig abgefangenem Versand bestanden; unabhängige Prüfung ohne kritische/hohe Befunde; bereitgestellter Dienst verweigert künstlichen ungültigen Token mit HTTP 401.
 - [x] Empfänger buchhaltung@alix-operation.de bestätigt; bestehende Resend-Verbindung und Absender geprüft.
 - [x] Neue Bankimport-Vorschauen melden Prüfzähler, Rückbelastungen, Dubletten, ungültige Zeilen und Prüflistentreffer; kein Datei-/Kundenversand, keine Finanzaktion.
 - [x] Geschützte Reservierung in bestehenden integration_logs; identische oder unbestätigte Sendungen werden nicht erneut versendet.
