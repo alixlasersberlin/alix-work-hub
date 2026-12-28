@@ -2,7 +2,7 @@
 - [x] Veröffentlichung bestätigt: app.alixwork.de und alix-pro-hub.lovable.app liefern Version 6.06 mit der Mahnreservierung (Stand 4617290ee).
 - [x] Bereitstellung voice-callback-request / voice-customer-lookup erneut versucht: weiterhin abgelehnt (99 gespeicherte Schlüssel). Nichts gelöscht.
 - [x] Eigentümerfreigabe 28.12.2026 07:27 UTC: ausschließlich MFA_ENCRYPTION_KEY gelöscht; anschließend Liste geprüft, Schlüssel nicht mehr vorhanden (98 gespeicherte Schlüssel). Keine weiteren Schlüssel gelöscht.
-- [ ] BLOCKIERT: voice-callback-request und voice-customer-lookup nach der Löschung erneut gemeinsam bereitgestellt; Supabase meldet weiterhin zu viele Schlüssel, ausdrücklich keine Funktion bereitgestellt. Namenergänzung und Zweitanruf-Regel bleiben nicht live. Weitere Bereinigung benötigt gesonderte Prüfung/Freigabe; GOOGLE_MAPS_API_KEY_1 wird nur über Verbindungen verwaltet.
+- [x] 28.12. 08:33: ElevenLabs-Verknüpfung dieses Projekts mit Freigabe gelöst (Arbeitsbereichszugang und Sprachagent unverändert); danach voice-callback-request und voice-customer-lookup erfolgreich bereitgestellt. Namensfrage/Namenergänzung und Zweitanruf-Regel sind live; persönliche Namensfreigabe bleibt erforderlich. Echter Testanruf steht aus.
 - [ ] BLOCKIERT: Abgleich der 19 entfernten Auszugszeilen – Löschprotokoll enthält keine Zeileninhalte, Originaldateien im privaten Speicher sind aus der Arbeitsumgebung nicht lesbar. Benötigt: Upload der beiden Dateien Outbank_Export_202608201.csv und Outbank_Export_202608052.csv.
 
 ## Finanzauftrag 28.12.2026 06:50 UTC + Ergänzung 07:06 UTC (Bericht Abschnitt 11)
@@ -17,7 +17,7 @@
 - [x] Letzter Anruf ohne Eintrag/E-Mail: Ursache Schutzgrenze 3 Meldungen je Rufnummer/Stunde (12× abgewiesen); nichts geändert.
 - [ ] WARTET AUF NUTZER: vollständiger Sparkassen-Kontoauszug ab 16.12.2026 (CSV/CAMT) als Upload – bis dahin Mahnungen/Eskalationen gesperrt.
 - [ ] WARTET AUF ENTSCHEIDUNG: 123 manuelle Zeilen ohne Konto halten die Mahnsperre; Mindestabstand je Mahnstufe (Vorgabe 24 h); Wiederaufnahme der 19 entfernten Auszugszeilen; Grenze der Rückrufmeldungen je Rufnummer.
-- [ ] NICHT UMGESETZT: Reservierung für SMS und Mahnwesen-Versand, Ratenplan als Serversperre – Serverdienste derzeit nicht bereitstellbar (Supabase-Schlüsselgrenze).
+- [ ] NICHT UMGESETZT: Reservierung für SMS und Mahnwesen-Versand, Ratenplan als Serversperre – Bereitstellung ist seit 28.12. 08:33 wieder möglich; Umsetzung offen. Schlüsselgrenze beachten: keine weitere Verbindung verknüpfen, ohne vorher Platz zu schaffen.
 - [ ] NICHT GEPRÜFT: angemeldete Bedienung im Browser; SEPA-Exportkette (0 Mandate/Läufe).
 - [ ] Automatische Zahlungsbuchung und automatischer Mahnversand bleiben AUS.
 
@@ -25,14 +25,14 @@
 - [x] Rückruf vor Anlage nur nach Namensfrage vorbereitet; verweigerte Angabe darf leer bleiben.
 - [x] Exakt gleichen Rückruf atomar nur bei leerem Namensfeld ergänzen vorbereitet, mit Verlauf und Versionsschutz; keine neue Benachrichtigung, persönliche Freigabe unverändert.
 - [x] 77 isolierte Deno-Tests bestanden, Deno check und Build OK; unabhängige Prüfung 0 kritische/hohe Befunde. Keine echten Rückrufe oder Mails für Tests.
-- [ ] BLOCKIERT: voice-callback-request nicht bereitgestellt, Supabase lehnt wegen zu vieler Schlüssel ab. Keine Schlüssel gelöscht. Namenergänzung noch nicht live, auch bestehender Rückruf b0c53e1b nicht verändert.
+- [x] voice-callback-request bereitgestellt (siehe oben); bestehender Rückruf b0c53e1b nicht verändert.
 - [x] ElevenLabs-Anweisung und Werkzeugvertrag gespeichert und nachgelesen; übrige Gesprächskonfiguration unverändert. Namensfrage vor Anlage, bei duplicate true niemals weitere E-Mail, Namenergänzung nur bei name_updated true bestätigen.
 - [ ] Echten neuen Anruf mit Namensfrage prüfen: noch kein anschließender Testanruf; vorbereitete Speicherung erst nach erfolgreicher Bereitstellung testen.
 
 ## Rückrufnachtrag und Namensansprache (28.12.2026, 06:37 UTC)
 - [x] Dieter Altner nach Originalbeleg einmalig in Sales nachgetragen, Rufnummer vorhanden, keine erneute E-Mail; Gespräch conv_8601maxftg39ecat1ev0w9m4v74w, Rückruf a08faa5e-ce66-4875-aae5-61211fdcd6a3.
 - [x] Zweites getrenntes Kundengespräch als Voraussetzung implementiert: 70 isolierte Deno-Tests, Deno-Typprüfung und Build OK; unabhängige Prüfung 0 kritische/hohe Befunde. Persönliche Freigabe bleibt erforderlich.
-- [ ] WARTET AUF SUPABASE-SCHLÜSSELBEREINIGUNG: Bereitstellung voice-customer-lookup abgelehnt („too many secrets“), kein neuer Dienst bereitgestellt. Keine Schlüssel gelöscht; bestehende Live-Namensansprache unverändert.
+- [x] voice-customer-lookup bereitgestellt (siehe oben).
 - [x] Eigentümer bestätigt: persönliche Freigabe je Kunde bleibt erforderlich.
 
 ## Finanz-Abnahme – konkreter Eigentümerauftrag 28.12.2026 05:21 UTC
