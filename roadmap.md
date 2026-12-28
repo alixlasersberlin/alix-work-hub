@@ -1,3 +1,9 @@
+## Rückrufnachtrag und Namensansprache (28.12.2026, 06:37 UTC)
+- [x] Dieter Altner nach Originalbeleg einmalig in Sales nachgetragen, Rufnummer vorhanden, keine erneute E-Mail; Gespräch conv_8601maxftg39ecat1ev0w9m4v74w, Rückruf a08faa5e-ce66-4875-aae5-61211fdcd6a3.
+- [x] Zweites getrenntes Kundengespräch als Voraussetzung implementiert: 70 isolierte Deno-Tests, Deno-Typprüfung und Build OK; unabhängige Prüfung 0 kritische/hohe Befunde. Persönliche Freigabe bleibt erforderlich.
+- [ ] WARTET AUF SUPABASE-SCHLÜSSELBEREINIGUNG: Bereitstellung voice-customer-lookup abgelehnt („too many secrets“), kein neuer Dienst bereitgestellt. Keine Schlüssel gelöscht; bestehende Live-Namensansprache unverändert.
+- [ ] WARTET AUF NUTZER: bestehende persönliche Freigabe beibehalten oder bei eindeutigen Zweitanrufen entfallen lassen. Keine Zustimmung erfinden.
+
 ## Finanz-Abnahme – konkreter Eigentümerauftrag 28.12.2026 05:21 UTC
 - [x] Rückrufzentrale: Rufnummer jedes Anrufers künftig speichern und im Reiter „Anrufe ohne Rückrufwunsch“ anzeigen (Eigentümerfreigabe 28.12.2026).
 - [x] Bestätigten Stand 767918e65 / veröffentlicht ab4bb36fd und vorhandene Duplikatsperre geprüft; keine doppelte Datenkorrektur.

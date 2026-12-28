@@ -83,9 +83,11 @@ export async function handleLookup(req: Request, deps: { secret?: string | null;
         caller_phone_e164: normalizeE164(parsed.data.caller_id),
       }).catch(() => undefined);
     }
-    // Name nur im Livebetrieb, bei genau einem echten Treffer und aktiver, dokumentierter Freigabe dieses Kunden.
+    // Name erst ab dem zweiten getrennten Gespräch, mit echtem Treffer und aktiver Freigabe.
     let greeting: string | null = null;
-    if (greets && settings.mode === 'active' && result.status === 'known' && result.customerId && !result.synthetic && deps.store.greetingConsent) {
+    if (greets && settings.mode === 'active' && result.status === 'known' && result.customerId && !result.synthetic
+      && conversationId && deps.store.greetingConsent && deps.store.previousCustomerCall
+      && await deps.store.previousCustomerCall(settings.tenant_id, result.customerId, parsed.data.agent_id, conversationId).catch(() => false)) {
       greeting = personalGreeting(await deps.store.greetingConsent(settings.tenant_id, result.customerId).catch(() => null));
     }
     return answer(result.status, greeting);

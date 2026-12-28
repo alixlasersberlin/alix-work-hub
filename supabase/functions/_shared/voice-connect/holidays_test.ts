@@ -22,6 +22,7 @@ function memory(over: Partial<VoiceSettings> = {}, failSettings = false) {
     settings: async () => { if (failSettings) throw new Error('db'); return settings; },
     customerPhones: async () => { state.phoneReads++; return [{ id: 'c1', phone: '0171 5550100' }]; },
     greetingConsent: async (_t, id) => { state.consentReads++; return id === 'c1' ? consent : null; },
+    previousCustomerCall: async () => true, // Feiertagsfälle betreffen einen wiederkehrenden Kunden.
     recordLookup: async () => {}, rateLimited: async () => false, findCallback: async () => null,
     insertCallback: async () => ({ id: 'cb-1-0000' }), summaryReceived: async () => false, saveSummary: async () => {}, purgeExpired: async () => {},
   };
@@ -29,7 +30,7 @@ function memory(over: Partial<VoiceSettings> = {}, failSettings = false) {
 }
 const post = (body: unknown) => new Request('https://example.invalid/fn', { method: 'POST', headers: { 'x-voice-secret': SECRET }, body: JSON.stringify(body) });
 const call = async (store: VoiceStore, instant: string, caller = '01715550100', extra: Record<string, unknown> = {}) =>
-  (await handleLookup(post({ caller_id: caller, agent_id: MAIN }), { secret: SECRET, store, greetingAgent: MAIN, now: () => new Date(instant), ...extra })).json();
+  (await handleLookup(post({ caller_id: caller, agent_id: MAIN, conversation_id: 'second-call' }), { secret: SECRET, store, greetingAgent: MAIN, now: () => new Date(instant), ...extra })).json();
 
 // Erwartete Schließtage unabhängig vom Rechenweg notiert (Berliner Mittag als UTC).
 const CLOSED = [

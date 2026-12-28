@@ -22,6 +22,7 @@ function memory(over: Partial<VoiceSettings> = {}, consents: Record<string, Gree
     settings: async () => { if (failSettings) throw new Error('db'); return settings; },
     customerPhones: async () => { state.phoneReads++; return PHONES; },
     greetingConsent: async (tenant, id) => { state.consentReads.push(`${tenant}:${id}`); const c = consents[id]; if (c === 'error') throw new Error('db'); return c ?? null; },
+    previousCustomerCall: async () => true,
     recordLookup: async (e) => { state.events.push(e); },
     rateLimited: async () => false,
     findCallback: async () => null,
@@ -32,7 +33,7 @@ function memory(over: Partial<VoiceSettings> = {}, consents: Record<string, Gree
   };
   return { store, state };
 }
-const post = (body: unknown, secret = SECRET) => new Request('https://example.invalid/fn', { method: 'POST', headers: { 'x-voice-secret': secret }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const post = (body: unknown, secret = SECRET) => new Request('https://example.invalid/fn', { method: 'POST', headers: { 'x-voice-secret': secret }, body: typeof body === 'string' ? body : JSON.stringify({ conversation_id: 'current-call', ...(body as object) }) });
 const vars = async (store: VoiceStore, body: unknown, greetingAgent: string | null = GREETING_AGENT, now = new Date('2026-12-23T11:00:00Z')) =>
   (await (await handleLookup(post(body), { secret: SECRET, store, greetingAgent, now: () => now })).json()).dynamic_variables;
 
@@ -110,6 +111,32 @@ Deno.test('Begrüßung: eindeutiger Kunde mit aktiver Freigabe wird mit Namen be
   assertEquals(state.consentReads, [`${TENANT}:c1`]);
   // Intern werden nur Zuordnung und Rufnummer (Freigabe 28.12.2026) gemerkt – kein Name, keine Begrüßung.
   assertEquals(Object.keys(state.events[0]).sort(), ['agent_id', 'caller_phone_e164', 'conversation_id', 'is_test', 'lookup_status', 'matched_customer_id', 'tenant_id']);
+});
+
+Deno.test('Begrüßung: erster Anruf und Wiederholung desselben Gesprächs bleiben neutral, zweiter getrennter Anruf persönlich', async () => {
+  const { store, state } = memory();
+  store.previousCustomerCall = async (tenant, customer, agent, current) => {
+    assertEquals([tenant, customer, agent], [TENANT, 'c1', MAIN]);
+    return state.events.some((e) => e.conversation_id !== current && e.matched_customer_id === customer);
+  };
+  const first = { caller_id: '01715550100', agent_id: MAIN, conversation_id: 'first' };
+  assertEquals((await vars(store, first)).caller_greeting, NEUTRAL_GREETING);
+  assertEquals((await vars(store, first)).caller_greeting, NEUTRAL_GREETING);
+  assertEquals(state.consentReads.length, 0);
+  assertEquals((await vars(store, { ...first, conversation_id: 'second' })).caller_greeting, PERSONAL);
+  assertEquals(state.consentReads.length, 1);
+});
+
+Deno.test('Begrüßung: fehlende Gesprächskennung oder gestörte Historie geben keinen Namen frei', async () => {
+  for (const previous of [undefined, async () => { throw new Error('unavailable'); }]) {
+    const { store, state } = memory();
+    store.previousCustomerCall = previous;
+    assertEquals((await vars(store, { caller_id: '01715550100', agent_id: MAIN })).caller_greeting, NEUTRAL_GREETING);
+    assertEquals(state.consentReads.length, 0);
+  }
+  const { store, state } = memory();
+  assertEquals((await vars(store, { caller_id: '01715550100', agent_id: MAIN, conversation_id: null })).caller_greeting, NEUTRAL_GREETING);
+  assertEquals(state.consentReads.length, 0);
 });
 
 Deno.test('Begrüßung: ohne Anrede wird der freigegebene Vor- und Nachname neutral verwendet', () => {

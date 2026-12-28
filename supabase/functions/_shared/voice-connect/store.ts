@@ -25,6 +25,8 @@ export interface VoiceStore {
   customerPhones(): Promise<PhoneRow[]>;
   /** Freigegebene Anrede eines Kunden; null ohne aktive (nicht widerrufene) Freigabe. */
   greetingConsent?(tenantId: string, customerId: string): Promise<GreetingName | null>;
+  /** Ein anderes echtes Gespräch desselben eindeutig erkannten Kunden beim Hauptagenten. */
+  previousCustomerCall?(tenantId: string, customerId: string, agentId: string, conversationId: string): Promise<boolean>;
   recordLookup(e: { tenant_id: string; conversation_id: string; agent_id: string; lookup_status: string; matched_customer_id: string | null; is_test: boolean; caller_phone_e164?: string | null }): Promise<void>;
   rateLimited(bucket: string, max: number, windowSeconds: number): Promise<boolean>;
   findCallback(tenantId: string, key: string): Promise<{ id: string } | null>;
@@ -69,6 +71,12 @@ export function supabaseStore(admin: any = serviceClient()): VoiceStore {
     async greetingConsent(tenantId, customerId) {
       return must(await admin.from('voice_greeting_consents').select('salutation,first_name,last_name')
         .eq('tenant_id', tenantId).eq('customer_id', customerId).is('revoked_at', null).maybeSingle()) ?? null;
+    },
+    async previousCustomerCall(tenantId, customerId, agentId, conversationId) {
+      const rows = must(await admin.from('voice_call_events').select('id')
+        .eq('tenant_id', tenantId).eq('matched_customer_id', customerId).eq('agent_id', agentId)
+        .eq('lookup_status', 'known').eq('is_test', false).neq('conversation_id', conversationId).limit(1)) as any[];
+      return rows.length > 0;
     },
     async recordLookup(e) {
       must(await admin.from('voice_call_events').upsert({ ...e, lookup_at: new Date().toISOString() }, { onConflict: 'tenant_id,conversation_id' }));
