@@ -170,3 +170,29 @@ export async function unverifiedSuggestionIds(rows: any[], accounts: any[]): Pro
   }
   return flagged;
 }
+
+export const STALE_MATCH_NOTE = 'Ursprünglicher Treffer nicht mehr belegt; bitte manuell prüfen.';
+
+/**
+ * Status für den Kopf der Buchungsdetails. Ein gespeichertes „sicher“/„Vorschlag“ gilt nur, wenn der aktuell
+ * geprüfte beste Kandidat (Richtung, Gesellschaft, Punktzahl) es weiterhin belegt – sonst Einzelprüfung ohne alten Score.
+ * Solange die Prüfung lädt oder fehlgeschlagen ist, gilt ebenfalls Einzelprüfung.
+ */
+export function provenStatus(
+  tx: { status?: string | null; matching_score?: number | null },
+  state: { loading: boolean; failed: boolean; blocked: string | null; matches: { matching_score?: number | null; review?: string | null }[] },
+): { status: string; score?: number; note?: string } {
+  const status = String(tx.status ?? 'offen');
+  if (!['sicher', 'vorschlag'].includes(status)) return { status, score: status === 'offen' ? undefined : tx.matching_score ?? undefined };
+  if (state.blocked) return { status: 'einzelpruefung', note: state.blocked };
+  if (state.loading) return { status: 'einzelpruefung', note: 'Treffer wird neu geprüft …' };
+  if (state.failed) return { status: 'einzelpruefung', note: STALE_MATCH_NOTE };
+  const valid = state.matches.filter(m => !m.review && Number.isFinite(Number(m.matching_score)));
+  const best = valid[0];
+  const score = best ? Number(best.matching_score) : 0;
+  // Zwei gleich gute Kandidaten sind mehrdeutig und nie „sicher“.
+  const tie = valid.length > 1 && Number(valid[1].matching_score) === score;
+  if (status === 'sicher' && score >= 95 && !tie) return { status: 'sicher', score };
+  if (score >= 75) return { status: 'vorschlag', score };
+  return { status: 'einzelpruefung', note: STALE_MATCH_NOTE };
+}

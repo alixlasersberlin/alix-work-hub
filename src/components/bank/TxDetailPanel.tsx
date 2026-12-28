@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { CheckCircle2, Undo2, PauseCircle, XCircle, Pencil } from 'lucide-react';
 import { getAllocations, getMatches, getTxAudit, setTxStatus, bookTransaction, reverseTransaction } from '@/lib/bank/api';
 import { clearSuggestionCache, freshSuggestions, needsFreshSuggestions } from '@/lib/bank/matching';
-import { loadPaymentScope, reviewStoredMatches, incomingProblem, REVIEW_LABEL } from '@/lib/bank/paymentScope';
+import { loadPaymentScope, reviewStoredMatches, incomingProblem, provenStatus, REVIEW_LABEL } from '@/lib/bank/paymentScope';
 import BankStatusBadge from './BankStatusBadge';
 import ManualMatchDialog from './ManualMatchDialog';
 import ReturnDebitDialog from './ReturnDebitDialog';
@@ -79,6 +79,7 @@ export function TxDetailPanel({
   };
 
   const best = matches[0];
+  const head = tx ? provenStatus(tx, { loading: suggest === 'loading', failed: suggest === 'failed', blocked, matches }) : null;
 
   return (
     <>
@@ -89,7 +90,7 @@ export function TxDetailPanel({
               <SheetHeader>
                 <SheetTitle className="flex items-center gap-2">
                   {fmt(Number(tx.amount), tx.currency)}
-                  <BankStatusBadge status={blocked && ['sicher', 'vorschlag'].includes(tx.status) ? 'einzelpruefung' : tx.status} score={tx.matching_score} />
+                  <BankStatusBadge status={head!.status} score={head!.score} note={head!.note} />
                 </SheetTitle>
               </SheetHeader>
 
@@ -120,6 +121,11 @@ export function TxDetailPanel({
                     <p role="status" data-testid="payment-blocked" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
                       <strong>{REVIEW_LABEL}:</strong> {blocked}
                       {hidden > 0 && ` ${hidden} beim Import gespeicherte(r) Vorschlag/Vorschläge werden nicht angeboten; sie bleiben unverändert im Protokoll.`}
+                    </p>
+                  )}
+                  {!blocked && head?.status === 'einzelpruefung' && head.note && suggest !== 'loading' && (
+                    <p role="status" data-testid="stale-match" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+                      <strong>{REVIEW_LABEL}:</strong> {head.note}
                     </p>
                   )}
                   {suggest !== 'loading' && !matches.length && !hidden && <p className="text-muted-foreground text-xs">Keine automatischen Treffer.</p>}

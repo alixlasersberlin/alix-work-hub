@@ -14,17 +14,21 @@ const MAP: Record<string, { label: string; cls: string; Icon: any }> = {
   dublette: { label: 'Mögliche Dublette', cls: 'bg-amber-500/15 text-amber-500 border-amber-500/30', Icon: Copy },
 };
 
-export function BankStatusBadge({ status, score, className }: { status: string; score?: number; className?: string }) {
+export function BankStatusBadge({ status, score, className, note }: { status: string; score?: number; className?: string; note?: string }) {
   const cfg = MAP[status] ?? MAP.offen;
   const Icon = cfg.Icon;
+  // Einzelprüfung zeigt nie einen alten Score – weder sichtbar noch in Tooltip oder Vorlesetext.
+  const showScore = typeof score === 'number' && score > 0 && status !== 'einzelpruefung';
+  const hint = note ? `${cfg.label}: ${note}` : showScore ? `${score} % Übereinstimmung` : cfg.label;
   return (
     <span
       className={cn('inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap', cfg.cls, className)}
-      title={typeof score === 'number' ? `${score} % Übereinstimmung` : cfg.label}
+      title={hint}
+      aria-label={hint}
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />
       {cfg.label}
-      {typeof score === 'number' && score > 0 && status !== 'verbucht' && status !== 'einzelpruefung' && <span className="opacity-70">· {score}%</span>}
+      {showScore && status !== 'verbucht' && <span className="opacity-70">· {score}%</span>}
     </span>
   );
 }
