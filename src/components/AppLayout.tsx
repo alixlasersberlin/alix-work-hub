@@ -30,7 +30,7 @@ import GlobalSearch from '@/components/GlobalSearch';
 import WorkspaceBar from '@/components/workspace/WorkspaceBar';
 import AreaSwitcher from '@/components/start/AreaSwitcher';
 import { useActiveArea } from '@/hooks/useActiveArea';
-import { navForArea, SUPER_ADMIN } from '@/lib/start/areas';
+import { navForArea, SUPER_ADMIN, AT_HIDDEN_PATHS } from '@/lib/start/areas';
 import WorkspaceContextBar from '@/components/workspace/WorkspaceContextBar';
 import WorkspaceNav from '@/components/workspace/WorkspaceNav';
 import MenuScaleControl from '@/components/MenuScaleControl';
@@ -621,12 +621,7 @@ export default function AppLayout() {
     return item.roles.some(r => roles.includes(r));
   };
 
-  const atHiddenPaths = new Set<string>([
-    '/lager/equipment-area/unterwegs',
-    '/lager/equipment-area/produktion',
-    '/lager/equipment-area/warehouse',
-    '/lager/equipment-area/hold',
-  ]);
+  const atHiddenPaths = AT_HIDDEN_PATHS;
 
   const filterByGrant = (item: { path: string; children?: any[] }) => {
     if (!menuGrants) return true;

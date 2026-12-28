@@ -3,7 +3,9 @@ import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const auth = { roles: [] as string[], loading: false, user: { id: 'u1' } as { id: string } | null, profile: { full_name: 'Test' }, signOut: vi.fn() };
+const access = { grants: null as Set<string> | null, grantsReady: true };
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => auth }));
+vi.mock('@/hooks/useMenuAccess', () => ({ useMenuAccess: () => ({ roles: auth.roles, limits: { grants: access.grants, atOnly: false }, ready: !auth.loading && !!auth.user && access.grantsReady }) }));
 vi.mock('@/hooks/useKiWatchPreference', () => ({ useKiWatchPreference: () => ({ enabled: true, ready: true, saving: false, setEnabled: vi.fn() }) }));
 vi.mock('@/components/infinity/NotificationCenter', () => ({ NotificationCenter: () => <button aria-label="Benachrichtigungen" /> }));
 
@@ -13,7 +15,7 @@ const show = () => render(<MemoryRouter><StartScreen /></MemoryRouter>);
 const card = (id: string) => screen.getByTestId(`start-card-${id}`);
 
 describe('Startbildschirm', () => {
-  beforeEach(() => { auth.roles = []; auth.loading = false; auth.user = { id: 'u1' }; localStorage.clear(); });
+  beforeEach(() => { auth.roles = []; auth.loading = false; auth.user = { id: 'u1' }; access.grants = null; access.grantsReady = true; localStorage.clear(); });
 
   it('zeigt die freigegebenen Texte und genau fünf Karten in Reihenfolge', () => {
     auth.roles = ['Super Admin'];
@@ -53,6 +55,17 @@ describe('Startbildschirm', () => {
     auth.loading = false; auth.roles = [];
     show();
     expect(screen.getAllByTestId(/^start-card-/).every(c => c.getAttribute('aria-disabled') === 'true')).toBe(true);
+  });
+
+  it('beachtet hinterlegte Einzelfreigaben und sperrt, solange sie laden', () => {
+    auth.roles = ['Admin']; access.grants = new Set(['/finance/rechnungen']);
+    const { unmount } = show();
+    expect(card('buchhaltung').tagName).toBe('A');
+    expect(card('service').tagName).toBe('DIV');
+    unmount();
+    access.grantsReady = false;
+    show();
+    expect(screen.getAllByTestId(/^start-card-/).every(c => c.tagName === 'DIV')).toBe(true);
   });
 
   it('gibt Karten nur nach bestehenden Rechten frei', () => {

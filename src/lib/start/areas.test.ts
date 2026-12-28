@@ -79,6 +79,22 @@ describe('Arbeitsbereiche – Zugriff', () => {
   });
 });
 
+describe('Arbeitsbereiche – persönliche Einzelfreigaben', () => {
+  const grants = new Set(['/finance/rechnungen', '/tickets']);
+  it('zeigt mit Einzelfreigaben nur die freigegebenen Einträge', () => {
+    const all = AREA_IDS.flatMap(a => leafPaths(areaNavForRoles(a, ['Admin'], { grants })));
+    const gated = all.filter(p => !leafPaths(navItems.filter(g => !g.children?.length)).includes(p));
+    expect(new Set(gated)).toEqual(grants);
+    expect(canOpenArea('mdr', ['Admin'], true, { grants: new Set(['/finance/rechnungen']) })).toBe(false);
+  });
+  it('lässt ohne hinterlegte Freigaben das Rollenmenü unverändert', () => {
+    expect(leafPaths(filterNavByRoles(navItems, ['Order'], { grants: null }))).toEqual(leafPaths(filterNavByRoles(navItems, ['Order'])));
+  });
+  it('gibt Administration auch mit Freigaben nie ohne Super Admin frei', () => {
+    expect(canOpenArea('administration', ['Admin'], true, { grants: new Set(['/operation/systemwartung']) })).toBe(false);
+  });
+});
+
 describe('Startkarten – freigegebene Reihenfolge, Texte und Farben', () => {
   it('zeigt genau die fünf freigegebenen Karten', () => {
     expect(AREAS.map(a => [a.title, a.description, a.bg, a.iconColor, a.textColor, a.divider])).toEqual([

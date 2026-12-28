@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, Lock } from 'lucide-react';
-import { useAuth } from '@/hooks/useAuth';
+import { useMenuAccess } from '@/hooks/useMenuAccess';
 import { useActiveArea } from '@/hooks/useActiveArea';
 import { areaDef, areaNavForRoles, canOpenArea, isAreaId, leafPaths } from '@/lib/start/areas';
 import type { NavChild } from '@/lib/nav/navItems';
@@ -50,12 +50,11 @@ export function BuchhaltungTiles() {
 /** Einstieg eines Arbeitsbereichs: zeigt nur, was die bestehenden Rollen des Benutzers erlauben. */
 export default function AreaHome() {
   const { area: param } = useParams();
-  const { roles, loading, user } = useAuth();
+  const { roles, limits, ready } = useMenuAccess();
   const { setArea } = useActiveArea();
-  const ready = !loading && !!user;
   const area = isAreaId(param) ? param : null;
-  const allowed = !!area && canOpenArea(area, roles, ready);
-  const nav = useMemo(() => (area && allowed ? areaNavForRoles(area, roles) : []), [area, allowed, roles]);
+  const allowed = !!area && canOpenArea(area, roles, ready, limits);
+  const nav = useMemo(() => (area && allowed ? areaNavForRoles(area, roles, limits) : []), [area, allowed, roles, limits]);
 
   useEffect(() => { if (allowed && area) setArea(area); }, [allowed, area, setArea]);
   useEffect(() => { if (area) document.title = `${areaDef(area).title} — ALIXWORK`; }, [area]);

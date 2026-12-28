@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, CircleUser, Lock, LogOut } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useMenuAccess } from '@/hooks/useMenuAccess';
 import { useActiveArea } from '@/hooks/useActiveArea';
 import { useKiWatchPreference } from '@/hooks/useKiWatchPreference';
 import { AREAS, canOpenArea, type AreaDef } from '@/lib/start/areas';
@@ -69,10 +70,10 @@ function AdminCard({ area, enabled, onOpen }: { area: AreaDef; enabled: boolean;
 
 /** Freigegebener Startbildschirm: Auswahl des Arbeitsbereichs nach dem Login. */
 export default function StartScreen() {
-  const { roles, loading, user, profile, signOut } = useAuth();
+  const { profile, signOut } = useAuth();
+  const { roles, limits, ready } = useMenuAccess();
   const { setArea } = useActiveArea();
   const kiWatch = useKiWatchPreference();
-  const ready = !loading && !!user;
 
   useEffect(() => {
     document.title = 'Start — ALIXWORK';
@@ -125,10 +126,10 @@ export default function StartScreen() {
           </div>
 
           <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:auto-rows-fr">
-            {main.map(a => <AreaCard key={a.id} area={a} enabled={canOpenArea(a.id, roles, ready)} onOpen={() => setArea(a.id)} />)}
+            {main.map(a => <AreaCard key={a.id} area={a} enabled={canOpenArea(a.id, roles, ready, limits)} onOpen={() => setArea(a.id)} />)}
           </div>
           <div className="mt-4">
-            <AdminCard area={admin} enabled={canOpenArea('administration', roles, ready)} onOpen={() => setArea('administration')} />
+            <AdminCard area={admin} enabled={canOpenArea('administration', roles, ready, limits)} onOpen={() => setArea('administration')} />
           </div>
         </div>
 

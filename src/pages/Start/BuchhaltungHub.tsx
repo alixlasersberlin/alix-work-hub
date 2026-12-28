@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/hooks/useAuth';
+import { useMenuAccess } from '@/hooks/useMenuAccess';
 import { navItems } from '@/lib/nav/navItems';
 import { filterNavByRoles, leafPaths } from '@/lib/start/areas';
 import { hubDef, type HubDef } from '@/lib/buchhaltung/hubs';
@@ -50,8 +50,8 @@ function Kpi({ label, value, hint }: { label: string; value: string; hint?: stri
 }
 
 function Links({ hub }: { hub: HubDef }) {
-  const { roles } = useAuth();
-  const reachable = useMemo(() => new Set(leafPaths(filterNavByRoles(navItems, roles))), [roles]);
+  const { roles, limits, ready } = useMenuAccess();
+  const reachable = useMemo(() => new Set(ready ? leafPaths(filterNavByRoles(navItems, roles, limits)) : []), [roles, limits, ready]);
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
       {hub.groups.map(g => {

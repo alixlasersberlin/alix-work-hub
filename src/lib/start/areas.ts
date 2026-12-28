@@ -108,13 +108,26 @@ export function effectiveArea(topLabel: string, childLabel: string | undefined, 
   return a;
 }
 
-/** Strenger Rollenfilter wie in der Seitenleiste (keine Vererbung). */
-export function filterNavByRoles<T extends NavChild>(items: T[], roles: readonly string[]): T[] {
+/** Für die Rolle Österreich ausgeblendete Lagerbereiche (wie in der Seitenleiste). */
+export const AT_HIDDEN_PATHS = new Set<string>([
+  '/lager/equipment-area/unterwegs', '/lager/equipment-area/produktion', '/lager/equipment-area/warehouse', '/lager/equipment-area/hold',
+]);
+
+/** Persönliche Einschränkungen des Menüs: Einzelfreigaben (null = keine hinterlegt) und AT-Sicht. */
+export interface MenuLimits { grants?: ReadonlySet<string> | null; atOnly?: boolean }
+
+/**
+ * Sichtbares Menü wie in der Seitenleiste: strenger Rollenfilter (keine Vererbung),
+ * dazu hinterlegte Einzelfreigaben je Benutzer und die AT-Ausblendungen.
+ */
+export function filterNavByRoles<T extends NavChild>(items: T[], roles: readonly string[], limits: MenuLimits = {}, depth = 0): T[] {
   const ok = (r: string[] | null) => !r || r.some(x => roles.includes(x));
+  const { grants, atOnly } = limits;
   return items
     .filter(i => ok(i.roles))
-    .map(i => (i.children ? { ...i, children: filterNavByRoles(i.children, roles) } : i))
-    .filter(i => !i.children || i.children.length > 0);
+    .filter(i => !(atOnly && depth === 1 && AT_HIDDEN_PATHS.has(i.path)))
+    .map(i => (i.children ? { ...i, children: filterNavByRoles(i.children, roles, limits, depth + 1) } : i))
+    .filter(i => (i.children ? i.children.length > 0 : depth === 0 || !grants || grants.has(i.path)));
 }
 
 /** Schneidet ein (bereits rollen-gefiltertes) Menü auf einen Arbeitsbereich zu. */
@@ -136,27 +149,27 @@ export function leafPaths(items: NavChild[]): string[] {
 }
 
 /** Menü eines Bereichs für einen Benutzer – ausschließlich aus dessen bestehenden Rollen. */
-export function areaNavForRoles(area: AreaId, roles: readonly string[]): NavItem[] {
+export function areaNavForRoles(area: AreaId, roles: readonly string[], limits: MenuLimits = {}): NavItem[] {
   const isSuper = roles.includes(SUPER_ADMIN);
   if (area === 'administration' && !isSuper) return [];
-  return navForArea(filterNavByRoles(navItems, roles), area, isSuper);
+  return navForArea(filterNavByRoles(navItems, roles, limits), area, isSuper);
 }
 
 /** Fail-closed: ohne geladene Rollen ist kein Bereich nutzbar. */
-export function canOpenArea(area: AreaId, roles: readonly string[] | null | undefined, rolesReady: boolean): boolean {
+export function canOpenArea(area: AreaId, roles: readonly string[] | null | undefined, rolesReady: boolean, limits: MenuLimits = {}): boolean {
   if (!rolesReady || !roles || roles.length === 0) return false;
-  if (area === 'administration') return roles.includes(SUPER_ADMIN);
-  return leafPaths(areaNavForRoles(area, roles)).length > 0;
+  if (area === 'administration' && !roles.includes(SUPER_ADMIN)) return false;
+  return leafPaths(areaNavForRoles(area, roles, limits)).length > 0;
 }
 
 /** Bereiche, zu denen die geöffnete Seite gehört (längster passender Menüpfad; Menüpunkte können mehrfach vorkommen). */
-export function areasOfPath(pathname: string, roles: readonly string[]): AreaId[] {
+export function areasOfPath(pathname: string, roles: readonly string[], limits: MenuLimits = {}): AreaId[] {
   const m = pathname.match(/^\/bereich\/([^/]+)/);
   if (m && isAreaId(m[1])) return [m[1]];
   let len = 0;
   let hits: AreaId[] = [];
   for (const a of AREA_IDS) {
-    for (const p of leafPaths(areaNavForRoles(a, roles))) {
+    for (const p of leafPaths(areaNavForRoles(a, roles, limits))) {
       const base = p.split('?')[0];
       if (base === '/' || base.startsWith('#')) continue;
       if (pathname === base || pathname.startsWith(base + '/')) {
