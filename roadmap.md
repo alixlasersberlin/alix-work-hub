@@ -11,7 +11,7 @@
 - [ ] WARTET AUF HOSTING: vollständige Auslieferung von 256211845 noch nicht bestätigt. Keine vollständige Finanzautomatik behaupten.
 - [ ] WARTET AUF KONTONACHWEISE: juristischer Kontoinhaber/Mandant/Ledger je SPK AL und DB AL; Empfängerkonto der 123 kontolosen Umsätze. Keine Firmenzuordnung raten.
 - [ ] WARTET AUF AKTUELLE KONTOAUSZÜGE: letzter verarbeiteter Kontoauszug bis 15.12.2026, kein konfigurierter Bank-API-Feed. Automatische Finanzschreib-/Mahnfreigabe bleibt gesperrt.
-- [ ] NICHT ABGENOMMEN: vollständige historische Originalsaldo-/GoBD-/COLLECT-Kette für drei spezifische Gegenbuchungen; keine historischen Mutationen vorgenommen.
+- [x] Drei Doppelzuordnungen (INV-11283, INV-11380, INV-12556; 1.071,06 EUR) nach Einzelabnahme des Eigentümers per protokollierter Gegenbuchung korrigiert; 18 isolierte Szenarien vorab bestanden, Rechnungen bleiben bezahlt, Originale erhalten. Bericht Abschnitt 10.
 - [ ] NICHT ABGENOMMEN: atomare Versand-Claim-/Outbox-Kette je Rechnung/Stufe/neuer Mahnperiode, Inhalt/Freigabe der sechs Versandhistorien, vollständige SEPA-Integration und quellenübergreifender Inkasso-Nachzahlungsabgleich. Keine automatische neue externe Eskalation aktivieren.
 - [ ] WARTET AUF VERTRAGS-/RECHTS- UND KOMPONENTENFREIGABE: konkrete Berechtigung zur 42-EUR-Gebühr; keine pauschale Belastung/andere Währungen.
 - [ ] NICHT GEPRÜFT: angemeldete Mitarbeiter-Browserabnahme (extern verwalteter Zugang nicht verfügbar).

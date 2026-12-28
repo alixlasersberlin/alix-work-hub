@@ -281,3 +281,37 @@ Die echte Datenbank bestätigt: anon darf weder die FIBU-RPCs noch die neuen int
 - Einige umfassende Sicherheitsberichte sind für den neuesten Commit veraltet. Neuer Basic Security Scan abgeschlossen ohne Befunde in seinen begrenzten Checks; kein frischer kompletter Deep Scan. Vor breiter Weitergabe erneut vollständig prüfen. 175 vorbestehende Deep-Warnungen und 303 Datenbank-Prüfhinweise unverändert; nicht als vollständig sicher/100 % abgenommen bezeichnet.
 - Kein einziges Konto für neue automatische Finanzschreibvorgänge freigegeben. Keine historischen Gegenbuchungen, neuen Gesellschaftszuordnungen, Gebührenrechnungen, Mandate, Lastschriften oder Testnachrichten. Automatische Buchhaltung **nicht vollständig scharf**; veröffentlicht werden die Schutzgates und Vorschlagslogik, nicht die gesperrten Finanzprozesse.
 - Der aktuelle Nachtrag ist Dokumentation nach der Veröffentlichungsanforderung; keine weitere App-Codeänderung. Die Veröffentlichungseinstellungen erlauben eine spätere Änderung der Hosting-URL und Sichtbarkeit; im Auftrag wurden weder Hostingname noch Sichtbarkeit verändert.
+
+## 10. Einzelabnahme der drei Doppelzuordnungen – ausgeführt 28.12.2026, 05:53 UTC
+
+Eigentümerfreigabe: „Ja, alle drei nach eindeutiger Belegprüfung korrigieren“.
+
+### 10.1 Belegprüfung je Fall (vor der Buchung, nur lesend)
+Für jeden Fall bestätigt: genau **ein** Bankumsatz in Höhe des Rechnungsbetrags, genau zwei identische Zuordnungen dieses Umsatzes zur selben Rechnung (angelegt im Abstand von 0,07 bis 8 Sekunden), keine weitere Zahlung auf die Rechnung, keine Gegenbuchung, keine Rücklastschrift, keine Spiegelrechnung mit eigener Zuordnung, Rechnung nicht abgegeben.
+
+| Rechnung | Bankumsatz | Erhaltene Originalzuordnung | Doppelte Zuordnung | Neue Gegenbuchung | Betrag EUR | Netto vorher → nachher |
+|---|---|---|---|---|---:|---|
+| INV-11283 | df980d9c-… | c7b13f85-… | 932c2974-… | 57a44c7a-9181-407c-aadf-0d290547fb12 | −448,34 | 896,68 → 448,34 |
+| INV-11380 | 0a6b4c2e-… | 9cd0e0d4-… | 59d95f7e-… | b54602a8-1be1-4fba-a197-359a18108673 | −414,59 | 829,18 → 414,59 |
+| INV-12556 | 7371197d-… | 66e652c4-… | bc613376-… | 96eb294f-80fa-4d1e-8d3f-d15487176287 | −208,13 | 416,26 → 208,13 |
+
+### 10.2 Ausführung
+- Eine einzige atomare Anweisung (`scripts/security/duplicate-allocation-correction.sql`), gleiche Zeilenform wie der bestehende Storno-Weg (`gegenbuchung`, negativer Betrag, `reversal_of` auf die doppelte Zuordnung, Vermerk mit Freigabe). Die Anweisung prüft den Beleg je Fall erneut und schreibt nichts, wenn ein Fall abweicht oder bereits korrigiert ist – ein zweiter Lauf ändert nichts.
+- Der bestehende Storno-Knopf wurde bewusst **nicht** benutzt: er bucht alle Zuordnungen eines Umsatzes zurück und öffnet die Rechnung vollständig.
+- Keine Löschung, keine Änderung der Originalzeilen, keine Bankbewegung, kein Versand, keine Gebühr.
+
+### 10.3 Abgleich vorher / nachher
+| Kennzahl | Vorher | Nachher |
+|---|---:|---:|
+| Zuordnungszeilen gesamt | 1.022 | 1.025 |
+| Summe aller Zuordnungen EUR | 346.401,81 | 345.330,75 (−1.071,06) |
+| Gegenbuchungen | 4 | 7 |
+| Revisionsprotokoll-Einträge Zuordnungen | 745 | 748 |
+
+Alle drei Rechnungen: weiterhin bezahlt, offener Betrag 0,00, Zahldatum unverändert; kein Saldo-Ereignis ausgelöst. Bei INV-11283 und INV-11380 hat die bestehende Saldoregel die Statusbezeichnung von „Bezahlt“ auf die gleichbedeutende Schreibweise „paid“ gesetzt. INV-11261 und INV-11521 unverändert (7 Zeilen wie zuvor).
+
+### 10.4 Test vor der Ausführung
+`scripts/security/duplicate-allocation-correction-regression.py`: 18 Szenarien in einer lokalen Wegwerf-Datenbank mit künstlichen Zeilen, der exakten Korrekturanweisung und den wörtlich übernommenen Live-Regeln (Betrags-, Dubletten-, Gesellschaftssperre, Revisionsprotokoll, Saldoschutz). Geprüft u. a.: genau eine Gegenbuchung, Originale unverändert, Rechnung bleibt bezahlt, Wiederholung wirkungslos, bereits ausgeglichene Fälle / echte zweite Zahlung / Rücklastschrift / Betragsabweichung bleiben unangetastet. Die Rechnungs-Nebenregeln außerhalb des Bankmoduls (COLLECT-Abgleich, Auftragsverknüpfung) wurden gelesen, nicht isoliert nachgebaut; sie versenden nichts.
+
+### 10.5 Rückfall
+Nur durch eine neue, ebenfalls protokollierte Buchung – niemals durch Löschen.
