@@ -1,3 +1,11 @@
+## Bankimport-Prüfbenachrichtigungen 28.12.2026
+- [x] Empfänger buchhaltung@alix-operation.de bestätigt; bestehende Resend-Verbindung und Absender geprüft.
+- [x] Neue Bankimport-Vorschauen melden Prüfzähler, Rückbelastungen, Dubletten, ungültige Zeilen und Prüflistentreffer; kein Datei-/Kundenversand, keine Finanzaktion.
+- [x] Geschützte Reservierung in bestehenden integration_logs; identische oder unbestätigte Sendungen werden nicht erneut versendet.
+- [x] 37 gezielte Tests bestanden, einschließlich tatsächlicher Importansicht mit künstlichen Daten; Server-Typprüfung und build OK; unabhängige Prüfung ohne kritische/hohe Befunde.
+- [ ] Nutzerfreigabe 28.12.2026 09:56 UTC: ElevenLabs kurz lösen, bank-import-notify bereitstellen und ElevenLabs unmittelbar wieder verbinden; keine weiteren Schlüssel entfernen.
+- [ ] Echte Zustellung und angemeldete Browserprüfung bleiben ungeprüft; keine echten E-Mails, Importe, Zahlungsbuchungen oder Mahnungen für Tests.
+
 ## Hell / Dunkel 28.12.2026
 - [x] Eigentümerfreigabe gespeichert; fünf Startkarten, Funktionen und Rechte erhalten.
 - [x] Zentrale Hell-Dunkel-Auswahl im Start, in den Arbeitsbereichen und in der Personalisierung; Wiederherstellung und Farbschema für Hinweise.

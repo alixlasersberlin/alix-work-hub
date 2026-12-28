@@ -1,0 +1,1 @@
+CREATE POLICY bank_import_notify_service_only ON public.integration_logs AS RESTRICTIVE FOR ALL TO authenticated USING (source <> 'bank-import-notify:v1') WITH CHECK (source <> 'bank-import-notify:v1');

@@ -17,12 +17,15 @@ import { loadMatchRules, payerKey } from '@/lib/bank/rules';
 import ColumnMapper from '@/components/bank/ColumnMapper';
 import { PARTIAL_STATEMENT_NOTICE, statementScope } from '@/lib/bank/statementScope';
 import { REVIEW_LIST_NOTICE, reviewListMatches, type ReviewListEntry } from '@/lib/bank/reviewList';
+import { bankFileFingerprint, importReviewSummary } from '@/lib/bank/importNotification';
 
 const fmt = (n: number, cur = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(n || 0);
 
 export default function BankImport() {
   const { region } = useAccountingRegion();
   const fileRef = useRef<HTMLInputElement>(null);
+  const reviewGeneration = useRef(0);
+  const [notificationStatus, setNotificationStatus] = useState('');
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [accountId, setAccountId] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -54,6 +57,7 @@ export default function BankImport() {
   }, [accountId]);
 
   const reset = () => {
+    reviewGeneration.current++; setNotificationStatus('');
     setFile(null); setResult(null); setParsed([]); setHashes([]); setDupIdx(new Set()); setReviewIdx(new Set()); setProgress(0);
     if (fileRef.current) fileRef.current.value = '';
   };
@@ -70,9 +74,9 @@ export default function BankImport() {
         const tpl = templates.find(t => t.file_format === r.format);
         const m = tpl?.column_mapping && Object.keys(tpl.column_mapping).length ? tpl.column_mapping : guessMapping(r.headers);
         setMapping(m);
-        await recompute(r, m);
+        await recompute(r, m, f);
       } else {
-        await recompute(r, {});
+        await recompute(r, {}, f);
       }
       r.warnings.forEach(w => toast.warning(w));
     } catch (err: any) {
@@ -81,7 +85,8 @@ export default function BankImport() {
     } finally { setBusy(false); }
   };
 
-  const recompute = async (r: ParseResult, m: ColumnMapping) => {
+  const recompute = async (r: ParseResult, m: ColumnMapping, previewFile = file) => {
+    const generation = ++reviewGeneration.current;
     const txs = r.needsMapping && r.rows
       ? applyMapping(r.rows, m, account?.currency ?? 'EUR')
       : r.transactions;
@@ -91,8 +96,9 @@ export default function BankImport() {
     const dup = new Set<number>();
     if (uniq.length) {
       for (let i = 0; i < uniq.length; i += 200) {
-        const { data } = await supabase.from('bank_transactions' as any)
+        const { data, error } = await supabase.from('bank_transactions' as any)
           .select('duplicate_hash').in('duplicate_hash', uniq.slice(i, i + 200));
+        if (error) throw new Error('Duplikatprüfung nicht möglich: ' + error.message);
         const known = new Set((data ?? []).map((d: any) => d.duplicate_hash));
         hs.forEach((h, idx) => { if (known.has(h)) dup.add(idx); });
       }
@@ -102,12 +108,35 @@ export default function BankImport() {
     hs.forEach((h, idx) => { if (seen.has(h)) dup.add(idx); else seen.set(h, idx); });
     setDupIdx(dup);
     // Prüfliste entfernter Auszugszeilen: reiner Hinweis in der Vorschau (nur für Berechtigte lesbar).
-    const { data: review } = await supabase.from('bank_audit_log' as any).select('new_value').eq('action', 'auszugszeile_pruefliste').limit(500);
-    setReviewIdx(reviewListMatches(txs, ((review ?? []) as any[]).map((r) => (r.new_value ?? {}) as ReviewListEntry)));
+    const { data: review, error: reviewError } = await supabase.from('bank_audit_log' as any).select('new_value').eq('action', 'auszugszeile_pruefliste').limit(500);
+    if (reviewError) throw new Error('Prüfliste nicht verfügbar: ' + reviewError.message);
+    const reviewMatches = reviewListMatches(txs, ((review ?? []) as any[]).map((r) => (r.new_value ?? {}) as ReviewListEntry));
+    if (generation !== reviewGeneration.current) return;
+    setReviewIdx(reviewMatches);
+    if (!previewFile) return;
+    const summary = importReviewSummary(r, txs, dup, reviewMatches, previewFile.name);
+    if (!summary.duplicates && !summary.invalid && !summary.reviewRows && !summary.returnDebits &&
+        !summary.parserWarnings && !summary.requiresReview && !summary.partial) {
+      setNotificationStatus('Keine neuen Prüfhinweise für den E-Mail-Versand.'); return;
+    }
+    setNotificationStatus('Prüfhinweise werden an buchhaltung@alix-operation.de gemeldet …');
+    try {
+      const fingerprint = await bankFileFingerprint(previewFile);
+      if (generation !== reviewGeneration.current) return;
+      const { data, error } = await supabase.functions.invoke('bank-import-notify', { body: { accountId, fingerprint, summary } });
+      if (generation !== reviewGeneration.current) return;
+      if (error) throw error;
+      setNotificationStatus(data?.state === 'accepted' ? 'Prüfhinweis vom E-Mail-Anbieter angenommen; Zustellung noch nicht bestätigt.' :
+        data?.state === 'already_attempted' ? 'Diese Prüfhinweise wurden bereits zum Versand reserviert. Keine erneute E-Mail.' :
+        data?.state === 'no_findings' ? 'Keine neuen Prüfhinweise für den E-Mail-Versand.' :
+        'E-Mail-Ergebnis unbestätigt. Keine automatische Wiederholung; Vorschau bleibt verfügbar.');
+    } catch {
+      if (generation === reviewGeneration.current) setNotificationStatus('E-Mail-Hinweis nicht bestätigt. Keine automatische Wiederholung; Vorschau bleibt verfügbar.');
+    }
   };
 
   useEffect(() => {
-    if (result?.needsMapping) { recompute(result, mapping); }
+    if (result?.needsMapping) { recompute(result, mapping).catch(e => toast.error(e.message)); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapping]);
 
@@ -257,6 +286,8 @@ export default function BankImport() {
       <Card>
         <CardHeader><CardTitle className="text-base flex items-center gap-2"><Upload className="w-4 h-4" />Kontoauszug importieren</CardTitle></CardHeader>
         <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">Empfänger für neue Prüfhinweise: buchhaltung@alix-operation.de. Die Benachrichtigung enthält nur Prüfzähler – keine Datei, Kundendaten, Import oder Zahlungsbuchung. Der Versandstatus erscheint nach der Vorschauprüfung.</p>
+          {notificationStatus && <p role="status" className="text-sm text-muted-foreground">{notificationStatus}</p>}
           <div className="grid gap-3 sm:grid-cols-2 max-w-3xl">
             <div className="space-y-1">
               <Label>Bankkonto ({region})</Label>
