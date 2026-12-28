@@ -194,6 +194,37 @@ export interface AllocationInput {
   allocated_amount: number;
 }
 
+/** Buchungen, die in diesem Fenster gerade verbucht werden (Schutz gegen Doppelklick). */
+const bookingInFlight = new Set<string>();
+
+/**
+ * Prüft unmittelbar vor dem Verbuchen den aktuellen Stand in der Datenbank statt der
+ * Bildschirmkopie: bereits verbuchte Buchungen und Rechnungen, denen dieser Bankumsatz
+ * schon zugeordnet ist, werden abgewiesen. Anlass: fünf Bankumsätze wurden derselben
+ * Rechnung doppelt zugeordnet. Stornierte Zuordnungen (Gegenbuchung, Rücklastschrift)
+ * heben sich auf und erlauben eine erneute Zuordnung.
+ */
+export async function assertBookable(tx: any, allocations: AllocationInput[]) {
+  const { data: fresh, error } = await T('bank_transactions').select('id,status,is_duplicate').eq('id', tx.id).maybeSingle();
+  if (error) throw error;
+  if (!fresh) throw new Error('Bankbuchung nicht gefunden.');
+  if ((fresh as any).status === 'verbucht') throw new Error('Diese Buchung ist bereits verbucht.');
+  if ((fresh as any).is_duplicate) throw new Error('Mögliche Dublette – bitte zuerst prüfen und bestätigen.');
+  const { data: rows, error: aErr } = await T('bank_transaction_allocations')
+    .select('invoice_id,allocated_amount').eq('bank_transaction_id', tx.id);
+  if (aErr) throw aErr;
+  const netCents = new Map<string, number>();
+  for (const r of ((rows as any[]) ?? [])) {
+    if (!r.invoice_id) continue;
+    netCents.set(String(r.invoice_id), (netCents.get(String(r.invoice_id)) ?? 0) + Math.round(Number(r.allocated_amount || 0) * 100));
+  }
+  for (const a of allocations) {
+    if (a.invoice_id && (netCents.get(String(a.invoice_id)) ?? 0) > 0) {
+      throw new Error(`Diese Bankbuchung ist der Rechnung ${a.invoice_number ?? a.invoice_id} bereits zugeordnet.`);
+    }
+  }
+}
+
 /** Verbucht eine Bankbuchung mit einer oder mehreren Zuordnungen. */
 export async function bookTransaction(tx: any, allocations: AllocationInput[]) {
   const total = allocations.reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
@@ -203,7 +234,17 @@ export async function bookTransaction(tx: any, allocations: AllocationInput[]) {
   }
   if (tx.status === 'verbucht') throw new Error('Diese Buchung ist bereits verbucht.');
   if (tx.is_duplicate) throw new Error('Mögliche Dublette – bitte zuerst prüfen und bestätigen.');
+  if (bookingInFlight.has(String(tx.id))) throw new Error('Diese Buchung wird gerade verbucht.');
+  bookingInFlight.add(String(tx.id));
+  try {
+    await assertBookable(tx, allocations);
+    await bookChecked(tx, allocations);
+  } finally {
+    bookingInFlight.delete(String(tx.id));
+  }
+}
 
+async function bookChecked(tx: any, allocations: AllocationInput[]) {
   const { data: u } = await supabase.auth.getUser();
 
   for (const a of allocations) {

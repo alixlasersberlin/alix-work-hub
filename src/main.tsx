@@ -30,8 +30,8 @@ if (typeof window !== 'undefined' && window.location.hostname === 'ticket.alix-o
   }
 }
 
-// app.alixwork.de → dedizierte Teamkalender-Domain.
-// Ohne aktive Supabase-Session direkt auf /alix-control (Login), sonst auf /esc/kalender.
+// app.alixwork.de: Ohne aktive Supabase-Session direkt auf /alix-control (Login),
+// sonst auf den Startbildschirm (/home). /esc/kalender bleibt als Direktlink bestehen.
 if (typeof window !== 'undefined' && window.location.hostname === 'app.alixwork.de') {
   const p = window.location.pathname;
   const isRoot = p === '/' || p === '';
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined' && window.location.hostname === 'app.alixwork.
         }
       }
     } catch { /* Storage evtl. blockiert */ }
-    const target = hasSession ? '/esc/kalender' : '/alix-control';
+    const target = hasSession ? '/home' : '/alix-control';
     window.history.replaceState(null, '', target + window.location.search + window.location.hash);
   } else if (!isLoginAlias) {
     // ProtectedRoute leitet unauth. Nutzer selbst auf /alix-control – hier nichts weiter tun.

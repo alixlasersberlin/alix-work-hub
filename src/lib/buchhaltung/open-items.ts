@@ -32,16 +32,25 @@ export const toCents = (v: number | string | null | undefined): number => {
 };
 export const fromCents = (c: number) => c / 100;
 
+/**
+ * Nur die beiden Zoho-Organisationen stehen fest für eine ausstellende Gesellschaft.
+ * Alle anderen Werte sind bloße Rechnungsquellen: die bestehende Abfrage liefert
+ * dazu keine ausstellende Gesellschaft, deshalb wird keine geraten.
+ */
+export const issuerVerified = (source: string | null | undefined): boolean => source === 'zoho_eu_1' || source === 'zoho_eu_2';
+export const UNCLEAR_ISSUER = 'Gesellschaft nicht eindeutig';
+
+/** Bezeichnung der Gesellschaft (nur wenn belegt) bzw. der Rechnungsquelle. */
 export function companyLabel(source: string | null | undefined): string {
-  if (!source) return 'Ohne Zuordnung';
-  if (source.startsWith('shopify:')) return 'Shopify';
+  if (!source) return 'Quelle unbekannt';
+  if (source.startsWith('shopify:')) return 'Quelle: Shopify';
   switch (source) {
     case 'zoho_eu_1': return 'Alix Deutschland';
     case 'zoho_eu_2': return 'Alix Austria';
-    case 'internal': return 'AlixWork (intern erzeugt)';
-    case 'manual': return 'Manuell erfasst';
-    case 'alixsmart': return 'ALIXSMART';
-    default: return source;
+    case 'internal': return 'Quelle: AlixWork (intern erzeugt)';
+    case 'manual': return 'Quelle: Manuell erfasst';
+    case 'alixsmart': return 'Quelle: ALIXSMART';
+    default: return `Quelle: ${source}`;
   }
 }
 
@@ -106,7 +115,9 @@ export function summarizeOpenItems(items: OpenItem[]): OpenGroup[] {
     g.count += 1; g.totalCents += toCents(i.total); g.paidCents += toCents(i.paid); g.openCents += open;
     if (isOverdue(i)) { g.overdueCount += 1; g.overdueCents += open; }
   }
-  return [...map.values()].sort((a, b) => companyLabel(a.company).localeCompare(companyLabel(b.company)) || a.currency.localeCompare(b.currency));
+  // Belegte Gesellschaften zuerst, ungeklärte Rechnungsquellen als eigene Gruppe danach.
+  return [...map.values()].sort((a, b) => Number(issuerVerified(b.company)) - Number(issuerVerified(a.company))
+    || companyLabel(a.company).localeCompare(companyLabel(b.company)) || a.currency.localeCompare(b.currency));
 }
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '').toUpperCase();

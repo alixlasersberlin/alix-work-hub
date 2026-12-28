@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2, ShieldCheck, MessageSquare } from 'lucide-react';
 import alixLogo from '@/assets/alix-logo-gold.png';
-import { pendingSalesReturn } from '@/lib/sales/portal-navigation';
+import { postLoginTarget } from '@/lib/postLogin';
 
 export default function MfaChallenge() {
   const { signOut } = useAuth();
@@ -23,12 +23,9 @@ export default function MfaChallenge() {
 
   const finish = async (viaSms = false) => {
     if (viaSms) await markMfaSmsVerifiedThisTab(); else await markMfaVerifiedThisTab();
-    const postMfaTarget = typeof window !== 'undefined' && window.location.hostname === 'app.alixwork.de'
-      ? '/esc/kalender'
-      : '/dashboard';
     // Harte Navigation wie nach Login: verhindert den gemeldeten
     // Maus-/Pointer-Freeze durch stale Auth-/Overlay-State nach MFA.
-    window.location.replace(pendingSalesReturn() || postMfaTarget);
+    window.location.replace(postLoginTarget());
   };
 
 

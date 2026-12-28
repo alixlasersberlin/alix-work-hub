@@ -9,6 +9,12 @@ describe('Ziel nach dem Login', () => {
   it('öffnet beim normalen Einstieg den Startbildschirm', () => {
     expect(postLoginTarget()).toBe('/home');
   });
+  it('öffnet den Startbildschirm auch auf app.alixwork.de', () => {
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, hostname: 'app.alixwork.de' } });
+    try { expect(postLoginTarget()).toBe('/home'); }
+    finally { Object.defineProperty(window, 'location', { configurable: true, value: original }); }
+  });
   it('behält ein gemerktes Rücksprungziel', () => {
     sales.target = '/meine-leads/angebot?lead=1';
     expect(postLoginTarget()).toBe('/meine-leads/angebot?lead=1');

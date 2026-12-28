@@ -1,7 +1,7 @@
 /**
  * Post-Login-Steuerung: Nach einem normalen Login öffnet sich der
  * Startbildschirm (/home) mit der Auswahl des Arbeitsbereichs. Gemerkte
- * Rücksprungziele (Vertriebsportal) und der Kalender-Einstieg bleiben erhalten.
+ * Rücksprungziele (Vertriebsportal) bleiben erhalten; das gilt auf allen Adressen.
  * Die frühere Willkommens-Seite (/willkommen) bleibt direkt aufrufbar.
  */
 import { pendingSalesReturn } from '@/lib/sales/portal-navigation';
@@ -10,9 +10,9 @@ const KEY = 'alix_force_welcome';
 export function postLoginTarget(): string {
   const salesTarget = pendingSalesReturn();
   if (salesTarget) return salesTarget;
-  if (typeof window !== 'undefined' && window.location.hostname === 'app.alixwork.de') {
-    return '/esc/kalender';
-  }
+  // Eigentümerentscheid 28.12.2026: auch auf app.alixwork.de führt die normale
+  // Anmeldung auf den Startbildschirm. Der Teamkalender bleibt über
+  // /esc/kalender und die Auftragsverwaltung erreichbar.
   return '/home';
 }
 

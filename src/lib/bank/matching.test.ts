@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
-import { needsFreshSuggestions, preferInvoicesOverOrders, scoreInvoices, type OpenInvoice } from './matching';
+import { needsFreshSuggestions, preferInvoicesOverOrders, scoreColor, scoreInvoices, type OpenInvoice } from './matching';
 
 const tx = {
   amount: 400, currency: 'EUR', sender_receiver_name: 'Alla Demchenko',
@@ -39,5 +39,53 @@ describe('Zuordnungsvorschläge beim Öffnen einer Bankbuchung', () => {
     expect(needsFreshSuggestions({ status: 'ignoriert' })).toBe(false);
     expect(needsFreshSuggestions({ status: 'offen', is_duplicate: true })).toBe(false);
     expect(needsFreshSuggestions({ status: 'offen', is_return_debit: true })).toBe(false);
+  });
+});
+
+/** Unit-Tests der echten Vorschlagsbewertung des Bankabgleichs (scoreInvoices) mit erfundenen Daten. */
+describe('Zuordnungsvorschläge – Sicherheit der Bewertung', () => {
+  const inv = (o: Partial<OpenInvoice>): OpenInvoice => ({
+    id: 'x', invoice_number: 'RE-2026-0100', reference_number: null, customer_id: 'c9', customer_name: 'Studio Beispiel',
+    invoice_date: '2020-01-01', due_date: null, currency: 'EUR', total: 500, balance: 500, status: 'sent', payment_status: 'unpaid', source: 'zoho', ...o,
+  });
+  const pay = (o: Record<string, unknown> = {}) => ({ amount: 500, currency: 'EUR', sender_receiver_name: 'Studio Beispiel', purpose: 'Rechnung RE-2026-0100', ...o });
+
+  it('stuft Rechnungsnummer, exakten offenen Betrag und Kundennamen als sicher ein', () => {
+    const [best] = scoreInvoices(pay(), [inv({})]);
+    expect(scoreColor(best.score)).toBe('gruen');
+  });
+
+  it('schlägt Rechnungen in anderer Währung nie vor', () => {
+    expect(scoreInvoices(pay({ currency: 'CHF' }), [inv({})])).toEqual([]);
+  });
+
+  it('stuft eine Teilzahlung ohne Rechnungsnummer nicht als sicher ein', () => {
+    const [best] = scoreInvoices(pay({ amount: 200, purpose: 'Abschlag' }), [inv({})]);
+    expect(scoreColor(best.score)).toBe('rot');
+    expect(best.reasons).toContain('Teilzahlung möglich');
+  });
+
+  it('kennzeichnet eine Überzahlung und stuft sie ohne Rechnungsnummer nicht als sicher ein', () => {
+    const [best] = scoreInvoices(pay({ amount: 650, purpose: 'Zahlung' }), [inv({})]);
+    expect(best.reasons).toContain('Überzahlung möglich');
+    expect(scoreColor(best.score)).not.toBe('gruen');
+  });
+
+  it('stuft eine falsche Rechnungsnummer trotz passendem Betrag nicht als sicher ein', () => {
+    const [best] = scoreInvoices(pay({ purpose: 'Rechnung RE-2026-0999', sender_receiver_name: 'Unbekannt GmbH' }), [inv({})]);
+    expect(scoreColor(best.score)).toBe('rot');
+  });
+
+  it('stuft zwei gleich hohe offene Rechnungen desselben Kunden ohne Rechnungsnummer nicht als sicher ein', () => {
+    const list = scoreInvoices(pay({ purpose: 'Zahlung' }), [inv({ id: 'a', invoice_number: 'RE-2026-0100' }), inv({ id: 'b', invoice_number: 'RE-2026-0101' })]);
+    expect(list).toHaveLength(2);
+    expect(list.every(c => scoreColor(c.score) !== 'gruen')).toBe(true);
+    expect(list[0].score).toBe(list[1].score);
+  });
+
+  it('stuft eine Sammelzahlung über zwei Rechnungen bei keiner Einzelrechnung als sicher ein', () => {
+    const list = scoreInvoices(pay({ amount: 800, purpose: 'Sammelzahlung', sender_receiver_name: 'Zahlstelle' }),
+      [inv({ id: 'a', total: 500, balance: 500 }), inv({ id: 'b', invoice_number: 'RE-2026-0101', total: 300, balance: 300 })]);
+    expect(list.every(c => scoreColor(c.score) === 'rot')).toBe(true);
   });
 });

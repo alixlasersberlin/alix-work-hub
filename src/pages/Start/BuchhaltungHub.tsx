@@ -8,8 +8,8 @@ import { navItems } from '@/lib/nav/navItems';
 import { filterNavByRoles, leafPaths } from '@/lib/start/areas';
 import { hubDef, type HubDef } from '@/lib/buchhaltung/hubs';
 import {
-  companyLabel, crossSourceDuplicateIds, filterOpenItems, formatMoney, groupByCustomer, invoiceNo, itemState,
-  summarizeOpenItems, toCents, type DueFilter, type OpenItem, type StateFilter,
+  companyLabel, crossSourceDuplicateIds, filterOpenItems, formatMoney, groupByCustomer, invoiceNo, issuerVerified, itemState,
+  summarizeOpenItems, UNCLEAR_ISSUER, toCents, type DueFilter, type OpenItem, type StateFilter,
 } from '@/lib/buchhaltung/open-items';
 import { sourceFlag } from '@/lib/source-system';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -49,9 +49,44 @@ function Kpi({ label, value, hint }: { label: string; value: string; hint?: stri
   );
 }
 
-function Links({ hub }: { hub: HubDef }) {
+/** Menüpfade, die dieser Benutzer nach Rollen und persönlichen Freigaben erreicht (leer, solange nicht sicher geladen). */
+function useReachable() {
   const { roles, limits, ready } = useMenuAccess();
-  const reachable = useMemo(() => new Set(ready ? leafPaths(filterNavByRoles(navItems, roles, limits)) : []), [roles, limits, ready]);
+  const paths = useMemo(() => new Set(ready ? leafPaths(filterNavByRoles(navItems, roles, limits)) : []), [roles, limits, ready]);
+  return { paths, ready };
+}
+
+/** Gesellschaft nur, wenn sie belegt ist; sonst getrennt als Rechnungsquelle ohne eindeutige Gesellschaft. */
+function Issuer({ source }: { source: string | null | undefined }) {
+  if (issuerVerified(source)) return <>{sourceFlag(source)} {companyLabel(source)}</>;
+  return <span><span className="text-amber-500">{UNCLEAR_ISSUER}</span><span className="block text-xs text-muted-foreground">{companyLabel(source)}</span></span>;
+}
+
+const STALE_DAYS = 3;
+/** Stand der Bankdaten aus den vorhandenen Bankbuchungen (nur lesend). */
+function BankFreshness() {
+  const q = useQuery({
+    queryKey: ['buchhaltung-bank-stand'], staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await (supabase.from as any)('bank_transactions').select('booking_date').order('booking_date', { ascending: false }).limit(1);
+      if (error) throw error;
+      return ((data as any[])?.[0]?.booking_date as string | undefined) ?? null;
+    },
+  });
+  if (!q.isSuccess) return q.isError ? <p role="alert" className="text-xs text-destructive">Der Stand der Bankdaten konnte nicht gelesen werden.</p> : null;
+  if (!q.data) return <p role="status" className="rounded-lg border border-amber-500/40 p-3 text-sm">Es sind keine Bankbuchungen sichtbar.</p>;
+  const days = Math.floor((new Date(`${berlinToday()}T00:00:00`).getTime() - new Date(`${q.data}T00:00:00`).getTime()) / 86_400_000);
+  if (days <= STALE_DAYS) return <p className="text-xs text-muted-foreground">Letzte Bankbuchung im System: {fmtDate(q.data)}.</p>;
+  return (
+    <p role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/40 p-3 text-sm">
+      <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-500" />
+      <span>Letzte Bankbuchung im System: {fmtDate(q.data)} (vor {days} Tagen). Spätere Zahlungseingänge sind hier noch nicht bekannt. Die bestehenden Mahnabläufe prüfen das Alter der Bankdaten nicht selbst – bitte vor dem Mahnen einen aktuellen Kontoauszug importieren.</span>
+    </p>
+  );
+}
+
+function Links({ hub }: { hub: HubDef }) {
+  const { paths: reachable } = useReachable();
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
       {hub.groups.map(g => {
@@ -109,7 +144,7 @@ function OpenInvoices() {
             {groups.map(g => (
               <button key={g.key} type="button" onClick={() => { set('gesellschaft', g.company || ALL); }} className="rounded-xl border border-border bg-card p-3 text-left hover:border-primary/50">
                 <div className="flex items-center justify-between text-sm font-medium">
-                  <span>{sourceFlag(g.company)} {companyLabel(g.company)}</span><Badge variant="outline">{g.currency || '?'}</Badge>
+                  <span><Issuer source={g.company} /></span><Badge variant="outline">{g.currency || '?'}</Badge>
                 </div>
                 <div className="mt-2 text-xl font-semibold tabular-nums">{formatMoney(g.openCents, g.currency)}</div>
                 <div className="text-xs text-muted-foreground">{g.count} offen · davon überfällig {g.overdueCount} ({formatMoney(g.overdueCents, g.currency)})</div>
@@ -117,7 +152,7 @@ function OpenInvoices() {
             ))}
             {groups.length === 0 && <p className="text-sm text-muted-foreground">Keine offenen Rechnungen für diese Auswahl.</p>}
           </div>
-          <p className="text-xs text-muted-foreground">Summen je Gesellschaft bzw. Rechnungsquelle und Währung getrennt – Währungen werden nie zusammengezählt. Intern erzeugte Rechnungen sind als eigene Quelle ausgewiesen.</p>
+          <p className="text-xs text-muted-foreground">Summen je Gesellschaft und Währung getrennt – Währungen werden nie zusammengezählt. Als Gesellschaft gelten nur Alix Deutschland und Alix Austria; intern erzeugte, manuelle, ALIXSMART- und Shopify-Rechnungen stehen als eigene Gruppen „Gesellschaft nicht eindeutig“ und sind in keiner Gesellschaftssumme enthalten.</p>
 
           {dupes.size > 0 && (
             <p role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/40 p-3 text-sm">
@@ -129,8 +164,8 @@ function OpenInvoices() {
           <div className="flex flex-wrap items-end gap-2">
             <Input aria-label="Suche" placeholder="Rechnung oder Kunde suchen" defaultValue={filter.q} onChange={e => set('suche', e.target.value)} className="w-full sm:w-64" />
             <Select value={filter.company || ALL} onValueChange={v => set('gesellschaft', v)}>
-              <SelectTrigger className="w-full sm:w-52" aria-label="Gesellschaft"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value={ALL}>Alle Gesellschaften</SelectItem>{companies.filter(Boolean).map(c => <SelectItem key={c} value={c}>{companyLabel(c)}</SelectItem>)}</SelectContent>
+              <SelectTrigger className="w-full sm:w-52" aria-label="Gesellschaft oder Rechnungsquelle"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value={ALL}>Alle Gesellschaften und Quellen</SelectItem>{companies.filter(Boolean).map(c => <SelectItem key={c} value={c}>{issuerVerified(c) ? companyLabel(c) : `${companyLabel(c)} – ${UNCLEAR_ISSUER}`}</SelectItem>)}</SelectContent>
             </Select>
             <Select value={filter.currency || ALL} onValueChange={v => set('waehrung', v)}>
               <SelectTrigger className="w-full sm:w-36" aria-label="Währung"><SelectValue /></SelectTrigger>
@@ -161,7 +196,7 @@ function OpenInvoices() {
             {view === 'rechnungen' ? (
               <Table>
                 <TableHeader><TableRow>
-                  <TableHead>Rechnung</TableHead><TableHead>Kunde</TableHead><TableHead>Gesellschaft</TableHead><TableHead>Fälligkeit</TableHead>
+                  <TableHead>Rechnung</TableHead><TableHead>Kunde</TableHead><TableHead>Gesellschaft / Rechnungsquelle</TableHead><TableHead>Fälligkeit</TableHead>
                   <TableHead>Währung</TableHead><TableHead className="text-right">Gesamt</TableHead><TableHead className="text-right">Gezahlt</TableHead>
                   <TableHead className="text-right">Offen</TableHead><TableHead>Status</TableHead><TableHead>Mahnstufe</TableHead>
                 </TableRow></TableHeader>
@@ -177,7 +212,7 @@ function OpenInvoices() {
                           ? <Link to={`/kunden/${i.customer_id}`} className="hover:underline">{i.customer_name || '—'}</Link>
                           : (i.customer_name || <span className="text-muted-foreground">Ohne Kundenzuordnung</span>)}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">{sourceFlag(i.source_system)} {companyLabel(i.source_system)}</TableCell>
+                      <TableCell className="whitespace-nowrap"><Issuer source={i.source_system} /></TableCell>
                       <TableCell className="whitespace-nowrap">{fmtDate(i.due_date)}{(i.days_overdue ?? 0) > 0 && <span className="ml-1 text-xs text-destructive">+{i.days_overdue} T.</span>}</TableCell>
                       <TableCell>{i.currency || '?'}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatMoney(toCents(i.total), i.currency ?? '')}</TableCell>
@@ -192,7 +227,7 @@ function OpenInvoices() {
             ) : (
               <Table>
                 <TableHeader><TableRow>
-                  <TableHead>Kunde</TableHead><TableHead>Gesellschaft</TableHead><TableHead>Währung</TableHead><TableHead className="text-right">Rechnungen</TableHead>
+                  <TableHead>Kunde</TableHead><TableHead>Gesellschaft / Rechnungsquelle</TableHead><TableHead>Währung</TableHead><TableHead className="text-right">Rechnungen</TableHead>
                   <TableHead className="text-right">Offen</TableHead><TableHead className="text-right">Überfällig</TableHead><TableHead>Höchste Mahnstufe</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
@@ -201,7 +236,7 @@ function OpenInvoices() {
                       <TableCell className="max-w-[260px] truncate font-medium">
                         <button type="button" className="hover:underline" onClick={() => setSp(prev => { const n = new URLSearchParams(prev); n.set('suche', c.customer); n.delete('ansicht'); n.delete('seite'); return n; })}>{c.customer}</button>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">{sourceFlag(c.company)} {companyLabel(c.company)}</TableCell>
+                      <TableCell className="whitespace-nowrap"><Issuer source={c.company} /></TableCell>
                       <TableCell>{c.currency || '?'}</TableCell>
                       <TableCell className="text-right tabular-nums">{c.count}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatMoney(c.openCents, c.currency)}</TableCell>
@@ -233,6 +268,7 @@ function BankStatus() {
   });
   return (
     <div className="space-y-3">
+      <BankFreshness />
       <LoadState q={q} />
       {q.isSuccess && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -253,6 +289,7 @@ function DunningStatus() {
   const overdue = items.filter(i => (i.days_overdue ?? 0) > 0);
   return (
     <div className="space-y-3">
+      <BankFreshness />
       <LoadState q={q} />
       {q.isSuccess && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -283,7 +320,7 @@ function DailyReport() {
         countOrNull(() => from('bank_transactions').eq('booking_date', today).gt('amount', 0)),
         countOrNull(() => from('bank_return_debits').eq('booking_date', today)),
         countOrNull(() => from('op_light_dunning_log').eq('send_status', 'sent').gte('sent_at', since)),
-        countOrNull(() => from('finance_reminders').eq('status', 'sent').gte('sent_at', since)),
+        countOrNull(() => from('finance_reminders').eq('status', 'Versendet').gte('sent_at', since)),
         countOrNull(() => from('collect_legal_cases').is('closed_at', null)),
         (supabase.rpc as any)('fibu_light_bank_dashboard').then((r: any) => (r.error ? null : (r.data?.unklar ?? 0) as number)).catch(() => null),
       ]);
@@ -292,7 +329,8 @@ function DailyReport() {
   });
   const v = (n: number | null | undefined) => (n === null || n === undefined ? 'nicht verfügbar' : String(n));
   const groups = summarizeOpenItems(open.data ?? []);
-  const escalated = (open.data ?? []).filter(i => i.escalation_stage).length;
+  const lawyer = (open.data ?? []).filter(i => i.escalation_stage === 'anwalt').length;
+  const internal = (open.data ?? []).filter(i => i.escalation_stage === 'inkasso_intern').length;
   return (
     <Card>
       <CardHeader className="pb-2"><CardTitle className="text-base">Tagesbericht Geschäftsführung · {new Date(`${today}T00:00:00`).toLocaleDateString('de-DE')}</CardTitle></CardHeader>
@@ -301,11 +339,11 @@ function DailyReport() {
         {open.isSuccess && (
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader><TableRow><TableHead>Gesellschaft</TableHead><TableHead>Währung</TableHead><TableHead className="text-right">Offene Forderungen</TableHead><TableHead className="text-right">Davon überfällig</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Gesellschaft / Rechnungsquelle</TableHead><TableHead>Währung</TableHead><TableHead className="text-right">Offene Forderungen</TableHead><TableHead className="text-right">Davon überfällig</TableHead></TableRow></TableHeader>
               <TableBody>
                 {groups.map(g => (
                   <TableRow key={g.key}>
-                    <TableCell>{sourceFlag(g.company)} {companyLabel(g.company)}</TableCell><TableCell>{g.currency || '?'}</TableCell>
+                    <TableCell><Issuer source={g.company} /></TableCell><TableCell>{g.currency || '?'}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(g.openCents, g.currency)} ({g.count})</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(g.overdueCents, g.currency)} ({g.overdueCount})</TableCell>
                   </TableRow>
@@ -319,7 +357,8 @@ function DailyReport() {
           <Kpi label="Rücklastschriften heute" value={v(q.data?.returns)} />
           <Kpi label="Ungeklärte Zahlungen" value={v(q.data?.unclear)} />
           <Kpi label="Heute versandte Mahnungen" value={v(q.data?.sent)} />
-          <Kpi label="Rechnungen bei Anwalt / Inkasso intern" value={open.isSuccess ? String(escalated) : 'nicht verfügbar'} />
+          <Kpi label="Offene Rechnungen beim Anwalt" value={open.isSuccess ? String(lawyer) : 'nicht verfügbar'} />
+          <Kpi label="Offene Rechnungen im internen Inkasso" value={open.isSuccess ? String(internal) : 'nicht verfügbar'} />
           <Kpi label="Laufende Rechtsfälle" value={v(q.data?.legal)} />
         </div>
         <p className="text-xs text-muted-foreground">Alle Werte stammen live aus den vorhandenen Daten. Der bestehende tägliche Morgenbericht von ALIX COLLECT läuft unverändert weiter; von hier wird nichts versendet.</p>
@@ -332,6 +371,9 @@ function DailyReport() {
 export default function BuchhaltungHub() {
   const { hub: param } = useParams();
   const hub = hubDef(param);
+  const { paths, ready } = useReachable();
+  // Daten nur, wenn mindestens eine bestehende Funktion dieses Bereichs im eigenen Menü freigegeben ist.
+  const allowed = ready && !!hub && hub.groups.some(g => g.links.some(l => paths.has(l.path)));
   if (!hub) return <div className="p-8 text-center text-sm text-muted-foreground">Dieser Bereich existiert nicht. <Link to="/bereich/buchhaltung" className="text-primary underline">Zur Buchhaltung</Link></div>;
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
@@ -340,10 +382,16 @@ export default function BuchhaltungHub() {
         <hub.icon style={{ color: hub.color, width: 32, height: 32 }} strokeWidth={1.75} aria-hidden />
         <div><h1 className="text-xl font-semibold">{hub.title}</h1><p className="text-sm text-muted-foreground">{hub.subtitle}</p></div>
       </header>
-      {hub.id === 'offene-rechnungen' && <OpenInvoices />}
-      {hub.id === 'zahlungsimport' && <BankStatus />}
-      {hub.id === 'mahnwesen' && <DunningStatus />}
-      {hub.id === 'inkasso' && <DailyReport />}
+      {!ready && <p className="text-sm text-muted-foreground">Berechtigungen werden geprüft …</p>}
+      {ready && !allowed && (
+        <p role="alert" className="rounded-lg border border-border p-4 text-sm text-muted-foreground">
+          Für diesen Bereich ist in Ihrem Menü keine Funktion freigegeben. Es werden keine Daten geladen.
+        </p>
+      )}
+      {allowed && hub.id === 'offene-rechnungen' && <OpenInvoices />}
+      {allowed && hub.id === 'zahlungsimport' && <BankStatus />}
+      {allowed && hub.id === 'mahnwesen' && <DunningStatus />}
+      {allowed && hub.id === 'inkasso' && <DailyReport />}
       <section aria-label="Bestehende Funktionen" className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Funktionen</h2>
         <Links hub={hub} />

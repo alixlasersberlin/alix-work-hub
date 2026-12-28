@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossSourceDuplicateIds, filterOpenItems, groupByCustomer, itemState, summarizeOpenItems, toCents, type OpenItem } from './open-items';
+import { companyLabel, issuerVerified, crossSourceDuplicateIds, filterOpenItems, groupByCustomer, itemState, summarizeOpenItems, toCents, type OpenItem } from './open-items';
 
 const item = (o: Partial<OpenItem>): OpenItem => ({
   id: Math.random().toString(36), invoice_number: 'RE-1', legal_invoice_number: null, customer_id: 'c1', customer_name: 'Studio A',
@@ -35,6 +35,24 @@ describe('Offene Rechnungen – Summen', () => {
   it('zählt nicht fällige Rechnungen nicht als überfällig', () => {
     const [g] = summarizeOpenItems([item({ days_overdue: -5 }), item({ days_overdue: 3, balance: 20 })]);
     expect([g.overdueCount, g.overdueCents]).toEqual([1, 2000]);
+  });
+});
+
+describe('Offene Rechnungen – Gesellschaft nur wenn belegt', () => {
+  it('weist nur die beiden Zoho-Organisationen als Gesellschaft aus', () => {
+    expect(['zoho_eu_1', 'zoho_eu_2'].map(issuerVerified)).toEqual([true, true]);
+    expect(['internal', 'manual', 'alixsmart', 'shopify:0213c2-4.myshopify.com', '', null].map(issuerVerified)).toEqual([false, false, false, false, false, false]);
+  });
+  it('benennt andere Herkunft als Quelle und nie als Gesellschaft', () => {
+    for (const s of ['internal', 'manual', 'alixsmart', 'shopify:x.myshopify.com', 'neu']) expect(companyLabel(s)).toMatch(/^Quelle: /);
+    expect(companyLabel(null)).toBe('Quelle unbekannt');
+  });
+  it('führt ungeklärte Quellen als eigene Gruppen hinter den Gesellschaften und zählt sie nicht dazu', () => {
+    const groups = summarizeOpenItems([
+      item({ balance: 10, source_system: 'internal' }), item({ balance: 20, source_system: 'zoho_eu_1' }),
+      item({ balance: 5, source_system: 'manual' }), item({ balance: 7, source_system: 'zoho_eu_2' }),
+    ]);
+    expect(groups.map(g => [g.company, g.openCents])).toEqual([['zoho_eu_2', 700], ['zoho_eu_1', 2000], ['internal', 1000], ['manual', 500]]);
   });
 });
 
