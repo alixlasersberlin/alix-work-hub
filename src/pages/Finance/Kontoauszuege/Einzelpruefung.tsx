@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { downloadReviewCsv } from '@/lib/bank/reviewExport';
 import { canComplete } from '../../../../supabase/functions/bank-single-review/rules';
 const fmt=(v:number,c='EUR')=>new Intl.NumberFormat('de-DE',{style:'currency',currency:c}).format(v);
 async function request(body: Record<string,unknown>) {
@@ -30,7 +31,8 @@ export default function Einzelpruefung() {
     <p className="text-sm text-muted-foreground">Jeden Fall anhand des Originalbelegs und späterer Zahlungen prüfen. Der Abschluss entfernt nur die Einzelprüfungssperre dieses Bankvorgangs. Er bucht keine Zahlung, korrigiert keine Rechnung und versendet keine Mahnung. Andere Sperren und die gesperrte Finanzautomatik bleiben erhalten.</p>
     <div className="flex flex-wrap gap-3"><Input aria-label="Prüffälle suchen" placeholder="Name, Rechnung oder Bankzeile suchen" value={search} onChange={e=>setParam('suche',e.target.value)} className="max-w-sm"/>
     <select aria-label="Prüfstatus" value={filter} onChange={e=>setParam('pruefstatus',e.target.value)} className="rounded-md border bg-background p-2 text-sm"><option value="offen">Offene Prüfungen</option><option value="abgeschlossen">Abgeschlossene Prüfungen</option><option value="alle">Alle Prüfungen</option></select>
-    <Button variant="outline" onClick={()=>query.refetch()} disabled={query.isFetching}>Aktualisieren</Button></div>
+    <Button variant="outline" onClick={()=>query.refetch()} disabled={query.isFetching}>Aktualisieren</Button>
+    <Button variant="outline" disabled={!rows.length} onClick={()=>downloadReviewCsv(rows,`Einzelpruefung_${region}_${new Date().toISOString().slice(0,10)}.csv`)}>Prüfliste herunterladen</Button></div>
     {query.isPending&&<p role="status">Prüfliste wird geladen …</p>}
     {query.isError&&<p role="alert">{query.error.message}</p>}
     {query.data&&<><p className="text-sm">{rows.length} angezeigte Prüffälle · {(query.data.rows??[]).filter((r:any)=>!r.completion).length} insgesamt offen</p>
