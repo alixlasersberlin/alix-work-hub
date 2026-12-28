@@ -94,6 +94,10 @@ async function businessFixture(name:string,run:(h:Handler, out:any[])=>Promise<v
   if(table==='collect_security_hold_active')return j(false);
   if(table==='sms_reserve_send')return j({allowed:true});
   if(table==='collect_events')return j([]);
+  if(table==='collect_case_items')return j([]);
+  if(table==='finance_dunning_claim')return j({claimed:true,claim_id:U,idempotency_key:'dunning-'+U});
+  if(table==='finance_dunning_finish')return j(true);
+  if(table==='bank_financial_data_held'||table==='bank_invoice_review_hold')return j(false);
   throw Error('Unexpected request '+u.pathname);
  };
  try{

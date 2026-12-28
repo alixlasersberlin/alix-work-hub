@@ -1,5 +1,5 @@
 // Einheitliche Mahnreservierung der Versanddienste (finance_dunning_claim / finance_dunning_finish).
-// Die Datenbank entscheidet: je Vorgang, Stufe und Kanal höchstens ein Versand im Mindestabstand,
+// Die Datenbank entscheidet: je Forderung und Stufe höchstens ein Versand im Mindestabstand – über alle Kanäle und Mahnwege,
 // dieselbe Rechnung höchstens über einen Mahnweg je 24 Stunden,
 // keine Mahnung zu Rechnungen in offener Bank-Einzelprüfung. Ein unklares Ergebnis bleibt reserviert.
 type ClaimClient = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
@@ -47,7 +47,9 @@ export async function claimDunning(client: ClaimClient, input: DunningClaimInput
     : reason === 'other_path'
       ? 'Diese Rechnung wurde in den letzten 24 Stunden bereits über einen anderen Mahnweg gemahnt oder der Versand ist noch unbestätigt; keine zweite Mahnung'
     : reason === 'recent'
-      ? 'Diese Mahnstufe wurde bereits versendet oder ist noch unbestätigt; kein zweiter Versand'
+      ? 'Diese Mahnstufe wurde für diese Forderung bereits versendet oder ist noch unbestätigt – auch über einen anderen Kanal; kein zweiter Versand'
+    : reason === 'no_reservation'
+      ? 'Für diese Mahn-SMS liegt keine gültige Reservierung vor; nichts versendet'
       : 'Mahnung nicht reserviert; nichts versendet';
   return { claimed: false, reason, status: reason === 'review_hold' ? 423 : 409, message };
 }

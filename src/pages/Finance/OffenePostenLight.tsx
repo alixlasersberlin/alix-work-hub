@@ -899,7 +899,7 @@ export default function OffenePostenLight() {
       const claimId = (claim as DunningClaim).claim_id;
       try {
         const { data, error } = await supabase.functions.invoke('op-light-send-sms', {
-          body: { to: phone, message,record_type:'invoice',record_id:row.item.id,alternative_phone_confirmed:row.review.confirmed,alternative_phone_reason:row.review.reason },
+          body: { to: phone, message,record_type:'invoice',record_id:row.item.id,alternative_phone_confirmed:row.review.confirmed,alternative_phone_reason:row.review.reason,dunning_claim_id:claimId,dunning_level:level },
         });
         if (error) throw error;
         if ((data as any)?.error) {

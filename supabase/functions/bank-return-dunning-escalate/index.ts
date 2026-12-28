@@ -189,7 +189,8 @@ Deno.serve(async (req) => {
         invoiceIds: [rd.invoice_id, ...(allAllocs ?? []).map((a: any) => a.invoice_id)],
         invoiceNumbers: [rd.invoice_number, ...(allAllocs ?? []).map((a: any) => a.invoice_number)] });
       if (!claim.claimed) { result.skipped++; result.errors.push(`${rd.id}: ${claim.message}`); continue; }
-      const { error: mailErr } = await supabase.functions.invoke('send-transactional-email', {
+      // Die Übergabe läuft als Dienst: die Reservierung oben gilt für diesen Versand, der Maildienst nimmt keine zweite.
+      const { error: mailErr } = await claimClient.functions.invoke('send-transactional-email', {
         body: {
           templateName: 'ruecklastschrift-mahnung',
           recipientEmail: recipient,

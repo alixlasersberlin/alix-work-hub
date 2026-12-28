@@ -1,4 +1,4 @@
-"""Isolated acceptance of the reminder claim (one reminder per invoice, level, channel and interval).
+"""Isolated acceptance of the earlier OP Light reminder claim (kept for its eligibility checks; the cross-channel rule is covered by finance-claim-balance-regression.py).
 Synthetic rows in a disposable local database only; nothing is sent anywhere."""
 import os, pathlib, subprocess, uuid, json, concurrent.futures
 here = pathlib.Path(__file__).resolve().parent
@@ -48,7 +48,7 @@ try:
     assert q("SELECT count(*) FROM audit_logs WHERE action='FIBU_LIGHT_DUNNING'") == '1'; passed('completion writes the existing audit event once')
     assert claim(i)['reason'] == 'recent'; passed('same invoice, level and channel within the interval is refused after a confirmed send')
     assert claim(i, level=3)['claimed']; passed('another level is a separate reminder')
-    assert claim(i, rcpt='+490000000000')['claimed']; passed('SMS is a separate channel from e-mail')
+    # Superseded 28.12.2026: the same level is refused across channels; see finance-claim-balance-regression.py (live definitions).
     q(f"UPDATE op_light_dunning_log SET sent_at=now()-interval '25 hours' WHERE invoice_id='{i}' AND level=4 AND recipient_email LIKE '%@%'")
     assert claim(i)['claimed']; passed('after the minimum interval a new reminder period is allowed')
     q("INSERT INTO app_settings VALUES('op_light_dunning_min_interval_hours','168')")

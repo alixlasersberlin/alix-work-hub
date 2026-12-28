@@ -10,7 +10,7 @@ import { resolveSmsContext } from '../_shared/sms-context.ts';
 import { maskPhone } from '../_shared/security-core.ts';
 import { assertInvoiceActionAllowed, assertCustomerActionAllowed, assertBankDataFresh, CollectSecurityError } from '../_shared/collect-security.ts';
 import { z } from 'npm:zod@3';
-import { assertInvoiceReviewAllowed } from '../_shared/dunning-claim.ts';
+import { assertInvoiceReviewAllowed, claimDunning, finishDunning, sendExplicitlyRejected } from '../_shared/dunning-claim.ts';
 import { handoverNotice, loadHandedOverInvoices, splitByHandover, type InvoiceRef } from '../_shared/invoice-handover.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -55,6 +55,7 @@ Deno.serve(async (req) => {
       record_type:z.enum(['invoice','deposit','device_lock','prenotification']),record_id:z.string().uuid(),
       record_ids:z.array(z.string().uuid()).min(1).max(100).optional(),
       alternative_phone_confirmed:z.boolean().optional(),alternative_phone_reason:z.string().max(500).optional(),
+      dunning_claim_id:z.string().uuid().optional(),dunning_level:z.number().int().min(1).max(4).optional(),
     }).safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return json({error:parsed.error.flatten()},400);
     const body = parsed.data;
@@ -71,9 +72,9 @@ Deno.serve(async (req) => {
       if (body.record_type === 'invoice') await assertInvoiceActionAllowed(admin, id);
     }
     // Forderung abgegeben: keine Mahn-SMS, keine Sperrankündigung, keine Anzahlungsmahnung
+    const refs: InvoiceRef[] = [];
     if (body.record_type !== 'prenotification') {
       const ids = Array.from(new Set([body.record_id, ...(body.record_ids ?? [])]));
-      const refs: InvoiceRef[] = [];
       if (body.record_type === 'invoice') ids.forEach((id) => refs.push({ invoice_id: id }));
       else if (body.record_type === 'device_lock') {
         const { data, error } = await admin.from('device_locks').select('invoice_id, invoice_number').in('id', ids);
@@ -114,6 +115,23 @@ Deno.serve(async (req) => {
     const limit = await reserveSmsSend(admin,access.user.id,to);
     if (limit) return smsLimitWithCors(limit,corsHeaders);
 
+    // Zentrale Mahnreservierung direkt vor dem Versand: dieselbe Forderung und Stufe nur einmal im Mindestabstand,
+    // über alle Kanäle und Mahnwege. Reine Vorankündigungen sind keine Mahnung und bleiben davon unberührt.
+    let claimId: string | null = null;
+    if (body.record_type !== 'prenotification') {
+      const fromOpLight = body.record_type === 'invoice' && body.dunning_claim_id && body.dunning_level;
+      const claim = await claimDunning(admin, {
+        scope: fromOpLight ? 'op_light_sms' : `op_light_sms_${body.record_type}`,
+        record: fromOpLight ? body.dunning_claim_id! : body.record_id,
+        level: fromOpLight ? body.dunning_level! : 'zahlungserinnerung',
+        channel: 'sms', automatic: false, actor: access.user.id,
+        invoiceIds: body.record_type === 'invoice' ? [body.record_id, ...refs.map((r) => r.invoice_id)] : refs.map((r) => r.invoice_id),
+        invoiceNumbers: refs.map((r) => r.invoice_number),
+      });
+      if (!claim.claimed) return json({ error: claim.message }, claim.status);
+      claimId = claim.id;
+    }
+
     const params = new URLSearchParams({ To: to, From: TWILIO_FROM, Body: text });
 
     let res: Response;
@@ -137,11 +155,14 @@ Deno.serve(async (req) => {
         body: params,
       });
     } else {
+      if (claimId) await finishDunning(admin, claimId, 'failed');
       return json({ error: 'Twilio ist nicht konfiguriert' }, 200);
     }
 
     if (!res.ok) {
       const errorBody = await res.text();
+      // Nur eine ausdrückliche Ablehnung gibt die Mahnung wieder frei; alles Unklare bleibt reserviert.
+      if (claimId && sendExplicitlyRejected(res.status)) await finishDunning(admin, claimId, 'failed');
       console.error(`twilio failed [${res.status}]`);
       let code: number | null = null;
       try { code = JSON.parse(errorBody)?.code ?? null; } catch { /* ignore */ }
@@ -151,6 +172,7 @@ Deno.serve(async (req) => {
       await admin.from('audit_logs').insert({user_id:access.user.id,action:'sms_send_result',module:'sms',record_id:context.recordId,details:{attempt_id:attemptId,status:'failed',provider_status:res.status,provider_code:code,destination_masked:maskPhone(to)}});
       return json({ success: false, error: reason, twilio_code: code, status: res.status }, 200);
     }
+    if (claimId) await finishDunning(admin, claimId, 'sent');
     const payload = await res.json().catch(() => ({}));
     const {error:resultAuditError} = await admin.from('audit_logs').insert({user_id:access.user.id,action:'sms_send_result',module:'sms',record_id:context.recordId,details:{attempt_id:attemptId,status:'accepted',provider_sid:payload?.sid ?? null,destination_masked:maskPhone(to)}});
     return json({ success: true, sid: payload?.sid ?? null, destination_masked:maskPhone(to),warning:resultAuditError ? 'Versand erfolgt; Ergebnisprotokoll unvollständig. Nicht erneut senden.' : undefined });

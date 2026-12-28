@@ -378,7 +378,10 @@ export async function findOriginalPayments(
 
 /* ------------------------------------------------------- Rechnungs-Update */
 
-async function reopenInvoice(invoiceId: string, amount: number, returnDate: string | null) {
+/** Liest den Stand der Rechnung vor der Bestätigung. Den offenen Betrag ändert allein die Datenbank,
+ *  einmalig mit der Bestätigung und nur um den zurückgebuchten Hauptbetrag: so bleiben alle übrigen
+ *  Zahlungen (auch außerhalb der Bank), Teilzahlungen und Korrekturen erhalten und nichts wirkt doppelt. */
+async function reopenInvoice(invoiceId: string, _amount: number, returnDate: string | null) {
   let table: 'zoho_invoices' | 'zoho_recurring_invoices' = 'zoho_invoices';
   let { data: inv } = await supabase.from('zoho_invoices').select('id,total,balance,status,payment_status').eq('id', invoiceId).maybeSingle();
   if (!inv) {
@@ -388,22 +391,7 @@ async function reopenInvoice(invoiceId: string, amount: number, returnDate: stri
   if (!inv) return null;
   const total = Number(inv.total ?? 0);
   const oldBalance = Number(inv.balance ?? 0);
-  const newBalance = Math.min(total, oldBalance + Math.abs(amount));
-  const fully = newBalance >= total - 0.009;
-  const { error } = await supabase.from(table).update({
-    balance: newBalance,
-    payment_status: fully ? 'unpaid' : 'partially_paid',
-    status: 'open',
-    last_payment_date: null,
-    notes_internal_return_date: undefined,
-  } as any).eq('id', invoiceId);
-  if (error) throw error;
-  // Tatsächlichen Stand nachlesen: der Zahlungsschutz kann den Saldo zurücksetzen.
-  const { data: after } = await supabase.from(table).select('balance').eq('id', invoiceId).maybeSingle();
-  const effective = after ? Number((after as any).balance ?? 0) : newBalance;
-  const reopened = effective > oldBalance + 0.009 || newBalance <= oldBalance + 0.009;
-  const effFully = effective >= total - 0.009;
-  return { table, oldBalance, newBalance: effective, status: effFully ? 'offen' : 'teilbezahlt', total, returnDate, reopened };
+  return { table, oldBalance, newBalance: oldBalance, status: oldBalance >= total - 0.009 ? 'offen' : 'teilbezahlt', total, returnDate, reopened: false };
 }
 
 /** Lädt alle Bankzuordnungen einer Rechnung samt Buchungsstatus der Banktransaktion. */
@@ -716,14 +704,15 @@ export async function cancelReturnDebit(rd: any, reason: string) {
 
   for (const a of allocs) {
     if (a.invoice_id) {
-      // Stornobuchung: der zuvor wieder geöffnete Betrag wird erneut ausgeglichen
+      // Stornobuchung: Was die Datenbank mit der Bestätigung geöffnet hat, nimmt sie beim Storno selbst zurück.
+      // Nur Altfälle, die sie nie geöffnet hat, werden wie bisher hier ausgeglichen.
       let table: 'zoho_invoices' | 'zoho_recurring_invoices' = 'zoho_invoices';
-      let { data: inv } = await supabase.from('zoho_invoices').select('id,total,balance').eq('id', a.invoice_id).maybeSingle();
+      let { data: inv } = await (supabase as any).from('zoho_invoices').select('id,total,balance,return_debit_seen').eq('id', a.invoice_id).maybeSingle();
       if (!inv) {
-        const r = await supabase.from('zoho_recurring_invoices').select('id,total,balance').eq('id', a.invoice_id).maybeSingle();
+        const r = await (supabase as any).from('zoho_recurring_invoices').select('id,total,balance,return_debit_seen').eq('id', a.invoice_id).maybeSingle();
         if (r.data) { inv = r.data as any; table = 'zoho_recurring_invoices'; }
       }
-      if (inv) {
+      if (inv && !(Number((inv as any).return_debit_seen ?? 0) > 0)) {
         const newBalance = Math.max(0, Number(inv.balance ?? 0) - Math.abs(Number(a.allocated_amount)));
         await supabase.from(table).update({
           balance: newBalance,

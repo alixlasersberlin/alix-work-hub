@@ -58304,6 +58304,8 @@ export type Database = {
           payment_status: string | null
           raw_data: Json | null
           reference_number: string | null
+          return_debit_reopened: number
+          return_debit_seen: number
           source_system: string
           status: string | null
           synced_at: string
@@ -58343,6 +58345,8 @@ export type Database = {
           payment_status?: string | null
           raw_data?: Json | null
           reference_number?: string | null
+          return_debit_reopened?: number
+          return_debit_seen?: number
           source_system: string
           status?: string | null
           synced_at?: string
@@ -58381,6 +58385,8 @@ export type Database = {
           payment_status?: string | null
           raw_data?: Json | null
           reference_number?: string | null
+          return_debit_reopened?: number
+          return_debit_seen?: number
           source_system?: string
           status?: string | null
           synced_at?: string
@@ -58572,6 +58578,8 @@ export type Database = {
           payment_status: string | null
           raw_data: Json | null
           reference_number: string | null
+          return_debit_reopened: number
+          return_debit_seen: number
           source_system: string
           status: string | null
           synced_at: string
@@ -58613,6 +58621,8 @@ export type Database = {
           payment_status?: string | null
           raw_data?: Json | null
           reference_number?: string | null
+          return_debit_reopened?: number
+          return_debit_seen?: number
           source_system: string
           status?: string | null
           synced_at?: string
@@ -58653,6 +58663,8 @@ export type Database = {
           payment_status?: string | null
           raw_data?: Json | null
           reference_number?: string | null
+          return_debit_reopened?: number
+          return_debit_seen?: number
           source_system?: string
           status?: string | null
           synced_at?: string

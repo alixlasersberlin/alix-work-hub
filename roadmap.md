@@ -1,3 +1,11 @@
+## Fortsetzung Finanzauftrag 28.12.2026 19:44 UTC (zwei Befunde)
+- [x] Saldo nach Rücklastschrift: Datenbank öffnet einmalig nur den zurückgebuchten Hauptbetrag, übrige Zahlungshistorie bleibt; Oberfläche schreibt den Saldo nicht mehr selbst. 26 Bestandsrechnungen nur markiert, Salden unverändert (nachgelesen).
+- [x] Zentrale Mahnsperre je Forderung + Stufe über alle Kanäle/Wege (7 Tage automatisch, 24 h manuell); Mahn-SMS (Offene Posten Light, Anzahlungen, Gerätesperren) eingebunden, Vorankündigungen ausgenommen.
+- [x] Tests: 44 isolierte Datenbankprüfungen inkl. 24/18/16 gleichzeitiger Anfragen und gemischter Zahlungsarten, 942 App-Tests, 43 SMS-/Reservierungsprüfungen, Live-Rollback-Proben, 18 Dienste 401. Unabhängige Prüfung: 1 hoher Befund (Rücklastschrift-Mahnlauf von Hand sperrte eigene Mail) behoben. 12 Dienste bereitgestellt.
+- [x] Nelli Beauty / INV-5354 einmalig gebucht (Rücklastschrift 211,80 + Nachzahlung 206,67). Nicht wiederholen.
+- [ ] WARTET: 26 Eingänge (11.298,34 EUR) und 6 Rücklastschrift-Fälle (2.419,43 EUR) in Prüfung mit Grund; 123 Altfälle durch berechtigte Person; Automatik bleibt AUS (Auszug 01.–28.12. lückenhaft, Juli/August-Originale, DB AL).
+- [ ] Nicht geprüft: angemeldete Bedienung der geänderten Rücklastschrift-Bestätigung und der Mahn-SMS; 2 veraltete Serverprüfungen außerhalb der Buchhaltung (Dokumentversand, Kampagne) schlagen fehl.
+
 ## Finanzauftrag 28.12.2026 19:29 UTC (Eigentümerfreigabe)
 - [x] 3 eindeutige Zahlungseingänge (1.428,54 EUR) und Rücklastschrift Tamo (516,33 EUR) einmalig gebucht, Probelauf vorher, Protokoll mit Vorher/Nachher-Saldo; 0 automatische Buchungen, keine Gebühr/Mahnung/Gerätesperre. Nicht wiederholen.
 - [x] Tests: 175 Bank-/Finanzprüfungen, 49 Serverprüfungen, 18 Dienste live mit 401, Mahn- und Buchungssperren als Rollback-Probe; 12 Dienste neu bereitgestellt. Bericht in Files (ALIXWORK_Finanz_Abschlussbericht_2026-12-28.md).
