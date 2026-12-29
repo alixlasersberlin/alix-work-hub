@@ -7,8 +7,8 @@ describe('Buchhaltung – vier Hauptbereiche', () => {
   it('zeigt genau die vier freigegebenen Kacheln in Reihenfolge', () => {
     expect(HUBS.map(h => [h.title, h.subtitle, h.color])).toEqual([
       ['Offene Rechnungen', 'Forderungen aller Gesellschaften', '#2563eb'],
-      ['Zahlungsimport', 'Automatischer Zahlungsabgleich', '#16a34a'],
-      ['Mahnwesen', 'Automatische Mahnungen', '#d97706'],
+      ['Zahlungsimport', 'Zahlungsabgleich', '#16a34a'],
+      ['Mahnwesen', 'Mahnungen', '#d97706'],
       ['Inkasso', 'Forderungsübergabe und Verfolgung', '#dc2626'],
     ]);
   });

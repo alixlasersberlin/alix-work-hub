@@ -12,6 +12,10 @@ import {
   summarizeOpenItems, UNCLEAR_ISSUER, toCents, type DueFilter, type OpenItem, type StateFilter,
 } from '@/lib/buchhaltung/open-items';
 import { sourceFlag } from '@/lib/source-system';
+import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
+import { useFinanceAutomation } from '@/hooks/useFinanceAutomation';
+import { berlinMidnightIso, loadBankHubKpi, loadBookedToday, openIncomingTotal, unclearTotal, type BankHubKpi, type BankRegion } from '@/lib/bank/hubKpi';
+import { clearProven } from '@/lib/bank/provenList';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -261,24 +265,63 @@ function OpenInvoices() {
   );
 }
 
-function BankStatus() {
-  const q = useQuery({
-    queryKey: ['buchhaltung-bank-dashboard'], staleTime: 60_000,
-    queryFn: async () => { const { data, error } = await (supabase.rpc as any)('fibu_light_bank_dashboard'); if (error) throw error; return (data || {}) as Record<string, number>; },
+const NA = 'nicht verfügbar';
+const num = (n: number | null | undefined) => (typeof n === 'number' ? String(n) : NA);
+
+/** Bank-Kennzahlen je Buchhaltungsregion – dieselbe geprüfte Regel wie Buchungsliste, Detail und Export. Nur für Admin und Super Admin. */
+function useBankKpi(enabled: boolean) {
+  const { region } = useAccountingRegion();
+  const regions: BankRegion[] = region === 'ALL' ? ['EU', 'CH'] : [region];
+  const today = berlinToday();
+  return useQuery({
+    queryKey: ['buchhaltung-bank-kpi', regions.join(','), today], staleTime: 30_000, enabled,
+    queryFn: async () => {
+      const [kpis, booked] = await Promise.all([Promise.all(regions.map(loadBankHubKpi)), loadBookedToday()]);
+      return { kpis, booked };
+    },
   });
+}
+const useBankVisible = () => { const { roles } = useMenuAccess(); return roles.some(r => r === 'Admin' || r === 'Super Admin'); };
+
+function RegionKpis({ k }: { k: BankHubKpi }) {
+  const p = k.proven;
+  const unverified = p && !p.verified ? 'Prüfung nicht möglich' : undefined;
+  return (
+    <section aria-label={`Bankzuordnung Buchhaltung ${k.region}`} data-testid={`bank-kpi-${k.region}`} className="space-y-2">
+      <h3 className="flex items-center gap-2 text-sm font-medium">Buchhaltung {k.region} <Badge variant="outline">{k.region}</Badge></h3>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Kpi label="Sichere Treffer" value={p?.verified ? num(p.sicher) : p ? 'nicht verifiziert' : NA} hint={unverified ?? 'ab 95 %, eindeutig – zur Bestätigung'} />
+        <Kpi label="Vorschläge" value={p?.verified ? num(p.vorschlag) : p ? 'nicht verifiziert' : NA} hint={unverified ?? 'ab 75 % – zu prüfen'} />
+        <Kpi label="Einzelprüfung" value={num(p?.einzelpruefung)} hint={unverified ? 'alle gespeicherten Vorschläge' : 'gespeicherter Treffer nicht mehr belegt'} />
+        <Kpi label="Offene Eingänge ohne Zuordnung" value={num(openIncomingTotal(k))} hint={`EUR ${num(k.openIncoming.EUR)} · CHF ${num(k.openIncoming.CHF)}`} />
+        <Kpi label="Offene Ausgänge" value={num(k.openOutgoing)} hint="keine Kundenzahlungen" />
+      </div>
+    </section>
+  );
+}
+
+function BankStatus() {
+  const visible = useBankVisible();
+  const q = useBankKpi(visible);
+  const automation = useFinanceAutomation();
   return (
     <div className="space-y-3">
       <BankFreshness />
-      <LoadState q={q} />
-      {q.isSuccess && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi label="Bankbuchungen ohne Zuordnung" value={String(q.data.ungeprueft ?? 0)} />
-          <Kpi label="Mit sicherem Vorschlag" value={String(q.data.vorschlaege ?? 0)} hint="zur Bestätigung" />
-          <Kpi label="Unklar – Klärung nötig" value={String(q.data.unklar ?? 0)} />
-          <Kpi label="Heute zugeordnet" value={String(q.data.heute_zugeordnet ?? 0)} />
-        </div>
+      {automation.status?.hold === 'held' && (
+        <p role="status" className="rounded-lg border border-amber-500/40 p-3 text-sm">Finanzsperre aktiv: {automation.status.holdReason}. Mahnungen und Eskalationen lehnt der Server ab; Zuordnungen bleiben manuelle Einzelentscheidungen.</p>
       )}
-      <p className="text-xs text-muted-foreground">Die Zahlen stammen aus der bestehenden Bankzuordnung. Import, Abgleich und Buchung laufen unverändert über die unten verlinkten Funktionen; aus diesem Bereich lassen sich keine Überweisungen auslösen.</p>
+      {!visible && <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Bank-Kennzahlen sind nur für Admin und Super Admin sichtbar. Es werden keine Bankdaten geladen.</p>}
+      {visible && <LoadState q={q} />}
+      {visible && q.isSuccess && (
+        <>
+          {q.data.kpis.map(k => <RegionKpis key={k.region} k={k} />)}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <Kpi label="Heute verbucht" value={num(q.data.booked.bank)} hint={`Bankprotokoll, seit 0 Uhr (Berlin), alle Regionen · in „Bank & Zuordnung“ zugeordnet: ${num(q.data.booked.fibuLight)}`} />
+          </div>
+          <Button size="sm" variant="outline" disabled={q.isFetching} onClick={() => { clearProven(); q.refetch(); }}>{q.isFetching ? 'Wird aktualisiert …' : 'Aktualisieren'}</Button>
+        </>
+      )}
+      <p className="text-xs text-muted-foreground">Gezählt wird live mit derselben Regel wie in der Buchungsliste: Ein gespeicherter Treffer gilt nur, wenn er aktuell belegt ist; sonst ist er Einzelprüfung. Ausgänge sind nie Kundenzahlungen. Import, Abgleich und Buchung laufen unverändert über die unten verlinkten Funktionen; aus diesem Bereich lassen sich keine Überweisungen auslösen.</p>
     </div>
   );
 }
@@ -311,27 +354,33 @@ async function countOrNull(build: () => PromiseLike<{ count: number | null; erro
 function DailyReport() {
   const open = useOpenItems();
   const today = berlinToday();
+  // Bankbuchungen und Rücklastschriften sind nach den bestehenden Regeln nur für Admin und Super Admin lesbar.
+  const bankVisible = useBankVisible();
+  const bank = useBankKpi(bankVisible);
   const q = useQuery({
     queryKey: ['buchhaltung-tagesbericht', today], staleTime: 60_000,
     queryFn: async () => {
       const from = (t: string) => (supabase.from as any)(t).select('id', { count: 'exact', head: true });
-      const since = new Date(`${today}T00:00:00`).toISOString();
-      const [payments, returns, dunning, reminders, legal, bank] = await Promise.all([
+      const since = berlinMidnightIso();
+      const [payments, returns, dunning, reminders, legal] = await Promise.all([
         countOrNull(() => from('bank_transactions').eq('booking_date', today).gt('amount', 0)),
         countOrNull(() => from('bank_return_debits').eq('booking_date', today)),
         countOrNull(() => from('op_light_dunning_log').eq('send_status', 'sent').gte('sent_at', since)),
         countOrNull(() => from('finance_reminders').eq('status', 'Versendet').gte('sent_at', since)),
         countOrNull(() => from('collect_legal_cases').is('closed_at', null)),
-        (supabase.rpc as any)('fibu_light_bank_dashboard').then((r: any) => (r.error ? null : (r.data?.unklar ?? 0) as number)).catch(() => null),
       ]);
-      return { payments, returns, sent: dunning === null && reminders === null ? null : (dunning ?? 0) + (reminders ?? 0), legal, unclear: bank as number | null };
+      return { payments, returns, sent: dunning === null && reminders === null ? null : (dunning ?? 0) + (reminders ?? 0), legal };
     },
   });
   const v = (n: number | null | undefined) => (n === null || n === undefined ? 'nicht verfügbar' : String(n));
-  // Bankbuchungen und Rücklastschriften sind nach den bestehenden Regeln nur für Admin und Super Admin lesbar.
-  const { roles } = useMenuAccess();
-  const bankVisible = roles.some(r => r === 'Admin' || r === 'Super Admin');
   const b = (n: number | null | undefined) => (bankVisible ? v(n) : 'nur für Admin sichtbar');
+  // Ungeklärt = offene Zahlungseingänge ohne Zuordnung + Bankbuchungen in Einzelprüfung, je Region; nie aus einer Teilmenge.
+  const unclear = bank.data?.kpis.map(k => ({ region: k.region, total: unclearTotal(k), open: openIncomingTotal(k), review: k.proven?.einzelpruefung ?? null })) ?? [];
+  const unclearValue = !bankVisible ? 'nur für Admin sichtbar' : bank.isLoading ? 'wird geladen …' : !bank.isSuccess || unclear.some(u => u.total === null) ? 'nicht verfügbar'
+    : unclear.map(u => (unclear.length > 1 ? `${u.region} ${u.total}` : String(u.total))).join(' · ');
+  const unclearHint = bank.isSuccess && bankVisible
+    ? unclear.map(u => `${u.region}: ${num(u.open)} offene Eingänge ohne Zuordnung + ${num(u.review)} Einzelprüfung`).join(' · ')
+    : 'offene Eingänge ohne Zuordnung + Einzelprüfung';
   const groups = summarizeOpenItems(open.data ?? []);
   const lawyer = (open.data ?? []).filter(i => i.escalation_stage === 'anwalt').length;
   const internal = (open.data ?? []).filter(i => i.escalation_stage === 'inkasso_intern').length;
@@ -359,7 +408,7 @@ function DailyReport() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           <Kpi label="Zahlungseingänge heute" value={b(q.data?.payments)} hint="Bankbuchungen mit heutigem Buchungsdatum" />
           <Kpi label="Rücklastschriften heute" value={b(q.data?.returns)} />
-          <Kpi label="Ungeklärte Zahlungen" value={v(q.data?.unclear)} />
+          <Kpi label="Ungeklärte Zahlungen" value={unclearValue} hint={unclearHint} />
           <Kpi label="Heute versandte Mahnungen" value={v(q.data?.sent)} />
           <Kpi label="Offene Rechnungen beim Anwalt" value={open.isSuccess ? String(lawyer) : 'nicht verfügbar'} />
           <Kpi label="Offene Rechnungen im internen Inkasso" value={open.isSuccess ? String(internal) : 'nicht verfügbar'} />
@@ -376,6 +425,7 @@ export default function BuchhaltungHub() {
   const { hub: param } = useParams();
   const hub = hubDef(param);
   const { paths, ready } = useReachable();
+  const automation = useFinanceAutomation();
   // Daten nur, wenn mindestens eine bestehende Funktion dieses Bereichs im eigenen Menü freigegeben ist.
   const allowed = ready && !!hub && hub.groups.some(g => g.links.some(l => paths.has(l.path)));
   if (!hub) return <div className="p-8 text-center text-sm text-muted-foreground">Dieser Bereich existiert nicht. <Link to="/bereich/buchhaltung" className="text-primary underline">Zur Buchhaltung</Link></div>;
@@ -384,7 +434,7 @@ export default function BuchhaltungHub() {
       <Link to="/bereich/buchhaltung" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Buchhaltung</Link>
       <header className="flex items-center gap-3">
         <hub.icon style={{ color: hub.color, width: 32, height: 32 }} strokeWidth={1.75} aria-hidden />
-        <div><h1 className="text-xl font-semibold">{hub.title}</h1><p className="text-sm text-muted-foreground">{hub.subtitle}</p></div>
+        <div><h1 className="text-xl font-semibold">{hub.title}</h1><p className="text-sm text-muted-foreground">{hub ? automation.subtitle(hub) : ''}</p></div>
       </header>
       {!ready && <p className="text-sm text-muted-foreground">Berechtigungen werden geprüft …</p>}
       {ready && !allowed && (

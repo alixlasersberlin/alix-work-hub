@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/infinity/EmptyState';
 import { StatusBadge as InfinityStatusBadge } from '@/components/infinity/StatusBadge';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 import { useTenantFilter } from '@/hooks/useTenantFilter';
+import { useFinanceAutomation } from '@/hooks/useFinanceAutomation';
 import { RegionChip } from '@/components/finance/RegionChip';
 import { draftStaleReason, formatCurrencyTotals, formatMoney, overdueKey, sumByCurrency } from '@/lib/finance/overdue';
 import { fetchCustomersByIds, fetchOverdueByCustomer, fetchOverdueUnassigned, regionsOf, type OverdueUnassignedRow } from '@/lib/finance/overdue-api';
@@ -43,6 +44,7 @@ export default function FinanceMahnwesen() {
   const { roles } = useAuth();
   const { region } = useAccountingRegion();
   const { tenantId } = useTenantFilter();
+  const locks = useFinanceAutomation();
   const fmt = (n: number | null | undefined, cur: string | null | undefined) => typeof n === 'number' ? formatMoney(n, cur ?? 'EUR') : '–';
   const isSuperAdmin = (roles.includes('Super Admin') || roles.includes('Admin'));
   const [accounts, setAccounts] = useState<AccRow[]>([]);
@@ -279,6 +281,16 @@ export default function FinanceMahnwesen() {
 
       />
 
+      {locks.status?.hold === 'held' ? (
+        <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm" role="status" data-testid="finance-hold">
+          <strong>Versand gesperrt.</strong> Die Finanzsperre ist aktiv ({locks.status.holdReason}). Der Server lehnt den Versand von Mahnungen ab, bis die Bankdaten geklärt sind.
+          Die Mahn-Engine erstellt weiterhin nur Entwürfe zur manuellen Prüfung – es wird nichts versendet.
+        </div>
+      ) : !locks.loading && (
+        <p className="mb-4 text-xs text-muted-foreground" role="status" data-testid="finance-hold-unknown">
+          Finanzsperre: Status nicht verifiziert. Die Mahn-Engine erstellt nur Entwürfe; ob ein Versand zulässig ist, prüft der Server bei jedem Versand.
+        </p>
+      )}
       {!loading && loadError && (
         <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
           Überfällige Beträge konnten nicht ermittelt werden: {loadError}

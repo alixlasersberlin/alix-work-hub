@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import { freshSuggestions } from './matching';
+import { clearSuggestionCache, freshSuggestions } from './matching';
 import { incomingProblem, loadActiveTenants, provenStatus, verifiedTenant, REVIEW_LABEL, STALE_MATCH_NOTE, type PaymentScope } from './paymentScope';
 
 /**
@@ -19,7 +19,8 @@ export const isSuggestion = (status: unknown) => SUGGESTION_STATUSES.includes(St
 
 /** Angezeigter Status einer Bankbuchung. Ohne vorliegende Prüfung (null = lädt oder fehlgeschlagen) gilt Einzelprüfung. */
 export function displayStatus(row: any, proven: ProvenMap | null | undefined): Proven {
-  if (!isSuggestion(row?.status)) return { status: String(row?.status ?? 'offen'), score: row?.matching_score ?? undefined };
+  // Verbucht, ignoriert, offen, Dublette …: Status unverändert, aber ohne den alten Import-Score.
+  if (!isSuggestion(row?.status)) return { status: String(row?.status ?? 'offen') };
   return proven?.get(String(row.id)) ?? { status: 'einzelpruefung', note: STALE_MATCH_NOTE };
 }
 
@@ -51,16 +52,32 @@ export async function proveRows(rows: any[], region: 'EU' | 'CH'): Promise<Prove
 }
 
 const TTL_MS = 30_000;
+const MAX_ROWS = 20000;
 const cache = new Map<string, { at: number; data: Promise<ProvenMap> }>();
-export function clearProven() { cache.clear(); }
+let cacheOwner = '';
+/** Verwirft den Zwischenspeicher der Prüfung und der offenen Belege („Aktualisieren“, An-/Abmeldung, Mandantenwechsel). */
+export function clearProven() { cache.clear(); clearSuggestionCache?.(); }
+
+/** Wem der Zwischenspeicher gehört: angemeldeter Benutzer und gewählter Mandant. Wechselt einer davon, wird nichts wiederverwendet. */
+async function currentOwner(): Promise<string> {
+  let uid = '';
+  try { uid = (await (supabase as any).auth?.getSession?.())?.data?.session?.user?.id ?? ''; } catch { uid = ''; }
+  let tenant = '';
+  try { tenant = globalThis.localStorage?.getItem('alixwork.currentTenantCode') ?? ''; } catch { tenant = ''; }
+  return `${uid}|${tenant}`;
+}
 
 /** Geprüfter Status aller Bankbuchungen der Region mit gespeichertem „sicher“/„Vorschlag“ (Gesamtbestand, nicht nur eine Seite). */
-export function loadProven(region: 'EU' | 'CH'): Promise<ProvenMap> {
+export async function loadProven(region: 'EU' | 'CH'): Promise<ProvenMap> {
+  const owner = await currentOwner();
+  if (owner !== cacheOwner) { clearProven(); cacheOwner = owner; }
   let hit = cache.get(region);
   if (!hit || Date.now() - hit.at > TTL_MS) {
     const data = (async () => {
       const rows: any[] = [];
-      for (let from = 0; from < 20000; from += 1000) {
+      for (let from = 0; ; from += 1000) {
+        // Nie still abschneiden: ein unvollständiger Bestand gilt als nicht geprüft.
+        if (from >= MAX_ROWS) throw new Error('Zu viele gespeicherte Vorschläge für eine vollständige Prüfung.');
         const { data, error } = await T('bank_transactions').select('*').eq('accounting_area', region)
           .in('status', SUGGESTION_STATUSES).order('id', { ascending: true }).range(from, from + 999);
         if (error) throw error;
@@ -71,7 +88,7 @@ export function loadProven(region: 'EU' | 'CH'): Promise<ProvenMap> {
     })();
     hit = { at: Date.now(), data };
     cache.set(region, hit);
-    data.catch(() => cache.delete(region));
+    data.catch(() => { if (cache.get(region)?.data === data) cache.delete(region); });
   }
   return hit.data;
 }
@@ -85,19 +102,47 @@ export function provenCounts(proven: ProvenMap) {
 export const filterByProven = (rows: any[], proven: ProvenMap | null, wanted: string) =>
   rows.filter(r => displayStatus(r, proven).status === wanted);
 
-/** Alle Seiten einer Abfrage (für den Filter nach geprüftem Status über den Gesamtbestand). */
-export async function listAllPages(list: (page: number, pageSize: number) => Promise<{ rows: any[]; count: number }>, pageSize = 500): Promise<any[]> {
+export class ExportCancelled extends Error { constructor() { super('abgebrochen'); } }
+export interface PageHooks { onProgress?: (done: number, total: number) => void; cancelled?: () => boolean }
+
+/** Alle Seiten einer Abfrage – vollständig oder gar nicht: bei Überschreitung der Obergrenze oder Abbruch wird nichts geliefert. */
+export async function listAllPages(list: (page: number, pageSize: number) => Promise<{ rows: any[]; count: number }>, pageSize = 500, hooks: PageHooks = {}): Promise<any[]> {
   const all: any[] = [];
-  for (let page = 0; page < 40; page++) {
+  for (let page = 0; ; page++) {
+    if (hooks.cancelled?.()) throw new ExportCancelled();
+    if (page * pageSize >= MAX_ROWS) throw new Error(`Mehr als ${MAX_ROWS} Buchungen – bitte den Filter eingrenzen.`);
     const res = await list(page, pageSize);
     all.push(...res.rows);
+    hooks.onProgress?.(all.length, Math.max(res.count, all.length));
     if (res.rows.length < pageSize || all.length >= res.count) break;
   }
+  if (hooks.cancelled?.()) throw new ExportCancelled();
   return all;
 }
 
+/**
+ * Gesamtbestand zum sichtbaren Filter mit derselben Statusregel wie die Liste (für Statusfilter und „Alle gefilterten“-Export).
+ * Beim Filter nach geprüftem Status ist die Prüfung Pflicht: schlägt sie fehl, gibt es einen Fehler statt einer falschen 0.
+ */
+export async function loadAllFiltered(
+  list: (status: string[] | undefined, page: number, pageSize: number) => Promise<{ rows: any[]; count: number }>,
+  opts: { region: 'EU' | 'CH'; status: string; statuses?: string[] } & PageHooks,
+): Promise<{ rows: any[]; proven: ProvenMap | null }> {
+  if (!opts.statuses && PROVEN_FILTERS.includes(opts.status)) {
+    const [all, map] = await Promise.all([
+      listAllPages((p, s) => list(SUGGESTION_STATUSES, p, s), 500, opts),
+      loadProven(opts.region),
+    ]);
+    return { rows: filterByProven(all, map, opts.status), proven: map };
+  }
+  const rows = await listAllPages((p, s) => list(opts.status ? [opts.status] : opts.statuses, p, s), 500, opts);
+  // Ohne vorliegende Prüfung bleibt jeder gespeicherte Vorschlag Einzelprüfung (wie in der Liste).
+  const proven = rows.some(r => isSuggestion(r.status)) ? await loadProven(opts.region).catch(() => null) : null;
+  return { rows, proven };
+}
+
 export const statusText = (p: Proven) => (p.status === 'einzelpruefung' ? REVIEW_LABEL : p.status);
-const scoreText = (p: Proven) => (p.status === 'einzelpruefung' ? '' : p.score ?? '');
+const scoreText = (p: Proven) => (isSuggestion(p.status) ? p.score ?? '' : '');
 
 /** Exportzeilen (CSV/Excel): Status und Score nur, soweit aktuell belegt. */
 export function exportRecords(rows: any[], proven: ProvenMap | null) {

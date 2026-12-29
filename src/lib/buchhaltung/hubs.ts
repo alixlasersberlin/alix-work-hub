@@ -4,7 +4,8 @@ import { FileText, Landmark, Mail, Scale, type LucideIcon } from 'lucide-react';
 export type HubId = 'offene-rechnungen' | 'zahlungsimport' | 'mahnwesen' | 'inkasso';
 export interface HubLink { path: string; label: string; hint?: string }
 export interface HubGroup { title: string; links: HubLink[] }
-export interface HubDef { id: HubId; title: string; subtitle: string; icon: LucideIcon; color: string; groups: HubGroup[] }
+/** automation: Bereich, dessen Automatik-/Sperrstatus live neben dem Untertitel steht (nie fest behauptet). */
+export interface HubDef { id: HubId; title: string; subtitle: string; automation?: 'bank' | 'dunning'; icon: LucideIcon; color: string; groups: HubGroup[] }
 
 export const HUBS: HubDef[] = [
   {
@@ -31,7 +32,7 @@ export const HUBS: HubDef[] = [
     ],
   },
   {
-    id: 'zahlungsimport', title: 'Zahlungsimport', subtitle: 'Automatischer Zahlungsabgleich', icon: Landmark, color: '#16a34a',
+    id: 'zahlungsimport', title: 'Zahlungsimport', subtitle: 'Zahlungsabgleich', automation: 'bank', icon: Landmark, color: '#16a34a',
     groups: [
       { title: 'Kontoauszüge', links: [
         { path: '/finance/kontoauszuege/import', label: 'Kontoauszüge importieren', hint: 'Datei-Upload mit Format- und Kontoprüfung' },
@@ -60,7 +61,7 @@ export const HUBS: HubDef[] = [
     ],
   },
   {
-    id: 'mahnwesen', title: 'Mahnwesen', subtitle: 'Automatische Mahnungen', icon: Mail, color: '#d97706',
+    id: 'mahnwesen', title: 'Mahnwesen', subtitle: 'Mahnungen', automation: 'dunning', icon: Mail, color: '#d97706',
     groups: [
       { title: 'Mahnläufe', links: [
         { path: '/finance/mahnwesen', label: 'Mahnwesen', hint: 'Entwürfe prüfen und versenden' },

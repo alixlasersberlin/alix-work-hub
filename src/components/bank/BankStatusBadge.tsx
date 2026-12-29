@@ -17,8 +17,9 @@ const MAP: Record<string, { label: string; cls: string; Icon: any }> = {
 export function BankStatusBadge({ status, score, className, note }: { status: string; score?: number; className?: string; note?: string }) {
   const cfg = MAP[status] ?? MAP.offen;
   const Icon = cfg.Icon;
-  // Einzelprüfung zeigt nie einen alten Score – weder sichtbar noch in Tooltip oder Vorlesetext.
-  const showScore = typeof score === 'number' && score > 0 && status !== 'einzelpruefung';
+  // Ein Score steht nur bei aktuell belegtem „sicher“/„Vorschlag“ – nie bei Einzelprüfung, verbucht, ignoriert,
+  // offen oder Dublette, weder sichtbar noch in Tooltip oder Vorlesetext.
+  const showScore = typeof score === 'number' && score > 0 && (status === 'sicher' || status === 'vorschlag');
   const hint = note ? `${cfg.label}: ${note}` : showScore ? `${score} % Übereinstimmung` : cfg.label;
   return (
     <span
@@ -28,7 +29,7 @@ export function BankStatusBadge({ status, score, className, note }: { status: st
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />
       {cfg.label}
-      {showScore && status !== 'verbucht' && <span className="opacity-70">· {score}%</span>}
+      {showScore && <span className="opacity-70">· {score}%</span>}
     </span>
   );
 }

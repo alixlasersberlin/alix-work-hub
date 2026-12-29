@@ -7,6 +7,7 @@ import { areaDef, areaNavForRoles, canOpenArea, isAreaId, leafPaths } from '@/li
 import { categorize, categoryIcon } from '@/lib/start/areaCategories';
 import type { NavChild } from '@/lib/nav/navItems';
 import { HUBS } from '@/lib/buchhaltung/hubs';
+import { useFinanceAutomation } from '@/hooks/useFinanceAutomation';
 import { Card, CardContent } from '@/components/ui/card';
 
 const flatten = (items: NavChild[]): NavChild[] => items.flatMap(i => (i.children?.length ? flatten(i.children) : [i]));
@@ -30,6 +31,7 @@ function Denied({ admin }: { admin: boolean }) {
 }
 
 export function BuchhaltungTiles() {
+  const automation = useFinanceAutomation();
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {HUBS.map(h => (
@@ -39,7 +41,7 @@ export function BuchhaltungTiles() {
           <h.icon style={{ color: h.color, width: 32, height: 32 }} strokeWidth={1.75} className="flex-shrink-0" aria-hidden />
           <div className="min-w-0 flex-1">
             <div className="text-base font-semibold" style={{ color: '#111827' }}>{h.title}</div>
-            <div className="text-sm" style={{ color: '#6b7280' }}>{h.subtitle}</div>
+            <div className="text-sm" style={{ color: '#6b7280' }}>{automation.subtitle(h)}</div>
           </div>
           <ArrowUpRight className="h-4 w-4 flex-shrink-0" style={{ color: '#9ca3af' }} aria-hidden />
         </Link>

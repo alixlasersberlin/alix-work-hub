@@ -136,7 +136,9 @@ export function TxDetailPanel({
                           {m.invoice_number ?? '–'}
                           {m.order_id && !m.invoice_id && <Badge variant="outline" className="ml-1 text-[9px]">Auftrag</Badge>}
                         </span>
-                        <Badge variant="outline">{m.matching_score} % Übereinstimmung</Badge>
+                        {suggest === 'live'
+                          ? <Badge variant="outline">{m.matching_score} % Übereinstimmung</Badge>
+                          : <Badge variant="outline" title="Wert vom Import – keine aktuelle Übereinstimmung">Stand Import: {m.matching_score} %</Badge>}
                       </div>
                       <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">
                         {(m.matching_reasons ?? []).map((r: string, i: number) => <li key={i}>{r}</li>)}

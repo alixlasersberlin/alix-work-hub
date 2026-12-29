@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Landmark, ArrowRight, AlertTriangle, Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
-import { loadProven, provenCounts } from '@/lib/bank/provenList';
+import { loadProvenKpi, type ProvenKpi } from '@/lib/bank/hubKpi';
 
 const money = (n: number) => Number(n || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const pct = (n: number) => `${Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`;
@@ -14,7 +14,7 @@ const pct = (n: number) => `${Number(n || 0).toLocaleString('de-DE', { maximumFr
 export function BankKpiCard() {
   const { region } = useAccountingRegion();
   const [loading, setLoading] = useState(true);
-  const [kpi, setKpi] = useState({ open: 0, openAmount: 0, suggestions: 0, review: 0, returns: 0, quote: 0 });
+  const [kpi, setKpi] = useState({ open: 0, openAmount: 0, proven: null as ProvenKpi | null, returns: 0, quote: 0 });
 
   useEffect(() => {
     let cancelled = false;
@@ -24,12 +24,8 @@ export function BankKpiCard() {
       const [openRes, sugRes, rdRes, inRes] = await Promise.all([
         supabase.from('bank_transactions' as any)
           .select('amount', { count: 'exact' }).eq('accounting_area', region).eq('status', 'offen').limit(1000),
-        // Gespeicherte Vorschläge zählen nur, soweit sie aktuell belegt sind – dieselbe Prüfung wie Liste und Detail.
-        loadProven(region as any).then(provenCounts).then(c => ({ ok: c.sicher + c.vorschlag, review: c.einzelpruefung })).catch(async () => {
-          const res = await supabase.from('bank_transactions' as any)
-            .select('id', { count: 'exact', head: true }).eq('accounting_area', region).in('status', ['vorschlag', 'sicher']);
-          return { ok: 0, review: res.count ?? 0 };
-        }),
+        // Sicher / Vorschlag / Einzelprüfung: dieselbe geprüfte Zählung wie Buchungsliste und Zahlungsimport.
+        loadProvenKpi(region as any),
         supabase.from('bank_return_debits' as any)
           .select('id', { count: 'exact', head: true }).eq('accounting_area', region)
           .neq('status', 'storniert').gte('booking_date', from),
@@ -44,7 +40,7 @@ export function BankKpiCard() {
       setKpi({
         open: openRes.count ?? 0,
         openAmount,
-        suggestions: sugRes.ok, review: sugRes.review,
+        proven: sugRes,
         returns,
         quote: payments > 0 ? (returns / payments) * 100 : 0,
       });
@@ -71,9 +67,18 @@ export function BankKpiCard() {
                 <div className="text-2xl font-semibold">{kpi.open}</div>
                 <div className="text-xs text-muted-foreground">offene Zuordnungen · {money(kpi.openAmount)}</div>
               </div>
-              <div>
-                <div className="text-2xl font-semibold">{kpi.suggestions}</div>
-                <div className="text-xs text-muted-foreground">Vorschläge zu prüfen{kpi.review > 0 ? ` · ${kpi.review} Einzelprüfung` : ''}</div>
+              <div data-testid="bank-kpi-proven">
+                {kpi.proven?.verified ? (
+                  <>
+                    <div className="text-2xl font-semibold">{kpi.proven.sicher} <span className="text-sm font-normal text-muted-foreground">sicher</span></div>
+                    <div className="text-xs text-muted-foreground">{kpi.proven.vorschlag} Vorschlag · {kpi.proven.einzelpruefung} Einzelprüfung</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-sm font-semibold">Treffer nicht verifiziert</div>
+                    <div className="text-xs text-muted-foreground">{kpi.proven ? `${kpi.proven.einzelpruefung} Einzelprüfung (alle gespeicherten Vorschläge)` : 'Zahlen nicht verfügbar'}</div>
+                  </>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2 text-sm">

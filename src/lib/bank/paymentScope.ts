@@ -183,7 +183,8 @@ export function provenStatus(
   state: { loading: boolean; failed: boolean; blocked: string | null; matches: { matching_score?: number | null; review?: string | null }[] },
 ): { status: string; score?: number; note?: string } {
   const status = String(tx.status ?? 'offen');
-  if (!['sicher', 'vorschlag'].includes(status)) return { status, score: status === 'offen' ? undefined : tx.matching_score ?? undefined };
+  // Erledigte und offene Status tragen keinen aktuellen Treffer: der beim Import gespeicherte Score wird nicht ausgegeben.
+  if (!['sicher', 'vorschlag'].includes(status)) return { status };
   if (state.blocked) return { status: 'einzelpruefung', note: state.blocked };
   if (state.loading) return { status: 'einzelpruefung', note: 'Treffer wird neu geprüft …' };
   if (state.failed) return { status: 'einzelpruefung', note: STALE_MATCH_NOTE };

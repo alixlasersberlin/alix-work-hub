@@ -10,7 +10,8 @@ import { listBankAccounts, listTransactions, deleteTransactions, type BankAccoun
 import { useCanDelete } from '@/hooks/useCanDelete';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 import BankStatusBadge from '@/components/bank/BankStatusBadge';
-import { clearProven, displayStatus, exportRecords, exportStatusCells, filterByProven, listAllPages, loadProven, PROVEN_FILTERS, SUGGESTION_STATUSES, type ProvenMap } from '@/lib/bank/provenList';
+import { clearProven, displayStatus, ExportCancelled, exportRecords, exportStatusCells, isSuggestion, loadAllFiltered, loadProven, PROVEN_FILTERS, type ProvenMap } from '@/lib/bank/provenList';
+import { csvText, exportFileName, filterSummary, SCOPE_LABEL, type ExportScope } from '@/lib/bank/listExport';
 import TxDetailPanel from '@/components/bank/TxDetailPanel';
 import BankLoadErrorPanel from '@/components/bank/BankLoadErrorPanel';
 import { describeBankLoadError, type BankLoadError } from '@/lib/bank/loadError';
@@ -37,7 +38,10 @@ export default function TxListPage({
   const [selected, setSelected] = useState<any | null>(null);
   // Geprüfter Status gespeicherter Vorschläge; null = Prüfung lädt oder ist fehlgeschlagen → Einzelprüfung
   const [proven, setProven] = useState<ProvenMap | null>(null);
-  const reviewSeq = useRef(0);
+  const loadSeq = useRef(0);
+  const [scope, setScope] = useState<ExportScope>('alle');
+  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
+  const cancelExport = useRef(false);
   const [checked, setChecked] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
   const canDelete = useCanDelete();
@@ -52,91 +56,132 @@ export default function TxListPage({
   }, [region]);
   useEffect(() => { setPage(0); }, [region, accountId, search, direction, status, from, to, amountMin, amountMax]);
 
+  const currentQuery = () => ({
+    area: region as any,
+    bankAccountId: accountId || undefined,
+    search: search || undefined,
+    direction: direction || undefined,
+    from: from || undefined, to: to || undefined,
+    amountMin: amountMin ? Number(amountMin) : undefined,
+    amountMax: amountMax ? Number(amountMax) : undefined,
+  });
+  const lister = (query: ReturnType<typeof currentQuery>) => (st: string[] | undefined, p: number, size: number) =>
+    listTransactions({ ...query, status: st, page: p, pageSize: size });
+
   const load = async () => {
+    // Jede neue Abfrage macht die vorherige ungültig: deren Ergebnis, Fehler und Ladeende werden verworfen.
+    const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError(null);
+    setChecked([]);
     try {
-      const seq = ++reviewSeq.current;
-      const query = {
-        area: region as any,
-        bankAccountId: accountId || undefined,
-        search: search || undefined,
-        direction: direction || undefined,
-        from: from || undefined, to: to || undefined,
-        amountMin: amountMin ? Number(amountMin) : undefined,
-        amountMax: amountMax ? Number(amountMax) : undefined,
-      };
+      const query = currentQuery();
       if (!statuses && PROVEN_FILTERS.includes(status)) {
         // Filter nach geprüftem Status: über den Gesamtbestand der gespeicherten Vorschläge, nicht nur die aktuelle Seite.
-        const [all, map] = await Promise.all([
-          listAllPages((p, size) => listTransactions({ ...query, status: SUGGESTION_STATUSES, page: p, pageSize: size })),
-          loadProven(region as any).catch(() => null),
-        ]);
-        if (seq !== reviewSeq.current) return;
-        const hit = filterByProven(all, map, status);
-        setProven(map); setRows(hit.slice(page * pageSize, (page + 1) * pageSize)); setCount(hit.length); setChecked([]);
+        // Ohne erfolgreiche Prüfung gibt es einen Fehler – keine falsche 0 und kein falsches „sicher“.
+        const set = await loadAllFiltered(lister(query), { region: region as any, status, statuses });
+        if (seq !== loadSeq.current) return;
+        setProven(set.proven); setRows(set.rows.slice(page * pageSize, (page + 1) * pageSize)); setCount(set.rows.length);
         return;
       }
       const res = await listTransactions({ ...query, status: status ? [status] : statuses, page, pageSize });
-      if (seq !== reviewSeq.current) return;
+      if (seq !== loadSeq.current) return;
       // Bis die Prüfung vorliegt (und bei Lesefehler) gilt jeder gespeicherte Vorschlag als Einzelprüfung.
       setProven(null);
-      setRows(res.rows); setCount(res.count); setChecked([]);
-      if (res.rows.some((r: any) => SUGGESTION_STATUSES.includes(r.status))) {
-        loadProven(region as any).then(map => { if (seq === reviewSeq.current) setProven(map); }).catch(() => undefined);
+      setRows(res.rows); setCount(res.count);
+      if (res.rows.some((r: any) => isSuggestion(r.status))) {
+        loadProven(region as any).then(map => { if (seq === loadSeq.current) setProven(map); }).catch(() => undefined);
       }
     } catch (e: any) {
+      if (seq !== loadSeq.current) return;
+      setRows([]); setCount(0); setProven(null);
       const err = describeBankLoadError(e, 'GET /rest/v1/bank_transactions');
       setLoadError(err);
       toast.error(`${err.message} (${err.correlationId})`);
     }
-    finally { setLoading(false); }
+    finally { if (seq === loadSeq.current) setLoading(false); }
   };
 
   const refresh = () => { clearProven(); return load(); };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [region, accountId, search, direction, status, from, to, amountMin, amountMax, page, JSON.stringify(statuses)]);
+  useEffect(() => {
+    // Filter- oder Seitenwechsel: offenes Detail schließen und einen laufenden Export abbrechen – beides gehört zum alten Stand.
+    setSelected(null); cancelExport.current = true;
+    load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [region, accountId, search, direction, status, from, to, amountMin, amountMax, page, JSON.stringify(statuses)]);
+
+  // Solange geladen wird oder das Laden fehlgeschlagen ist, gelten Liste, Zähler, Summen, Auswahl und Export als nicht vorhanden.
+  const ready = !loading && !loadError;
+  const busy = !ready || !!exporting;
 
   const sums = useMemo(() => ({
     income: rows.filter(r => Number(r.amount) > 0).reduce((s, r) => s + Number(r.amount), 0),
     expense: rows.filter(r => Number(r.amount) < 0).reduce((s, r) => s + Number(r.amount), 0),
   }), [rows]);
 
-  const exportRows = () => exportRecords(rows, proven);
+  const filterText = () => filterSummary({
+    status: status || (statuses?.length ? statuses.join('/') : ''), direction,
+    account: accounts.find(a => a.id === accountId)?.account_name ?? '', search, from, to, amountMin, amountMax,
+  });
 
-  const exportCsv = () => {
-    const data = exportRows();
-    if (!data.length) return toast.error('Keine Daten zum Export');
-    const head = Object.keys(data[0]);
-    const csv = [head.join(';'), ...data.map(r => head.map(h => `"${String((r as any)[h] ?? '').replace(/"/g, '""')}"`).join(';'))].join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `bankbuchungen_${region}.csv`; a.click();
-    URL.revokeObjectURL(url);
-
-  };
-
-  const exportXlsx = async () => {
-    const XLSX = await import('xlsx');
-    const ws = XLSX.utils.json_to_sheet(exportRows());
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Buchungen');
-    XLSX.writeFile(wb, `bankbuchungen_${region}.xlsx`);
-  };
-
-  const exportPdf = async () => {
-    const { default: jsPDF } = await import('jspdf');
-    const { default: autoTable } = await import('jspdf-autotable');
-    const doc = new jsPDF({ orientation: 'landscape' });
-    doc.setFontSize(13);
-    doc.text(`${title} · Buchhaltung ${region}`, 14, 14);
-    autoTable(doc, {
-      startY: 20, styles: { fontSize: 7 },
-      head: [['Datum', 'Name', 'Verwendungszweck', 'Betrag', 'Status', 'Score']],
-      body: rows.map(r => [r.booking_date ?? '', r.sender_receiver_name ?? '', (r.purpose ?? '').slice(0, 70), fmt(Number(r.amount), r.currency), ...exportStatusCells(r, proven)]),
+  /** Zeilen des gewählten Umfangs – vollständig oder gar nicht; bei Fehler oder Abbruch entsteht keine Datei. */
+  const gather = async (): Promise<{ rows: any[]; proven: ProvenMap | null }> => {
+    if (scope === 'seite') {
+      const map = proven ?? (rows.some(r => isSuggestion(r.status)) ? await loadProven(region as any).catch(() => null) : null);
+      return { rows, proven: map };
+    }
+    return loadAllFiltered(lister(currentQuery()), {
+      region: region as any, status, statuses,
+      onProgress: (done, total) => setExporting({ done, total }),
+      cancelled: () => cancelExport.current,
     });
-    doc.save(`bankbuchungen_${region}.pdf`);
+  };
+
+  const runExport = async (ext: 'csv' | 'xlsx' | 'pdf') => {
+    if (busy) return;
+    const filter = filterText();
+    cancelExport.current = false;
+    setExporting({ done: 0, total: scope === 'alle' ? count : rows.length });
+    try {
+      const set = await gather();
+      if (cancelExport.current) throw new ExportCancelled();
+      if (!set.rows.length) { toast.error('Keine Daten zum Export'); return; }
+      const name = exportFileName({ region: String(region), scope, rows: set.rows.length, ext, page });
+      const info = `${SCOPE_LABEL[scope]} · ${set.rows.length} Buchungen · Filter: ${filter}`;
+      if (ext === 'csv') {
+        const blob = new Blob(['\uFEFF' + csvText(exportRecords(set.rows, set.proven))], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = name; a.click();
+        URL.revokeObjectURL(url);
+      } else if (ext === 'xlsx') {
+        const XLSX = await import('xlsx');
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exportRecords(set.rows, set.proven)), 'Buchungen');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+          ['Umfang', SCOPE_LABEL[scope]], ['Zeilen', set.rows.length], ['Filter', filter], ['Buchhaltung', String(region)], ['Erstellt', new Date().toLocaleString('de-DE')],
+        ]), 'Export-Info');
+        XLSX.writeFile(wb, name);
+      } else {
+        const { default: jsPDF } = await import('jspdf');
+        const { default: autoTable } = await import('jspdf-autotable');
+        const doc = new jsPDF({ orientation: 'landscape' });
+        doc.setFontSize(13);
+        doc.text(`${title} · Buchhaltung ${region}`, 14, 14);
+        doc.setFontSize(8);
+        doc.text(`${info} · erstellt ${new Date().toLocaleString('de-DE')}`.slice(0, 190), 14, 19);
+        autoTable(doc, {
+          startY: 23, styles: { fontSize: 7 },
+          head: [['Datum', 'Name', 'Verwendungszweck', 'Betrag', 'Status', 'Score']],
+          body: set.rows.map(r => [r.booking_date ?? '', r.sender_receiver_name ?? '', (r.purpose ?? '').slice(0, 70), fmt(Number(r.amount), r.currency), ...exportStatusCells(r, set.proven)]),
+        });
+        doc.save(name);
+      }
+      toast.success(`Export erstellt: ${info} · ${name}`);
+    } catch (e: any) {
+      if (e instanceof ExportCancelled) toast.info('Export abgebrochen – es wurde keine Datei erstellt.');
+      else toast.error(`Export nicht möglich (${e?.message || 'unbekannter Fehler'}). Es wurde keine Datei erstellt, auch kein Teil-Export.`);
+    } finally { setExporting(null); }
   };
 
   const toggle = (id: string) =>
@@ -166,12 +211,16 @@ export default function TxListPage({
             {description && <p className="text-xs text-muted-foreground mt-1">{description}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="w-3.5 h-3.5 mr-1" />Aktualisieren</Button>
-            <Button size="sm" variant="outline" onClick={exportCsv}><FileDown className="w-3.5 h-3.5 mr-1" />CSV</Button>
-            <Button size="sm" variant="outline" onClick={exportXlsx}><FileDown className="w-3.5 h-3.5 mr-1" />Excel</Button>
-            <Button size="sm" variant="outline" onClick={exportPdf}><FileDown className="w-3.5 h-3.5 mr-1" />PDF</Button>
+            <Button size="sm" variant="outline" disabled={loading || !!exporting} onClick={refresh}><RefreshCw className="w-3.5 h-3.5 mr-1" />Aktualisieren</Button>
+            <select aria-label="Exportumfang" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={scope} disabled={!!exporting} onChange={e => setScope(e.target.value as ExportScope)}>
+              <option value="alle">Export: {SCOPE_LABEL.alle}{ready ? ` (${count})` : ''}</option>
+              <option value="seite">Export: {SCOPE_LABEL.seite}{ready ? ` (${rows.length})` : ''}</option>
+            </select>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => runExport('csv')}><FileDown className="w-3.5 h-3.5 mr-1" />CSV</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => runExport('xlsx')}><FileDown className="w-3.5 h-3.5 mr-1" />Excel</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => runExport('pdf')}><FileDown className="w-3.5 h-3.5 mr-1" />PDF</Button>
             {canDelete && (
-              <Button size="sm" variant="destructive" disabled={!checked.length || deleting} onClick={removeSelected}>
+              <Button size="sm" variant="destructive" disabled={!checked.length || deleting || busy} onClick={removeSelected}>
                 {deleting ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Trash2 className="w-3.5 h-3.5 mr-1" />}
                 Löschen{checked.length ? ` (${checked.length})` : ''}
               </Button>
@@ -205,10 +254,23 @@ export default function TxListPage({
             <Input type="number" step="0.01" placeholder="Betrag bis" value={amountMax} onChange={e => setAmountMax(e.target.value)} />
           </div>
 
-          <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-            <span>{count} Buchungen</span>
-            <span className="text-emerald-500">Eingänge (Seite): {fmt(sums.income)}</span>
-            <span className="text-red-500">Ausgänge (Seite): {fmt(sums.expense)}</span>
+          {exporting && (
+            <div role="status" data-testid="export-progress" className="flex flex-wrap items-center gap-3 rounded-md border border-border p-2 text-xs">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Export wird vorbereitet ({SCOPE_LABEL[scope]}): {exporting.done} von {exporting.total} Buchungen gelesen …</span>
+              <Button size="sm" variant="outline" onClick={() => { cancelExport.current = true; }}>Abbrechen</Button>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3 text-xs text-muted-foreground" data-testid="list-summary">
+            {loading && <span>Buchungen werden geladen …</span>}
+            {!loading && loadError && <span className="text-destructive">Buchungen konnten nicht geladen werden – es werden keine Zahlen angezeigt.</span>}
+            {ready && (
+              <>
+                <span>{count} Buchungen</span>
+                <span className="text-emerald-500">Eingänge (Seite): {fmt(sums.income)}</span>
+                <span className="text-red-500">Ausgänge (Seite): {fmt(sums.expense)}</span>
+              </>
+            )}
           </div>
 
           <div className="overflow-x-auto rounded-md border border-border">
@@ -217,7 +279,8 @@ export default function TxListPage({
                 {canDelete && (
                   <th className="p-2 w-8">
                     <input type="checkbox" aria-label="Alle auswählen"
-                      checked={!!rows.length && checked.length === rows.length}
+                      disabled={!ready}
+                      checked={ready && !!rows.length && checked.length === rows.length}
                       onChange={e => setChecked(e.target.checked ? rows.map(r => r.id) : [])} />
                   </th>
                 )}
@@ -227,8 +290,9 @@ export default function TxListPage({
               </tr></thead>
               <tbody>
                 {loading && <tr><td colSpan={canDelete ? 8 : 7} className="p-6 text-center"><Loader2 className="w-4 h-4 animate-spin inline" /></td></tr>}
-                {!loading && !rows.length && <tr><td colSpan={canDelete ? 8 : 7} className="p-6 text-center text-muted-foreground">Keine Buchungen gefunden.</td></tr>}
-                {!loading && rows.map(r => (
+                {!loading && loadError && <tr><td colSpan={canDelete ? 8 : 7} className="p-6 text-center text-destructive">Die Buchungen konnten nicht geladen werden. Bitte „Aktualisieren“ wählen.</td></tr>}
+                {ready && !rows.length && <tr><td colSpan={canDelete ? 8 : 7} className="p-6 text-center text-muted-foreground">Keine Buchungen gefunden.</td></tr>}
+                {ready && rows.map(r => (
                   <tr key={r.id} className="border-t border-border hover:bg-muted/30 cursor-pointer" onClick={() => setSelected(r)}>
                     {canDelete && (
                       <td className="p-2" onClick={e => e.stopPropagation()}>
@@ -254,16 +318,16 @@ export default function TxListPage({
           </div>
 
           <div className="flex items-center justify-between text-xs">
-            <span>Seite {page + 1} von {Math.max(1, Math.ceil(count / pageSize))}</span>
+            <span>{ready ? `Seite ${page + 1} von ${Math.max(1, Math.ceil(count / pageSize))}` : 'Seite –'}</span>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Zurück</Button>
-              <Button size="sm" variant="outline" disabled={(page + 1) * pageSize >= count} onClick={() => setPage(p => p + 1)}>Weiter</Button>
+              <Button size="sm" variant="outline" disabled={!ready || page === 0} onClick={() => setPage(p => p - 1)}>Zurück</Button>
+              <Button size="sm" variant="outline" disabled={!ready || (page + 1) * pageSize >= count} onClick={() => setPage(p => p + 1)}>Weiter</Button>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      <TxDetailPanel tx={selected} region={region as any} onClose={() => setSelected(null)} onChanged={refresh} />
+      <TxDetailPanel tx={ready ? selected : null} region={region as any} onClose={() => setSelected(null)} onChanged={refresh} />
     </div>
   );
 }

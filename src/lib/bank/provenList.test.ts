@@ -13,7 +13,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 const fresh = vi.hoisted(() => ({ fn: vi.fn() }));
-vi.mock('./matching', () => ({ freshSuggestions: fresh.fn }));
+vi.mock('./matching', () => ({ freshSuggestions: fresh.fn, clearSuggestionCache: vi.fn() }));
 
 import { clearProven, displayStatus, exportRecords, exportStatusCells, filterByProven, listAllPages, loadProven, proveRows, provenCounts } from './provenList';
 
@@ -82,7 +82,7 @@ describe('geprüfter Status für Liste, Filter, Kennzahl und Export', () => {
 
   it('lässt verbuchte und offene Buchungen unverändert', async () => {
     const p = await proveRows(all, 'EU');
-    expect(displayStatus(booked, p)).toEqual({ status: 'verbucht', score: 100 });
+    expect(displayStatus(booked, p)).toEqual({ status: 'verbucht' });
     expect(displayStatus(open, p).status).toBe('offen');
   });
 
@@ -91,7 +91,7 @@ describe('geprüfter Status für Liste, Filter, Kennzahl und Export', () => {
     const out = Object.fromEntries(exportRecords(all, p).map((r, i) => [all[i].id, [r.Status, r.Score]]));
     expect(out).toEqual({
       neg: ['Einzelprüfung', ''], geb: ['Einzelprüfung', ''], nocomp: ['Einzelprüfung', ''],
-      ok: ['sicher', 97], sug: ['vorschlag', 80], done: ['verbucht', 100], open: ['offen', ''],
+      ok: ['sicher', 97], sug: ['vorschlag', 80], done: ['verbucht', ''], open: ['offen', ''],
     });
     expect(exportStatusCells(fee45, p)).toEqual(['Einzelprüfung', '']);
     expect(exportStatusCells(outgoing, p)).toEqual(['Einzelprüfung', '']);
