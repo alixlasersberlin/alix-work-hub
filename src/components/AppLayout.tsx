@@ -1228,9 +1228,9 @@ export default function AppLayout() {
 
                         const lagerColorMap: Record<string, { active: string; inactive: string; icon: string }> = {
                           '/lager/leihgeraete': {
-                            active: 'bg-white/15 text-white shadow-[inset_0_0_0_1px_hsl(0_0%_100%/0.4)]',
-                            inactive: 'text-white hover:text-white hover:bg-white/10',
-                            icon: 'text-white',
+                            active: 'bg-foreground/10 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.4)]',
+                            inactive: 'text-foreground hover:text-foreground hover:bg-foreground/10',
+                            icon: 'text-foreground',
                           },
                           '/lager/lagergeraete': {
                             active: 'bg-green-500/15 text-green-500 shadow-[inset_0_0_0_1px_hsl(142_71%_45%/0.4)]',

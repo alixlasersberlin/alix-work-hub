@@ -2359,7 +2359,7 @@ export default function AngebotErstellen() {
               value={deliveryWeek}
               onChange={e => setDeliveryWeek(e.target.value)}
               placeholder="z.B. 2026-W24"
-              className="bg-secondary border-border text-white [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:opacity-100 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:brightness-0 [&::-webkit-calendar-picker-indicator]:invert"
+              className="bg-secondary border-border text-foreground dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:opacity-100 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:brightness-0 [&::-webkit-calendar-picker-indicator]:invert"
             />
             <Popover>
               <PopoverTrigger asChild>

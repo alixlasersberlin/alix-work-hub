@@ -794,3 +794,4 @@
 - [ ] Wartet auf Nutzer: Bereitstellung von security-auto-scan und danach „Jetzt scannen“.
 - [ ] Wartet auf Nutzer: getrennte Datenbankkorrektur der MFA-Audit-Sichten (bestätigte Faktoren) und Entscheidung zur ausdrücklichen Server-only-Regel für last-offer-docs.
 
+- [x] Helle Ansicht 29.12.2026 14:27 UTC: helle/weiße Schrift- und Symbolfarben werden auf hellen Flächen zentral in dunkle Töne derselben Farbe übersetzt; kräftig gefüllte Flächen behalten weiße Schrift. In der Vorschau nur mit Probeelementen gemessen, nicht jede Seite gesichtet.

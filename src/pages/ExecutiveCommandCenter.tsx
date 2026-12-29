@@ -258,7 +258,7 @@ export default function ExecutiveCommandCenter() {
                     <div className="absolute inset-0"
                       style={{ background: `hsl(38 90% 55% / ${0.10 + c.intensity * 0.75})` }} />
                     <div className="relative h-full flex flex-col items-center justify-center text-[10px]">
-                      <span className="text-white/80">{c.key}</span>
+                      <span className="text-foreground/80">{c.key}</span>
                       <span className="font-semibold">{Math.round(c.value / 1000)}k</span>
                     </div>
                   </div>
