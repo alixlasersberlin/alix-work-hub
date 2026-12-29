@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { assertNoRegisteredDuplicate } from '@/lib/finance/invoiceDuplicates';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,6 +53,13 @@ export function RecurringInvoiceBookDialog({ invoice, open, onOpenChange, onBook
       return;
     }
     setSaving(true);
+    try {
+      await assertNoRegisteredDuplicate([invoice.id]);
+    } catch (e: any) {
+      setSaving(false);
+      toast({ title: 'Buchung nicht möglich', description: e?.message, variant: 'destructive' });
+      return;
+    }
     const res = await postPaymentToJournal({
       customer_id: invoice.customer_id,
       invoice_number: invoice.invoice_number,

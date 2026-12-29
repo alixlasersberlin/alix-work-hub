@@ -1,3 +1,4 @@
+import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -73,10 +74,10 @@ export function ManualMatchDialog({
       setSearching(true);
       const cols = 'id,tenant_id,invoice_number,customer_id,customer_name,invoice_date,due_date,currency,total,balance,status,payment_status,reference_number';
       const s = term.trim().replace(/[%,]/g, ' ');
-      const build = (table: 'zoho_invoices' | 'zoho_recurring_invoices') => {
+      const build = (table: 'zoho_invoices' | typeof RECURRING_OPERATIONAL) => {
         // Alle Rechnungen inkl. Ratenzahler – auch wenn Beträge abweichen
         // (Rücklastschrift-/Zahlbeträge enthalten häufig Bankgebühren).
-        let q = supabase.from(table)
+        let q = (supabase.from(table as any) as any)
           .select(cols)
           .eq('accounting_region', region as any)
           // Eigene Gesellschaft; Belege ohne Gesellschaft erscheinen nur als Einzelprüfung und sind nicht wählbar.
@@ -88,7 +89,7 @@ export function ManualMatchDialog({
       };
       const [std, rec, ord] = await Promise.all([
         build('zoho_invoices'),
-        build('zoho_recurring_invoices'),
+        build(RECURRING_OPERATIONAL), // registrierte Dubletten sind nicht wählbar
         (async () => {
           let oq = supabase.from('orders')
             .select('id,source_system,order_number,customer_id,currency,total_amount,finance_open_amount,finance_remaining_amount,order_date,order_status,customers:customer_id(company_name,contact_name)')

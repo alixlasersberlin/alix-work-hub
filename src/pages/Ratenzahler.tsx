@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { RECURRING_OPERATIONAL, assertNoRegisteredDuplicate } from '@/lib/finance/invoiceDuplicates';
 import { DataCard, PageError } from '@/components/PageShell';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { SkeletonTable } from '@/components/infinity/Skeleton';
@@ -116,8 +117,7 @@ export default function Ratenzahler() {
   const fetchRows = async () => {
     setLoading(true);
     setError(null);
-    const { data, error } = await supabase
-      .from('zoho_recurring_invoices')
+    const { data, error } = await (supabase.from(RECURRING_OPERATIONAL as any) as any)
       .select('id, invoice_number, reference_number, customer_name, device_name, city, invoice_date, due_date, total, balance, currency, status, payment_status')
       .order('invoice_date', { ascending: false })
       .limit(5000);
@@ -148,6 +148,8 @@ export default function Ratenzahler() {
     if (!isAdmin) return;
     if (!confirm(`Rechnung ${r.invoice_number ?? ''} nach Rechnungen verschieben?`)) return;
     try {
+      // Registrierte Dubletten bleiben als Original erhalten und werden nie verschoben.
+      await assertNoRegisteredDuplicate([r.id]);
       const { data: full, error: fetchErr } = await supabase
         .from('zoho_recurring_invoices').select('*').eq('id', r.id).maybeSingle();
       if (fetchErr || !full) throw fetchErr ?? new Error('Datensatz nicht gefunden');

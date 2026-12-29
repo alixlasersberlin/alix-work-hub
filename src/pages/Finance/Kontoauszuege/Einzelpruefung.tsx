@@ -13,13 +13,15 @@ import { toast } from 'sonner';
 import { downloadReviewCsv } from '@/lib/bank/reviewExport';
 import { canComplete } from '../../../../supabase/functions/bank-single-review/rules';
 import CoverageConfirm from './CoverageConfirm';
+import DuplicateRegistryPanel from '@/components/finance/DuplicateRegistryPanel';
+import { useAuth } from '@/hooks/useAuth';
 const fmt=(v:number,c='EUR')=>new Intl.NumberFormat('de-DE',{style:'currency',currency:c}).format(v);
 async function request(body: Record<string,unknown>) {
   const {data,error}=await supabase.functions.invoke('bank-single-review',{body});
   if(error||data?.error)throw new Error(data?.error??'Prüfliste nicht erreichbar. Es wurde nichts geändert.');return data;
 }
 export default function Einzelpruefung() {
-  const {region}=useAccountingRegion(); const cache=useQueryClient();const [params,setParams]=useSearchParams();
+  const {region}=useAccountingRegion(); const {hasRole}=useAuth(); const cache=useQueryClient();const [params,setParams]=useSearchParams();
   const filter=params.get('pruefstatus')??'offen';const search=params.get('suche')??'';
   const [selected,setSelected]=useState<any>(null);const [evidence,setEvidence]=useState('');const [note,setNote]=useState('');const [checked,setChecked]=useState(false);
   const query=useQuery({queryKey:['bank-single-review',region],queryFn:()=>request({action:'list',area:region})});
@@ -42,6 +44,7 @@ export default function Einzelpruefung() {
     {rows.map((r:any)=><tr key={r.id} className="border-b align-top"><td className="p-2">{r.booking_date??'–'}<p className="text-xs text-muted-foreground">{r.kind}</p></td><td className="p-2">{r.sender_receiver_name??'–'}<p>{r.review?.rechnungsnummer??''}</p><p className="text-xs text-muted-foreground break-words max-w-lg">{r.review?.vorschlag??r.note??''}</p><p className="text-xs text-muted-foreground">Bankzeile {r.id}</p></td><td className="p-2 whitespace-nowrap">{fmt(Number(r.amount),r.currency)}</td><td className="p-2">{r.completion?<><span>Abgeschlossen</span><p className="text-xs">{r.completion.new_value?.note}</p><p className="text-xs">Beleg: {r.completion.new_value?.evidence}</p></>: 'Einzelprüfung offen'}</td><td className="p-2">{!r.completion&&<Button variant="outline" size="sm" onClick={()=>{setSelected(r);setEvidence('');setNote('');setChecked(false);}}>Prüfung abschließen</Button>}</td></tr>)}
     {!rows.length&&<tr><td colSpan={5} className="p-4">Keine Prüffälle für diese Auswahl.</td></tr>}</tbody></table></div>
     {(query.data.unlinked??[]).length>0&&<div className="border rounded-md p-3 text-sm"><h2 className="font-semibold">Hinweise ohne verknüpfte Bankzeile</h2><p className="text-muted-foreground">Eine hier genannte Rechnung bleibt für Mahnungen gesperrt, bis der Originalbeleg geprüft und der Hinweis gezielt abgeschlossen ist. Der Abschluss bucht nichts und verknüpft keine Bankzeile.</p>{query.data.unlinked.map((r:any)=><div key={r.id} data-testid="review-notice" className="flex flex-wrap items-start justify-between gap-2 border-t py-2"><p className="max-w-3xl">{r.review?.datum} · {r.review?.rechnungsnummer??'–'} · {fmt(Number(r.review?.bankbetrag??0))} · {r.review?.vorschlag}{r.completion&&<span className="block text-xs">Abgeschlossen · {r.completion.new_value?.note} · Beleg: {r.completion.new_value?.evidence}</span>}</p>{!r.completion&&<Button variant="outline" size="sm" onClick={()=>{setSelected({id:r.id,notice:true,sender_receiver_name:r.review?.rechnungsnummer??'Hinweis ohne Rechnung',booking_date:r.review?.datum,amount:Number(r.review?.bankbetrag??0),currency:'EUR'});setEvidence('');setNote('');setChecked(false);}}>Hinweis abschließen</Button>}</div>)}</div>}</>}
+    {hasRole('Super Admin')&&<DuplicateRegistryPanel/>}
     <Dialog open={!!selected} onOpenChange={open=>{if(!open&&!mutation.isPending)setSelected(null);}}><DialogContent><DialogHeader><DialogTitle>Einzelprüfung abschließen</DialogTitle><DialogDescription>Nur für diesen geprüften Bankvorgang. Die Prüfungssperre entfällt; andere Sperren bleiben erhalten. Es wird nichts gebucht oder versendet.</DialogDescription></DialogHeader>
     <p className="text-sm">{selected?.sender_receiver_name} · {selected?.booking_date} · {selected?fmt(Number(selected.amount),selected.currency):''}</p>
     <Label htmlFor="review-evidence">Originalbeleg / Nachweis</Label><Input id="review-evidence" value={evidence} maxLength={1000} onChange={e=>setEvidence(e.target.value)} placeholder="Dateiname, Belegdatum und Fundstelle" disabled={mutation.isPending}/>

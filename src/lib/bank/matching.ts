@@ -1,3 +1,4 @@
+import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
 import { supabase } from '@/integrations/supabase/client';
 import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
 import { loadMatchRules, payerKey } from './rules';
@@ -81,9 +82,9 @@ export async function loadOpenInvoices(region: 'EU' | 'CH', scope: CompanyScope)
   if (!scope.tenantId) return [];
   const tenantId = scope.tenantId;
   // Je Abruf kommen höchstens 1000 Zeilen zurück – seitenweise laden, damit keine offene Rechnung als Kandidat fehlt.
-  const all = (table: 'zoho_invoices' | 'zoho_recurring_invoices') =>
+  const all = (table: 'zoho_invoices' | typeof RECURRING_OPERATIONAL) =>
     loadAllPages<any>((from, to) => supabase
-      .from(table)
+      .from(table as any)
       .select(INV_COLS)
       .eq('accounting_region', region as any)
       .eq('tenant_id', tenantId)
@@ -96,7 +97,7 @@ export async function loadOpenInvoices(region: 'EU' | 'CH', scope: CompanyScope)
       .catch((e: Error) => ({ data: [] as any[], error: { message: e.message } }));
   const [std, rec, orders] = await Promise.all([
     all('zoho_invoices'),
-    all('zoho_recurring_invoices'),
+    all(RECURRING_OPERATIONAL), // ohne registrierte Dubletten
     loadOpenOrders(region, scope).catch(() => [] as OpenInvoice[]),
   ]);
   if (std.error) throw new Error(std.error.message);

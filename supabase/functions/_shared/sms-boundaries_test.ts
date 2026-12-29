@@ -59,7 +59,8 @@ async function fixture(run:(s:State)=>Promise<void>){
    if(u.searchParams.has('invoice_number'))return j(s.visible?(s.numberMatches??[]):[]);
    return j(s.visible?{id:record,customer_id:s.conflictingCustomer && u.searchParams.get('id')===`eq.${order}`?order:customer,source_system:s.invoiceSource??s.source,tenant_id:s.invoiceTenant??tenant,invoice_number:'FIXTURE'}:null);
   }
-  if(u.pathname.endsWith('/zoho_recurring_invoices'))return j(u.searchParams.has('invoice_number')?(s.mirrorMatches??[]):null);
+  // Mahn-SMS liest periodische Rechnungen nur über die Sicht ohne registrierte Dubletten.
+  if(u.pathname.endsWith('/zoho_recurring_invoices_operational'))return j(u.searchParams.has('invoice_number')?(s.mirrorMatches??[]):null);
   throw new Error('Unexpected SMS fixture operation');
  };
  try{await run(s);}finally{globalThis.fetch=previous;}
@@ -128,3 +129,4 @@ Deno.test('deposit SMS and bank coverage hold cannot send when blocked',()=>fixt
   s.claim={claimed:false,reason:'recent'};assertEquals((await call('op-light-send-sms',{record_type:'deposit'})).status,409);
   assertEquals(s.providerCalls,0);
 }));
+Deno.test('SMS registered duplicate invoice is absent from the operational view and gets no reminder SMS',()=>fixture(async s=>{s.visible=false;const r=await call('op-light-send-sms',{preview:true});assertEquals((await r.json()).stored_phone,undefined);const sent=await call('op-light-send-sms');assert(sent.status>=400);assertEquals(s.providerCalls,0);assertEquals(s.quota.length,0);}));

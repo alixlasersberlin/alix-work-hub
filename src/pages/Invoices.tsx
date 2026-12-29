@@ -2,6 +2,7 @@ import { TenantBadge } from '@/components/TenantBadge';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { maskRevenueString } from '@/lib/revenue-mask';
 import { supabase } from '@/integrations/supabase/client';
+import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
 import { useTenantFilter } from '@/hooks/useTenantFilter';
 import { DataCard, PageError } from '@/components/PageShell';
 import { PageHeader } from '@/components/infinity/PageHeader';
@@ -741,7 +742,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     const withTenant = (q: any) => (tenantId ? q.eq('tenant_id', tenantId) : q);
     const [inv, rec, unp] = await Promise.all([
       fetchAllPages(() => withTenant((supabase.from('zoho_invoices') as any).select(`${cols}, is_mietkauf, is_deposit, deposit_id`).in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region]).eq('is_mietkauf', mietkaufOnly))),
-      fetchAllPages(() => withTenant((supabase.from('zoho_recurring_invoices') as any).select(`${cols}, is_mietkauf, is_deposit, deposit_id`).eq('is_mietkauf', mietkaufOnly))),
+      fetchAllPages(() => withTenant((supabase.from(RECURRING_OPERATIONAL as any) as any).select(`${cols}, is_mietkauf, is_deposit, deposit_id`).eq('is_mietkauf', mietkaufOnly))),
       includeUnpaid && !mietkaufOnly
         ? fetchAllPages(() => (supabase.from('zoho_unpaid_invoices') as any)
             .select('id, created_at, invoice_id, invoice_number, customer_name, invoice_date, due_date, total, balance, currency_code, status, raw_customer_id:raw->customer_id'))
@@ -1050,7 +1051,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       const withTenant = (q: any) => (tenantId ? q.eq('tenant_id', tenantId) : q);
       const [a, b] = await Promise.all([
         withTenant((supabase.from('zoho_invoices') as any).select(sel).eq('is_mietkauf', true)).limit(5000),
-        withTenant((supabase.from('zoho_recurring_invoices') as any).select(sel).eq('is_mietkauf', true)).limit(5000),
+        withTenant((supabase.from(RECURRING_OPERATIONAL as any) as any).select(sel).eq('is_mietkauf', true)).limit(5000),
       ]);
       if (cancelled) return;
       const map: Record<string, number> = {};

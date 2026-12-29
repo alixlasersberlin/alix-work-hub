@@ -7,6 +7,7 @@
 //  - Tools führen ausschließlich SELECT-Queries via Service-Role aus.
 //  - RBAC: bestimmte Tools (z.B. Finance/AT-Einkauf) nur für entsprechende Rollen.
 
+import { RECURRING_OPERATIONAL } from '../_shared/invoice-duplicates.ts';
 import { createClient } from "npm:@supabase/supabase-js@2";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { requireCallerAccess } from "../_shared/caller-access.ts";
@@ -474,7 +475,7 @@ async function runTool(name: string, args: any, ctx: Ctx): Promise<unknown> {
         const cols = "invoice_number, legal_invoice_number, customer_name, invoice_date, due_date, total, balance, status, source_system";
         const [inv, rec, dep] = await Promise.all([
           sourceFilter(ctx.client.from("zoho_invoices").select(cols).ilike("customer_name", t).gt("balance", 0.009).order("due_date", { ascending: true }).limit(200)),
-          sourceFilter(ctx.client.from("zoho_recurring_invoices").select(cols).ilike("customer_name", t).gt("balance", 0.009).order("due_date", { ascending: true }).limit(200)),
+          sourceFilter(ctx.client.from(RECURRING_OPERATIONAL).select(cols).ilike("customer_name", t).gt("balance", 0.009).order("due_date", { ascending: true }).limit(200)),
           ctx.client.from("finance_deposits").select("deposit_number, order_number, customer_name, due_date, gross_amount, paid_amount, open_amount, status").ilike("customer_name", t).gt("open_amount", 0.009).neq("status", "storniert").limit(100),
         ]);
         if (inv.error) throw inv.error;

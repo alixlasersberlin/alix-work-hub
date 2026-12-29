@@ -5,6 +5,7 @@ const db = vi.hoisted(() => ({
   tx: {} as any, account: null as any, tenants: [] as any[],
   invoices: [] as any[], recurring: [] as any[], orders: [] as any[],
   reads: [] as { table: string; filters: Record<string, any> }[],
+  registry: [] as any[], registryError: false,
 }));
 
 vi.mock('@/integrations/supabase/client', () => {
@@ -12,7 +13,8 @@ vi.mock('@/integrations/supabase/client', () => {
     const f: Record<string, any> = {};
     const rows = () => {
       db.reads.push({ table, filters: { ...f } });
-      const src = table === 'zoho_invoices' ? db.invoices : table === 'zoho_recurring_invoices' ? db.recurring : table === 'orders' ? db.orders : table === 'tenants' ? db.tenants : [];
+      // Die Sicht enthält die Originalzeilen ohne registrierte Dubletten.
+      const src = table === 'zoho_invoices' ? db.invoices : table === 'zoho_recurring_invoices' ? db.recurring : table === 'zoho_recurring_invoices_operational' ? db.recurring.filter(r => !db.registry.some(d => d.duplicate_recurring_id === r.id)) : table === 'invoice_duplicate_registry' ? db.registry : table === 'orders' ? db.orders : table === 'tenants' ? db.tenants : [];
       return src.filter(r => Object.entries(f).every(([k, v]) => k.startsWith('_') ? true : Array.isArray(v) ? v.includes(r[k]) : r[k] === v));
     };
     const api: any = {
@@ -20,7 +22,7 @@ vi.mock('@/integrations/supabase/client', () => {
       in: (k: string, v: any) => { f[k] = v; return api; }, gt: () => api, not: () => api, order: () => api, limit: () => api, or: () => api,
       range: (a: number) => Promise.resolve({ data: a === 0 ? rows() : [], error: null }),
       maybeSingle: async () => ({ data: table === 'bank_transactions' ? (db.tx.id === f.id ? { ...db.tx } : null) : table === 'bank_accounts' ? (db.account?.id === f.id ? { ...db.account } : null) : null, error: null }),
-      then: (ok: any, fail: any) => Promise.resolve({ data: rows(), error: null }).then(ok, fail),
+      then: (ok: any, fail: any) => Promise.resolve(table === 'invoice_duplicate_registry' && db.registryError ? { data: null, error: { message: 'permission denied' } } : { data: rows(), error: null }).then(ok, fail),
     };
     return api;
   };
@@ -42,6 +44,7 @@ beforeEach(() => {
   db.tenants = tenants; db.reads = [];
   db.invoices = [inv(), inv({ id: 'i-at', tenant_id: AT }), inv({ id: 'i-null', tenant_id: null, invoice_number: 'GEB-2026-0999' })];
   db.recurring = [];
+  db.registry = []; db.registryError = false;
   db.orders = [
     { id: 'o-de', source_system: 'zoho_t1', order_number: 'SO-1', total_amount: 500, finance_open_amount: 500 },
     { id: 'o-at', source_system: 'zoho_t2', order_number: 'SO-2', total_amount: 500, finance_open_amount: 500 },
@@ -178,5 +181,34 @@ describe('gespeicherte Vorschläge (nur lesend)', () => {
     ];
     const flagged = await unverifiedSuggestionIds(rows, [db.account]);
     expect([...flagged].sort()).toEqual(['foreign', 'neg', 'negv', 'noacc', 'null', 'order']);
+  });
+});
+
+describe('Registrierte Dubletten periodischer Rechnungen', () => {
+  const DUP = '11111111-1111-4111-8111-111111111111', KEEP = '22222222-2222-4222-8222-222222222222';
+  beforeEach(() => {
+    db.invoices = [];
+    db.recurring = [inv({ id: DUP, invoice_number: 'RA-2026-12-0001' }), inv({ id: KEEP, invoice_number: 'RA-2026-12-0002' })];
+    db.registry = [{ duplicate_recurring_id: DUP, canonical_invoice_id: KEEP }];
+  });
+
+  it('lädt offene periodische Rechnungen nur aus der Sicht – die Dublette ist kein Kandidat', async () => {
+    const open = await loadOpenInvoices('EU', { tenantId: DE, tenants });
+    expect(open.filter(o => o.source === 'recurring').map(o => o.id)).toEqual([KEEP]);
+    expect(db.reads.some(r => r.table === 'zoho_recurring_invoices')).toBe(false);
+    expect(db.reads.some(r => r.table === 'zoho_recurring_invoices_operational')).toBe(true);
+  });
+
+  it('bietet einen gespeicherten Vorschlag auf die Dublette nicht mehr an, die führende Rechnung bleibt gültig', async () => {
+    const scope = await loadPaymentScope('t1');
+    const [dup, keep] = await reviewStoredMatches(scope, [{ id: 'm1', invoice_id: DUP }, { id: 'm2', invoice_id: KEEP }]);
+    expect(dup.review).toContain('Dublette registriert');
+    expect(keep.review).toBeNull();
+  });
+
+  it('bricht bei nicht lesbarem Verzeichnis ab statt den Vorschlag als gültig zu zeigen', async () => {
+    db.registryError = true;
+    const scope = await loadPaymentScope('t1');
+    await expect(reviewStoredMatches(scope, [{ id: 'm1', invoice_id: DUP }])).rejects.toThrow();
   });
 });

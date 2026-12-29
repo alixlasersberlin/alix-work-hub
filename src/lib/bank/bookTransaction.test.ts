@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
   invoices: {} as Record<string, any>,
   updates: [] as any[],
   delayRead: null as null | Promise<void>,
+  registry: [] as string[], registryError: false,
 }));
 
 vi.mock('@/integrations/supabase/client', () => {
@@ -27,6 +28,7 @@ vi.mock('@/integrations/supabase/client', () => {
         return { data: null, error: null };
       }
       if (table === 'tenants') return { data: db.tenants, error: null };
+      if (table === 'invoice_duplicate_registry') return db.registryError ? { data: null, error: { message: 'permission denied' } } : { data: (state.filters.duplicate_recurring_id ?? []).filter((i: string) => db.registry.includes(i)).map((i: string) => ({ duplicate_recurring_id: i })), error: null };
       if (table === 'zoho_invoices' && Array.isArray(state.filters.id)) return { data: state.filters.id.filter((i: string) => db.invoices[i]).map((i: string) => ({ id: i, tenant_id: db.invoices[i].tenant_id ?? null })), error: null };
       if (table === 'zoho_recurring_invoices' && Array.isArray(state.filters.id)) return { data: [], error: null };
       if (table === 'orders' && Array.isArray(state.filters.id)) return { data: state.filters.id.filter((i: string) => db.orders[i]).map((i: string) => ({ id: i, ...db.orders[i] })), error: null };
@@ -72,6 +74,7 @@ describe('Bankabgleich – Verbuchen eines Bankumsatzes', () => {
     db.tenants = [{ id: T1, code: 'DE', zoho_source_system: 'zoho_t1' }, { id: T2, code: 'AT', zoho_source_system: 'zoho_t2' }];
     db.orders = { o1: { source_system: 'zoho_t1' }, o2: { source_system: 'zoho_t2' }, o3: { source_system: 'internal' }, o4: { source_system: 'zoho_unknown' } };
     db.allocs = []; db.updates = []; db.delayRead = null;
+    db.registry = []; db.registryError = false;
     db.invoices = { i1: { id: 'i1', tenant_id: T1, balance: 1000, total: 1000, status: 'sent', payment_status: 'unpaid' } };
   });
 
@@ -218,5 +221,43 @@ describe('Bankabgleich – Verbuchen eines Bankumsatzes', () => {
     await bookTransaction({ ...screenTx(), currency: 'CHF' }, alloc(250));
     expect(db.allocs[0].currency).toBe('EUR');
     expect(db.invoices.i1.balance).toBe(750);
+  });
+});
+
+describe('Bankabgleich – registrierte Dubletten', () => {
+  const DUP = '11111111-1111-4111-8111-111111111111';
+  const onDup = (type = 'rechnung', amount = 400) => [{ invoice_id: DUP, invoice_number: 'RA-1', allocation_type: type, allocated_amount: amount }];
+  beforeEach(() => {
+    db.tx = stored();
+    db.account = { id: 'a1', tenant_id: T1, company_id: T1, active: true, currency: 'EUR' };
+    db.tenants = [{ id: T1, code: 'DE', zoho_source_system: 'zoho_t1' }];
+    db.allocs = []; db.updates = []; db.delayRead = null; db.registryError = false;
+    db.invoices = { [DUP]: { id: DUP, tenant_id: T1, balance: 400, total: 400, status: 'sent', payment_status: 'unpaid' } };
+    db.registry = [DUP];
+  });
+
+  it('bucht keine Zahlung auf eine registrierte Dublette und ändert keinen Saldo', async () => {
+    await expect(bookTransaction(screenTx(), onDup())).rejects.toThrow('Dublette registriert');
+    expect(db.allocs).toHaveLength(0);
+    expect(db.updates).toHaveLength(0);
+    expect(db.invoices[DUP].balance).toBe(400);
+  });
+
+  it('lässt auch keine Ausgangs- oder Rücklastschriftbuchung auf die Dublette zu', async () => {
+    db.tx = stored({ amount: -400, transaction_type: 'ausgang' });
+    await expect(bookTransaction({ ...screenTx(), amount: -400 }, onDup('ruecklastschrift'))).rejects.toThrow('Dublette registriert');
+    expect(db.allocs).toHaveLength(0);
+  });
+
+  it('bucht bei nicht lesbarem Verzeichnis nichts', async () => {
+    db.registryError = true;
+    await expect(bookTransaction(screenTx(), onDup())).rejects.toThrow('nicht lesbar');
+    expect(db.allocs).toHaveLength(0);
+  });
+
+  it('bucht dieselbe Rechnung weiter, wenn sie nicht registriert ist', async () => {
+    db.registry = [];
+    await bookTransaction(screenTx(), onDup());
+    expect(db.allocs).toHaveLength(1);
   });
 });

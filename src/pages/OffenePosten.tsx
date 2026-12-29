@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/table';
 import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
 import { supabase } from '@/integrations/supabase/client';
+import { RECURRING_OPERATIONAL, assertNoRegisteredDuplicate } from '@/lib/finance/invoiceDuplicates';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { ListToolbar } from '@/components/finance/ListToolbar';
@@ -193,9 +194,10 @@ export default function OffenePosten() {
   const load = useCallback(async () => {
     setLoading(true);
     // Je Abruf kommen höchstens 1000 Zeilen zurück – deshalb seitenweise laden, sonst fehlen offene Posten.
-    const allOpen = (table: 'zoho_invoices' | 'zoho_recurring_invoices') =>
+    // Periodische Rechnungen ohne registrierte Dubletten: kein doppelter offener Posten.
+    const allOpen = (table: 'zoho_invoices' | typeof RECURRING_OPERATIONAL) =>
       loadAllPages<any>((from, to) => supabase
-        .from(table)
+        .from(table as any)
         .select('id, invoice_number, reference_number, customer_name, city, billing_address, due_date, total, balance, currency, status, zoho_invoice_id, source_system')
         .in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any)
         .gt('balance', 0)
@@ -207,7 +209,7 @@ export default function OffenePosten() {
     const [{ data: invoices, error: e1 }, { data: recurring, error: e2 }, { data: wf, error: e3 }, { data: journals, error: e4 }] =
       await Promise.all([
         allOpen('zoho_invoices'),
-        allOpen('zoho_recurring_invoices'),
+        allOpen(RECURRING_OPERATIONAL),
         supabase
           .from('invoice_workflow_states')
           .select('source, invoice_key, workflow_status, note, updated_at')
@@ -336,6 +338,13 @@ export default function OffenePosten() {
       return;
     }
     setBookingKey(key);
+    try {
+      await assertNoRegisteredDuplicate([item.id]);
+    } catch (e: any) {
+      setBookingKey(null);
+      toast.error(e?.message ?? 'Buchung nicht möglich.');
+      return;
+    }
     const cfg = bookingMethodConfig[method];
     const reference = `op:${item.source}:${item.id}`;
     const gross = Number(item.total ?? item.balance ?? 0);

@@ -1,5 +1,6 @@
 // Einmaliger Stapelversand von Zoho-Rechnungen eines Tages (Original-PDF aus Zoho).
 // Nur per x-cron-secret aufrufbar. Idempotent über email_send_log (source_id = zoho-inv-<id>).
+import { RECURRING_OPERATIONAL } from '../_shared/invoice-duplicates.ts';
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CC = "buchhaltung@alix-operation.de";
@@ -44,7 +45,7 @@ Deno.serve(async (req) => {
   const cols = "zoho_invoice_id, invoice_number, customer_name, total, currency, due_date, raw_data";
   const [a, b] = await Promise.all([
     admin.from("zoho_invoices").select(cols).eq("source_system", "zoho_eu_1").eq("invoice_date", date),
-    admin.from("zoho_recurring_invoices").select(cols).eq("source_system", "zoho_eu_1").eq("invoice_date", date),
+    admin.from(RECURRING_OPERATIONAL).select(cols).eq("source_system", "zoho_eu_1").eq("invoice_date", date),
   ]);
   if (a.error || b.error) return json({ error: (a.error ?? b.error)!.message }, 500);
   const all = [...(a.data ?? []), ...(b.data ?? [])];

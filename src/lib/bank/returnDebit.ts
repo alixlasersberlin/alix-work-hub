@@ -1,3 +1,4 @@
+import { RECURRING_OPERATIONAL, assertNoRegisteredDuplicate } from '@/lib/finance/invoiceDuplicates';
 import { assertReturnDebitFeeHandling } from './feePolicy';
 import { supabase } from '@/integrations/supabase/client';
 import { logBank } from './api';
@@ -234,16 +235,16 @@ export async function createManualReturnDebit(input: ManualReturnDebitInput) {
 export async function searchInvoicesForReturn(area: 'EU' | 'CH', term: string) {
   const s = term.trim().replace(/[%,()]/g, " ").trim();
   const cols = 'id,invoice_number,customer_id,customer_name,invoice_date,due_date,currency,total,balance,status,payment_status,reference_number';
-  const build = (table: 'zoho_invoices' | 'zoho_recurring_invoices') => {
+  const build = (table: 'zoho_invoices' | typeof RECURRING_OPERATIONAL) => {
     // Bewusst KEINE Betrags-/Saldo-Einschränkung: Rücklastschriftbeträge enthalten
     // häufig Bankgebühren und weichen daher von der Rechnungssumme ab.
-    let q = supabase.from(table).select(cols)
+    let q = (supabase.from(table as any) as any).select(cols)
       .eq('accounting_region', area as any)
       .order('invoice_date', { ascending: false }).limit(50);
     if (s) q = q.or(`invoice_number.ilike.%${s}%,customer_name.ilike.%${s}%,reference_number.ilike.%${s}%`);
     return q;
   };
-  const [std, rec] = await Promise.all([build('zoho_invoices'), build('zoho_recurring_invoices')]);
+  const [std, rec] = await Promise.all([build('zoho_invoices'), build(RECURRING_OPERATIONAL)]);
   return [
     ...(((std.data ?? []) as any[]).map(i => ({ ...i, __src: 'zoho' as const }))),
     ...(((rec.data ?? []) as any[]).map(i => ({ ...i, __src: 'recurring' as const }))),
@@ -454,6 +455,8 @@ export async function confirmReturnDebit(input: ConfirmInput) {
   const sum = input.allocations.reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
   const total = Math.abs(Number(rd.return_debit_amount ?? tx.amount ?? 0));
   if (!input.allocations.length) throw new Error('Bitte mindestens eine Rechnung oder Rate zuordnen.');
+  // Registrierte Dubletten bleiben nur als Original erhalten: keine neue Rücklastschrift-Zuordnung darauf.
+  await assertNoRegisteredDuplicate(input.allocations.map(a => a.invoice_id));
   if (Math.abs(sum - total) > amountTolerance(total)) {
     throw new Error(`Die Aufteilung (${sum.toFixed(2)}) weicht zu stark vom Rücklastschriftbetrag (${total.toFixed(2)}) ab. Abweichungen durch Bankgebühren sind bis ${amountTolerance(total).toFixed(2)} zulässig.`);
   }

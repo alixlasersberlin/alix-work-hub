@@ -1,3 +1,4 @@
+import { assertNoRegisteredDuplicate } from '@/lib/finance/invoiceDuplicates';
 import { supabase } from '@/integrations/supabase/client';
 import { OUTGOING_TYPES, isCustomerPaymentType, loadPaymentScope, targetProblem, targetTenants } from './paymentScope';
 
@@ -214,6 +215,8 @@ export async function assertBookable(tx: any, allocations: AllocationInput[]) {
   const amount = fresh.amount == null ? NaN : Number(fresh.amount);
   if (!Number.isFinite(amount) || amount === 0) throw new Error('Betrag der Bankbuchung ist nicht belegt.');
   if (allocations.some(a => !Number.isFinite(Number(a.allocated_amount)))) throw new Error('Zuordnungsbetrag ist ungültig.');
+  // Keine neue Buchung – gleich welcher Art – auf eine registrierte Dublette.
+  await assertNoRegisteredDuplicate(allocations.map(a => a.invoice_id));
   const total = allocations.reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
   if (Math.abs(total - Math.abs(amount)) > 0.01) {
     throw new Error(`Summe der Zuordnungen (${total.toFixed(2)}) weicht vom Buchungsbetrag (${Math.abs(amount).toFixed(2)}) ab.`);

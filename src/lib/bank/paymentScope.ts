@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { DUPLICATE_BLOCK, registeredDuplicateIds } from '@/lib/finance/invoiceDuplicates';
 
 const T = (n: string) => supabase.from(n as any);
 
@@ -98,6 +99,8 @@ export async function targetTenants(invoiceIds: string[], orderIds: string[], te
   const invoices = new Map<string, string | null>();
   const orders = new Map<string, string | null>();
   const inv = [...new Set(invoiceIds.filter(Boolean).map(String))];
+  // Registrierte Dubletten sind nie Ziel einer Zahlung; ein Lesefehler bricht ab (Einzelprüfung).
+  const duplicates = await registeredDuplicateIds(inv);
   const ord = [...new Set(orderIds.filter(Boolean).map(String))];
   if (inv.length) {
     for (const table of ['zoho_invoices', 'zoho_recurring_invoices']) {
@@ -114,17 +117,18 @@ export async function targetTenants(invoiceIds: string[], orderIds: string[], te
     if (error) throw error;
     for (const r of (data ?? []) as any[]) orders.set(String(r.id), tenantForOrderSource(tenants, r.source_system));
   }
-  return { invoices, orders };
+  return { invoices, orders, duplicates };
 }
 
 /** Warum ein Beleg nicht zur Gesellschaft des Bankkontos gehört; null = nachgewiesen. */
 export function targetProblem(
   scope: Pick<PaymentScope, 'tenantId'>,
   target: { invoice_id?: string | null; order_id?: string | null },
-  found: { invoices: Map<string, string | null>; orders: Map<string, string | null> },
+  found: { invoices: Map<string, string | null>; orders: Map<string, string | null>; duplicates?: Set<string> },
 ): string | null {
   if (!scope.tenantId) return NO_COMPANY;
   if (target.invoice_id) {
+    if (found.duplicates?.has(String(target.invoice_id))) return DUPLICATE_BLOCK;
     const t = found.invoices.get(String(target.invoice_id));
     if (!t) return 'Gesellschaft der Rechnung ist nicht belegt – Einzelprüfung.';
     if (t !== scope.tenantId) return 'Rechnung gehört zu einer anderen Gesellschaft als das Bankkonto.';

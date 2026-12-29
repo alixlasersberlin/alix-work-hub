@@ -1,3 +1,4 @@
+import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
 import { useEffect, useRef, useState } from 'react';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { Loader2, Mail } from 'lucide-react';
@@ -62,7 +63,8 @@ export function RecurringInvoiceMailDialog({ open, onOpenChange, accounts, regio
       for (let start = 0; start < queryIds.length; start += 30) {
         for (const table of ['zoho_invoices', 'zoho_recurring_invoices'] as const) {
           for (let offset = 0; ; offset += 100) {
-            let query = supabase.from(table).select(cols)
+            // Versandliste ohne registrierte Dubletten; der Versand selbst nennt weiter die Originaltabelle.
+            let query = (supabase.from((table === 'zoho_recurring_invoices' ? RECURRING_OPERATIONAL : table) as any) as any).select(cols)
               .in('customer_id', queryIds.slice(start, start + 30)).eq('accounting_region', region === 'CH' ? 'CH' : 'EU');
             if (invoiceDate) query = query.eq('invoice_date', invoiceDate);
             const { data, error: queryError } = await query.order('invoice_date', { ascending: false }).order('id').range(offset, offset + 99);

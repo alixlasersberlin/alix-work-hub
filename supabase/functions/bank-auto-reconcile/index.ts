@@ -1,3 +1,4 @@
+import { RECURRING_OPERATIONAL } from '../_shared/invoice-duplicates.ts';
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireProcessAccess, financeRoles } from '../_shared/process-access.ts';
 import { isIncomingPayment, payerKey, scoreInvoices, verifiedTenant } from './rules.ts';
@@ -48,7 +49,7 @@ Deno.serve(async (req) => {
         sb.from("zoho_invoices").select(invCols).eq("accounting_region", area).gt("balance", 0)
           .in('tenant_id', scopedTenants)
           .order("invoice_date", { ascending: false }).limit(3000),
-        sb.from("zoho_recurring_invoices").select(invCols).eq("accounting_region", area).gt("balance", 0)
+        sb.from(RECURRING_OPERATIONAL).select(invCols).eq("accounting_region", area).gt("balance", 0)
           .in('tenant_id', scopedTenants)
           .order("invoice_date", { ascending: false }).limit(3000),
       ]);

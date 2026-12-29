@@ -1,3 +1,4 @@
+import { OPERATIONAL_INVOICE_TABLES } from './invoice-duplicates.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { isUuid } from './security-core.ts';
 import { tenantForSource } from './parent-tenant.ts';
@@ -12,7 +13,7 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
   let extraPhone: unknown;
   if (kind === 'invoice') {
     let invoice: Record<string, unknown> | null = null;
-    for (const table of ['zoho_invoices','zoho_recurring_invoices']) {
+    for (const table of OPERATIONAL_INVOICE_TABLES) { // registrierte Dubletten erhalten keine Mahn-SMS
       const { data, error } = await client.from(table).select('id,customer_id,source_system,tenant_id,invoice_number').eq('id',id).maybeSingle();
       if (error) return null;
       if (data) { invoice = data; break; }
@@ -48,7 +49,7 @@ export async function resolveSmsContext(client: SupabaseClient, tenants: Tenant[
       // invoices, allowing mirrored rows only when they identify the same customer/company.
       let found: SmsContext | null = null;
       let foundTenant: string | null = null;
-      for (const table of ['zoho_invoices','zoho_recurring_invoices']) {
+      for (const table of OPERATIONAL_INVOICE_TABLES) { // registrierte Dubletten erhalten keine Mahn-SMS
         const { data: invoices, error: lookupError } = await client.from(table)
           .select('id,source_system,tenant_id').eq('invoice_number',lock.invoice_number).limit(3);
         if (lookupError || (invoices?.length ?? 0) >= 3) return null;

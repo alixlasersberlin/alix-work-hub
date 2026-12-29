@@ -6,6 +6,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
 } from '@/components/ui/alert-dialog';
 import { supabase } from '@/integrations/supabase/client';
+import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
 import { DataCard } from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -84,7 +85,7 @@ export default function FinanceCollectLegal() {
       const cols = 'id, invoice_number, due_date, balance, currency, status, handed_over_to, handed_over_partner';
       const [a, b] = await Promise.all([
         (supabase.from('zoho_invoices') as any).select(cols).in('customer_id', keys).gt('balance', 0).order('due_date', { ascending: true }).limit(500),
-        (supabase.from('zoho_recurring_invoices') as any).select(cols).in('customer_id', keys).gt('balance', 0).order('due_date', { ascending: true }).limit(500),
+        (supabase.from(RECURRING_OPERATIONAL as any) as any).select(cols).in('customer_id', keys).gt('balance', 0).order('due_date', { ascending: true }).limit(500),
       ]);
       if (cancelled) return;
       if (a.error || b.error) toast({ title: 'Rechnungen konnten nicht geladen werden', description: (a.error ?? b.error).message, variant: 'destructive' });
