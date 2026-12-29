@@ -10,7 +10,7 @@ import { listBankAccounts, listTransactions, deleteTransactions, type BankAccoun
 import { useCanDelete } from '@/hooks/useCanDelete';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
 import BankStatusBadge from '@/components/bank/BankStatusBadge';
-import { unverifiedSuggestionIds } from '@/lib/bank/paymentScope';
+import { clearProven, displayStatus, exportRecords, exportStatusCells, filterByProven, listAllPages, loadProven, PROVEN_FILTERS, SUGGESTION_STATUSES, type ProvenMap } from '@/lib/bank/provenList';
 import TxDetailPanel from '@/components/bank/TxDetailPanel';
 import BankLoadErrorPanel from '@/components/bank/BankLoadErrorPanel';
 import { describeBankLoadError, type BankLoadError } from '@/lib/bank/loadError';
@@ -35,8 +35,8 @@ export default function TxListPage({
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<any | null>(null);
-  // Buchungen, deren gespeicherter Vorschlag nicht (mehr) belegt ist: Ausgang oder Gesellschaft unklar
-  const [review, setReview] = useState<Set<string>>(new Set());
+  // Geprüfter Status gespeicherter Vorschläge; null = Prüfung lädt oder ist fehlgeschlagen → Einzelprüfung
+  const [proven, setProven] = useState<ProvenMap | null>(null);
   const reviewSeq = useRef(0);
   const [checked, setChecked] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
@@ -56,23 +56,35 @@ export default function TxListPage({
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await listTransactions({
+      const seq = ++reviewSeq.current;
+      const query = {
         area: region as any,
-        status: status ? [status] : statuses,
         bankAccountId: accountId || undefined,
         search: search || undefined,
         direction: direction || undefined,
         from: from || undefined, to: to || undefined,
         amountMin: amountMin ? Number(amountMin) : undefined,
         amountMax: amountMax ? Number(amountMax) : undefined,
-        page, pageSize,
-      });
+      };
+      if (!statuses && PROVEN_FILTERS.includes(status)) {
+        // Filter nach geprüftem Status: über den Gesamtbestand der gespeicherten Vorschläge, nicht nur die aktuelle Seite.
+        const [all, map] = await Promise.all([
+          listAllPages((p, size) => listTransactions({ ...query, status: SUGGESTION_STATUSES, page: p, pageSize: size })),
+          loadProven(region as any).catch(() => null),
+        ]);
+        if (seq !== reviewSeq.current) return;
+        const hit = filterByProven(all, map, status);
+        setProven(map); setRows(hit.slice(page * pageSize, (page + 1) * pageSize)); setCount(hit.length); setChecked([]);
+        return;
+      }
+      const res = await listTransactions({ ...query, status: status ? [status] : statuses, page, pageSize });
+      if (seq !== reviewSeq.current) return;
       // Bis die Prüfung vorliegt (und bei Lesefehler) gilt jeder gespeicherte Vorschlag als Einzelprüfung.
-      setReview(new Set(res.rows.filter((r: any) => ['sicher', 'vorschlag'].includes(r.status)).map((r: any) => String(r.id))));
+      setProven(null);
       setRows(res.rows); setCount(res.count); setChecked([]);
-      const known = accounts.length ? accounts : await listBankAccounts(region as any).catch(() => [] as BankAccount[]);
-      const seq = ++reviewSeq.current;
-      unverifiedSuggestionIds(res.rows, known).then(ids => { if (seq === reviewSeq.current) setReview(ids); }).catch(() => undefined);
+      if (res.rows.some((r: any) => SUGGESTION_STATUSES.includes(r.status))) {
+        loadProven(region as any).then(map => { if (seq === reviewSeq.current) setProven(map); }).catch(() => undefined);
+      }
     } catch (e: any) {
       const err = describeBankLoadError(e, 'GET /rest/v1/bank_transactions');
       setLoadError(err);
@@ -81,6 +93,8 @@ export default function TxListPage({
     finally { setLoading(false); }
   };
 
+  const refresh = () => { clearProven(); return load(); };
+
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [region, accountId, search, direction, status, from, to, amountMin, amountMax, page, JSON.stringify(statuses)]);
 
   const sums = useMemo(() => ({
@@ -88,13 +102,7 @@ export default function TxListPage({
     expense: rows.filter(r => Number(r.amount) < 0).reduce((s, r) => s + Number(r.amount), 0),
   }), [rows]);
 
-  const exportRows = () => rows.map(r => ({
-    Buchungsdatum: r.booking_date, Wertstellung: r.value_date,
-    Betrag: Number(r.amount), Waehrung: r.currency,
-    Richtung: r.transaction_type, Name: r.sender_receiver_name ?? '',
-    IBAN: r.sender_receiver_iban ?? '', Buchungstext: r.booking_text ?? '',
-    Verwendungszweck: r.purpose ?? '', Status: r.status, Score: r.matching_score ?? '',
-  }));
+  const exportRows = () => exportRecords(rows, proven);
 
   const exportCsv = () => {
     const data = exportRows();
@@ -126,7 +134,7 @@ export default function TxListPage({
     autoTable(doc, {
       startY: 20, styles: { fontSize: 7 },
       head: [['Datum', 'Name', 'Verwendungszweck', 'Betrag', 'Status', 'Score']],
-      body: rows.map(r => [r.booking_date ?? '', r.sender_receiver_name ?? '', (r.purpose ?? '').slice(0, 70), fmt(Number(r.amount), r.currency), r.status, r.matching_score ?? '']),
+      body: rows.map(r => [r.booking_date ?? '', r.sender_receiver_name ?? '', (r.purpose ?? '').slice(0, 70), fmt(Number(r.amount), r.currency), ...exportStatusCells(r, proven)]),
     });
     doc.save(`bankbuchungen_${region}.pdf`);
   };
@@ -158,7 +166,7 @@ export default function TxListPage({
             {description && <p className="text-xs text-muted-foreground mt-1">{description}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={load}><RefreshCw className="w-3.5 h-3.5 mr-1" />Aktualisieren</Button>
+            <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="w-3.5 h-3.5 mr-1" />Aktualisieren</Button>
             <Button size="sm" variant="outline" onClick={exportCsv}><FileDown className="w-3.5 h-3.5 mr-1" />CSV</Button>
             <Button size="sm" variant="outline" onClick={exportXlsx}><FileDown className="w-3.5 h-3.5 mr-1" />Excel</Button>
             <Button size="sm" variant="outline" onClick={exportPdf}><FileDown className="w-3.5 h-3.5 mr-1" />PDF</Button>
@@ -188,7 +196,7 @@ export default function TxListPage({
             {!statuses && (
               <select className="h-10 rounded-md border border-border bg-background px-2 text-sm" value={status} onChange={e => setStatus(e.target.value)}>
                 <option value="">Alle Status</option>
-                {['offen', 'sicher', 'vorschlag', 'verbucht', 'zurueckgestellt', 'ignoriert', 'dublette'].map(s => <option key={s} value={s}>{s}</option>)}
+                {['offen', 'sicher', 'vorschlag', 'einzelpruefung', 'verbucht', 'zurueckgestellt', 'ignoriert', 'dublette'].map(s => <option key={s} value={s}>{s === 'einzelpruefung' ? 'Einzelprüfung' : s}</option>)}
               </select>
             )}
             <Input type="date" value={from} onChange={e => setFrom(e.target.value)} />
@@ -233,7 +241,7 @@ export default function TxListPage({
                     <td className="p-2">{r.sender_receiver_name ?? '–'}</td>
                     <td className="p-2 max-w-sm truncate" title={r.purpose ?? ''}>{r.purpose ?? '–'}</td>
                     <td className={`p-2 text-right font-medium ${Number(r.amount) < 0 ? 'text-red-500' : 'text-emerald-500'}`}>{fmt(Number(r.amount), r.currency)}</td>
-                    <td className="p-2"><BankStatusBadge status={review.has(String(r.id)) ? 'einzelpruefung' : r.status} score={r.matching_score} /></td>
+                    <td className="p-2">{(() => { const p = displayStatus(r, proven); return <BankStatusBadge status={p.status} score={p.score} note={p.note} />; })()}</td>
                     <td className="p-2 space-x-1">
                       {r.is_duplicate && <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">Dublette</Badge>}
                       {r.is_return_debit && <Badge className="bg-red-500/15 text-red-500 border-red-500/30">Rücklastschrift</Badge>}
@@ -255,7 +263,7 @@ export default function TxListPage({
         </CardContent>
       </Card>
 
-      <TxDetailPanel tx={selected} region={region as any} onClose={() => setSelected(null)} onChanged={load} />
+      <TxDetailPanel tx={selected} region={region as any} onClose={() => setSelected(null)} onChanged={refresh} />
     </div>
   );
 }

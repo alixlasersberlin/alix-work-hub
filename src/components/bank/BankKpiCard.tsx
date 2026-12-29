@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Landmark, ArrowRight, AlertTriangle, Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAccountingRegion } from '@/contexts/AccountingRegionContext';
+import { loadProven, provenCounts } from '@/lib/bank/provenList';
 
 const money = (n: number) => Number(n || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const pct = (n: number) => `${Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`;
@@ -13,7 +14,7 @@ const pct = (n: number) => `${Number(n || 0).toLocaleString('de-DE', { maximumFr
 export function BankKpiCard() {
   const { region } = useAccountingRegion();
   const [loading, setLoading] = useState(true);
-  const [kpi, setKpi] = useState({ open: 0, openAmount: 0, suggestions: 0, returns: 0, quote: 0 });
+  const [kpi, setKpi] = useState({ open: 0, openAmount: 0, suggestions: 0, review: 0, returns: 0, quote: 0 });
 
   useEffect(() => {
     let cancelled = false;
@@ -23,8 +24,12 @@ export function BankKpiCard() {
       const [openRes, sugRes, rdRes, inRes] = await Promise.all([
         supabase.from('bank_transactions' as any)
           .select('amount', { count: 'exact' }).eq('accounting_area', region).eq('status', 'offen').limit(1000),
-        supabase.from('bank_transactions' as any)
-          .select('id', { count: 'exact', head: true }).eq('accounting_area', region).in('status', ['vorschlag', 'sicher']),
+        // Gespeicherte Vorschläge zählen nur, soweit sie aktuell belegt sind – dieselbe Prüfung wie Liste und Detail.
+        loadProven(region as any).then(provenCounts).then(c => ({ ok: c.sicher + c.vorschlag, review: c.einzelpruefung })).catch(async () => {
+          const res = await supabase.from('bank_transactions' as any)
+            .select('id', { count: 'exact', head: true }).eq('accounting_area', region).in('status', ['vorschlag', 'sicher']);
+          return { ok: 0, review: res.count ?? 0 };
+        }),
         supabase.from('bank_return_debits' as any)
           .select('id', { count: 'exact', head: true }).eq('accounting_area', region)
           .neq('status', 'storniert').gte('booking_date', from),
@@ -39,7 +44,7 @@ export function BankKpiCard() {
       setKpi({
         open: openRes.count ?? 0,
         openAmount,
-        suggestions: sugRes.count ?? 0,
+        suggestions: sugRes.ok, review: sugRes.review,
         returns,
         quote: payments > 0 ? (returns / payments) * 100 : 0,
       });
@@ -68,7 +73,7 @@ export function BankKpiCard() {
               </div>
               <div>
                 <div className="text-2xl font-semibold">{kpi.suggestions}</div>
-                <div className="text-xs text-muted-foreground">Vorschläge zu prüfen</div>
+                <div className="text-xs text-muted-foreground">Vorschläge zu prüfen{kpi.review > 0 ? ` · ${kpi.review} Einzelprüfung` : ''}</div>
               </div>
             </div>
             <div className="flex items-center gap-2 text-sm">
