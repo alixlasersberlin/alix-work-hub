@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 /** Release-Test Offene Posten und Dublettenübersicht – nur erfundene Daten, keine echte Datenbank, kein Dienstaufruf. */
 type Call = { table: string; ops: [string, unknown[]][] };
-const db = vi.hoisted(() => ({ tables: {} as Record<string, any[]>, errors: {} as Record<string, string>, delay: {} as Record<string, number>, calls: [] as { table: string; ops: [string, unknown[]][] }[], writes: [] as string[], invoked: [] as string[] }));
+const db = vi.hoisted(() => ({ reject: null as string | null, tables: {} as Record<string, any[]>, errors: {} as Record<string, string>, delay: {} as Record<string, number>, calls: [] as { table: string; ops: [string, unknown[]][] }[], writes: [] as string[], invoked: [] as string[] }));
 const session = vi.hoisted(() => ({ roles: ['Super Admin'] as string[], region: 'EU', tenantId: null as string | null, scope: null as null | 'pending' | 'unknown' }));
 const toasts = vi.hoisted(() => ({ error: [] as string[] }));
 /** Jeder tatsächlich gezeichnete Stand der Seite (nach jedem Commit): gewählte Gesellschaft, Region und sichtbarer Text. */
@@ -26,7 +26,7 @@ vi.mock('@/integrations/supabase/client', () => {
   };
   const chain = (c: { table: string; ops: [string, unknown[]][] }): any => new Proxy({}, {
     get: (_t, prop: string) => {
-      if (prop === 'then') return (ok: any, bad: any) => { const ms = db.delay[String(c.ops.find(([o, a]) => o === 'eq' && a[0] === 'tenant_id')?.[1][1] ?? c.table)] ?? 0; const res = run(c); return (ms ? new Promise((r) => setTimeout(() => r(res), ms)) : Promise.resolve(res)).then(ok, bad); };
+      if (prop === 'then') return (ok: any, bad: any) => { if (db.reject === c.table) return Promise.reject(new Error('synthetischer Verbindungsabbruch')).then(ok, bad); const ms = db.delay[String(c.ops.find(([o, a]) => o === 'eq' && a[0] === 'tenant_id')?.[1][1] ?? c.table)] ?? 0; const res = run(c); return (ms ? new Promise((r) => setTimeout(() => r(res), ms)) : Promise.resolve(res)).then(ok, bad); };
       return (...args: unknown[]) => {
         if (['insert', 'update', 'upsert', 'delete'].includes(prop)) db.writes.push(`${prop}:${c.table}`);
         c.ops.push([prop, args]);
@@ -69,7 +69,7 @@ const DUP = '33333333-3333-4333-8333-333333333333';
 const CAN = '44444444-4444-4444-8444-444444444444';
 const link = (o: Record<string, unknown> = {}) => ({ duplicate_recurring_id: DUP, canonical_invoice_id: CAN, tenant_id: null, source_system: 'test_de', zoho_invoice_id: 'z-test', source_export_sha256: 'abcdef0123456789', requires_review: true, review_reasons: ['Saldo weicht ab'], created_at: '2026-01-01T00:00:00Z', ...o });
 
-beforeEach(() => { cleanup(); db.tables = {}; db.errors = {}; db.calls = []; db.writes = []; db.invoked = []; toasts.error = []; session.roles = ['Super Admin']; session.region = 'EU'; session.tenantId = null; session.scope = null; db.delay = {}; commits.length = 0; });
+beforeEach(() => { cleanup(); db.reject = null; db.tables = {}; db.errors = {}; db.calls = []; db.writes = []; db.invoked = []; toasts.error = []; session.roles = ['Super Admin']; session.region = 'EU'; session.tenantId = null; session.scope = null; db.delay = {}; commits.length = 0; });
 
 describe('Offene Posten – Release-Test mit künstlichen Daten', { timeout: 30000 }, () => {
   it('liest periodische Rechnungen aus der bereinigten Sicht: eine registrierte Dublette erscheint nicht als offener Posten', async () => {
@@ -298,4 +298,57 @@ describe('Dublettenübersicht in der Prüfliste', { timeout: 30000 }, () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Das Dublettenverzeichnis ist nicht lesbar');
     expect(screen.queryByText(/registrierte Dubletten ·/)).toBeNull();
   });
+});
+
+describe('Offene Posten – vollständiger Fehlerstatus', () => {
+  it.each(['zoho_invoices', 'zoho_recurring_invoices_operational', 'invoice_workflow_states', 'finance_journal'])('verwirft Teilbestände bei Fehler in %s und zeigt nach Retry vollständig', async (table) => {
+    db.tables.zoho_invoices = [open({ id: 'synthetic', invoice_number: 'OP-RETRY' })];
+    db.errors[table] = 'synthetischer Ausfall';
+    wrap(<OffenePosten />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Offene Posten nicht verfügbar');
+    expect(screen.queryByText('OP-RETRY')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/0 offen|1 offen|100,00|Keine offenen Posten gefunden/);
+    expect(screen.getByRole('button', { name: /Alle markieren/ })).toBeDisabled();
+    delete db.errors[table];
+    fireEvent.click(screen.getByRole('button', { name: 'Erneut laden' }));
+    expect(await screen.findByText('OP-RETRY')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(db.writes).toEqual([]); expect(db.invoked).toEqual([]);
+  });
+  it('unterscheidet eine vollständig leere Liste von einem vollständigen Ausfall und einem leeren Retry', async () => {
+    db.errors.zoho_invoices = 'Ausfall'; db.errors.zoho_recurring_invoices_operational = 'Ausfall';
+    wrap(<OffenePosten />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('nicht verfügbar');
+    db.errors = {};
+    fireEvent.click(screen.getByRole('button', { name: 'Erneut laden' }));
+    expect(await screen.findByText('Keine offenen Posten gefunden.')).toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/0 offen/);
+  });
+});
+
+it('behandelt eine abgewiesene Lade-Promise ohne Teilbestand und erholt sich nach erneutem Laden', async () => {
+  db.reject = 'invoice_workflow_states';
+  db.tables.zoho_invoices = [open({ id: 'synthetic', invoice_number: 'OP-REJECT' })];
+  wrap(<OffenePosten />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('synthetischer Verbindungsabbruch');
+  expect(screen.queryByText('OP-REJECT')).toBeNull();
+  db.reject = null;
+  fireEvent.click(screen.getByRole('button', { name: 'Erneut laden' }));
+  expect(await screen.findByText('OP-REJECT')).toBeInTheDocument();
+});
+
+it('eine verspätete Fehlerantwort der alten Gesellschaft ersetzt weder den neuen Stand noch den erfolgreichen Rückwechsel', async () => {
+  const A = '11111111-1111-4111-8111-111111111111';
+  const B = '22222222-2222-4222-8222-222222222222';
+  session.tenantId = A; db.delay[A] = 500; db.errors.zoho_invoices = 'alter Fehler';
+  db.tables.zoho_invoices = [open({ id: 'a', tenant_id: A, customer_name: 'Künstlich A', invoice_number: 'OP-SAME' }), open({ id: 'b', tenant_id: B, customer_name: 'Künstlich B', balance: 250, total: 250, invoice_number: 'OP-SAME' })];
+  const ui = () => <QueryClientProvider client={new QueryClient()}><MemoryRouter><OffenePosten /></MemoryRouter></QueryClientProvider>;
+  const view = render(ui());
+  session.tenantId = B; db.errors = {}; view.rerender(ui());
+  expect(await screen.findByText('Künstlich B')).toBeInTheDocument();
+  await new Promise((r) => setTimeout(r, 650));
+  expect(screen.queryByRole('alert')).toBeNull(); expect(screen.queryByText('Künstlich A')).toBeNull();
+  db.delay = {}; session.tenantId = A; view.rerender(ui());
+  expect(await screen.findByText('Künstlich A')).toBeInTheDocument();
+  expect(screen.queryByText('Künstlich B')).toBeNull();
 });

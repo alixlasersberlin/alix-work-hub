@@ -779,3 +779,10 @@
 - [x] 14:30 UTC: „Original nachreichen“ in der Importhistorie gebaut – nimmt nur eine Datei an, deren Zeilen exakt den gespeicherten entsprechen; ändert keine Zeile, Buchung oder Mahnung. Nicht veröffentlicht, nicht angemeldet geprüft.
 - [ ] Wartet auf Nutzer: nach Veröffentlichung Outbank_Export_20261228 (1).csv in Kontoauszüge → Importhistorie nachreichen.
 - [ ] Wartet auf Nutzer: ausdrückliche Freigabe des Auszugs beendet die Sperre.
+
+## Abschließende Finanz-Releaseprüfung (29.12.2026)
+- [x] Offene Posten: vollständiger Fehlerstatus und Retry mit künstlichen Tests.
+- [x] Mietkauf-Summen: gedrosselte scope-sichere Echtzeit-Aktualisierung in Kontenansicht und sichtbarer Listenkennzahl.
+- [x] Mail-Mocks: Altfehler reproduziert; literal-ilike-/E-Mail-Mock und veraltete Kampagnen-Festtextannahme korrigiert, 15 Tests erfolgreich; Versanddienste unverändert.
+- [x] Lokale Prüfungen: 1.122 App-Tests / 173 Dateien, 64 gezielte Ansichts-Tests, 1.041 gemeinsame Dienste-Tests, 15 Mail-Mocktests; aktueller Typ-/Buildbericht OK. Gegenprobe: 12 neue Tests schlagen am Ausgangscode fehl.
+- [x] Vollständige Dienste-Inventur (189 Dateien): 1.608 bestanden, 9 fehlgeschlagen (6 gesperrte externe Schriftabrufe, 3 unveränderte fachfremde Assertions am Ausgangsstand bestätigt), 4 Dateien durch fehlenden lokalen Paketcache blockiert. Keine fremden Module geändert, keine Bereitstellung.

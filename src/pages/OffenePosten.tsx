@@ -109,6 +109,8 @@ export default function OffenePosten() {
   const tenantScope = useTenantScope();
   /** Zähler der Ladevorgänge: eine überholte Antwort (z. B. nach Mandantenwechsel) wird nicht mehr angezeigt. */
   const loadSeq = useRef(0);
+  const currentLoadScope = useRef(`${region}|${tenantScope.key}`);
+  currentLoadScope.current = `${region}|${tenantScope.key}`;
   const shownScope = useRef<string | null>(null);
   const [items, setItems] = useState<OpenItem[]>([]);
 
@@ -116,6 +118,7 @@ export default function OffenePosten() {
   const [bookedRefs, setBookedRefs] = useState<Record<string, { journal_number: string | null; booking_date: string }>>({});
   const [bookingKey, setBookingKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [search, setSearch] = useState('');
   const [pageSize, setPageSize] = useState<PageSize>(50);
@@ -199,11 +202,15 @@ export default function OffenePosten() {
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
+    const requestScope = `${region}|${tenantScope.key}`;
     // Nach einem Mandantenwechsel den vorherigen Stand sofort ausblenden: nichts der anderen Gesellschaft bleibt stehen.
     if (shownScope.current !== tenantScope.key) { shownScope.current = tenantScope.key; setItems([]); }
     // Gesellschaft noch nicht oder nicht eindeutig bestimmt: nichts laden und nichts anzeigen.
     if (tenantScope.kind === 'pending' || tenantScope.kind === 'unknown') { setLoading(tenantScope.kind === 'pending'); return; }
     setLoading(true);
+    setLoadError(null);
+    setItems([]); setSelected({}); setExpanded({}); setEditItem(null);
+    try {
     // Je Abruf kommen höchstens 1000 Zeilen zurück – deshalb seitenweise laden, sonst fehlen offene Posten.
     // Periodische Rechnungen ohne registrierte Dubletten: kein doppelter offener Posten.
     const allOpen = (table: 'zoho_invoices' | typeof RECURRING_OPERATIONAL) =>
@@ -232,8 +239,8 @@ export default function OffenePosten() {
           .like('reference', 'op:%')
           .limit(5000),
       ]);
-    if (seq !== loadSeq.current) return;
-    if (e1 || e2 || e3 || e4) toast.error('Fehler beim Laden: ' + (e1?.message || e2?.message || e3?.message || e4?.message));
+    if (seq !== loadSeq.current || currentLoadScope.current !== requestScope) return;
+    if (e1 || e2 || e3 || e4) throw new Error(e1?.message || e2?.message || e3?.message || e4?.message);
     const merged: OpenItem[] = [
       ...((invoices ?? []).map((i: any) => ({ ...i, source: 'invoice' as const }))),
       ...((recurring ?? []).map((i: any) => ({ ...i, source: 'recurring' as const }))),
@@ -253,6 +260,13 @@ export default function OffenePosten() {
     });
     setBookedRefs(booked);
     setLoading(false);
+    } catch (e: any) {
+      if (seq !== loadSeq.current || currentLoadScope.current !== requestScope) return;
+      setItems([]); setWorkflows({}); setBookedRefs({});
+      setLoadError(`Offene Posten nicht verfügbar: ${e?.message || 'Fehler beim Laden'}`);
+      setLoading(false);
+      toast.error('Fehler beim Laden: ' + (e?.message || 'Unbekannter Fehler'));
+    }
   }, [region, tenantScope.kind, tenantScope.key]);
 
   useEffect(() => { load(); }, [load]);
@@ -490,12 +504,13 @@ export default function OffenePosten() {
   const [shownKey, setShownKey] = useState(viewKey);
   if (shownKey !== viewKey) {
     setShownKey(viewKey);
+    setLoadError(null);
     setItems([]); setWorkflows({}); setBookedRefs({});
     setSelected({}); setExpanded({}); setEditItem(null); setBookingKey(null);
     setLoading(true);
   }
   /** Zahl nur ausweisen, wenn sie zum aktuellen Umfang geladen ist. */
-  const shownNumber = (v: number | string) => (loading || tenantScope.kind === 'unknown' ? '…' : v);
+  const shownNumber = (v: number | string) => (loadError ? 'nicht verfügbar' : loading || tenantScope.kind === 'unknown' ? '…' : v);
   const toggleRow = (i: OpenItem) =>
     setSelected((p) => ({ ...p, [keyOf(i)]: !p[keyOf(i)] }));
   const allSelected = filtered.length > 0 && filtered.every((i) => selected[keyOf(i)]);
@@ -766,7 +781,7 @@ export default function OffenePosten() {
           title="Offene Posten"
           subtitle="Alle fälligen Rechnungen, farblich nach Fälligkeit"
           noBreadcrumbs
-          meta={<InfinityStatusBadge kind={totals.overdue > 0 ? 'warning' : 'done'} label={loading ? 'lädt…' : `${totals.count} offen`} />}
+          meta={<InfinityStatusBadge kind={totals.overdue > 0 ? 'warning' : 'done'} label={loadError ? 'nicht verfügbar' : loading ? 'lädt…' : `${totals.count} offen`} />}
         />
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1">
@@ -834,7 +849,7 @@ export default function OffenePosten() {
             <Button variant="outline" size="sm" onClick={() => setExpanded({})}>Alle zuklappen</Button>
           </>
         )}
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={toggleAll} disabled={loading}>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={toggleAll} disabled={loading || !!loadError}>
           <CheckCircle2 className="w-3.5 h-3.5" />
           {allSelected ? 'Markierung aufheben' : 'Alle markieren'}
         </Button>
@@ -881,7 +896,7 @@ export default function OffenePosten() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" className="gap-1.5" disabled={loading}>
+            <Button size="sm" className="gap-1.5" disabled={loading || !!loadError}>
               <Download className="w-3.5 h-3.5" /> Export
             </Button>
           </DropdownMenuTrigger>
@@ -978,6 +993,11 @@ export default function OffenePosten() {
       <div className="rounded-lg border border-border bg-card overflow-hidden">
         {tenantScope.kind === 'unknown' ? (
           <div className="p-8 text-center text-muted-foreground" role="alert">{SCOPE_UNKNOWN_NOTE}</div>
+        ) : loadError ? (
+          <div className="p-8 text-center space-y-3" role="alert">
+            <p>{loadError}</p>
+            <Button onClick={() => void load()}>Erneut laden</Button>
+          </div>
         ) : loading ? (
           <div className="p-8 flex items-center justify-center text-muted-foreground">
             <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Lade…

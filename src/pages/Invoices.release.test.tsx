@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
  */
 type Call = { table: string; ops: [string, unknown[]][] };
 const db = vi.hoisted(() => ({
+  reject: false,
   tables: {} as Record<string, any[]>,
   errors: {} as Record<string, string>,
   delay: {} as Record<string, number>,
@@ -38,7 +39,7 @@ vi.mock('@/integrations/supabase/client', () => {
   };
   const chain = (c: { table: string; ops: [string, unknown[]][] }): any => new Proxy({}, {
     get: (_t, prop: string) => {
-      if (prop === 'then') return (ok: any, bad: any) => { const ms = db.delay[String(c.ops.find(([o, a]) => o === 'eq' && a[0] === 'tenant_id')?.[1][1] ?? c.table)] ?? 0; const res = run(c); return (ms ? new Promise((r) => setTimeout(() => r(res), ms)) : Promise.resolve(res)).then(ok, bad); };
+      if (prop === 'then') return (ok: any, bad: any) => { if (db.reject && c.ops.some(([o,a]) => o === 'select' && String(a[0]).startsWith('id, customer_id, customer_name, total'))) return Promise.reject(new Error('synthetischer Summenabbruch')).then(ok,bad); const ms = db.delay[String(c.ops.find(([o, a]) => o === 'eq' && a[0] === 'tenant_id')?.[1][1] ?? c.table)] ?? 0; const res = run(c); return (ms ? new Promise((r) => setTimeout(() => r(res), ms)) : Promise.resolve(res)).then(ok, bad); };
       return (...args: unknown[]) => {
         if (['insert', 'update', 'upsert', 'delete'].includes(prop)) db.writes.push(`${prop}:${c.table}`);
         c.ops.push([prop, args]);
@@ -92,7 +93,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('invoices_view_mode', 'list');
   localStorage.setItem('invoices_include_unpaid', 'false');
-  db.tables = {}; db.errors = {}; db.delay = {}; db.calls = []; db.writes = []; db.invoked = []; db.rpc = []; db.realtime = []; db.errorWhen = null;
+  db.reject = false; db.tables = {}; db.errors = {}; db.delay = {}; db.calls = []; db.writes = []; db.invoked = []; db.rpc = []; db.realtime = []; db.errorWhen = null;
   session.roles = ['Super Admin']; session.tenantId = null; session.scope = null; session.region = 'EU';
 });
 
@@ -350,7 +351,7 @@ describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 
     /** Löst die Echtzeit-Meldung aus und lässt die Wartezeit (20 s) künstlich ablaufen. */
     const fire = (cb: () => void, between?: () => void) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      try { cb(); between?.(); vi.advanceTimersByTime(20_000); } finally { vi.useRealTimers(); }
+      try { act(() => { cb(); }); between?.(); act(() => { vi.advanceTimersByTime(20_000); }); } finally { vi.useRealTimers(); }
     };
     const setup = async () => {
       vi.resetModules();
@@ -474,5 +475,127 @@ describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 
       expect(db.calls.filter((c) => c.table.startsWith('zoho_'))).toHaveLength(0);
       expect(opTotals()).toEqual([]);
     });
+    const fireMk = async (callbacks: (() => void)[], before?: () => void) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try { await act(async () => { callbacks.forEach((cb) => cb()); before?.(); await vi.advanceTimersByTimeAsync(20_000); }); }
+      finally { vi.useRealTimers(); }
+    };
+    const setupMk = async () => {
+      vi.resetModules();
+      const { default: Invoices } = await import('./Invoices');
+      const ui = (mietkaufOnly = true) => <QueryClientProvider client={new QueryClient()}><MemoryRouter><Invoices mietkaufOnly={mietkaufOnly} /></MemoryRouter></QueryClientProvider>;
+      db.tables.zoho_invoices = [mk({ id: 'm1', invoice_number: 'MK-LIVE' }), mk({ id: 'm2', invoice_number: 'MK-LIVE', total: 5000, balance: 5000, tenant_id: T_AT, source_system: 'test_at' })];
+      session.tenantId = T_DE;
+      const view = render(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['1.000,00']));
+      return { view, ui, event: db.realtime[0] };
+    };
+    const sumCalls = () => db.calls.filter((c) => c.ops.some(([o, a]) => o === 'select' && String(a[0]).startsWith('id, customer_id, customer_name, total')));
+
+    it('fasst mehrere Events zu einem Summenabruf zusammen und umgeht den frischen Cache', async () => {
+      const { event } = await setupMk();
+      db.tables.zoho_invoices[0] = { ...db.tables.zoho_invoices[0], total: 1200, balance: 1200 };
+      db.calls = [];
+      await fireMk([event, event, event]);
+      await waitFor(() => expect(opTotals()).toEqual(['1.200,00']));
+      expect(sumCalls()).toHaveLength(2);
+      expect(db.writes).toEqual([]); expect(db.invoked).toEqual([]);
+    });
+    it('nutzt verspätete Events in beiden Wechselrichtungen nur für den aktuellen Mandanten und invalidiert fremde Cache-Stände', async () => {
+      const { view, ui, event } = await setupMk();
+      session.tenantId = T_AT; view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['5.000,00']));
+      db.tables.zoho_invoices[1] = { ...db.tables.zoho_invoices[1], total: 5500, balance: 5500 };
+      db.calls = [];
+      await fireMk([event]);
+      await waitFor(() => expect(opTotals()).toEqual(['5.500,00']));
+      expect(sumCalls().every((c) => hasFilter(c, 'eq', 'tenant_id', T_AT))).toBe(true);
+      db.tables.zoho_invoices[0] = { ...db.tables.zoho_invoices[0], total: 1300, balance: 1300 };
+      session.tenantId = T_DE; view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['1.300,00']));
+      db.calls = []; await fireMk([event]);
+      expect(sumCalls().every((c) => hasFilter(c, 'eq', 'tenant_id', T_DE))).toBe(true);
+    });
+    it('verwirft verspätete Summenantworten beim Hin- und Herwechseln', async () => {
+      const { view, ui, event } = await setupMk();
+      db.delay[T_DE] = 500;
+      db.tables.zoho_invoices[0] = { ...db.tables.zoho_invoices[0], total: 1900, balance: 1900 };
+      // Timer auslösen, aber Antwort absichtlich noch nicht abwarten.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      act(() => { event(); vi.advanceTimersByTime(20_000); });
+      vi.useRealTimers();
+      session.tenantId = T_AT; view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['5.000,00']));
+      await new Promise((r) => setTimeout(r, 650));
+      expect(opTotals()).toEqual(['5.000,00']);
+      db.delay = {}; session.tenantId = T_DE; view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['1.900,00']));
+    });
+    it('weist bei Echtzeitfehler keine alte Summe aus und erholt sich beim nächsten Event', async () => {
+      const { event } = await setupMk();
+      db.errorWhen = (c) => sumCalls().includes(c) ? 'synthetischer Echtzeitfehler' : undefined;
+      await fireMk([event, event]);
+      expect(await screen.findByRole('alert')).toHaveTextContent('synthetischer Echtzeitfehler');
+      expect(opTotals()).toEqual([]); expect(screen.getByText('nicht verfügbar')).toBeInTheDocument();
+      db.errorWhen = null; db.tables.zoho_invoices = [];
+      await fireMk([event]);
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(opTotals()).toEqual([]);
+    });
+    it('bleibt nach Regions- und Sichtwechsel aktuell und lädt nur die gewählte Region', async () => {
+      const { view, ui, event } = await setupMk();
+      db.tables.zoho_invoices.push(mk({ id: 'ch', invoice_number: 'MK-CH', total: 8000, balance: 8000, accounting_region: 'CH', currency: 'CHF' }));
+      session.region = 'CH'; view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['8.000,00']));
+      db.tables.zoho_invoices[2] = { ...db.tables.zoho_invoices[2], total: 8200, balance: 8200 };
+      db.calls = []; await fireMk([event]);
+      await waitFor(() => expect(opTotals()).toEqual(['8.200,00']));
+      expect(sumCalls().filter((c) => c.table === 'zoho_invoices').every((c) => c.ops.some(([o,a]) => o === 'in' && a[0] === 'accounting_region' && JSON.stringify(a[1]) === '["CH"]'))).toBe(true);
+      view.rerender(ui(false));
+      await waitFor(() => expect(screen.queryByText('Mietkauf Kunde')).toBeNull());
+      view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['8.200,00']));
+    });
+
+    it('fängt abgewiesene Summenabfragen sichtbar ab und lädt beim nächsten Event erfolgreich', async () => {
+      const { event } = await setupMk();
+      db.reject = true; await fireMk([event]);
+      expect(await screen.findByRole('alert')).toHaveTextContent('synthetischer Summenabbruch');
+      expect(opTotals()).toEqual([]);
+      db.reject = false; await fireMk([event]);
+      await waitFor(() => expect(opTotals()).toEqual(['1.000,00']));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('eine spätere Ereignisgruppe ersetzt eine noch laufende Summenabfrage desselben Scope', async () => {
+      const { event } = await setupMk();
+      db.tables.zoho_invoices[0] = { ...db.tables.zoho_invoices[0], total: 1400, balance: 1400 };
+      db.delay[T_DE] = 500; db.calls = [];
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      act(() => { event(); vi.advanceTimersByTime(20_000); });
+      vi.useRealTimers();
+      await waitFor(() => expect(sumCalls()).toHaveLength(2));
+      db.delay = {}; db.tables.zoho_invoices[0] = { ...db.tables.zoho_invoices[0], total: 1800, balance: 1800 };
+      await fireMk([event, event]);
+      await waitFor(() => expect(opTotals()).toEqual(['1.800,00']));
+      await act(async () => { await new Promise((r) => setTimeout(r, 650)); });
+      expect(opTotals()).toEqual(['1.800,00']);
+    });
+
+    it('aktualisiert die ebenfalls sichtbare OP-Kennzahl der Rechnungsliste ohne Kontenansicht', async () => {
+      localStorage.setItem('invoices_view_mode', 'list'); session.tenantId = T_DE;
+      db.tables.zoho_invoices = [row({ id: 'normal', invoice_number: 'REGULAR', customer_id: 'mk-kunde', total: 100, balance: 50 }), mk({ id: 'mk', invoice_number: 'MK-LIST' })];
+      await show();
+      const value = () => screen.getByText('OP Total (alle Konten)').parentElement?.textContent;
+      await waitFor(() => expect(value()).toContain('950,00'));
+      db.tables.zoho_invoices[1] = { ...db.tables.zoho_invoices[1], total: 1200, balance: 1200 };
+      db.calls = []; await fireMk([db.realtime[0], db.realtime[0]]);
+      await waitFor(() => expect(value()).toContain('1.150,00'));
+      expect(sumCalls()).toHaveLength(2);
+      db.reject = true; await fireMk([db.realtime[0]]);
+      expect(await screen.findByRole('alert')).toHaveTextContent('synthetischer Summenabbruch');
+      expect(value()).toContain('nicht verfügbar');
+    });
+
   });
 });

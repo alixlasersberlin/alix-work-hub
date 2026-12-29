@@ -265,7 +265,7 @@ function tableFor(source: Row['source']) {
 // Modul-Cache: Rechnungsliste bleibt beim Zurücknavigieren sofort sichtbar
 const ROWS_CACHE = new Map<string, { ts: number; rows: Row[]; notice: string | null }>();
 const ROWS_CACHE_TTL = 60_000;
-// Cache der Mietkauf-Summen je Mandant (Kontenansicht)
+// Cache der Mietkauf-Summen je Gesellschaft und Region
 const MK_CACHE = new Map<string, { ts: number; map: Record<string, number> }>();
 const MK_CACHE_TTL = 5 * 60_000;
 
@@ -1076,6 +1076,8 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
 
 
+  const [mkRefresh, setMkRefresh] = useState(0);
+
   // Realtime: aktualisiert Offene Beträge live – stark entzerrt, damit
   // Massen-Updates (z. B. Zoho-Sync) keine Refetch-Lawine auslösen.
   useEffect(() => {
@@ -1084,6 +1086,8 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     const run = () => {
       pending = false;
       if (document.hidden) { pending = true; return; }
+      MK_CACHE.clear();
+      setMkRefresh((v) => v + 1);
       void fetchRowsRef.current({ silent: true });
     };
     const trigger = () => {
@@ -1104,22 +1108,30 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     };
   }, []);
 
-  // Mietkauf-Geräte-Summen je Kundenkonto – nur in der Kontenansicht nötig,
-  // Ergebnis wird modulweit zwischengespeichert (spart 2 Großabfragen pro Wechsel).
+  // Mietkauf-Geräte-Summen je Kundenkonto – auch für die Kennzahl in der Rechnungsliste,
+  // Cache wird bei Echtzeitmeldungen verworfen; ein Scope-/Sichtwechsel liest stets frisch nach.
   // Summen gelten je Gesellschaft UND Region; ohne eindeutig bestimmte Gesellschaft wird nichts geladen.
   const mkKey = `${region}|${tenantScope.key}`;
+  const [loadedMkKey, setLoadedMkKey] = useState<string | null>(() => {
+    const cached = MK_CACHE.get(mkKey);
+    return cached && Date.now() - cached.ts < MK_CACHE_TTL ? mkKey : null;
+  });
+  const currentMkKey = useRef(mkKey);
+  currentMkKey.current = mkKey;
   const [mietkaufTotals, setMietkaufTotals] = useState<Record<string, number>>(
     () => MK_CACHE.get(mkKey)?.map ?? {},
   );
   const [mietkaufError, setMietkaufError] = useState<string | null>(null);
+  const [shownMkKey, setShownMkKey] = useState(mkKey);
+  if (shownMkKey !== mkKey) {
+    setShownMkKey(mkKey); setMietkaufTotals({}); setLoadedMkKey(null); setMietkaufError(null);
+  }
   useEffect(() => {
-    if (!isAccountView) return;
     setMietkaufError(null);
     if (tenantScope.kind === 'pending' || tenantScope.kind === 'unknown') { setMietkaufTotals({}); return; }
-    const cached = MK_CACHE.get(mkKey);
-    if (cached && Date.now() - cached.ts < MK_CACHE_TTL) { setMietkaufTotals(cached.map); return; }
     // Summen einer anderen Gesellschaft oder Region nicht stehen lassen, bis die neuen da sind.
     setMietkaufTotals({});
+    setLoadedMkKey(null);
     let cancelled = false;
     (async () => {
       const sel = 'id, customer_id, customer_name, total, currency, invoice_number, tenant_id, source_system';
@@ -1139,8 +1151,9 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         all(() => withTenant((supabase.from('zoho_invoices') as any).select(sel).eq('is_mietkauf', true).in('accounting_region', regions))),
         all(() => withTenant((supabase.from(RECURRING_OPERATIONAL as any) as any).select(sel).eq('is_mietkauf', true))),
       ]);
-      if (cancelled) return;
+      if (cancelled || currentMkKey.current !== mkKey) return;
       if (a.error || b.error) {
+        MK_CACHE.delete(mkKey);
         setMietkaufTotals({});
         setMietkaufError(`Die Mietkauf-Summen konnten nicht geladen werden (${a.error?.message || b.error?.message || 'Fehler beim Laden'}). „OP Total“ wird deshalb nicht ausgewiesen.`);
         return;
@@ -1160,9 +1173,15 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       }
       MK_CACHE.set(mkKey, { ts: Date.now(), map });
       setMietkaufTotals(map);
-    })();
+      setLoadedMkKey(mkKey);
+    })().catch((e: Error) => {
+      if (cancelled || currentMkKey.current !== mkKey) return;
+      MK_CACHE.delete(mkKey);
+      setMietkaufTotals({});
+      setMietkaufError(`Die Mietkauf-Summen konnten nicht geladen werden (${e.message}). „OP Total“ wird deshalb nicht ausgewiesen.`);
+    });
     return () => { cancelled = true; };
-  }, [mkKey, isAccountView]);
+  }, [mkKey, isAccountView, mkRefresh]);
 
 
 
@@ -1256,12 +1275,12 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     totalOpen: flatRowsForKpi(scopedRows, dSearch, statusFilter, docStatusFilter),
     // OP Total = Summe aller Konten (Mietkauf-Geräte-Volumen minus geleistete Zahlungen)
     opTotal: accounts.reduce((s, a) => {
-      const mk = Number(mietkaufTotals[a.key] ?? 0);
+      const mk = Number(loadedMkKey === mkKey ? mietkaufTotals[a.key] ?? 0 : 0);
       if (mk <= 0) return s;
       const paid = a.rows.reduce((p, r) => p + (Number(r.total ?? 0) - Number(r.balance ?? 0)), 0);
       return s + (mk - paid);
     }, 0),
-  }), [accounts, scopedRows, dSearch, statusFilter, docStatusFilter, mietkaufTotals]);
+  }), [accounts, scopedRows, dSearch, statusFilter, docStatusFilter, mietkaufTotals, loadedMkKey, mkKey]);
 
   // ---- Spaltensortierung (Klick auf Spaltenkopf) ----
   type SortKey = 'status' | 'invoice_number' | 'customer_name' | 'reference_number' | 'invoice_date' | 'due_date' | 'total' | 'balance';
@@ -2569,7 +2588,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         </DataCard>
         <DataCard className="p-2.5">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Wallet className="w-3.5 h-3.5" />OP Total (alle Konten)</div>
-          <div className={`text-base font-semibold mt-0.5 tabular-nums ${mietkaufError ? 'text-muted-foreground' : kpi.opTotal > 0 ? 'text-destructive' : 'text-emerald-400'}`}>{mietkaufError ? 'nicht verfügbar' : fmtMoney(kpi.opTotal)}</div>
+          <div className={`text-base font-semibold mt-0.5 tabular-nums ${mietkaufError ? 'text-muted-foreground' : kpi.opTotal > 0 ? 'text-destructive' : 'text-emerald-400'}`}>{mietkaufError ? 'nicht verfügbar' : loadedMkKey !== mkKey ? '…' : fmtMoney(kpi.opTotal)}</div>
         </DataCard>
       </div>
 
@@ -2818,7 +2837,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{unpaidNotice}</span>
         </div>
       )}
-      {!error && isAccountView && mietkaufError && (
+      {!error && mietkaufError && (
         <div role="alert" className="mb-3 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{mietkaufError}</span>
         </div>
@@ -3169,7 +3188,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
                     <div className="text-sm font-semibold">{fmtMoney(a.totalAmount)}</div>
                     {a.totalOpen > 0 && <div className="text-xs font-medium text-amber-400">offen: {fmtMoney(a.totalOpen)}</div>}
                     {(() => {
-                      const mk = Number(mietkaufTotals[a.key] ?? 0);
+                      const mk = Number(loadedMkKey === mkKey ? mietkaufTotals[a.key] ?? 0 : 0);
                       if (mk <= 0) return null;
                       const paid = a.rows.reduce((s, r) => s + (Number(r.total ?? 0) - Number(r.balance ?? 0)), 0);
                       const op = mk - paid;

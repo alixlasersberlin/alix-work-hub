@@ -2,7 +2,7 @@ import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts';
 import { unsubscribeProof } from './marketing-unsubscribe.ts';
 import { FIXED_TEST_SMS } from './fixed-messages.ts';
 const oldEnv = new Map<string,string|undefined>();
-const env = { SUPABASE_URL:'https://a6.example.test',SUPABASE_ANON_KEY:'synthetic-public',SUPABASE_SERVICE_ROLE_KEY:'synthetic-private'.repeat(4),LOVABLE_API_KEY:'synthetic-ai',TWILIO_ACCOUNT_SID:'synthetic-sid',TWILIO_AUTH_TOKEN:'synthetic-token',TWILIO_SMS_FROM_NUMBER:'+4915112345678',RESEND_API_KEY:'synthetic-resend' };
+const env = { SUPABASE_URL:'https://a6.example.test',SUPABASE_ANON_KEY:'synthetic-public',SUPABASE_SERVICE_ROLE_KEY:'synthetic-private'.repeat(4),LOVABLE_API_KEY:'synthetic-ai',TWILIO_ACCOUNT_SID:'synthetic-sid',TWILIO_AUTH_TOKEN:'synthetic-token',TWILIO_SMS_FROM_NUMBER:'+4915112345678',TWILIO_FROM_NUMBER:'+4915112345678',RESEND_API_KEY:'synthetic-resend' };
 for (const [k,v] of Object.entries(env)) { oldEnv.set(k,Deno.env.get(k)); Deno.env.set(k,v); }
 type Handler=(r:Request)=>Promise<Response>;
 let unsubscribe:Handler;
@@ -66,16 +66,16 @@ Deno.test('test SMS uses fixed server text for the caller own number',()=>smsFix
 }));
 
 const handlers=new Map<string,Handler>();
-async function businessFixture(name:string,run:(h:Handler, out:any[])=>Promise<void>) {
+async function businessFixture(name:string,run:(h:Handler, out:any[])=>Promise<void>, options: { unknownRecipient?: boolean; channel?: string; invalidContent?: boolean } = {}) {
  const old=fetch,oldServe=Deno.serve;const out:any[]=[];
  globalThis.fetch=async(input,init)=>{
   const r=new Request(input,init),u=new URL(r.url),table=u.pathname.split('/').pop();
   if(u.hostname==='api.twilio.com'){out.push({sms:new URLSearchParams(await r.text())});return j({sid:'synthetic-sms'});}
   if(u.hostname==='api.resend.com'){out.push(await r.json());return j({id:'synthetic-email'});}
-  if(u.pathname.includes('/functions/v1/send-transactional-email')){out.push(await r.json());return j({success:true});}
+  if(u.pathname.includes('/functions/v1/send-transactional-email') || u.pathname.endsWith('/functions/v1/send-email')){out.push(await r.json());return j({success:true});}
   if(u.hostname!=='a6.example.test')throw Error('Unexpected external request');
   if(u.pathname.endsWith('/auth/v1/user'))return r.headers.get('Authorization')==='Bearer synthetic-session'?j({id:U}):j({error:'invalid'},401);
-  if(table==='user_profiles')return j(u.searchParams.has('email')?[]:profile);
+  if(table==='user_profiles')return j(u.searchParams.has('email')?[]:u.searchParams.get('select')==='phone_number'?{phone_number:profile.phone_number}:profile);
   if(table==='user_roles')return j([{roles:{name:'Admin'}}]);
   if(table==='user_tenant_access')return j([{tenant_id:T}]);
   if(table==='tenants')return j([{id:T,code:'DE',zoho_source_system:'zoho_eu_1'}]);
@@ -84,12 +84,13 @@ async function businessFixture(name:string,run:(h:Handler, out:any[])=>Promise<v
   if(table==='as_reminders')return j([]);
   if(table==='as_timeline_events')return j([]);
   if(table==='collect_cases')return j({id:U,tenant_id:T,customer_phone:'+4915111111111',currency:'EUR',open_amount:5});
-  if(table==='customers')return j(u.searchParams.get('email')==='eq.a@example.invalid'?[{id:U,source_system:'zoho_eu_1'}]:[]);
+  // knownEmailRecipient uses literal ilike and validates the returned email, not just its source.
+  if(table==='customers')return j(!options.unknownRecipient && u.searchParams.get('email')==='ilike.a@example.invalid'?[{id:U,email:'a@example.invalid',source_system:'zoho_eu_1'}]:[]);
   if(table==='cmr_documents')return r.method==='GET'?j({id:U,tenant_id:T,doc_type:'invoice',doc_number:'SYNTH-1'}):j([]);
   if(table==='cmr_settings')return j({company_name:'Synthetic'});
   if(table==='cmr_email_log')return j([]);
-  if(table==='ac_campaigns')return r.method==='GET'?j({id:U,status:'draft',channel_type:'sms',body:'UNTRUSTED_CUSTOM_TEXT',subject:'UNTRUSTED_SUBJECT'}):j([]);
-  if(table==='ac_campaign_recipients')return r.method==='GET'?j([{id:U,address:'+4915111111111'}]):j([]);
+  if(table==='ac_campaigns')return r.method==='GET'?j({id:U,status:'draft',channel_type:options.channel || 'sms',body:options.invalidContent?'':'SYNTHETIC_APPROVED_COPY',subject:'SYNTHETIC_APPROVED_SUBJECT'}):j([]);
+  if(table==='ac_campaign_recipients')return r.method==='GET'?j([{id:U,address:options.unknownRecipient?(options.channel==='email'?'unknown@example.invalid':'+4915999999999'):options.channel==='email'?'a@example.invalid':profile.phone_number}]):j([]);
 
   if(table==='collect_security_hold_active')return j(false);
   if(table==='sms_reserve_send')return j({allowed:true});
@@ -119,11 +120,28 @@ Deno.test('collection SMS ignores client custom text',()=>businessFixture('colle
 
 Deno.test('CMR fixed mail ignores caller subject and message',()=>businessFixture('cmr-send-document',async(h,out)=>{
  const r=await h(businessReq('cmr-send-document',{documentId:U,to:['a@example.invalid'],subject:'UNTRUSTED_SUBJECT',message:'UNTRUSTED_CUSTOM_TEXT'}));
- assertEquals(r.status,200);await r.body?.cancel();assertEquals(out.length,1);assertEquals(JSON.stringify(out).includes('UNTRUSTED'),false);
+ assertEquals(r.status,200);await r.body?.cancel();assertEquals(out.length,1);assertEquals(out[0].to,['a@example.invalid']);assertEquals(out[0].subject,'invoice SYNTH-1 – Synthetic');assertEquals(JSON.stringify(out).includes('UNTRUSTED'),false);
 }));
 Deno.test('CMR denies unknown recipients before sending',()=>businessFixture('cmr-send-document',async(h,out)=>{
  const r=await h(businessReq('cmr-send-document',{documentId:U,to:['attacker@example.invalid']}));assertEquals(r.status,403);await r.body?.cancel();assertEquals(out.length,0);
 }));
-Deno.test('campaign uses fixed text and a known recipient instead of writable campaign copy',()=>businessFixture('ac-campaign-run',async(h,out)=>{
- const r=await h(businessReq('ac-campaign-run',{campaign_id:U}));assertEquals(r.status,200);await r.body?.cancel();assertEquals(out.length,1);assertEquals(out[0].sms.get('Body').includes('UNTRUSTED'),false);
+// Campaign copy is validated saved editorial content; request-supplied copy never replaces it.
+Deno.test('campaign sends exactly the validated saved copy to a known recipient, ignoring request copy',()=>businessFixture('ac-campaign-run',async(h,out)=>{
+ const r=await h(businessReq('ac-campaign-run',{campaign_id:U,body:'UNTRUSTED_REQUEST_COPY',subject:'UNTRUSTED_REQUEST_SUBJECT'}));assertEquals(r.status,200);assertEquals((await r.json()).sent,1);assertEquals(out.length,1);assertEquals(out[0].sms.get('Body'),'SYNTHETIC_APPROVED_COPY');assertEquals(out[0].sms.get('To'),profile.phone_number);
+}));
+
+Deno.test('campaign email sends exact saved copy and subject to the known customer',()=>businessFixture('ac-campaign-run',async(h,out)=>{
+ const r=await h(businessReq('ac-campaign-run',{campaign_id:U,body:'UNTRUSTED_REQUEST_COPY'}));assertEquals(r.status,200);assertEquals((await r.json()).sent,1);assertEquals(out.length,1);assertEquals(out[0].to,'a@example.invalid');assertEquals(out[0].subject,'SYNTHETIC_APPROVED_SUBJECT');assertEquals(out[0].html,'SYNTHETIC_APPROVED_COPY');
+},{channel:'email'}));
+Deno.test('campaign email rejects unknown customer with no delivery',()=>businessFixture('ac-campaign-run',async(h,out)=>{
+ const r=await h(businessReq('ac-campaign-run',{campaign_id:U}));assertEquals(r.status,200);const result=await r.json();assertEquals(result.sent,0);assertEquals(result.failed,1);assertEquals(out.length,0);
+},{channel:'email',unknownRecipient:true}));
+Deno.test('campaign rejects invalid saved content before delivery',()=>businessFixture('ac-campaign-run',async(h,out)=>{
+ const r=await h(businessReq('ac-campaign-run',{campaign_id:U}));assertEquals(r.status,400);await r.body?.cancel();assertEquals(out.length,0);
+},{invalidContent:true}));
+Deno.test('campaign rejects invalid authentication without delivery',()=>businessFixture('ac-campaign-run',async(h,out)=>{
+ const r=await h(businessReq('ac-campaign-run',{campaign_id:U},'invalid-session'));assertEquals(r.status,401);await r.body?.cancel();assertEquals(out.length,0);
+}));
+Deno.test('CMR rejects invalid authentication without delivery',()=>businessFixture('cmr-send-document',async(h,out)=>{
+ const r=await h(businessReq('cmr-send-document',{documentId:U,to:['a@example.invalid']},'invalid-session'));assertEquals(r.status,401);await r.body?.cancel();assertEquals(out.length,0);
 }));
