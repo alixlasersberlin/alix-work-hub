@@ -582,6 +582,102 @@ describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 
       expect(opTotals()).toEqual(['1.800,00']);
     });
 
+    const fallbackTimers = () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      vi.setSystemTime(new Date('2026-01-05T12:00:00Z'));
+    };
+    const tickFallback = async (ms: number) => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    };
+
+    it.each(['accounts', 'list'])('aktualisiert ohne Events alle 60 Sekunden nur MK in %s und zeigt den Zeitpunkt', async (mode) => {
+      fallbackTimers();
+      try {
+        const { view, ui } = await setupMk();
+        if (mode === 'list') { localStorage.setItem('invoices_view_mode', 'list'); view.unmount(); await show({ mietkaufOnly: true }); }
+        const stamp = () => screen.getByText(/Mietkauf aktualisiert:/).textContent;
+        await waitFor(() => expect(screen.getByText(/Mietkauf aktualisiert:/)).toBeInTheDocument());
+        const old = stamp();
+        db.calls = [];
+        db.tables.zoho_invoices[0] = { ...db.tables.zoho_invoices[0], total: 1600, balance: 1600 };
+        await tickFallback(59_999); expect(sumCalls()).toHaveLength(0);
+        await tickFallback(1);
+        expect(sumCalls()).toHaveLength(2);
+        expect(db.calls.filter((c) => c.table.startsWith('zoho_'))).toHaveLength(2);
+        expect(stamp()).not.toBe(old);
+        expect(sumCalls().every((c) => hasFilter(c, 'eq', 'tenant_id', T_DE))).toBe(true);
+        expect(screen.getByText('OP Total (alle Konten)').parentElement).toHaveTextContent('1.600,00');
+        expect(db.writes).toEqual([]); expect(db.invoked).toEqual([]);
+      } finally { cleanup(); vi.useRealTimers(); }
+    });
+
+    it('pausiert verborgen, lädt bei Sichtbarkeit nach TTL und bündelt Fokusereignisse', async () => {
+      fallbackTimers();
+      try {
+        await setupMk(); db.calls = [];
+        vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+        await tickFallback(120_000); expect(sumCalls()).toHaveLength(0);
+        act(() => window.dispatchEvent(new Event('focus'))); expect(sumCalls()).toHaveLength(0);
+        vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+        expect(sumCalls()).toHaveLength(2);
+        await act(async () => { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('focus')); });
+        expect(sumCalls()).toHaveLength(2);
+        await tickFallback(15_000);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        expect(sumCalls()).toHaveLength(4);
+      } finally { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); }
+    });
+
+    it('startet bei laufender Anfrage kein paralleles Timer- oder Fokusnachladen', async () => {
+      fallbackTimers();
+      try {
+        await setupMk(); db.calls = []; db.delay[T_DE] = 200;
+        await tickFallback(60_000); expect(sumCalls()).toHaveLength(2);
+        await tickFallback(120_000);
+        act(() => window.dispatchEvent(new Event('focus')));
+        expect(sumCalls()).toHaveLength(2);
+        await waitFor(() => expect(screen.getByText(/Mietkauf aktualisiert:/)).toBeInTheDocument());
+        db.delay = {}; await tickFallback(60_000);
+        expect(sumCalls()).toHaveLength(4);
+      } finally { cleanup(); vi.useRealTimers(); }
+    });
+
+    it('verwirft verspäteten Fallback beim Scope-Wechsel und nutzt danach nur die neue Region', async () => {
+      fallbackTimers();
+      try {
+        const { view, ui } = await setupMk();
+        db.delay[T_DE] = 150; db.calls = [];
+        await tickFallback(60_000); expect(sumCalls()).toHaveLength(2);
+        db.tables.zoho_invoices.push(mk({ id: 'ch-at', invoice_number: 'MK-CH-AT', tenant_id: T_AT, source_system: 'test_at', total: 7800, balance: 7800, currency: 'CHF', accounting_region: 'CH' }));
+        session.tenantId = T_AT; session.region = 'CH'; view.rerender(ui());
+        expect(screen.queryByText(/Mietkauf aktualisiert:/)).toBeNull();
+        expect(opTotals()).not.toContain('1.000,00');
+        await waitFor(() => expect(opTotals()).toEqual(['7.800,00']));
+        db.calls = []; await tickFallback(60_000);
+        expect(sumCalls()).toHaveLength(2);
+        expect(sumCalls().every((c) => hasFilter(c, 'eq', 'tenant_id', T_AT))).toBe(true);
+        expect(sumCalls().filter((c) => c.table === 'zoho_invoices').every((c) => c.ops.some(([o,a]) => o === 'in' && a[0] === 'accounting_region' && JSON.stringify(a[1]) === '["CH"]'))).toBe(true);
+        expect(opTotals()).toEqual(['7.800,00']);
+      } finally { cleanup(); vi.useRealTimers(); }
+    });
+
+    it('zeigt Timerfehler statt alter Summen und erholt sich ohne Realtime beim nächsten Intervall', async () => {
+      fallbackTimers();
+      try {
+        await setupMk();
+        db.errorWhen = (c) => sumCalls().includes(c) ? 'synthetischer Fallbackfehler' : undefined;
+        await tickFallback(60_000);
+        expect(screen.getByRole('alert')).toHaveTextContent('synthetischer Fallbackfehler');
+        expect(screen.getByText('nicht verfügbar')).toBeInTheDocument();
+        expect(screen.getByText('Mietkauf-Aktualisierung fehlgeschlagen')).toBeInTheDocument();
+        db.errorWhen = null; db.tables.zoho_invoices = [];
+        await tickFallback(60_000);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByText(/Mietkauf aktualisiert:/)).toBeInTheDocument();
+      } finally { cleanup(); vi.useRealTimers(); }
+    });
+
     it('aktualisiert die ebenfalls sichtbare OP-Kennzahl der Rechnungsliste ohne Kontenansicht', async () => {
       localStorage.setItem('invoices_view_mode', 'list'); session.tenantId = T_DE;
       db.tables.zoho_invoices = [row({ id: 'normal', invoice_number: 'REGULAR', customer_id: 'mk-kunde', total: 100, balance: 50 }), mk({ id: 'mk', invoice_number: 'MK-LIST' })];

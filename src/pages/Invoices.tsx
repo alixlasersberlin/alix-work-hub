@@ -267,7 +267,8 @@ const ROWS_CACHE = new Map<string, { ts: number; rows: Row[]; notice: string | n
 const ROWS_CACHE_TTL = 60_000;
 // Cache der Mietkauf-Summen je Gesellschaft und Region
 const MK_CACHE = new Map<string, { ts: number; map: Record<string, number> }>();
-const MK_CACHE_TTL = 5 * 60_000;
+const MK_CACHE_TTL = 60_000;
+const MK_FOCUS_TTL = 15_000;
 
 
 
@@ -701,6 +702,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         title: 'Rechnungen nachgetragen',
         description: `${rows.length} fehlende Rechnung(en) rückwirkend erzeugt – ohne Versand an den Kunden.`,
       });
+      refreshMkRef.current(true);
       fetchRows({ silent: true });
     } catch (e: any) {
       toast({ title: 'Nachtrag fehlgeschlagen', description: e?.message ?? String(e), variant: 'destructive' });
@@ -907,6 +909,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       toast({ title: 'Fehler', description: error.message, variant: 'destructive' });
       return;
     }
+    refreshMkRef.current(true);
     setRows((prev) => prev.filter((x) => !(x.id === r.id && x.source === r.source)));
     toast({
       title: next ? 'Nach „In Vermietung" verschoben' : 'Zurück zu Rechnungen',
@@ -971,6 +974,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         .eq('id', r.id);
       if (upErr) throw upErr;
 
+      refreshMkRef.current(true);
       setRows((prev) => prev.map((x) =>
         x.id === r.id && x.source === r.source ? { ...x, is_deposit: next, deposit_id: depositId } : x,
       ));
@@ -1029,6 +1033,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       return;
     }
     const count = selectedIds.length;
+    refreshMkRef.current(true);
     setRows((prev) => prev.filter((x) => !selectedIds.includes(x.id)));
     setSelectedIds([]);
     toast({
@@ -1077,6 +1082,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
 
   const [mkRefresh, setMkRefresh] = useState(0);
+  const refreshMkRef = useRef<(force?: boolean) => void>(() => {});
 
   // Realtime: aktualisiert Offene Beträge live – stark entzerrt, damit
   // Massen-Updates (z. B. Zoho-Sync) keine Refetch-Lawine auslösen.
@@ -1122,9 +1128,35 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     () => MK_CACHE.get(mkKey)?.map ?? {},
   );
   const [mietkaufError, setMietkaufError] = useState<string | null>(null);
+  const [mkUpdatedAt, setMkUpdatedAt] = useState<number | null>(() => {
+    const cached = MK_CACHE.get(mkKey);
+    return cached && Date.now() - cached.ts < MK_CACHE_TTL ? cached.ts : null;
+  });
+  // Serialisiert auch Scope-Wechsel: eine überholte Anfrage wird verworfen,
+  // die nächste beginnt erst nach deren Abschluss.
+  const mkFlight = useRef<Promise<void>>(Promise.resolve());
+  const mkBusy = useRef(false);
+  const mkLastAttempt = useRef(0);
+  refreshMkRef.current = (force = false) => {
+    if (document.hidden || tenantScope.kind === 'pending' || tenantScope.kind === 'unknown') return;
+    if (!force && (mkBusy.current || Date.now() - mkLastAttempt.current < MK_FOCUS_TTL)) return;
+    MK_CACHE.delete(mkKey);
+    setMkRefresh((v) => v + 1);
+  };
+  useEffect(() => {
+    const timer = setInterval(() => refreshMkRef.current(), 60_000);
+    const onFocus = () => refreshMkRef.current();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
   const [shownMkKey, setShownMkKey] = useState(mkKey);
   if (shownMkKey !== mkKey) {
-    setShownMkKey(mkKey); setMietkaufTotals({}); setLoadedMkKey(null); setMietkaufError(null);
+    setShownMkKey(mkKey); setMietkaufTotals({}); setLoadedMkKey(null); setMietkaufError(null); setMkUpdatedAt(null);
   }
   useEffect(() => {
     setMietkaufError(null);
@@ -1133,7 +1165,12 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     setMietkaufTotals({});
     setLoadedMkKey(null);
     let cancelled = false;
-    (async () => {
+    const previous = mkFlight.current;
+    mkBusy.current = true;
+    const task = (async () => {
+      await previous;
+      if (cancelled || currentMkKey.current !== mkKey) return;
+      mkLastAttempt.current = Date.now();
       const sel = 'id, customer_id, customer_name, total, currency, invoice_number, tenant_id, source_system';
       const withTenant = (q: any) => (tenantId ? q.eq('tenant_id', tenantId) : q);
       // Vollständig seitenweise lesen: eine gekürzte Antwort ergäbe zu kleine Summen.
@@ -1171,7 +1208,9 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         const k = r.customer_id || `name:${String(r.customer_name ?? 'Unbekannt').toLowerCase()}`;
         map[k] = (map[k] ?? 0) + Number(r.total ?? 0);
       }
-      MK_CACHE.set(mkKey, { ts: Date.now(), map });
+      const ts = Date.now();
+      MK_CACHE.set(mkKey, { ts, map });
+      setMkUpdatedAt(ts);
       setMietkaufTotals(map);
       setLoadedMkKey(mkKey);
     })().catch((e: Error) => {
@@ -1180,6 +1219,8 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       setMietkaufTotals({});
       setMietkaufError(`Die Mietkauf-Summen konnten nicht geladen werden (${e.message}). „OP Total“ wird deshalb nicht ausgewiesen.`);
     });
+    mkFlight.current = task;
+    void task.then(() => { if (mkFlight.current === task) mkBusy.current = false; });
     return () => { cancelled = true; };
   }, [mkKey, isAccountView, mkRefresh]);
 
@@ -1583,6 +1624,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       const { error: delErr } = await supabase.from('zoho_invoices').delete().eq('id', r.id);
       if (delErr) throw delErr;
       toast({ title: 'Verschoben', description: `Rechnung nach Ratenzahler verschoben.` });
+      refreshMkRef.current(true);
       setRows((prev) => prev.filter((x) => x.id !== r.id));
     } catch (e: any) {
       toast({ title: 'Verschieben fehlgeschlagen', description: e?.message ?? 'Unbekannter Fehler', variant: 'destructive' });
@@ -1598,6 +1640,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       const { error } = await supabase.from(table).delete().eq('id', r.id);
       if (error) throw error;
       toast({ title: 'Gelöscht', description: `Rechnung ${r.invoice_number ?? ''} gelöscht.` });
+      refreshMkRef.current(true);
       setRows((prev) => prev.filter((x) => !(x.id === r.id && x.source === r.source)));
     } catch (e: any) {
       toast({ title: 'Löschen fehlgeschlagen', description: e?.message ?? 'Unbekannter Fehler', variant: 'destructive' });
@@ -2008,6 +2051,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       };
       const { error } = await (supabase as any).from(table).update(patch).eq('id', r.id);
       if (error) throw error;
+      refreshMkRef.current(true);
       setRows((prev) => prev.map((x) => (x.id === r.id && x.source === r.source
         ? { ...x, status: 'sent', raw_data: patch.raw_data }
         : x)));
@@ -2028,6 +2072,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       const wantsStorno = editForm.payment_status === 'Storniert' || editForm.status === 'void';
       if (wantsStorno && !alreadyStorno) {
         const stornoPatch = await bookStorno(editRow);
+        refreshMkRef.current(true);
         setRows((prev) => prev.map((x) => (x.id === editRow.id && x.source === editRow.source ? { ...x, ...stornoPatch } : x)));
         toast({ title: 'Rechnung storniert', description: `Offener Betrag ausgebucht (Storno) – ${editRow.invoice_number ?? ''}.` });
         setEditRow(null);
@@ -2055,6 +2100,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       }
       const { error } = await supabase.from(table).update(patch).eq('id', editRow.id);
       if (error) throw error;
+      refreshMkRef.current(true);
       setRows((prev) => prev.map((x) => x.id === editRow.id && x.source === editRow.source ? { ...x, ...patch } : x));
       toast({ title: 'Gespeichert', description: `Rechnung ${editRow.invoice_number ?? ''} aktualisiert.` });
       setEditRow(null);
@@ -2130,6 +2176,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       const isStorno = statusForm.status === 'void' || statusForm.payment_status === 'Storniert';
       if (isStorno) {
         const patch = await bookStorno(statusRow);
+        refreshMkRef.current(true);
         setRows((prev) => prev.map((x) => (x.id === statusRow.id && x.source === statusRow.source ? { ...x, ...patch } : x)));
         toast({ title: 'Rechnung storniert', description: `Offener Betrag ausgebucht (Storno) – ${statusRow.invoice_number ?? ''}.` });
         setStatusRow(null);
@@ -2144,6 +2191,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       }
       const { error } = await (supabase as any).from(table).update(patch).eq('id', statusRow.id);
       if (error) throw error;
+      refreshMkRef.current(true);
       setRows((prev) => prev.map((x) => (x.id === statusRow.id && x.source === statusRow.source ? { ...x, ...patch } : x)));
       toast({ title: 'Status geändert', description: `Rechnung ${statusRow.invoice_number ?? ''} aktualisiert.` });
       setStatusRow(null);
@@ -2175,6 +2223,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         if (error) failed++; else ok++;
       }
       const ids = new Set(targets.map((t) => t.id));
+      refreshMkRef.current(true);
       setRows((prev) => prev.map((x) => (ids.has(x.id)
         ? { ...x, payment_status: bulkStatusValue, ...(isStorno ? { status: 'void', balance: 0 } : {}) }
         : x)));
@@ -2357,6 +2406,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
             const patch: any = { payment_status: emailStatusAfter };
             const { error: sErr } = await (supabase as any).from(table).update(patch).eq('id', emailRow.id);
             if (sErr) throw sErr;
+            refreshMkRef.current(true);
             setRows((prev) => prev.map((x) => (x.id === emailRow.id && x.source === emailRow.source ? { ...x, ...patch } : x)));
             toast({ title: 'Status geändert', description: `Neuer Status: ${emailStatusAfter}` });
           } catch (se: any) {
@@ -2406,6 +2456,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         title: 'Import abgeschlossen',
         description: `${regionFilter === 'CH' ? '🇨🇭 Nur Buchhaltung CH • ' : regionFilter === 'EU' ? 'Nur Buchhaltung EU • ' : ''}Neu: ${totalImported} • Aktualisiert: ${totalUpdated} • davon CH: ${totalCh} • Duplikate: ${totalDuplicates} • SEPA übersprungen: ${totalSkipped}${totalRegionSkipped ? ` • Andere Region übersprungen: ${totalRegionSkipped}` : ''} • Fehler: ${totalFailed}`,
       });
+      refreshMkRef.current(true);
       await fetchRows();
     } catch (e: any) {
       toast({ title: 'Import fehlgeschlagen', description: e?.message ?? 'Unbekannter Fehler', variant: 'destructive' });
@@ -2515,6 +2566,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         payment_method: bookMethod,
       });
 
+      refreshMkRef.current(true);
       setRows((prev) => prev.map((x) => (x.id === bookRow.id && x.source === bookRow.source
         ? { ...x, payment_status: patch.payment_status, balance: newBalance, last_payment_date: bookDate }
         : x)));
@@ -2589,6 +2641,9 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         <DataCard className="p-2.5">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Wallet className="w-3.5 h-3.5" />OP Total (alle Konten)</div>
           <div className={`text-base font-semibold mt-0.5 tabular-nums ${mietkaufError ? 'text-muted-foreground' : kpi.opTotal > 0 ? 'text-destructive' : 'text-emerald-400'}`}>{mietkaufError ? 'nicht verfügbar' : loadedMkKey !== mkKey ? '…' : fmtMoney(kpi.opTotal)}</div>
+          <div className="text-[10px] text-muted-foreground" role="status">
+            {mietkaufError ? 'Mietkauf-Aktualisierung fehlgeschlagen' : loadedMkKey !== mkKey ? 'Mietkauf wird aktualisiert…' : mkUpdatedAt ? `Mietkauf aktualisiert: ${new Date(mkUpdatedAt).toLocaleString('de-DE')}` : 'Mietkauf noch nicht aktualisiert'}
+          </div>
         </DataCard>
       </div>
 
@@ -3762,6 +3817,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         rows={handoverRows}
         onClose={() => setHandoverRows(null)}
         onSaved={(ids, patch) => {
+          refreshMkRef.current(true);
           setRows((prev) => prev.map((x) => (ids.includes(x.id) ? { ...x, ...patch } : x)));
           ROWS_CACHE.clear();
         }}
@@ -3780,7 +3836,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         } : null}
         open={!!returnDebitRow}
         onOpenChange={(v) => { if (!v) setReturnDebitRow(null); }}
-        onDone={() => { setReturnDebitRow(null); void fetchRows(); }}
+        onDone={() => { setReturnDebitRow(null); refreshMkRef.current(true); void fetchRows(); }}
       />
 
       {sofortAccount && (
@@ -3791,7 +3847,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
           customerName={sofortAccount.customer_name}
           city={sofortAccount.city}
           tenantId={tenantId}
-          onCreated={() => { setSofortAccount(null); void fetchRows(); }}
+          onCreated={() => { setSofortAccount(null); refreshMkRef.current(true); void fetchRows(); }}
         />
       )}
     </div>
