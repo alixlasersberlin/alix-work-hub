@@ -34,6 +34,8 @@ import {
 import { loadAllPages } from '@/lib/mediapaket/load-all-pages';
 import { supabase } from '@/integrations/supabase/client';
 import { RECURRING_OPERATIONAL, assertNoRegisteredDuplicate } from '@/lib/finance/invoiceDuplicates';
+import { useTenantScope } from '@/hooks/useTenantScope';
+import { SCOPE_UNKNOWN_NOTE, applyTenantScope } from '@/lib/finance/tenantScope';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { ListToolbar } from '@/components/finance/ListToolbar';
@@ -104,6 +106,10 @@ const formatCurrency = (n: number | null, currency: string | null) =>
 
 export default function OffenePosten() {
   const { region } = useAccountingRegion();
+  const tenantScope = useTenantScope();
+  /** Zähler der Ladevorgänge: eine überholte Antwort (z. B. nach Mandantenwechsel) wird nicht mehr angezeigt. */
+  const loadSeq = useRef(0);
+  const shownScope = useRef<string | null>(null);
   const [items, setItems] = useState<OpenItem[]>([]);
 
   const [workflows, setWorkflows] = useState<Record<string, WorkflowState>>({});
@@ -192,13 +198,18 @@ export default function OffenePosten() {
   }, [editItem]);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    // Nach einem Mandantenwechsel den vorherigen Stand sofort ausblenden: nichts der anderen Gesellschaft bleibt stehen.
+    if (shownScope.current !== tenantScope.key) { shownScope.current = tenantScope.key; setItems([]); }
+    // Gesellschaft noch nicht oder nicht eindeutig bestimmt: nichts laden und nichts anzeigen.
+    if (tenantScope.kind === 'pending' || tenantScope.kind === 'unknown') { setLoading(tenantScope.kind === 'pending'); return; }
     setLoading(true);
     // Je Abruf kommen höchstens 1000 Zeilen zurück – deshalb seitenweise laden, sonst fehlen offene Posten.
     // Periodische Rechnungen ohne registrierte Dubletten: kein doppelter offener Posten.
     const allOpen = (table: 'zoho_invoices' | typeof RECURRING_OPERATIONAL) =>
-      loadAllPages<any>((from, to) => supabase
+      loadAllPages<any>((from, to) => applyTenantScope(supabase
         .from(table as any)
-        .select('id, invoice_number, reference_number, customer_name, city, billing_address, due_date, total, balance, currency, status, zoho_invoice_id, source_system')
+        .select('id, invoice_number, reference_number, customer_name, city, billing_address, due_date, total, balance, currency, status, zoho_invoice_id, source_system') as any, tenantScope)
         .in('accounting_region', (String(region) === 'ALL' ? ['EU','CH'] : [region]) as any)
         .gt('balance', 0)
         .order('due_date', { ascending: true })
@@ -221,6 +232,7 @@ export default function OffenePosten() {
           .like('reference', 'op:%')
           .limit(5000),
       ]);
+    if (seq !== loadSeq.current) return;
     if (e1 || e2 || e3 || e4) toast.error('Fehler beim Laden: ' + (e1?.message || e2?.message || e3?.message || e4?.message));
     const merged: OpenItem[] = [
       ...((invoices ?? []).map((i: any) => ({ ...i, source: 'invoice' as const }))),
@@ -241,7 +253,7 @@ export default function OffenePosten() {
     });
     setBookedRefs(booked);
     setLoading(false);
-  }, [region]);
+  }, [region, tenantScope.kind, tenantScope.key]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -950,7 +962,9 @@ export default function OffenePosten() {
 
 
       <div className="rounded-lg border border-border bg-card overflow-hidden">
-        {loading ? (
+        {tenantScope.kind === 'unknown' ? (
+          <div className="p-8 text-center text-muted-foreground" role="alert">{SCOPE_UNKNOWN_NOTE}</div>
+        ) : loading ? (
           <div className="p-8 flex items-center justify-center text-muted-foreground">
             <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Lade…
           </div>

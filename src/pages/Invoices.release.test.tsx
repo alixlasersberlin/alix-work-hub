@@ -11,12 +11,13 @@ type Call = { table: string; ops: [string, unknown[]][] };
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, any[]>,
   errors: {} as Record<string, string>,
+  delay: {} as Record<string, number>,
   calls: [] as { table: string; ops: [string, unknown[]][] }[],
   writes: [] as string[],
   invoked: [] as string[],
   rpc: [] as string[],
 }));
-const session = vi.hoisted(() => ({ roles: ['Super Admin'] as string[], tenantId: null as string | null }));
+const session = vi.hoisted(() => ({ roles: ['Super Admin'] as string[], tenantId: null as string | null, scope: null as null | 'pending' | 'unknown' }));
 
 vi.mock('@/integrations/supabase/client', () => {
   const run = (c: { table: string; ops: [string, unknown[]][] }) => {
@@ -32,7 +33,7 @@ vi.mock('@/integrations/supabase/client', () => {
   };
   const chain = (c: { table: string; ops: [string, unknown[]][] }): any => new Proxy({}, {
     get: (_t, prop: string) => {
-      if (prop === 'then') return (ok: any, bad: any) => Promise.resolve(run(c)).then(ok, bad);
+      if (prop === 'then') return (ok: any, bad: any) => { const ms = db.delay[String(c.ops.find(([o, a]) => o === 'eq' && a[0] === 'tenant_id')?.[1][1] ?? c.table)] ?? 0; const res = run(c); return (ms ? new Promise((r) => setTimeout(() => r(res), ms)) : Promise.resolve(res)).then(ok, bad); };
       return (...args: unknown[]) => {
         if (['insert', 'update', 'upsert', 'delete'].includes(prop)) db.writes.push(`${prop}:${c.table}`);
         c.ops.push([prop, args]);
@@ -54,7 +55,9 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({
   roles: session.roles, user: { id: 'test-user', email: 'pruefung@example.test' }, profile: { id: 'test-user', email: 'pruefung@example.test', full_name: 'Test Person' },
   hasRole: (r: string) => session.roles.includes(r), loading: false, blockReason: null, mfaState: 'verified',
 }) }));
-vi.mock('@/hooks/useTenantFilter', () => ({ useTenantFilter: () => ({ tenantId: session.tenantId, tenantCode: null, sourceSystem: null, allowedIds: [], apply: (q: any) => q, matches: () => true, loading: false }) }));
+vi.mock('@/hooks/useTenantScope', () => ({ useTenantScope: () => session.scope
+  ? { kind: session.scope, tenantId: null, key: session.scope }
+  : session.tenantId ? { kind: 'tenant', tenantId: session.tenantId, key: session.tenantId } : { kind: 'group', tenantId: null, key: 'all' } }));
 vi.mock('@/contexts/TenantContext', () => ({ useTenant: () => ({ tenants: [], allowedTenants: [], current: null, loading: false }) }));
 vi.mock('@/contexts/AccountingRegionContext', () => ({ useAccountingRegion: () => ({ region: 'EU', setRegion: () => undefined }) }));
 
@@ -84,8 +87,8 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('invoices_view_mode', 'list');
   localStorage.setItem('invoices_include_unpaid', 'false');
-  db.tables = {}; db.errors = {}; db.calls = []; db.writes = []; db.invoked = []; db.rpc = [];
-  session.roles = ['Super Admin']; session.tenantId = null;
+  db.tables = {}; db.errors = {}; db.delay = {}; db.calls = []; db.writes = []; db.invoked = []; db.rpc = [];
+  session.roles = ['Super Admin']; session.tenantId = null; session.scope = null;
 });
 
 describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 30000 }, () => {
@@ -156,6 +159,83 @@ describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 
     expect(await screen.findByText(/relation does not exist \(künstlich\)/)).toBeInTheDocument();
     expect(screen.queryByText('TEST-6001')).toBeNull();
     expect(db.writes).toEqual([]); expect(db.invoked).toEqual([]);
+  });
+
+  describe('Zusatz „offene Posten“', () => {
+    const unpaid = (o: Record<string, unknown>) => ({ created_at: '2026-01-05T08:00:00Z', invoice_id: `u-${o.id}`, customer_name: 'Testkunde Offen', invoice_date: '2026-01-05', due_date: '2026-01-19', total: 250, balance: 250, currency_code: 'EUR', status: 'overdue', raw_customer_id: null, tenant_id: T_DE, ...o });
+    beforeEach(() => { localStorage.setItem('invoices_include_unpaid', '1'); });
+
+    it('begrenzt den Zusatz auf den ausgewählten Mandanten; Posten anderer oder unbekannter Gesellschaft erscheinen nicht', async () => {
+      session.tenantId = T_DE;
+      db.tables.zoho_unpaid_invoices = [unpaid({ id: 'u1', invoice_number: 'OFFEN-DE' }), unpaid({ id: 'u2', invoice_number: 'OFFEN-AT', tenant_id: T_AT }), unpaid({ id: 'u3', invoice_number: 'OFFEN-UNBEKANNT', tenant_id: null })];
+      await show();
+      expect(await screen.findByText('OFFEN-DE')).toBeInTheDocument();
+      expect(screen.queryByText('OFFEN-AT')).toBeNull();
+      expect(screen.queryByText('OFFEN-UNBEKANNT')).toBeNull();
+      expect(listCalls('zoho_unpaid_invoices').length).toBeGreaterThan(0);
+      expect(listCalls('zoho_unpaid_invoices').every((c) => hasFilter(c, 'eq', 'tenant_id', T_DE))).toBe(true);
+    });
+
+    it('zeigt in der Konzernsicht dieselbe Nummer zweier Gesellschaften mit ihren unterschiedlichen offenen Beträgen getrennt', async () => {
+      db.tables.zoho_invoices = [row({ id: 'a1', invoice_number: 'TEST-8001', customer_name: 'Kunde Deutschland', total: 100, balance: 100 })];
+      db.tables.zoho_unpaid_invoices = [
+        unpaid({ id: 'u1', invoice_number: 'TEST-8001', customer_name: 'Kunde Austria', tenant_id: T_AT, total: 250, balance: 250 }),
+        unpaid({ id: 'u2', invoice_number: 'TEST-8001', customer_name: 'Doppelt Deutschland', tenant_id: T_DE }),
+        unpaid({ id: 'u3', invoice_number: 'TEST-8001', customer_name: 'Doppelt Unbekannt', tenant_id: null }),
+      ];
+      await show();
+      await waitFor(() => expect(screen.getAllByText('TEST-8001')).toHaveLength(2));
+      expect(await screen.findByText('Kunde Deutschland')).toBeInTheDocument();
+      expect(await screen.findByText('Kunde Austria')).toBeInTheDocument();
+      expect(screen.queryByText('Doppelt Deutschland')).toBeNull();
+      expect(screen.queryByText('Doppelt Unbekannt')).toBeNull();
+      expect(document.body.textContent).toMatch(/100,00/);
+      expect(document.body.textContent).toMatch(/250,00/);
+    });
+
+    it('zeigt nach einem Mandantenwechsel keine offenen Posten der vorherigen Gesellschaft', async () => {
+      vi.resetModules();
+      const { default: Invoices } = await import('./Invoices');
+      const ui = () => <QueryClientProvider client={new QueryClient()}><MemoryRouter><Invoices /></MemoryRouter></QueryClientProvider>;
+      session.tenantId = T_DE;
+      db.tables.zoho_unpaid_invoices = [unpaid({ id: 'u1', invoice_number: 'TEST-9001', customer_name: 'Offen Deutschland', balance: 100, total: 100 }), unpaid({ id: 'u2', invoice_number: 'TEST-9001', customer_name: 'Offen Austria', tenant_id: T_AT })];
+      const view = render(ui());
+      expect(await screen.findByText('Offen Deutschland')).toBeInTheDocument();
+      expect(screen.queryByText('Offen Austria')).toBeNull();
+      session.tenantId = T_AT;
+      view.rerender(ui());
+      expect(await screen.findByText('Offen Austria')).toBeInTheDocument();
+      expect(screen.queryByText('Offen Deutschland')).toBeNull();
+    });
+  });
+
+  it.each(['pending', 'unknown'] as const)('lädt und zeigt nichts, solange die Gesellschaft nicht eindeutig bestimmt ist (%s)', async (kind) => {
+    session.scope = kind;
+    localStorage.setItem('invoices_include_unpaid', '1');
+    db.tables.zoho_invoices = [row({ id: 'a1', invoice_number: 'TEST-GEHEIM' })];
+    db.tables.zoho_unpaid_invoices = [{ id: 'u1', invoice_number: 'OFFEN-GEHEIM', tenant_id: T_DE, balance: 1, total: 1 }];
+    await show();
+    if (kind === 'unknown') expect(await screen.findByText(/Die Gesellschaft ist nicht eindeutig bestimmt/)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByText('TEST-GEHEIM')).toBeNull();
+    expect(screen.queryByText('OFFEN-GEHEIM')).toBeNull();
+    for (const t of ['zoho_invoices', 'zoho_recurring_invoices_operational', 'zoho_unpaid_invoices']) expect(listCalls(t)).toHaveLength(0);
+  });
+
+  it('verwirft eine verspätete Antwort der vorherigen Gesellschaft', async () => {
+    vi.resetModules();
+    const { default: Invoices } = await import('./Invoices');
+    const ui = () => <QueryClientProvider client={new QueryClient()}><MemoryRouter><Invoices /></MemoryRouter></QueryClientProvider>;
+    session.tenantId = T_DE;
+    db.delay[T_DE] = 400;
+    db.tables.zoho_invoices = [row({ id: 'a1', invoice_number: 'TEST-SPAET-DE' }), row({ id: 'a2', invoice_number: 'TEST-AT-NEU', tenant_id: T_AT, source_system: 'test_at' })];
+    const view = render(ui());
+    session.tenantId = T_AT;
+    view.rerender(ui());
+    expect(await screen.findByText('TEST-AT-NEU')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 700));
+    expect(screen.queryByText('TEST-SPAET-DE')).toBeNull();
+    expect(screen.getByText('TEST-AT-NEU')).toBeInTheDocument();
   });
 
   it('bietet Sammelauswahl nur mit Admin-Rolle an; eine Buchhaltungsrolle sieht die Liste ohne diese Auswahl', async () => {

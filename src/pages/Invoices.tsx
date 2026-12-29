@@ -1,10 +1,11 @@
 import { TenantBadge } from '@/components/TenantBadge';
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { maskRevenueString } from '@/lib/revenue-mask';
 import { supabase } from '@/integrations/supabase/client';
 import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
 import { dedupeInvoiceRows } from '@/lib/finance/invoice-dedupe';
-import { useTenantFilter } from '@/hooks/useTenantFilter';
+import { useTenantScope } from '@/hooks/useTenantScope';
+import { SCOPE_UNKNOWN_NOTE, unpaidNotAlreadyKnown } from '@/lib/finance/tenantScope';
 import { DataCard, PageError } from '@/components/PageShell';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { SkeletonTable } from '@/components/infinity/Skeleton';
@@ -114,6 +115,7 @@ type Row = {
 
   zoho_invoice_id: string | null;
   source_system: string | null;
+  tenant_id?: string | null;
   invoice_number: string | null;
   legal_invoice_number?: string | null;
   beleg_id?: string | null;
@@ -270,7 +272,10 @@ const MK_CACHE_TTL = 5 * 60_000;
 
 
 export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
-  const { tenantId } = useTenantFilter();
+  const tenantScope = useTenantScope();
+  const tenantId = tenantScope.tenantId;
+  /** Schlüssel der zuletzt angeforderten Liste: überholte Antworten (z. B. nach Mandantenwechsel) werden verworfen. */
+  const activeRowsKey = useRef<string | null>(null);
 
   const { roles, user, profile } = useAuth();
   const { region, setRegion } = useAccountingRegion();
@@ -701,7 +706,15 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
   const fetchRows = async (opts?: { silent?: boolean }) => {
     // Zwischenspeicher je Mandant: ein Wechsel darf nie den Stand einer anderen Gesellschaft zeigen.
-    const cacheKey = `${region}|${mietkaufOnly}|${includeUnpaid}|${tenantId ?? 'all'}`;
+    const cacheKey = `${region}|${mietkaufOnly}|${includeUnpaid}|${tenantScope.key}`;
+    activeRowsKey.current = cacheKey;
+    // Gesellschaft noch nicht oder nicht eindeutig bestimmt: nichts laden und nichts anzeigen.
+    if (tenantScope.kind === 'pending' || tenantScope.kind === 'unknown') {
+      setRows([]);
+      setLoading(tenantScope.kind === 'pending');
+      setError(tenantScope.kind === 'unknown' ? SCOPE_UNKNOWN_NOTE : null);
+      return;
+    }
     const cached = ROWS_CACHE.get(cacheKey);
     if (!opts?.silent && cached && Date.now() - cached.ts < ROWS_CACHE_TTL) {
       // Sofort aus dem Cache anzeigen und im Hintergrund aktualisieren
@@ -718,7 +731,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
   const refetchRows = async (cacheKey: string, showError: boolean) => {
     // Performance: raw_data (großes JSONB) NICHT in die Liste laden – nur das benötigte Flag.
-    const cols = 'id, created_at, zoho_invoice_id, source_system, invoice_number, legal_invoice_number, beleg_id, reference_number, customer_id, customer_name, city, invoice_date, due_date, total, balance, currency, status, payment_status, last_payment_date, raw_is_draft:raw_data->is_draft, handed_over_to, handed_over_at, handed_over_partner, handed_over_file_number';
+    const cols = 'id, created_at, zoho_invoice_id, source_system, tenant_id, invoice_number, legal_invoice_number, beleg_id, reference_number, customer_id, customer_name, city, invoice_date, due_date, total, balance, currency, status, payment_status, last_payment_date, raw_is_draft:raw_data->is_draft, handed_over_to, handed_over_at, handed_over_partner, handed_over_file_number';
     // PostgREST liefert max. 1000 Zeilen je Request.
     // Seiten werden spekulativ PARALLEL (6 gleichzeitig) geladen, statt nacheinander.
     const fetchAllPages = async (build: () => any, page = 1000, max = 40000) => {
@@ -746,12 +759,14 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       fetchAllPages(() => withTenant((supabase.from('zoho_invoices') as any).select(`${cols}, is_mietkauf, is_deposit, deposit_id`).in('accounting_region', String(region) === 'ALL' ? ['EU','CH'] : [region]).eq('is_mietkauf', mietkaufOnly))),
       fetchAllPages(() => withTenant((supabase.from(RECURRING_OPERATIONAL as any) as any).select(`${cols}, is_mietkauf, is_deposit, deposit_id`).eq('is_mietkauf', mietkaufOnly))),
       includeUnpaid && !mietkaufOnly
-        ? fetchAllPages(() => (supabase.from('zoho_unpaid_invoices') as any)
-            .select('id, created_at, invoice_id, invoice_number, customer_name, invoice_date, due_date, total, balance, currency_code, status, raw_customer_id:raw->customer_id'))
+        ? fetchAllPages(() => withTenant((supabase.from('zoho_unpaid_invoices') as any)
+            .select('id, created_at, tenant_id, invoice_id, invoice_number, customer_name, invoice_date, due_date, total, balance, currency_code, status, raw_customer_id:raw->customer_id')))
         : Promise.resolve({ data: [], error: null } as any),
     ]);
 
 
+    // Inzwischen andere Gesellschaft oder anderer Filter angefordert: diese Antwort gehört nicht mehr zur Anzeige.
+    if (activeRowsKey.current !== cacheKey) return;
     if (inv.error || rec.error) {
       if (showError) {
         setError(inv.error?.message || rec.error?.message || 'Fehler beim Laden');
@@ -759,12 +774,12 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       }
     } else {
       const isChCurrency = (c?: string | null) => (c ?? '').toUpperCase() === 'CHF';
-      const knownNumbers = new Set<string>([
-        ...(inv.data ?? []).map((r: any) => String(r.invoice_number ?? '')),
-        ...(rec.data ?? []).map((r: any) => String(r.invoice_number ?? '')),
-      ]);
-      const unpaidRows: Row[] = (unp?.data ?? [])
-        .filter((r: any) => !knownNumbers.has(String(r.invoice_number ?? '')))
+      // Zusatz „offene Posten“: nur Posten, die für dieselbe Gesellschaft noch nicht als Rechnung bekannt sind;
+      // bei ausgewähltem Mandanten ausschließlich Posten, die diesem Mandanten zugeordnet sind.
+      const unpaidRows: Row[] = unpaidNotAlreadyKnown<any>(
+        (unp?.data ?? []).filter((r: any) => !tenantId || r.tenant_id === tenantId),
+        [...(inv.data ?? []), ...(rec.data ?? [])],
+      )
         .filter((r: any) => (String(region) === 'ALL' ? true : region === 'CH' ? isChCurrency(r.currency_code) : !isChCurrency(r.currency_code)))
         .map((r: any) => {
           const st = String(r.status ?? '').toLowerCase();
@@ -774,6 +789,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
             source: 'unpaid' as const,
             zoho_invoice_id: r.invoice_id ?? null,
             source_system: null,
+            tenant_id: r.tenant_id ?? null,
             invoice_number: r.invoice_number ?? null,
             reference_number: null,
             customer_id: (r.raw_customer_id ? String(r.raw_customer_id) : null),
@@ -995,7 +1011,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
   };
 
 
-  useEffect(() => { fetchRows(); }, [region, mietkaufOnly, includeUnpaid, tenantId]);
+  useEffect(() => { fetchRows(); }, [region, mietkaufOnly, includeUnpaid, tenantScope.key]);
 
 
 
