@@ -5,7 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
 import { dedupeInvoiceRows } from '@/lib/finance/invoice-dedupe';
 import { useTenantScope } from '@/hooks/useTenantScope';
-import { SCOPE_UNKNOWN_NOTE, unpaidNotAlreadyKnown } from '@/lib/finance/tenantScope';
+import { SCOPE_UNKNOWN_NOTE, unpaidSupplement } from '@/lib/finance/tenantScope';
 import { DataCard, PageError } from '@/components/PageShell';
 import { PageHeader } from '@/components/infinity/PageHeader';
 import { SkeletonTable } from '@/components/infinity/Skeleton';
@@ -263,7 +263,7 @@ function tableFor(source: Row['source']) {
 }
 
 // Modul-Cache: Rechnungsliste bleibt beim Zurücknavigieren sofort sichtbar
-const ROWS_CACHE = new Map<string, { ts: number; rows: Row[] }>();
+const ROWS_CACHE = new Map<string, { ts: number; rows: Row[]; notice: string | null }>();
 const ROWS_CACHE_TTL = 60_000;
 // Cache der Mietkauf-Summen je Mandant (Kontenansicht)
 const MK_CACHE = new Map<string, { ts: number; map: Record<string, number> }>();
@@ -276,6 +276,12 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
   const tenantId = tenantScope.tenantId;
   /** Schlüssel der zuletzt angeforderten Liste: überholte Antworten (z. B. nach Mandantenwechsel) werden verworfen. */
   const activeRowsKey = useRef<string | null>(null);
+  /** Laufende Nummer der Listenabfrage: von mehreren Antworten zählt nur die zuletzt angeforderte. */
+  const rowsSeq = useRef(0);
+  /** Schlüssel der Liste, die gerade angezeigt wird. */
+  const shownRowsKey = useRef<string | null>(null);
+  /** Hinweis, wenn der Zusatz „offene Posten“ unvollständig ist (Ladefehler oder zurückgehaltene Posten). */
+  const [unpaidNotice, setUnpaidNotice] = useState<string | null>(null);
 
   const { roles, user, profile } = useAuth();
   const { region, setRegion } = useAccountingRegion();
@@ -710,6 +716,9 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     activeRowsKey.current = cacheKey;
     // Gesellschaft noch nicht oder nicht eindeutig bestimmt: nichts laden und nichts anzeigen.
     if (tenantScope.kind === 'pending' || tenantScope.kind === 'unknown') {
+      rowsSeq.current += 1;
+      shownRowsKey.current = null;
+      setUnpaidNotice(null);
       setRows([]);
       setLoading(tenantScope.kind === 'pending');
       setError(tenantScope.kind === 'unknown' ? SCOPE_UNKNOWN_NOTE : null);
@@ -718,18 +727,28 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     const cached = ROWS_CACHE.get(cacheKey);
     if (!opts?.silent && cached && Date.now() - cached.ts < ROWS_CACHE_TTL) {
       // Sofort aus dem Cache anzeigen und im Hintergrund aktualisieren
+      shownRowsKey.current = cacheKey;
       setRows(cached.rows);
+      setUnpaidNotice(cached.notice);
+      setError(null);
       setLoading(false);
       void refetchRows(cacheKey, false);
       return;
     }
-    if (!opts?.silent) setLoading(true);
+    // Die Anzeige gehört (noch) zu einer anderen Gesellschaft oder einem anderen Filter: nicht stehen lassen.
+    const stale = shownRowsKey.current !== cacheKey;
+    if (stale) { shownRowsKey.current = null; setRows([]); setUnpaidNotice(null); }
+    if (!opts?.silent || stale) setLoading(true);
     setError(null);
-    await refetchRows(cacheKey, !opts?.silent);
+    await refetchRows(cacheKey, !opts?.silent || stale);
   };
+  /** Immer die Ladefunktion des aktuellen Stands (Mandant, Region, Zusatz) – für Echtzeit-Meldungen. */
+  const fetchRowsRef = useRef(fetchRows);
+  fetchRowsRef.current = fetchRows;
 
 
   const refetchRows = async (cacheKey: string, showError: boolean) => {
+    const seq = ++rowsSeq.current;
     // Performance: raw_data (großes JSONB) NICHT in die Liste laden – nur das benötigte Flag.
     const cols = 'id, created_at, zoho_invoice_id, source_system, tenant_id, invoice_number, legal_invoice_number, beleg_id, reference_number, customer_id, customer_name, city, invoice_date, due_date, total, balance, currency, status, payment_status, last_payment_date, raw_is_draft:raw_data->is_draft, handed_over_to, handed_over_at, handed_over_partner, handed_over_file_number';
     // PostgREST liefert max. 1000 Zeilen je Request.
@@ -760,26 +779,63 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       fetchAllPages(() => withTenant((supabase.from(RECURRING_OPERATIONAL as any) as any).select(`${cols}, is_mietkauf, is_deposit, deposit_id`).eq('is_mietkauf', mietkaufOnly))),
       includeUnpaid && !mietkaufOnly
         ? fetchAllPages(() => withTenant((supabase.from('zoho_unpaid_invoices') as any)
-            .select('id, created_at, tenant_id, invoice_id, invoice_number, customer_name, invoice_date, due_date, total, balance, currency_code, status, raw_customer_id:raw->customer_id')))
+            .select('id, synced_at, tenant_id, invoice_id, invoice_number, customer_name, invoice_date, due_date, total, balance, currency_code, status, raw_customer_id:raw->customer_id')))
         : Promise.resolve({ data: [], error: null } as any),
     ]);
 
 
-    // Inzwischen andere Gesellschaft oder anderer Filter angefordert: diese Antwort gehört nicht mehr zur Anzeige.
-    if (activeRowsKey.current !== cacheKey) return;
+    // Inzwischen andere Gesellschaft, anderer Filter oder eine neuere Abfrage: diese Antwort gehört nicht mehr zur Anzeige.
+    const outdated = () => activeRowsKey.current !== cacheKey || rowsSeq.current !== seq;
+    if (outdated()) return;
     if (inv.error || rec.error) {
       if (showError) {
+        shownRowsKey.current = null;
         setError(inv.error?.message || rec.error?.message || 'Fehler beim Laden');
         setRows([]);
+        setUnpaidNotice(null);
       }
     } else {
       const isChCurrency = (c?: string | null) => (c ?? '').toUpperCase() === 'CHF';
-      // Zusatz „offene Posten“: nur Posten, die für dieselbe Gesellschaft noch nicht als Rechnung bekannt sind;
-      // bei ausgewähltem Mandanten ausschließlich Posten, die diesem Mandanten zugeordnet sind.
-      const unpaidRows: Row[] = unpaidNotAlreadyKnown<any>(
-        (unp?.data ?? []).filter((r: any) => !tenantId || r.tenant_id === tenantId),
-        [...(inv.data ?? []), ...(rec.data ?? [])],
-      )
+      // Zusatz „offene Posten“: nur Posten der eindeutig zugeordneten Gesellschaft, die in den führenden
+      // Rechnungsquellen noch fehlen. Geprüft wird zuerst gegen die geladene Liste, danach für die verbleibenden
+      // Kandidaten gegen die führenden Quellen OHNE Regions- und Mietkauf-Filter (inkl. der Originaltabelle der
+      // periodischen Rechnungen, damit auch eine registrierte Dublette nicht als Zusatzposten erscheint).
+      let notice: string | null = null;
+      let incomplete = false;
+      let supplement: any[] = [];
+      if (unp?.error) {
+        incomplete = true;
+        notice = `Der Zusatz „offene Posten“ konnte nicht geladen werden (${unp.error?.message || 'Fehler beim Laden'}). Liste und Summen enthalten diese Posten nicht.`;
+      } else if ((unp?.data ?? []).length > 0) {
+        const first = unpaidSupplement<any>(
+          (unp.data as any[]).filter((r: any) => !tenantId || r.tenant_id === tenantId),
+          [...(inv.data ?? []), ...(rec.data ?? [])],
+        );
+        const lookedUp: any[] = [];
+        let lookupError: string | null = null;
+        const chunks = (vals: string[]) => { const u = [...new Set(vals)]; const o: string[][] = []; for (let i = 0; i < u.length; i += 100) o.push(u.slice(i, i + 100)); return o; };
+        const idChunks = chunks(first.rows.map((r: any) => String(r.invoice_id ?? '').trim()).filter(Boolean));
+        const numChunks = chunks(first.rows.map((r: any) => String(r.invoice_number ?? '').trim()).filter(Boolean));
+        const LOOKUP_MAX = 1000;
+        const lookups = ['zoho_invoices', 'zoho_recurring_invoices'].flatMap((table) => [
+          ...idChunks.map((c) => (supabase.from(table as any) as any).select('zoho_invoice_id, invoice_number, tenant_id').in('zoho_invoice_id', c).limit(LOOKUP_MAX)),
+          ...numChunks.map((c) => (supabase.from(table as any) as any).select('zoho_invoice_id, invoice_number, tenant_id').in('invoice_number', c).limit(LOOKUP_MAX)),
+        ]);
+        for (const res of await Promise.all(lookups)) {
+          if (res.error) lookupError = res.error.message || 'Fehler beim Laden';
+          else if ((res.data ?? []).length >= LOOKUP_MAX) lookupError = 'Abgleich unvollständig';
+          else lookedUp.push(...(res.data ?? []));
+        }
+        if (outdated()) return;
+        if (lookupError) {
+          incomplete = true;
+          notice = `Der Zusatz „offene Posten“ konnte nicht gegen die Rechnungen abgeglichen werden (${lookupError}). Zur Sicherheit werden keine Zusatzposten angezeigt; Liste und Summen enthalten sie nicht.`;
+        } else {
+          supplement = unpaidSupplement<any>(first.rows, lookedUp).rows;
+          if (first.withheld > 0) notice = `${first.withheld} offene${first.withheld === 1 ? 'r' : ''} Posten ohne eindeutige Gesellschaft oder Kennung ${first.withheld === 1 ? 'wird' : 'werden'} nicht angezeigt und nicht mitgezählt.`;
+        }
+      }
+      const unpaidRows: Row[] = supplement
         .filter((r: any) => (String(region) === 'ALL' ? true : region === 'CH' ? isChCurrency(r.currency_code) : !isChCurrency(r.currency_code)))
         .map((r: any) => {
           const st = String(r.status ?? '').toLowerCase();
@@ -804,7 +860,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
             payment_status: paymentStatus,
             last_payment_date: null,
             is_mietkauf: false,
-            created_at: (r as any).created_at ?? null,
+            created_at: (r as any).synced_at ?? null,
           } as Row;
         });
       const mergedRaw: Row[] = [
@@ -817,8 +873,13 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       // Quellenübergreifende Deduplizierung: gleiche Rechnungsnummer derselben Gesellschaft nur einmal.
       // Priorität: invoice (regulärer Sync) > recurring > unpaid
       const merged: Row[] = dedupeInvoiceRows(mergedRaw);
-      ROWS_CACHE.set(cacheKey, { ts: Date.now(), rows: merged });
+      // Ein unvollständiger Zusatz wird nicht zwischengespeichert, damit der nächste Aufruf neu lädt.
+      if (incomplete) ROWS_CACHE.delete(cacheKey);
+      else ROWS_CACHE.set(cacheKey, { ts: Date.now(), rows: merged, notice });
+      shownRowsKey.current = cacheKey;
       setRows(merged);
+      setUnpaidNotice(notice);
+      setError(null);
 
     }
 
@@ -1023,7 +1084,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
     const run = () => {
       pending = false;
       if (document.hidden) { pending = true; return; }
-      fetchRows({ silent: true });
+      void fetchRowsRef.current({ silent: true });
     };
     const trigger = () => {
       if (debounce) clearTimeout(debounce);
@@ -1045,33 +1106,63 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
   // Mietkauf-Geräte-Summen je Kundenkonto – nur in der Kontenansicht nötig,
   // Ergebnis wird modulweit zwischengespeichert (spart 2 Großabfragen pro Wechsel).
+  // Summen gelten je Gesellschaft UND Region; ohne eindeutig bestimmte Gesellschaft wird nichts geladen.
+  const mkKey = `${region}|${tenantScope.key}`;
   const [mietkaufTotals, setMietkaufTotals] = useState<Record<string, number>>(
-    () => MK_CACHE.get(tenantId ?? 'all')?.map ?? {},
+    () => MK_CACHE.get(mkKey)?.map ?? {},
   );
+  const [mietkaufError, setMietkaufError] = useState<string | null>(null);
   useEffect(() => {
     if (!isAccountView) return;
-    const key = tenantId ?? 'all';
-    const cached = MK_CACHE.get(key);
+    setMietkaufError(null);
+    if (tenantScope.kind === 'pending' || tenantScope.kind === 'unknown') { setMietkaufTotals({}); return; }
+    const cached = MK_CACHE.get(mkKey);
     if (cached && Date.now() - cached.ts < MK_CACHE_TTL) { setMietkaufTotals(cached.map); return; }
+    // Summen einer anderen Gesellschaft oder Region nicht stehen lassen, bis die neuen da sind.
+    setMietkaufTotals({});
     let cancelled = false;
     (async () => {
-      const sel = 'customer_id, customer_name, total';
+      const sel = 'id, customer_id, customer_name, total, currency, invoice_number, tenant_id, source_system';
       const withTenant = (q: any) => (tenantId ? q.eq('tenant_id', tenantId) : q);
+      // Vollständig seitenweise lesen: eine gekürzte Antwort ergäbe zu kleine Summen.
+      const all = async (build: () => any) => {
+        const out: any[] = [];
+        for (let from = 0; ; from += 1000) {
+          const r = await build().order('id', { ascending: true }).range(from, from + 999);
+          if (r.error) return { data: out, error: r.error };
+          out.push(...(r.data ?? []));
+          if ((r.data ?? []).length < 1000) return { data: out, error: null };
+        }
+      };
+      const regions = String(region) === 'ALL' ? ['EU', 'CH'] : [region];
       const [a, b] = await Promise.all([
-        withTenant((supabase.from('zoho_invoices') as any).select(sel).eq('is_mietkauf', true)).limit(5000),
-        withTenant((supabase.from(RECURRING_OPERATIONAL as any) as any).select(sel).eq('is_mietkauf', true)).limit(5000),
+        all(() => withTenant((supabase.from('zoho_invoices') as any).select(sel).eq('is_mietkauf', true).in('accounting_region', regions))),
+        all(() => withTenant((supabase.from(RECURRING_OPERATIONAL as any) as any).select(sel).eq('is_mietkauf', true))),
       ]);
       if (cancelled) return;
+      if (a.error || b.error) {
+        setMietkaufTotals({});
+        setMietkaufError(`Die Mietkauf-Summen konnten nicht geladen werden (${a.error?.message || b.error?.message || 'Fehler beim Laden'}). „OP Total“ wird deshalb nicht ausgewiesen.`);
+        return;
+      }
+      const isCh = (c?: string | null) => (c ?? '').toUpperCase() === 'CHF';
+      // Dieselbe Rechnung derselben Gesellschaft aus beiden Quellen zählt nur einmal.
+      const counted = dedupeInvoiceRows<any>([
+        ...a.data.map((r: any) => ({ ...r, source: 'invoice' as const })),
+        ...b.data
+          .filter((r: any) => (String(region) === 'ALL' ? true : region === 'CH' ? isCh(r.currency) : !isCh(r.currency)))
+          .map((r: any) => ({ ...r, source: 'recurring' as const })),
+      ]);
       const map: Record<string, number> = {};
-      for (const r of [...(a.data ?? []), ...(b.data ?? [])]) {
+      for (const r of counted) {
         const k = r.customer_id || `name:${String(r.customer_name ?? 'Unbekannt').toLowerCase()}`;
         map[k] = (map[k] ?? 0) + Number(r.total ?? 0);
       }
-      MK_CACHE.set(key, { ts: Date.now(), map });
+      MK_CACHE.set(mkKey, { ts: Date.now(), map });
       setMietkaufTotals(map);
     })();
     return () => { cancelled = true; };
-  }, [tenantId, isAccountView]);
+  }, [mkKey, isAccountView]);
 
 
 
@@ -2478,7 +2569,7 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
         </DataCard>
         <DataCard className="p-2.5">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Wallet className="w-3.5 h-3.5" />OP Total (alle Konten)</div>
-          <div className={`text-base font-semibold mt-0.5 tabular-nums ${kpi.opTotal > 0 ? 'text-destructive' : 'text-emerald-400'}`}>{fmtMoney(kpi.opTotal)}</div>
+          <div className={`text-base font-semibold mt-0.5 tabular-nums ${mietkaufError ? 'text-muted-foreground' : kpi.opTotal > 0 ? 'text-destructive' : 'text-emerald-400'}`}>{mietkaufError ? 'nicht verfügbar' : fmtMoney(kpi.opTotal)}</div>
         </DataCard>
       </div>
 
@@ -2722,6 +2813,16 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
       {progress && <div className="text-xs text-primary mb-3">{progress}</div>}
 
       {error && <PageError message={error} onRetry={fetchRows} />}
+      {!error && unpaidNotice && (
+        <div role="alert" className="mb-3 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{unpaidNotice}</span>
+        </div>
+      )}
+      {!error && isAccountView && mietkaufError && (
+        <div role="alert" className="mb-3 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{mietkaufError}</span>
+        </div>
+      )}
 
       {loading ? <DataCard><SkeletonTable rows={8} cols={6} /></DataCard> : isListView ? (
         <DataCard className="overflow-hidden">

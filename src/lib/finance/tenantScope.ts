@@ -40,15 +40,43 @@ export function applyTenantScope<Q extends { eq: (column: string, value: string)
   throw new Error(SCOPE_UNKNOWN_NOTE);
 }
 
-type Known = { invoice_number?: string | null; tenant_id?: string | null };
+type Known = { invoice_number?: string | null; tenant_id?: string | null; zoho_invoice_id?: string | null };
+type UnpaidLike = { invoice_number?: string | null; tenant_id?: string | null; invoice_id?: string | null };
 const num = (v: unknown) => String(v ?? '').trim().toLowerCase();
 /**
- * Zusatz „offene Posten“ der Rechnungsliste: Ein Posten entfällt nur, wenn dieselbe Rechnungsnummer bereits
- * für dieselbe Gesellschaft bekannt ist. Ist die Gesellschaft auf einer Seite unbekannt, entfällt er ebenfalls
- * (kein möglicher Doppelposten); eine andere Gesellschaft mit gleicher Nummer verdrängt ihn nicht.
+ * Zusatz „offene Posten“ der Rechnungsliste: zeigt ausschließlich Posten, die in den führenden Rechnungsquellen
+ * nachweislich noch fehlen.
+ * - Ohne eindeutige Gesellschaft oder ohne jede Kennung (weder Original-ID noch Nummer) wird ein Posten nicht zur
+ *   Forderung: Er wird zurückgehalten und gezählt.
+ * - Er entfällt, wenn die Original-ID der Quelle bereits geführt wird, oder wenn dieselbe Gesellschaft (bzw. eine
+ *   Rechnung ohne belegte Gesellschaft) die Nummer bereits führt. Eine andere Gesellschaft mit gleicher Nummer
+ *   verdrängt ihn nicht.
+ * - Derselbe Posten derselben Gesellschaft erscheint nur einmal.
+ * `known` muss die führenden Quellen unabhängig von Regions- und Mietkauf-Filter enthalten.
  */
-export function unpaidNotAlreadyKnown<U extends Known>(unpaid: readonly U[], known: readonly Known[]): U[] {
-  const byNumber = new Map<string, (string | null)[]>();
-  for (const k of known) { const n = num(k.invoice_number); byNumber.set(n, [...(byNumber.get(n) ?? []), k.tenant_id ?? null]); }
-  return unpaid.filter((u) => !(byNumber.get(num(u.invoice_number)) ?? []).some((t) => !t || !u.tenant_id || t === u.tenant_id));
+export function unpaidSupplement<U extends UnpaidLike>(unpaid: readonly U[], known: readonly Known[]): { rows: U[]; withheld: number } {
+  const ids = new Set<string>();
+  const byNumber = new Map<string, string[]>();
+  for (const k of known) {
+    const id = num(k.zoho_invoice_id); if (id) ids.add(id);
+    const n = num(k.invoice_number); if (n) byNumber.set(n, [...(byNumber.get(n) ?? []), num(k.tenant_id)]);
+  }
+  const seen = new Set<string>();
+  const rows: U[] = [];
+  let withheld = 0;
+  for (const u of unpaid) {
+    const t = num(u.tenant_id), id = num(u.invoice_id), n = num(u.invoice_number);
+    if (!t || (!id && !n)) { withheld += 1; continue; }
+    if (id && ids.has(id)) continue;
+    if (n && (byNumber.get(n) ?? []).some((kt) => !kt || kt === t)) continue;
+    const keys = [id && `${t}|id:${id}`, n && `${t}|n:${n}`].filter(Boolean) as string[];
+    if (keys.some((k) => seen.has(k))) continue;
+    keys.forEach((k) => seen.add(k));
+    rows.push(u);
+  }
+  return { rows, withheld };
+}
+/** Wie unpaidSupplement, nur die anzuzeigenden Posten. */
+export function unpaidNotAlreadyKnown<U extends UnpaidLike>(unpaid: readonly U[], known: readonly Known[]): U[] {
+  return unpaidSupplement(unpaid, known).rows;
 }

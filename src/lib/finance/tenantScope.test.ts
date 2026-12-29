@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyTenantScope, resolveTenantScope, unpaidNotAlreadyKnown } from './tenantScope';
+import { applyTenantScope, resolveTenantScope, unpaidNotAlreadyKnown, unpaidSupplement } from './tenantScope';
 import { dedupeInvoiceRows } from './invoice-dedupe';
 
 const DE = { id: 't-de', code: 'DE' };
@@ -44,6 +44,34 @@ describe('Zusatz „offene Posten“ gegen bekannte Rechnungen', () => {
   it('entfällt bei unbekannter Gesellschaft auf einer Seite (kein möglicher Doppelposten)', () => {
     expect(unpaidNotAlreadyKnown([{ invoice_number: 'T-1', tenant_id: null }], known)).toEqual([]);
     expect(unpaidNotAlreadyKnown([{ invoice_number: 'T-1', tenant_id: 't-at' }], [{ invoice_number: 'T-1', tenant_id: null }])).toEqual([]);
+  });
+  it('entfällt bei bereits geführter Original-ID, auch unter anderer Nummer; ohne ID-Treffer zählt Nummer + Gesellschaft', () => {
+    const lead = [{ invoice_number: 'T-1', tenant_id: 't-de', zoho_invoice_id: 'Z-1' }];
+    const out = unpaidSupplement([
+      { id: 'gleicheId', invoice_number: 'T-9', tenant_id: 't-de', invoice_id: ' z-1 ' },
+      { id: 'andereGesellschaft', invoice_number: 'T-1', tenant_id: 't-at', invoice_id: 'z-2' },
+      { id: 'neu', invoice_number: 'T-3', tenant_id: 't-de', invoice_id: 'z-3' },
+    ], lead);
+    expect(out.rows.map((r) => r.id)).toEqual(['andereGesellschaft', 'neu']);
+    expect(out.withheld).toBe(0);
+  });
+  it('hält Posten ohne Gesellschaft oder ohne jede Kennung zurück und zählt sie', () => {
+    const out = unpaidSupplement([
+      { id: 'ohneGesellschaft', invoice_number: 'T-5', tenant_id: null, invoice_id: 'z-5' },
+      { id: 'ohneKennung', invoice_number: ' ', tenant_id: 't-de', invoice_id: null },
+      { id: 'ok', invoice_number: 'T-6', tenant_id: 't-de', invoice_id: null },
+    ], []);
+    expect(out.rows.map((r) => r.id)).toEqual(['ok']);
+    expect(out.withheld).toBe(2);
+  });
+  it('zeigt denselben Posten derselben Gesellschaft nur einmal, den der anderen Gesellschaft zusätzlich', () => {
+    const out = unpaidSupplement([
+      { id: 'a', invoice_number: 'T-7', tenant_id: 't-de', invoice_id: 'z-7' },
+      { id: 'b', invoice_number: 'T-7', tenant_id: 't-de', invoice_id: 'z-7b' },
+      { id: 'c', invoice_number: 'T-8', tenant_id: 't-de', invoice_id: 'z-7' },
+      { id: 'd', invoice_number: 'T-7', tenant_id: 't-at', invoice_id: 'z-70' },
+    ], []);
+    expect(out.rows.map((r) => r.id)).toEqual(['a', 'd']);
   });
   it('die Listen-Deduplizierung trennt nach Mandant, auch wenn der offene Posten kein Quellsystem nennt', () => {
     const rows = dedupeInvoiceRows([

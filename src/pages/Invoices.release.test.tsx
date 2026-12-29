@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 /**
@@ -16,12 +17,16 @@ const db = vi.hoisted(() => ({
   writes: [] as string[],
   invoked: [] as string[],
   rpc: [] as string[],
+  realtime: [] as (() => void)[],
+  errorWhen: null as null | ((c: { table: string; ops: [string, unknown[]][] }) => string | undefined),
 }));
-const session = vi.hoisted(() => ({ roles: ['Super Admin'] as string[], tenantId: null as string | null, scope: null as null | 'pending' | 'unknown' }));
+const session = vi.hoisted(() => ({ roles: ['Super Admin'] as string[], tenantId: null as string | null, scope: null as null | 'pending' | 'unknown', region: 'EU' as string }));
 
 vi.mock('@/integrations/supabase/client', () => {
   const run = (c: { table: string; ops: [string, unknown[]][] }) => {
-    if (db.errors[c.table]) return { data: null, error: { message: db.errors[c.table] } };
+    // Schlüssel „tabelle:lookup“ trifft nur Abgleichabfragen (ohne Seitenbereich)
+    const err = db.errorWhen?.(c) ?? db.errors[c.table] ?? (c.ops.some(([o]) => o === 'range') ? undefined : db.errors[`${c.table}:lookup`]);
+    if (err) return { data: null, error: { message: err } };
     let rows = [...(db.tables[c.table] ?? [])];
     for (const [op, args] of c.ops) {
       if (op === 'eq') rows = rows.filter((r) => r[args[0] as string] === args[1]);
@@ -41,7 +46,7 @@ vi.mock('@/integrations/supabase/client', () => {
       };
     },
   });
-  const channel: any = { on: () => channel, subscribe: () => channel };
+  const channel: any = { on: (_e: unknown, _f: unknown, cb: () => void) => { db.realtime.push(cb); return channel; }, subscribe: () => channel };
   return { supabase: {
     from: (table: string) => { const c = { table, ops: [] as [string, unknown[]][] }; db.calls.push(c); return chain(c); },
     rpc: (name: string) => { db.rpc.push(name); return Promise.resolve({ data: null, error: null }); },
@@ -59,7 +64,7 @@ vi.mock('@/hooks/useTenantScope', () => ({ useTenantScope: () => session.scope
   ? { kind: session.scope, tenantId: null, key: session.scope }
   : session.tenantId ? { kind: 'tenant', tenantId: session.tenantId, key: session.tenantId } : { kind: 'group', tenantId: null, key: 'all' } }));
 vi.mock('@/contexts/TenantContext', () => ({ useTenant: () => ({ tenants: [], allowedTenants: [], current: null, loading: false }) }));
-vi.mock('@/contexts/AccountingRegionContext', () => ({ useAccountingRegion: () => ({ region: 'EU', setRegion: () => undefined }) }));
+vi.mock('@/contexts/AccountingRegionContext', () => ({ useAccountingRegion: () => ({ region: session.region, setRegion: () => undefined }) }));
 
 const T_DE = '11111111-1111-4111-8111-111111111111';
 const T_AT = '22222222-2222-4222-8222-222222222222';
@@ -70,12 +75,12 @@ const row = (o: Record<string, unknown>) => ({
   handed_over_partner: null, handed_over_file_number: null, is_mietkauf: false, is_deposit: false, deposit_id: null, accounting_region: 'EU', tenant_id: T_DE, ...o,
 });
 
-async function show() {
+async function show(props: { mietkaufOnly?: boolean } = {}) {
   vi.resetModules();
   const { default: Invoices } = await import('./Invoices');
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter><Invoices /></MemoryRouter>
+      <MemoryRouter><Invoices {...props} /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -87,8 +92,8 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('invoices_view_mode', 'list');
   localStorage.setItem('invoices_include_unpaid', 'false');
-  db.tables = {}; db.errors = {}; db.delay = {}; db.calls = []; db.writes = []; db.invoked = []; db.rpc = [];
-  session.roles = ['Super Admin']; session.tenantId = null; session.scope = null;
+  db.tables = {}; db.errors = {}; db.delay = {}; db.calls = []; db.writes = []; db.invoked = []; db.rpc = []; db.realtime = []; db.errorWhen = null;
+  session.roles = ['Super Admin']; session.tenantId = null; session.scope = null; session.region = 'EU';
 });
 
 describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 30000 }, () => {
@@ -162,7 +167,7 @@ describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 
   });
 
   describe('Zusatz „offene Posten“', () => {
-    const unpaid = (o: Record<string, unknown>) => ({ created_at: '2026-01-05T08:00:00Z', invoice_id: `u-${o.id}`, customer_name: 'Testkunde Offen', invoice_date: '2026-01-05', due_date: '2026-01-19', total: 250, balance: 250, currency_code: 'EUR', status: 'overdue', raw_customer_id: null, tenant_id: T_DE, ...o });
+    const unpaid = (o: Record<string, unknown>) => ({ synced_at: '2026-01-05T08:00:00Z', invoice_id: `u-${o.id}`, customer_name: 'Testkunde Offen', invoice_date: '2026-01-05', due_date: '2026-01-19', total: 250, balance: 250, currency_code: 'EUR', status: 'overdue', raw_customer_id: null, tenant_id: T_DE, ...o });
     beforeEach(() => { localStorage.setItem('invoices_include_unpaid', '1'); });
 
     it('begrenzt den Zusatz auf den ausgewählten Mandanten; Posten anderer oder unbekannter Gesellschaft erscheinen nicht', async () => {
@@ -249,5 +254,225 @@ describe('Rechnungsansicht – Release-Test mit künstlichen Daten', { timeout: 
     expect(await screen.findByText('TEST-7001')).toBeInTheDocument();
     expect(screen.queryByLabelText('Alle markieren')).toBeNull();
     expect(db.writes).toEqual([]); expect(db.invoked).toEqual([]);
+  });
+  describe('Zusatz „offene Posten“ – nur nachweislich fehlende Posten', () => {
+    const unpaid = (o: Record<string, unknown>) => ({ synced_at: '2026-01-05T08:00:00Z', invoice_id: `u-${o.id}`, customer_name: 'Testkunde Offen', invoice_date: '2026-01-05', due_date: '2026-01-19', total: 250, balance: 250, currency_code: 'EUR', status: 'overdue', raw_customer_id: null, tenant_id: T_DE, ...o });
+    beforeEach(() => { localStorage.setItem('invoices_include_unpaid', '1'); });
+
+    it('fragt nur Spalten ab, die die vorhandene Typdefinition der offenen Posten kennt', async () => {
+      const types = readFileSync('src/integrations/supabase/types.ts', 'utf8');
+      const block = types.slice(types.indexOf('zoho_unpaid_invoices: {')); const rowBlock = block.slice(block.indexOf('Row: {') + 6, block.indexOf('}'));
+      const columns = [...rowBlock.matchAll(/^\s+(\w+)\??:/gm)].map((m) => m[1]);
+      expect(columns).toContain('synced_at'); expect(columns).not.toContain('created_at');
+      db.tables.zoho_unpaid_invoices = [unpaid({ id: 'u1', invoice_number: 'OFFEN-SPALTEN' })];
+      await show();
+      expect(await screen.findByText('OFFEN-SPALTEN')).toBeInTheDocument();
+      const selects = listCalls('zoho_unpaid_invoices').map((c) => String(c.ops.find(([o]) => o === 'select')?.[1][0]));
+      expect(selects.length).toBeGreaterThan(0);
+      for (const sel of selects) for (const part of sel.split(',').map((x) => x.trim())) {
+        const column = part.includes(':') ? part.split(':')[1].split('->')[0] : part;
+        expect(columns).toContain(column);
+      }
+    });
+
+    it('meldet einen Ladefehler des Zusatzes sichtbar und zeigt die Rechnungen weiter an', async () => {
+      db.tables.zoho_invoices = [row({ id: 'a1', invoice_number: 'TEST-10-1' })];
+      db.errors.zoho_unpaid_invoices = 'künstlicher Zusatzfehler';
+      await show();
+      expect(await screen.findByText('TEST-10-1')).toBeInTheDocument();
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toMatch(/Zusatz „offene Posten“ konnte nicht geladen werden \(künstlicher Zusatzfehler\)/);
+      expect(alert.textContent).toMatch(/enthalten diese Posten nicht/);
+    });
+
+    it('zeigt ohne Fehler und ohne Posten keinen Hinweis (leeres Ergebnis)', async () => {
+      db.tables.zoho_invoices = [row({ id: 'a1', invoice_number: 'TEST-10-2' })];
+      db.tables.zoho_unpaid_invoices = [];
+      await show();
+      expect(await screen.findByText('TEST-10-2')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('zeigt keinen Posten, dessen Original-ID die führenden Quellen bereits führen – auch unter anderer Nummer', async () => {
+      db.tables.zoho_invoices = [row({ id: 'a1', invoice_number: 'TEST-11-A', zoho_invoice_id: 'orig-77' })];
+      db.tables.zoho_unpaid_invoices = [unpaid({ id: 'u1', invoice_number: 'TEST-11-ANDERS', invoice_id: 'orig-77', customer_name: 'Doppelt per ID' }), unpaid({ id: 'u2', invoice_number: 'TEST-11-NEU', customer_name: 'Wirklich neu' })];
+      await show();
+      expect(await screen.findByText('Wirklich neu')).toBeInTheDocument();
+      expect(screen.queryByText('Doppelt per ID')).toBeNull();
+    });
+
+    it('zeigt keinen Posten, der als Mietkauf, in der anderen Region oder als erhaltene Dublette bereits geführt wird', async () => {
+      db.tables.zoho_invoices = [
+        row({ id: 'm1', invoice_number: 'TEST-12-MIETKAUF', is_mietkauf: true }),
+        row({ id: 'c1', invoice_number: 'TEST-12-SCHWEIZ', accounting_region: 'CH', currency: 'CHF' }),
+      ];
+      db.tables.zoho_recurring_invoices = [row({ id: 'd1', invoice_number: 'TEST-12-DUBLETTE', zoho_invoice_id: 'orig-dup' })];
+      db.tables.zoho_unpaid_invoices = [
+        unpaid({ id: 'u1', invoice_number: 'TEST-12-MIETKAUF', customer_name: 'Offen Mietkauf' }),
+        unpaid({ id: 'u2', invoice_number: 'TEST-12-SCHWEIZ', customer_name: 'Offen Schweiz' }),
+        unpaid({ id: 'u3', invoice_number: 'TEST-12-X', invoice_id: 'orig-dup', customer_name: 'Offen Dublette' }),
+        unpaid({ id: 'u4', invoice_number: 'TEST-12-NEU', customer_name: 'Offen Neu' }),
+      ];
+      await show();
+      expect(await screen.findByText('Offen Neu')).toBeInTheDocument();
+      for (const name of ['Offen Mietkauf', 'Offen Schweiz', 'Offen Dublette']) expect(screen.queryByText(name)).toBeNull();
+      expect(document.body.textContent).not.toMatch(/TEST-12-(MIETKAUF|SCHWEIZ|X)/);
+    });
+
+    it('macht einen Posten ohne Gesellschaft nicht zur Forderung und weist die Zahl aus', async () => {
+      db.tables.zoho_unpaid_invoices = [unpaid({ id: 'u1', invoice_number: 'TEST-13-OHNE', tenant_id: null, customer_name: 'Ohne Gesellschaft' }), unpaid({ id: 'u2', invoice_number: 'TEST-13-DE', customer_name: 'Mit Gesellschaft' })];
+      await show();
+      expect(await screen.findByText('Mit Gesellschaft')).toBeInTheDocument();
+      expect(screen.queryByText('Ohne Gesellschaft')).toBeNull();
+      expect((await screen.findByRole('alert')).textContent).toMatch(/1 offener Posten ohne eindeutige Gesellschaft oder Kennung wird nicht angezeigt/);
+    });
+
+    it('zeigt bei fehlgeschlagenem Abgleich keine Zusatzposten und meldet das sichtbar', async () => {
+      db.tables.zoho_invoices = [row({ id: 'a1', invoice_number: 'TEST-14-1' })];
+      db.tables.zoho_unpaid_invoices = [unpaid({ id: 'u1', invoice_number: 'TEST-14-OFFEN', customer_name: 'Ungeprüft Offen' })];
+      db.errors['zoho_recurring_invoices:lookup'] = 'künstlicher Abgleichfehler';
+      await show();
+      expect(await screen.findByText('TEST-14-1')).toBeInTheDocument();
+      expect((await screen.findByRole('alert')).textContent).toMatch(/nicht gegen die Rechnungen abgeglichen werden \(künstlicher Abgleichfehler\)/);
+      expect(screen.queryByText('Ungeprüft Offen')).toBeNull();
+    });
+
+    it('zählt in der Region Schweiz nur Posten in CHF', async () => {
+      session.region = 'CH';
+      db.tables.zoho_unpaid_invoices = [unpaid({ id: 'u1', invoice_number: 'TEST-15-EUR', customer_name: 'Offen Euro' }), unpaid({ id: 'u2', invoice_number: 'TEST-15-CHF', customer_name: 'Offen Franken', currency_code: 'CHF' })];
+      await show();
+      expect(await screen.findByText('Offen Franken')).toBeInTheDocument();
+      expect(screen.queryByText('Offen Euro')).toBeNull();
+    });
+  });
+
+  describe('Echtzeit-Aktualisierung nach Mandantenwechsel', () => {
+    /** Löst die Echtzeit-Meldung aus und lässt die Wartezeit (20 s) künstlich ablaufen. */
+    const fire = (cb: () => void, between?: () => void) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try { cb(); between?.(); vi.advanceTimersByTime(20_000); } finally { vi.useRealTimers(); }
+    };
+    const setup = async () => {
+      vi.resetModules();
+      const { default: Invoices } = await import('./Invoices');
+      const ui = () => <QueryClientProvider client={new QueryClient()}><MemoryRouter><Invoices /></MemoryRouter></QueryClientProvider>;
+      localStorage.setItem('invoices_include_unpaid', '1');
+      db.tables.zoho_invoices = [
+        row({ id: 'a1', invoice_number: 'TEST-RT-1', customer_name: 'Echtzeit Deutschland', balance: 100, total: 100 }),
+        row({ id: 'a2', invoice_number: 'TEST-RT-1', customer_name: 'Echtzeit Austria', balance: 250, total: 250, tenant_id: T_AT, source_system: 'test_at' }),
+      ];
+      session.tenantId = T_DE;
+      const view = render(ui());
+      expect(await screen.findByText('Echtzeit Deutschland')).toBeInTheDocument();
+      const first = db.realtime[0];
+      expect(first).toBeTypeOf('function');
+      return { view, ui, first };
+    };
+    const tenantOf = (c: Call) => c.ops.find(([o, a]) => o === 'eq' && a[0] === 'tenant_id')?.[1][1];
+
+    it('lädt nach einer Echtzeit-Meldung den aktuell gewählten Mandanten – in beide Richtungen, gleiche Nummer, unterschiedliche Salden', async () => {
+      const { view, ui, first } = await setup();
+      session.tenantId = T_AT; view.rerender(ui());
+      expect(await screen.findByText('Echtzeit Austria')).toBeInTheDocument();
+      db.tables.zoho_invoices[1] = { ...db.tables.zoho_invoices[1], balance: 175 };
+      db.calls = [];
+      fire(first);
+      await waitFor(() => expect(document.body.textContent).toMatch(/175,00/));
+      expect(listCalls('zoho_invoices').length).toBeGreaterThan(0);
+      for (const t of ['zoho_invoices', 'zoho_recurring_invoices_operational', 'zoho_unpaid_invoices']) expect(listCalls(t).every((c) => tenantOf(c) === T_AT)).toBe(true);
+      expect(screen.queryByText('Echtzeit Deutschland')).toBeNull();
+
+      session.tenantId = T_DE; view.rerender(ui());
+      expect(await screen.findByText('Echtzeit Deutschland')).toBeInTheDocument();
+      db.tables.zoho_invoices[0] = { ...db.tables.zoho_invoices[0], balance: 60 };
+      db.calls = [];
+      fire(first);
+      await waitFor(() => expect(document.body.textContent).toMatch(/60,00/));
+      expect(listCalls('zoho_invoices').every((c) => tenantOf(c) === T_DE)).toBe(true);
+      expect(screen.queryByText('Echtzeit Austria')).toBeNull();
+      expect(document.body.textContent).not.toMatch(/175,00/);
+      expect(db.writes).toEqual([]); expect(db.invoked).toEqual([]);
+    });
+
+    it('eine vor dem Wechsel eingegangene, verspätet ausgeführte Echtzeit-Meldung lädt die neue Gesellschaft', async () => {
+      const { view, ui, first } = await setup();
+      db.calls = [];
+      fire(first, () => { session.tenantId = T_AT; view.rerender(ui()); });
+      expect(await screen.findByText('Echtzeit Austria')).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(screen.queryByText('Echtzeit Deutschland')).toBeNull();
+      expect(listCalls('zoho_invoices').every((c) => tenantOf(c) === T_AT)).toBe(true);
+    });
+
+    it('eine noch laufende Echtzeit-Aktualisierung der vorherigen Gesellschaft überschreibt die neue nicht', async () => {
+      const { view, ui, first } = await setup();
+      db.delay[T_DE] = 400;
+      fire(first);
+      session.tenantId = T_AT; view.rerender(ui());
+      expect(await screen.findByText('Echtzeit Austria')).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 700));
+      expect(screen.queryByText('Echtzeit Deutschland')).toBeNull();
+      expect(screen.getByText('Echtzeit Austria')).toBeInTheDocument();
+    });
+
+    it('lädt bei unklarer Gesellschaft auch durch eine Echtzeit-Meldung nichts', async () => {
+      const { view, ui, first } = await setup();
+      session.scope = 'unknown'; view.rerender(ui());
+      await waitFor(() => expect(screen.queryByText('Echtzeit Deutschland')).toBeNull());
+      db.calls = [];
+      fire(first);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(db.calls.filter((c) => c.table.startsWith('zoho_'))).toHaveLength(0);
+      expect(screen.queryByText('Echtzeit Deutschland')).toBeNull();
+    });
+  });
+
+  describe('Mietkauf-Summen der Kontenansicht', () => {
+    beforeEach(() => { localStorage.setItem('invoices_view_mode', 'accounts'); });
+    const mk = (o: Record<string, unknown>) => row({ is_mietkauf: true, customer_id: 'mk-kunde', customer_name: 'Mietkauf Kunde', total: 1000, balance: 1000, ...o });
+    const opTotals = () => [...document.body.textContent!.matchAll(/OP Total: ([\d.,]+)/g)].map((m) => m[1]);
+
+    it('begrenzt die Summen auf den Mandanten und wechselt sie in beide Richtungen', async () => {
+      vi.resetModules();
+      const { default: Invoices } = await import('./Invoices');
+      const ui = () => <QueryClientProvider client={new QueryClient()}><MemoryRouter><Invoices mietkaufOnly /></MemoryRouter></QueryClientProvider>;
+      db.tables.zoho_invoices = [mk({ id: 'm1', invoice_number: 'MK-1' }), mk({ id: 'm2', invoice_number: 'MK-1', total: 5000, balance: 5000, tenant_id: T_AT, source_system: 'test_at' })];
+      session.tenantId = T_DE;
+      const view = render(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['1.000,00']));
+      session.tenantId = T_AT; view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['5.000,00']));
+      session.tenantId = T_DE; view.rerender(ui());
+      await waitFor(() => expect(opTotals()).toEqual(['1.000,00']));
+      const sums = db.calls.filter((c) => c.ops.some(([o, a]) => o === 'select' && String(a[0]).startsWith('id, customer_id, customer_name, total')));
+      expect(sums.length).toBeGreaterThan(0);
+      expect(sums.every((c) => [T_DE, T_AT].includes(c.ops.find(([o, a]) => o === 'eq' && a[0] === 'tenant_id')?.[1][1] as string))).toBe(true);
+    });
+
+    it('zählt nur die gewählte Region und dieselbe Rechnung aus beiden Quellen nur einmal', async () => {
+      db.tables.zoho_invoices = [mk({ id: 'm1', invoice_number: 'MK-2' }), mk({ id: 'm3', invoice_number: 'MK-CH', total: 9000, balance: 9000, accounting_region: 'CH', currency: 'CHF' })];
+      db.tables.zoho_recurring_invoices_operational = [mk({ id: 'r1', invoice_number: 'MK-2' }), mk({ id: 'r2', invoice_number: 'MK-CH-R', total: 7000, balance: 7000, currency: 'CHF' })];
+      await show({ mietkaufOnly: true });
+      await waitFor(() => expect(opTotals()).toEqual(['1.000,00']));
+    });
+
+    it('meldet einen Ladefehler der Summen sichtbar und weist keine Summe als vollständig aus', async () => {
+      db.tables.zoho_invoices = [mk({ id: 'm1', invoice_number: 'MK-3' })];
+      db.errorWhen = (c) => (c.ops.some(([o, a]) => o === 'select' && String(a[0]).startsWith('id, customer_id, customer_name, total')) ? 'künstlicher Summenfehler' : undefined);
+      await show({ mietkaufOnly: true });
+      expect(await screen.findByText('Mietkauf Kunde')).toBeInTheDocument();
+      expect((await screen.findByRole('alert')).textContent).toMatch(/Mietkauf-Summen konnten nicht geladen werden \(künstlicher Summenfehler\)/);
+      expect(opTotals()).toEqual([]);
+      expect(screen.getByText('nicht verfügbar')).toBeInTheDocument();
+    });
+
+    it.each(['pending', 'unknown'] as const)('lädt ohne eindeutig bestimmte Gesellschaft keine Summen (%s)', async (kind) => {
+      session.scope = kind;
+      db.tables.zoho_invoices = [mk({ id: 'm1', invoice_number: 'MK-4' })];
+      await show({ mietkaufOnly: true });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(db.calls.filter((c) => c.table.startsWith('zoho_'))).toHaveLength(0);
+      expect(opTotals()).toEqual([]);
+    });
   });
 });
