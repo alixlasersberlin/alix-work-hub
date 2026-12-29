@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { maskRevenueString } from '@/lib/revenue-mask';
 import { supabase } from '@/integrations/supabase/client';
 import { RECURRING_OPERATIONAL } from '@/lib/finance/invoiceDuplicates';
+import { dedupeInvoiceRows } from '@/lib/finance/invoice-dedupe';
 import { useTenantFilter } from '@/hooks/useTenantFilter';
 import { DataCard, PageError } from '@/components/PageShell';
 import { PageHeader } from '@/components/infinity/PageHeader';
@@ -699,7 +700,8 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
 
 
   const fetchRows = async (opts?: { silent?: boolean }) => {
-    const cacheKey = `${region}|${mietkaufOnly}|${includeUnpaid}`;
+    // Zwischenspeicher je Mandant: ein Wechsel darf nie den Stand einer anderen Gesellschaft zeigen.
+    const cacheKey = `${region}|${mietkaufOnly}|${includeUnpaid}|${tenantId ?? 'all'}`;
     const cached = ROWS_CACHE.get(cacheKey);
     if (!opts?.silent && cached && Date.now() - cached.ts < ROWS_CACHE_TTL) {
       // Sofort aus dem Cache anzeigen und im Hintergrund aktualisieren
@@ -796,19 +798,9 @@ export default function Invoices({ mietkaufOnly = false }: InvoicesProps) {
           .map((r: any) => ({ ...r, source: 'recurring' as const })),
         ...unpaidRows,
       ];
-      // Quellenübergreifende Deduplizierung: gleiche Rechnungsnummer nur einmal.
+      // Quellenübergreifende Deduplizierung: gleiche Rechnungsnummer derselben Gesellschaft nur einmal.
       // Priorität: invoice (regulärer Sync) > recurring > unpaid
-      const prio: Record<string, number> = { invoice: 0, recurring: 1, unpaid: 2 };
-      const byNumber = new Map<string, Row>();
-      const merged: Row[] = [];
-      for (const r of mergedRaw) {
-        const key = (r.invoice_number ?? '').trim().toLowerCase();
-        if (!key) { merged.push(r); continue; }
-        const existing = byNumber.get(key);
-        if (!existing) { byNumber.set(key, r); continue; }
-        if (prio[r.source] < prio[existing.source]) byNumber.set(key, r);
-      }
-      merged.push(...byNumber.values());
+      const merged: Row[] = dedupeInvoiceRows(mergedRaw);
       ROWS_CACHE.set(cacheKey, { ts: Date.now(), rows: merged });
       setRows(merged);
 
