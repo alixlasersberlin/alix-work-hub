@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -8,6 +8,8 @@ type Call = { table: string; ops: [string, unknown[]][] };
 const db = vi.hoisted(() => ({ tables: {} as Record<string, any[]>, errors: {} as Record<string, string>, delay: {} as Record<string, number>, calls: [] as { table: string; ops: [string, unknown[]][] }[], writes: [] as string[], invoked: [] as string[] }));
 const session = vi.hoisted(() => ({ roles: ['Super Admin'] as string[], region: 'EU', tenantId: null as string | null, scope: null as null | 'pending' | 'unknown' }));
 const toasts = vi.hoisted(() => ({ error: [] as string[] }));
+/** Jeder tatsächlich gezeichnete Stand der Seite (nach jedem Commit): gewählte Gesellschaft, Region und sichtbarer Text. */
+const commits = vi.hoisted(() => [] as { tenant: string | null; region: string; text: string }[]);
 
 vi.mock('sonner', () => ({ toast: Object.assign(() => undefined, { error: (m: string) => { toasts.error.push(String(m)); }, success: () => undefined, info: () => undefined, warning: () => undefined }), Toaster: () => null }));
 vi.mock('@/integrations/supabase/client', () => {
@@ -45,6 +47,13 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ roles: session.roles, user
 vi.mock('@/contexts/AccountingRegionContext', () => ({ useAccountingRegion: () => ({ region: session.region, setRegion: () => undefined }) }));
 vi.mock('@/contexts/TenantContext', () => ({ useTenant: () => ({ tenants: [], allowedTenants: [], current: null, loading: false }) }));
 vi.mock('@/pages/Finance/Kontoauszuege/CoverageConfirm', () => ({ default: () => null }));
+vi.mock('@/components/finance/ListToolbar', async (orig) => {
+  const actual: any = await orig(); const React = await import('react');
+  return { ...actual, ListToolbar: (props: any) => {
+    React.useLayoutEffect(() => { commits.push({ tenant: session.tenantId, region: session.region, text: document.body.textContent ?? '' }); });
+    return React.createElement(actual.ListToolbar, props);
+  } };
+});
 vi.mock('@/hooks/useTenantScope', () => ({ useTenantScope: () => session.scope
   ? { kind: session.scope, tenantId: null, key: session.scope }
   : session.tenantId ? { kind: 'tenant', tenantId: session.tenantId, key: session.tenantId } : { kind: 'group', tenantId: null, key: 'all' } }));
@@ -60,7 +69,7 @@ const DUP = '33333333-3333-4333-8333-333333333333';
 const CAN = '44444444-4444-4444-8444-444444444444';
 const link = (o: Record<string, unknown> = {}) => ({ duplicate_recurring_id: DUP, canonical_invoice_id: CAN, tenant_id: null, source_system: 'test_de', zoho_invoice_id: 'z-test', source_export_sha256: 'abcdef0123456789', requires_review: true, review_reasons: ['Saldo weicht ab'], created_at: '2026-01-01T00:00:00Z', ...o });
 
-beforeEach(() => { cleanup(); db.tables = {}; db.errors = {}; db.calls = []; db.writes = []; db.invoked = []; toasts.error = []; session.roles = ['Super Admin']; session.region = 'EU'; session.tenantId = null; session.scope = null; db.delay = {}; });
+beforeEach(() => { cleanup(); db.tables = {}; db.errors = {}; db.calls = []; db.writes = []; db.invoked = []; toasts.error = []; session.roles = ['Super Admin']; session.region = 'EU'; session.tenantId = null; session.scope = null; db.delay = {}; commits.length = 0; });
 
 describe('Offene Posten – Release-Test mit künstlichen Daten', { timeout: 30000 }, () => {
   it('liest periodische Rechnungen aus der bereinigten Sicht: eine registrierte Dublette erscheint nicht als offener Posten', async () => {
@@ -150,6 +159,94 @@ describe('Offene Posten – Mandantentrennung', { timeout: 30000 }, () => {
     await waitFor(() => expect(toasts.error.some((m) => m.includes('künstlicher Ladefehler'))).toBe(true));
     expect(screen.queryByText('Kunde Deutschland')).toBeNull();
     expect(screen.queryByText('OP-GLEICH-1')).toBeNull();
+  });
+
+  describe('Übergang beim Wechsel von Gesellschaft oder Region', () => {
+    const ui = () => <QueryClientProvider client={new QueryClient()}><MemoryRouter><OffenePosten /></MemoryRouter></QueryClientProvider>;
+    const DE = /Kunde Deutschland/; const AT = /Kunde Austria|250,00|OP-AT-PERIODISCH/;
+    /** Gezeichnete Stände seit dem Wechsel, in denen die neue Auswahl gilt. */
+    const since = (from: number, tenant: string | null, region = 'EU') => commits.slice(from).filter((c) => c.tenant === tenant && c.region === region);
+    const start = async () => {
+      both(); session.tenantId = T_DE;
+      const view = render(ui());
+      expect(await screen.findByText('Kunde Deutschland')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Alle markieren/ }));
+      expect(await screen.findByText('1 markiert')).toBeInTheDocument();
+      return view;
+    };
+
+    it('zeichnet unmittelbar beim Wechsel – bei verzögerter neuer Abfrage – keinen Stand der vorherigen Gesellschaft: keine Zeilen, Summen, Zähler, Markierung', async () => {
+      const view = await start();
+      db.delay[T_AT] = 400;
+      const from = commits.length;
+      session.tenantId = T_AT; view.rerender(ui());
+      const drawn = since(from, T_AT);
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const c of drawn) { expect(c.text).not.toMatch(DE); expect(c.text).not.toMatch(/100,00/); expect(c.text).not.toMatch(/markiert/); expect(c.text).toMatch(/Lade…/); expect(c.text).toMatch(/lädt…/); expect(c.text).toMatch(/Offen \(…\)/); }
+      expect(screen.getByRole('button', { name: /Alle markieren/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /Export/ })).toBeDisabled();
+      expect(screen.queryByLabelText('Datensatz markieren')).toBeNull();
+      expect(await screen.findByText('OP-AT-PERIODISCH')).toBeInTheDocument();
+      for (const c of since(from, T_AT)) expect(c.text).not.toMatch(DE);
+      expect(document.body.textContent).toMatch(/250,00/);
+      expect(screen.getByRole('button', { name: /Alle markieren/ })).toBeEnabled();
+      expect(db.writes).toEqual([]); expect(db.invoked).toEqual([]);
+    });
+
+    it('gilt in beide Richtungen und übernimmt die Markierung nicht zurück', async () => {
+      const view = await start();
+      session.tenantId = T_AT; view.rerender(ui());
+      expect(await screen.findByText('OP-AT-PERIODISCH')).toBeInTheDocument();
+      db.delay[T_DE] = 400;
+      const from = commits.length;
+      session.tenantId = T_DE; view.rerender(ui());
+      for (const c of since(from, T_DE)) { expect(c.text).not.toMatch(AT); expect(c.text).toMatch(/Lade…/); }
+      expect(await screen.findByText('Kunde Deutschland')).toBeInTheDocument();
+      for (const c of since(from, T_DE)) { expect(c.text).not.toMatch(AT); expect(c.text).not.toMatch(/markiert/); }
+    });
+
+    it('zeichnet bei einem Ladefehler der neuen Gesellschaft zu keinem Zeitpunkt den alten Stand', async () => {
+      const view = await start();
+      db.errors.zoho_invoices = 'künstlicher Ladefehler'; db.errors.zoho_recurring_invoices_operational = 'künstlicher Ladefehler';
+      const from = commits.length;
+      session.tenantId = T_AT; view.rerender(ui());
+      await waitFor(() => expect(toasts.error.some((m) => m.includes('künstlicher Ladefehler'))).toBe(true));
+      await new Promise((r) => setTimeout(r, 100));
+      for (const c of since(from, T_AT)) { expect(c.text).not.toMatch(DE); expect(c.text).not.toMatch(/markiert/); }
+    });
+
+    it('verwirft die verspätete Antwort der vorherigen Gesellschaft auch nach schnellem Hin- und Herwechseln', async () => {
+      const view = await start();
+      db.delay[T_AT] = 400;
+      const from = commits.length;
+      session.tenantId = T_AT; view.rerender(ui());
+      session.tenantId = T_DE; view.rerender(ui());
+      expect(await screen.findByText('Kunde Deutschland')).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 700));
+      expect(document.body.textContent).not.toMatch(AT);
+      for (const c of commits.slice(from)) { if (c.tenant === T_DE) expect(c.text).not.toMatch(AT); else expect(c.text).not.toMatch(DE); }
+    });
+
+    it('blendet beim Wechsel der Region den Stand der vorherigen Region im selben Zug aus', async () => {
+      const view = await start();
+      db.tables.zoho_invoices.push(open({ id: 'ch1', invoice_number: 'OP-CH-1', customer_name: 'Kunde Schweiz', accounting_region: 'CH', tenant_id: T_DE }));
+      db.delay[T_DE] = 300;
+      const from = commits.length;
+      session.region = 'CH'; view.rerender(ui());
+      const drawn = since(from, T_DE, 'CH');
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const c of drawn) { expect(c.text).not.toMatch(DE); expect(c.text).toMatch(/Lade…/); }
+      expect(await screen.findByText('Kunde Schweiz')).toBeInTheDocument();
+      for (const c of since(from, T_DE, 'CH')) expect(c.text).not.toMatch(/Kunde Deutschland/);
+    });
+
+    it('zeigt bei unklarer Gesellschaft sofort den Hinweis statt alter Zeilen und Zahlen', async () => {
+      const view = await start();
+      const from = commits.length;
+      session.scope = 'unknown'; view.rerender(ui());
+      for (const c of commits.slice(from)) { expect(c.text).not.toMatch(DE); expect(c.text).not.toMatch(/markiert/); }
+      expect(screen.getByRole('alert').textContent).toMatch(/nicht eindeutig bestimmt/);
+    });
   });
 
   it('zeigt bei leerem Ergebnis des Mandanten „keine offenen Posten“ statt fremder Posten', async () => {

@@ -482,6 +482,20 @@ export default function OffenePosten() {
   const keyOf = (i: OpenItem) => `${i.source}-${i.id}`;
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const selectedCount = useMemo(() => Object.values(selected).filter(Boolean).length, [selected]);
+
+  // Angezeigter Stand gehört immer zum aktuellen Umfang (Gesellschaft + Region). Wechselt dieser, werden Zeilen,
+  // Summen, Zähler, Markierung und ein offener Bearbeitungsdialog noch in diesem Render verworfen – also bevor
+  // irgendetwas gezeichnet wird und bevor das Nachladen startet. So bleibt kein Stand der anderen Gesellschaft stehen.
+  const viewKey = `${region}|${tenantScope.key}`;
+  const [shownKey, setShownKey] = useState(viewKey);
+  if (shownKey !== viewKey) {
+    setShownKey(viewKey);
+    setItems([]); setWorkflows({}); setBookedRefs({});
+    setSelected({}); setExpanded({}); setEditItem(null); setBookingKey(null);
+    setLoading(true);
+  }
+  /** Zahl nur ausweisen, wenn sie zum aktuellen Umfang geladen ist. */
+  const shownNumber = (v: number | string) => (loading || tenantScope.kind === 'unknown' ? '…' : v);
   const toggleRow = (i: OpenItem) =>
     setSelected((p) => ({ ...p, [keyOf(i)]: !p[keyOf(i)] }));
   const allSelected = filtered.length > 0 && filtered.every((i) => selected[keyOf(i)]);
@@ -752,7 +766,7 @@ export default function OffenePosten() {
           title="Offene Posten"
           subtitle="Alle fälligen Rechnungen, farblich nach Fälligkeit"
           noBreadcrumbs
-          meta={<InfinityStatusBadge kind={totals.overdue > 0 ? 'warning' : 'done'} label={`${totals.count} offen`} />}
+          meta={<InfinityStatusBadge kind={totals.overdue > 0 ? 'warning' : 'done'} label={loading ? 'lädt…' : `${totals.count} offen`} />}
         />
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1">
@@ -820,7 +834,7 @@ export default function OffenePosten() {
             <Button variant="outline" size="sm" onClick={() => setExpanded({})}>Alle zuklappen</Button>
           </>
         )}
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={toggleAll}>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={toggleAll} disabled={loading}>
           <CheckCircle2 className="w-3.5 h-3.5" />
           {allSelected ? 'Markierung aufheben' : 'Alle markieren'}
         </Button>
@@ -867,7 +881,7 @@ export default function OffenePosten() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" className="gap-1.5">
+            <Button size="sm" className="gap-1.5" disabled={loading}>
               <Download className="w-3.5 h-3.5" /> Export
             </Button>
           </DropdownMenuTrigger>
@@ -917,7 +931,7 @@ export default function OffenePosten() {
                 active ? tab.badge + ' ring-2 ring-primary/40 scale-105' : 'bg-card text-muted-foreground border-border hover:bg-muted/50',
               )}
             >
-              {tab.label} <span className="ml-1 opacity-70">({counts[tab.value] ?? 0})</span>
+              {tab.label} <span className="ml-1 opacity-70">({shownNumber(counts[tab.value] ?? 0)})</span>
             </button>
           );
         })}
@@ -939,15 +953,15 @@ export default function OffenePosten() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="rounded-lg border border-border bg-card p-4">
               <div className="text-xs text-muted-foreground">Posten · {wfLabel}</div>
-              <div className="text-2xl font-semibold mt-1">{totals.count}</div>
+              <div className="text-2xl font-semibold mt-1">{shownNumber(totals.count)}</div>
             </div>
             <div className="rounded-lg border border-border bg-card p-4">
               <div className="text-xs text-muted-foreground">Betrag · {wfLabel}</div>
-              <div className="text-2xl font-semibold mt-1">{formatCurrency(totals.sum, 'EUR')}</div>
+              <div className="text-2xl font-semibold mt-1">{shownNumber(formatCurrency(totals.sum, 'EUR'))}</div>
             </div>
             <div className="rounded-lg border border-border bg-card p-4">
               <div className="text-xs text-muted-foreground">Davon überfällig · {wfLabel}</div>
-              <div className="text-2xl font-semibold mt-1 text-destructive">{formatCurrency(totals.overdue, 'EUR')}</div>
+              <div className="text-2xl font-semibold mt-1 text-destructive">{shownNumber(formatCurrency(totals.overdue, 'EUR'))}</div>
             </div>
           </div>
         );
