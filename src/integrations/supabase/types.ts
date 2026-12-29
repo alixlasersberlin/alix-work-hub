@@ -30620,6 +30620,72 @@ export type Database = {
         }
         Relationships: []
       }
+      invoice_duplicate_registry: {
+        Row: {
+          canonical_invoice_id: string
+          created_at: string
+          duplicate_recurring_id: string
+          requires_review: boolean
+          review_reasons: NonNullable<Json>
+          source_export_sha256: string
+          source_system: string
+          tenant_id: string
+          zoho_invoice_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          canonical_invoice_id: string
+          created_at?: string
+          duplicate_recurring_id: string
+          requires_review?: boolean
+          review_reasons?: NonNullable<Json>
+          source_export_sha256: string
+          source_system: string
+          tenant_id: string
+          zoho_invoice_id: string
+        }
+        Update: {
+          canonical_invoice_id?: string
+          created_at?: string
+          duplicate_recurring_id?: string
+          requires_review?: boolean
+          review_reasons?: NonNullable<Json>
+          source_export_sha256?: string
+          source_system?: string
+          tenant_id?: string
+          zoho_invoice_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_duplicate_registry_canonical_invoice_id_fkey"
+            columns: ["canonical_invoice_id"]
+            isOneToOne: true
+            referencedRelation: "zoho_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_duplicate_registry_duplicate_recurring_id_fkey"
+            columns: ["duplicate_recurring_id"]
+            isOneToOne: true
+            referencedRelation: "zoho_recurring_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_duplicate_registry_duplicate_recurring_id_fkey"
+            columns: ["duplicate_recurring_id"]
+            isOneToOne: true
+            referencedRelation: "zoho_recurring_invoices_operational"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_duplicate_registry_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invoice_number_audit: {
         Row: {
           action: string
@@ -59937,6 +60003,150 @@ export type Database = {
             columns: ["request_id"]
             isOneToOne: false
             referencedRelation: "role_change_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      zoho_recurring_invoices_operational: {
+        Row: {
+          accounting_region:
+            | Database["public"]["Enums"]["accounting_region"]
+            | null
+          balance: number | null
+          beleg_id: string | null
+          billing_address: Json | null
+          city: string | null
+          created_at: string | null
+          currency: string | null
+          customer_id: string | null
+          customer_name: string | null
+          deposit_id: string | null
+          device_name: string | null
+          due_date: string | null
+          handed_over_at: string | null
+          handed_over_file_number: string | null
+          handed_over_partner: string | null
+          handed_over_to: string | null
+          id: string | null
+          invoice_date: string | null
+          invoice_number: string | null
+          is_deposit: boolean | null
+          is_mietkauf: boolean | null
+          last_payment_date: string | null
+          legal_invoice_number: string | null
+          legal_number_assigned_at: string | null
+          legal_number_locked: boolean | null
+          mietkauf_booked_at: string | null
+          mietkauf_booked_by: string | null
+          payment_status: string | null
+          raw_data: Json | null
+          reference_number: string | null
+          return_debit_reopened: number | null
+          return_debit_seen: number | null
+          source_system: string | null
+          status: string | null
+          synced_at: string | null
+          tenant_id: string | null
+          total: number | null
+          updated_at: string | null
+          zoho_invoice_id: string | null
+          zoho_recurring_invoice_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          accounting_region?:
+            | Database["public"]["Enums"]["accounting_region"]
+            | null
+          balance?: number | null
+          beleg_id?: string | null
+          billing_address?: Json | null
+          city?: string | null
+          created_at?: string | null
+          currency?: string | null
+          customer_id?: string | null
+          customer_name?: string | null
+          deposit_id?: string | null
+          device_name?: string | null
+          due_date?: string | null
+          handed_over_at?: string | null
+          handed_over_file_number?: string | null
+          handed_over_partner?: string | null
+          handed_over_to?: string | null
+          id?: string | null
+          invoice_date?: string | null
+          invoice_number?: string | null
+          is_deposit?: boolean | null
+          is_mietkauf?: boolean | null
+          last_payment_date?: string | null
+          legal_invoice_number?: string | null
+          legal_number_assigned_at?: string | null
+          legal_number_locked?: boolean | null
+          mietkauf_booked_at?: string | null
+          mietkauf_booked_by?: string | null
+          payment_status?: string | null
+          raw_data?: Json | null
+          reference_number?: string | null
+          return_debit_reopened?: number | null
+          return_debit_seen?: number | null
+          source_system?: string | null
+          status?: string | null
+          synced_at?: string | null
+          tenant_id?: string | null
+          total?: number | null
+          updated_at?: string | null
+          zoho_invoice_id?: string | null
+          zoho_recurring_invoice_id?: string | null
+        }
+        Update: {
+          accounting_region?:
+            | Database["public"]["Enums"]["accounting_region"]
+            | null
+          balance?: number | null
+          beleg_id?: string | null
+          billing_address?: Json | null
+          city?: string | null
+          created_at?: string | null
+          currency?: string | null
+          customer_id?: string | null
+          customer_name?: string | null
+          deposit_id?: string | null
+          device_name?: string | null
+          due_date?: string | null
+          handed_over_at?: string | null
+          handed_over_file_number?: string | null
+          handed_over_partner?: string | null
+          handed_over_to?: string | null
+          id?: string | null
+          invoice_date?: string | null
+          invoice_number?: string | null
+          is_deposit?: boolean | null
+          is_mietkauf?: boolean | null
+          last_payment_date?: string | null
+          legal_invoice_number?: string | null
+          legal_number_assigned_at?: string | null
+          legal_number_locked?: boolean | null
+          mietkauf_booked_at?: string | null
+          mietkauf_booked_by?: string | null
+          payment_status?: string | null
+          raw_data?: Json | null
+          reference_number?: string | null
+          return_debit_reopened?: number | null
+          return_debit_seen?: number | null
+          source_system?: string | null
+          status?: string | null
+          synced_at?: string | null
+          tenant_id?: string | null
+          total?: number | null
+          updated_at?: string | null
+          zoho_invoice_id?: string | null
+          zoho_recurring_invoice_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "zoho_recurring_invoices_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
         ]
