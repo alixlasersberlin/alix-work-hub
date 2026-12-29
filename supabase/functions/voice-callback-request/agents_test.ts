@@ -30,7 +30,7 @@ function memory(over: Partial<VoiceSettings> = {}, limited = false) {
 }
 const post = (body: unknown, headers: Record<string, string> = { 'x-voice-secret': SECRET }) =>
   new Request('https://example.invalid/fn', { method: 'POST', headers, body: JSON.stringify(body) });
-const cb = (over: Record<string, unknown> = {}) => ({ agent_id: SECOND, conversation_id: 'conv-2', explicit_request: true, phone: '030 23125 007', department: 'technik', ...over });
+const cb = (over: Record<string, unknown> = {}) => ({ agent_id: SECOND, conversation_id: 'conv-2', explicit_request: true, phone: '030 23125 007', department: 'technik', name_asked: true, ...over });
 
 Deno.test('Freigabe: genau eine zusätzliche Kennung, nur für ALIX LASERS Deutschland', () => {
   assertEquals(CALLBACK_ONLY_AGENTS, { [TENANT]: [SECOND] });
@@ -38,7 +38,7 @@ Deno.test('Freigabe: genau eine zusätzliche Kennung, nur für ALIX LASERS Deuts
 
 Deno.test('Rückruf: Hauptagent und Rückrufservice-Agent dürfen anlegen, Wiederholung bleibt ein Eintrag', async () => {
   const { deps, state } = memory();
-  assertEquals(await (await handleCallback(post(cb({ agent_id: MAIN, conversation_id: 'conv-1' })), deps)).json(), { accepted: true, duplicate: false, reference: 'cb-1-000' });
+  assertEquals(await (await handleCallback(post(cb({ agent_id: MAIN, conversation_id: 'conv-1' })), deps)).json(), { accepted: true, duplicate: false, send_email: true, reference: 'cb-1-000' });
   const first = await handleCallback(post(cb()), deps);
   assertEquals(first.status, 200);
   assertEquals((await first.json()).duplicate, false);
@@ -81,6 +81,20 @@ Deno.test('Rückruf-Agent: Schlüssel, Einwilligung, Nummer, Modus, Schalter und
   assertEquals((await (await handleCallback(post(cb()), memory({ callback_enabled: false }).deps)).json()).status, 'disabled');
   assertEquals((await handleCallback(post(cb()), memory({}, true).deps)).status, 429);
   assertEquals(state.callbacks.length, 0);
+});
+
+Deno.test('Rückruf-Agent: ohne gestellte Namensfrage entsteht kein Rückruf und keine Benachrichtigung', async () => {
+  for (const agent of [MAIN, SECOND]) for (const asked of [undefined, false]) {
+    const { deps, state } = memory();
+    const response = await handleCallback(post(cb({ agent_id: agent, name_asked: asked })), deps);
+    assertEquals(response.status, 400);
+    assertEquals(await response.json(), { accepted: false, status: 'name_question_required', send_email: false });
+    assertEquals([state.callbacks.length, state.limitChecks, state.notified.length], [0, 0, 0]);
+  }
+  // Ein genannter Name ersetzt die Bestätigung der Frage; die Mengenbegrenzung wird dann geprüft.
+  const named = memory();
+  assertEquals((await handleCallback(post(cb({ name_asked: undefined, name: 'Erika Beispiel' })), named.deps)).status, 200);
+  assertEquals([named.state.callbacks.length, named.state.callbacks[0].caller_name, named.state.limitChecks], [1, 'Erika Beispiel', 2]);
 });
 
 Deno.test('Rückruf-Agent ist von Kundenerkennung und Zusammenfassung ausgeschlossen', async () => {

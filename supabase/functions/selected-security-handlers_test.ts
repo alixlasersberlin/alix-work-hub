@@ -20,7 +20,7 @@ async function loadHandler(path: string): Promise<Handler> {
 }
 
 async function exercise(path: string, options: {
-  roles?: string[]; permission?: boolean; state?: Record<string, unknown>; order?: Record<string, unknown>; customer?: Record<string, unknown>; cases?: Record<string, unknown>[]; machine?: boolean; body?: Record<string, unknown>;
+  roles?: string[]; permission?: boolean; tenants?: Record<string, unknown>[]; state?: Record<string, unknown>; order?: Record<string, unknown>; customer?: Record<string, unknown>; cases?: Record<string, unknown>[]; machine?: boolean; body?: Record<string, unknown>;
 }) {
   const handler = await loadHandler(path);
   const requests: { url: URL; method: string; body: string }[] = [];
@@ -35,7 +35,7 @@ async function exercise(path: string, options: {
     else if (url.pathname.endsWith('/user_profiles')) data = [{ is_active: true, account_status: 'active', invitation_status: 'accepted', password_reset_required: false }];
     else if (url.pathname.endsWith('/user_roles')) data = (options.roles ?? ['Buchhaltung EU']).map(name => ({ roles: { name } }));
     else if (url.pathname.endsWith('/user_tenant_access')) data = [{ tenant_id: tenant }];
-    else if (url.pathname.endsWith('/tenants')) data = [{ id: tenant, code: 'DE', zoho_source_system: 'zoho_eu_1' }];
+    else if (url.pathname.endsWith('/tenants')) data = options.tenants ?? [{ id: tenant, code: 'DE', zoho_source_system: 'zoho_eu_1' }];
     else if (url.pathname.endsWith('/rpc/collect_security_hold_active')) data = false;
     else if (url.pathname.includes('/rpc/')) data = options.permission ?? true;
     else if (url.pathname.endsWith('/alixdocs_approval_states')) data = options.state ? [options.state] : [];
@@ -82,10 +82,37 @@ Deno.test('unassigned document approval cannot perform any write', async () => {
   assertEquals(response.status, 403);
   assertEquals(requests.some(request => request.method === 'PATCH'), false);
 });
+// orders hat keine tenant_id; die Gesellschaft ergibt sich aus source_system. Die Ablehnung wird bewusst mit
+// HTTP 200 und ok:false gemeldet, damit der auslösende Statuswechsel nicht abbricht.
+const reviewSideEffect = /\/(reviews|review_email_logs|customers|order_items|order_status_history)$|send-transactional-email/;
 Deno.test('review invitation rejects a visible foreign-tenant order before creating a token or mail', async () => {
-  const { response, requests } = await exercise('./send-review-invitation/index.ts', { roles: ['Order'], order: { id: target, tenant_id: 'other-tenant', customer_id: actor }, body: { order_id: target } });
-  assertEquals(response.status, 403);
-  assertEquals(requests.some(request => /reviews|review_email_logs|send-transactional-email/.test(request.url.pathname)), false);
+  for (const source of ['zoho_eu_2', 'shopify:fremd.example.test', 'unbekannt', null, undefined]) {
+    const { response, requests } = await exercise('./send-review-invitation/index.ts', { roles: ['Order'], tenants: [{ id: tenant, code: 'AT', zoho_source_system: 'zoho_eu_1' }], order: { id: target, order_number: 'T-1', customer_id: actor, order_status: 'geliefert', source_system: source }, body: { order_id: target } });
+    assertEquals(response.status, 200, String(source));
+    const body = await response.json();
+    assertEquals(body.ok, false, String(source));
+    assertEquals(body.error, 'Auftrag nicht zugänglich. Es wurde keine Einladung versendet.');
+    assertEquals(Object.keys(body).sort(), ['error', 'ok']);
+    assertEquals(requests.some(request => reviewSideEffect.test(request.url.pathname)), false, String(source));
+    assertEquals(requests.some(request => request.method !== 'GET' && !request.url.pathname.includes('/rpc/')), false);
+  }
+});
+Deno.test('review invitation: missing order, missing permission and manual non-admin sends stop before any customer read or mail', async () => {
+  const missing = await exercise('./send-review-invitation/index.ts', { roles: ['Order'], body: { order_id: target } });
+  assertEquals([(await missing.response.json()).ok, missing.requests.some(request => reviewSideEffect.test(request.url.pathname))], [false, false]);
+  const denied = await exercise('./send-review-invitation/index.ts', { roles: ['Order'], permission: false, order: { id: target, source_system: 'zoho_eu_1' }, body: { order_id: target } });
+  assertEquals(denied.response.status, 403);
+  assertEquals(denied.requests.some(request => request.url.pathname.endsWith('/orders') || reviewSideEffect.test(request.url.pathname)), false);
+  const manual = await exercise('./send-review-invitation/index.ts', { roles: ['Order'], order: { id: target, source_system: 'zoho_eu_1' }, body: { order_id: target, manual: true } });
+  assertEquals(manual.response.status, 403);
+  assertEquals(manual.requests.some(request => request.url.pathname.endsWith('/orders') || reviewSideEffect.test(request.url.pathname)), false);
+});
+Deno.test('review invitation control: own-tenant order passes the tenant gate and stops only at the missing customer address', async () => {
+  const { response, requests } = await exercise('./send-review-invitation/index.ts', { roles: ['Order'], order: { id: target, order_number: 'T-1', customer_id: actor, order_status: 'geliefert', source_system: 'zoho_eu_1' }, body: { order_id: target } });
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), { skipped: true, error: 'Kunde hat keine E-Mail-Adresse' });
+  assert(requests.some(request => request.url.pathname.endsWith('/customers')));
+  assertEquals(requests.some(request => /\/(reviews|review_email_logs)$|send-transactional-email/.test(request.url.pathname)), false);
 });
 Deno.test('finance audit export denies non-finance staff before reading logs', async () => {
   const { response, requests } = await exercise('./finance-compliance-report/index.ts', { permission: false, roles: ['Order'] });

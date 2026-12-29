@@ -1,6 +1,10 @@
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1';
 import { createInvoicePdf, SAMPLE_HEADING, wrapLines, type InvoicePdf } from './pdf.ts';
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from 'npm:pdf-lib@1.17.1';
+import { installLocalTemplate, TEMPLATE_URL } from './pdf_test_fixture.ts';
+
+// Die Briefvorlage kommt aus einer lokalen Testdatei; die Tests brauchen und erlauben kein Netzwerk.
+const template = installLocalTemplate();
 
 // Ausschließlich künstliche Daten; die Tests rendern lokal und buchen, speichern oder versenden nichts.
 const PRO = 'PRO Paket – Online Terminplaner Studio & eAnamnese Plus';
@@ -90,4 +94,21 @@ Deno.test('Musterbeleg ist nur mit Musterbelegnummer möglich; Standard bleibt d
   await assertRejects(() => createInvoicePdf(base, { mode: 'sample' }), Error, 'Musterbelegnummer');
   const all = flat(await pageTexts(await createInvoicePdf(base, {})));
   assert(all.includes('IBAN DE07') && !all.includes('MUSTER'));
+});
+
+Deno.test('Briefvorlage: genau ein Abruf der festgelegten Adresse je Beleg; nicht verfügbare Vorlage erzeugt keinen Beleg', async () => {
+  template.calls.length = 0;
+  const pdf = await createInvoicePdf(base);
+  assertEquals(template.calls, [`GET ${TEMPLATE_URL}`]);
+  const doc = await PDFDocument.load(pdf);
+  assertEquals(doc.getPageCount(), 1);
+  template.restore();
+  for (const mode of ['unavailable', 'offline'] as const) {
+    const broken = installLocalTemplate(mode);
+    try {
+      await assertRejects(() => createInvoicePdf(base), Error, mode === 'unavailable' ? 'Rechnungsvorlage nicht verfügbar.' : 'offline');
+      assertEquals(broken.calls.length, 1);
+    } finally { broken.restore(); }
+  }
+  installLocalTemplate();
 });

@@ -1,6 +1,10 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { createInvoicePdf, lineColumns } from './pdf.ts';
 import { PDFDocument } from 'npm:pdf-lib@1.17.1';
+import { installLocalTemplate } from './pdf_test_fixture.ts';
+
+// Die Briefvorlage kommt aus einer lokalen Testdatei; die Tests brauchen und erlauben kein Netzwerk.
+installLocalTemplate();
 
 Deno.test('Rechnungs-PDF mit künstlichen Daten: genau eine lesbare A4-Seite, keine Speicherung/Versand', async () => {
   const pdf = await createInvoicePdf({number:'RE-TEST-2027-01-0001',invoice_date:'2027-01-01',due_date:'2027-01-15',customer_name:'Teststudio Sonnenblick',customer_number:'KD-TEST-1001',

@@ -786,3 +786,11 @@
 - [x] Mail-Mocks: Altfehler reproduziert; literal-ilike-/E-Mail-Mock und veraltete Kampagnen-Festtextannahme korrigiert, 15 Tests erfolgreich; Versanddienste unverändert.
 - [x] Lokale Prüfungen: 1.122 App-Tests / 173 Dateien, 64 gezielte Ansichts-Tests, 1.041 gemeinsame Dienste-Tests, 15 Mail-Mocktests; aktueller Typ-/Buildbericht OK. Gegenprobe: 12 neue Tests schlagen am Ausgangscode fehl.
 - [x] Vollständige Dienste-Inventur (189 Dateien): 1.608 bestanden, 9 fehlgeschlagen (6 gesperrte externe Schriftabrufe, 3 unveränderte fachfremde Assertions am Ausgangsstand bestätigt), 4 Dateien durch fehlenden lokalen Paketcache blockiert. Keine fremden Module geändert, keine Bereitstellung.
+
+## Sicherheitsprüfung und Dienstetests (29.12.2026, 14:04 UTC)
+- [x] Ablage last-offer-docs: Zugriffsmatrix aus dem Quellcode, keine Regel nötig; Scan-Befund war eine Fehlannahme (docs/security-ablage-mfa-pruefung-2026-12-29.md).
+- [x] MFA-Scan: zählt nur bestätigte Faktoren, schließt behobene eigene Befunde, bleibt bei Lesefehlern offen; nicht bereitgestellt.
+- [x] Dienstetests: Rückruf- und Bewertungs-Testmodell korrigiert, PDF-Tests mit lokaler Vorlage, linkedom/aws4fetch lokal geladen.
+- [ ] Wartet auf Nutzer: Bereitstellung von security-auto-scan und danach „Jetzt scannen“.
+- [ ] Wartet auf Nutzer: Freigabe für korrigierte MFA-Anzeige im Security Center (Schemaänderung).
+
