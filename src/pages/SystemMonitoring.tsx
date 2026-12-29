@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { locationLabel } from '@/lib/backup/hetzner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -389,7 +390,7 @@ export default function SystemMonitoring() {
                           </Badge>
                         ) : '–'}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-[150px] truncate">{b.storage_location || '–'}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-[150px] truncate">{locationLabel(b.storage_location)}</TableCell>
                       <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate">{b.message || '–'}</TableCell>
                     </TableRow>
                   ))}

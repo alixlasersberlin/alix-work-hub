@@ -1,6 +1,7 @@
 // Daily read-only backup of external product files (images/datasheets referenced by ph_* rows).
 // Never modifies product references. Stores content-addressed copies in private bucket
-// "backups" under external-media/; the nightly Hetzner sync mirrors that bucket automatically.
+// "backups" under external-media/; the Hetzner queue backs up everything in that bucket except the dated
+// backup folders (YYYY-MM-DD/…), so these copies are included.
 // Auth: CRON_SECRET or service role only.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";

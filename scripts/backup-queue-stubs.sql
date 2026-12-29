@@ -1,0 +1,14 @@
+do $$ begin create role anon; exception when duplicate_object then null; end $$; do $$ begin create role authenticated; exception when duplicate_object then null; end $$; do $$ begin create role service_role; exception when duplicate_object then null; end $$;
+create schema cron; create schema net; create schema vault; create schema storage;
+create table cron.job(jobname text primary key, schedule text, command text);
+create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job values(n,s,c) on conflict(jobname) do update set schedule=excluded.schedule, command=excluded.command; select 1::bigint $$;
+create function cron.unschedule(n text) returns boolean language plpgsql as $$ begin delete from cron.job where jobname=n; if not found then raise exception 'no job'; end if; return true; end $$;
+create table net.posts(id bigserial, url text, headers jsonb, body jsonb, at timestamptz default now());
+create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds int default 5000) returns bigint language sql as $$ insert into net.posts(url,headers,body) values(url,headers,body) returning id $$;
+create table vault.decrypted_secrets(name text, decrypted_secret text); insert into vault.decrypted_secrets values('CRON_SECRET','synthetic-secret');
+create table storage.buckets(id text primary key);
+create table storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text, version text, metadata jsonb, updated_at timestamptz default now(), archived_at timestamptz, is_delete_marker boolean default false);
+create unique index on storage.objects(bucket_id, name collate "C") where archived_at is null;
+create table public.backup_settings(id uuid default gen_random_uuid(), key text, value jsonb, updated_at timestamptz default now());
+create table public.backups_metadata(id uuid primary key, storage_location text, message text);
+create function public.is_admin() returns boolean language sql stable as $$ select coalesce(current_setting('test.admin', true),'') = '1' $$;

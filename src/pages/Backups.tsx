@@ -16,6 +16,7 @@ import { decryptBackupFile, backupPasswordError } from '@/lib/backup/crypto';
 import { Lock, KeyRound, FileLock2, Play, ScanSearch } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { parseBackupProgress } from '@/lib/backup/progress';
+import { HetznerStatusCard } from '@/components/backup/HetznerStatusCard';
 
 interface BackupRow {
   id: string;
@@ -287,13 +288,15 @@ export default function Backups() {
         noBreadcrumbs
       />
 
+      <HetznerStatusCard />
+
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> Automatik</CardDescription>
             <CardTitle className="text-base">Täglich + wöchentlich</CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">Täglich 22:00 UTC und sonntags 03:00 UTC Vollsicherung, 22:30 UTC Kopie nach Hetzner. Fehler werden an den Administrator gemeldet.</CardContent>
+          <CardContent className="text-xs text-muted-foreground">Täglich 22:00 UTC und sonntags 03:00 UTC Vollsicherung; danach Sicherung nach Hetzner in kleinen Schritten mit Rücklese-Prüfung und Wiederherstellungstest. Als gesichert gilt Hetzner erst nach vollständiger Prüfung.</CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">

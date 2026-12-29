@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { locationLabel } from '@/lib/backup/hetzner';
 import { DatabaseBackup, Download, RefreshCw, ShieldCheck, Clock, HardDrive } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { PageHeader } from '@/components/infinity/PageHeader';
@@ -277,7 +278,7 @@ export default function GobdWiederherstellung() {
                     <TableRow key={b.id}>
                       <TableCell className="whitespace-nowrap">{dt(b.completed_at ?? b.started_at)}</TableCell>
                       <TableCell>{b.backup_type}{b.backup_scope ? ` · ${b.backup_scope}` : ''}</TableCell>
-                      <TableCell className="max-w-[240px] truncate text-xs">{b.storage_location ?? '—'}</TableCell>
+                      <TableCell className="max-w-[240px] truncate text-xs">{locationLabel(b.storage_location)}</TableCell>
                       <TableCell className="text-right">{mb(b.backup_size_bytes)}</TableCell>
                       <TableCell className="text-right">{b.file_count ?? '—'}</TableCell>
                       <TableCell><Badge variant={b.integrity_status === 'valid' ? 'outline' : 'secondary'}>{b.integrity_status ?? '—'}</Badge></TableCell>

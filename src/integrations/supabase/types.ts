@@ -8732,6 +8732,54 @@ export type Database = {
         }
         Relationships: []
       }
+      backup_alerts: {
+        Row: {
+          created_at: string
+          dedupe_key: string
+          id: string
+          kind: string
+          mail_attempts: number
+          mail_sent_at: string | null
+          mail_status: string
+          message: string
+          resolved_at: string | null
+          run_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          dedupe_key: string
+          id?: string
+          kind: string
+          mail_attempts?: number
+          mail_sent_at?: string | null
+          mail_status?: string
+          message: string
+          resolved_at?: string | null
+          run_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          dedupe_key?: string
+          id?: string
+          kind?: string
+          mail_attempts?: number
+          mail_sent_at?: string | null
+          mail_status?: string
+          message?: string
+          resolved_at?: string | null
+          run_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "backup_alerts_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "backup_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       backup_notifications: {
         Row: {
           channel: string
@@ -8763,6 +8811,248 @@ export type Database = {
           recipient?: string | null
           sent_at?: string | null
           status?: string
+        }
+        Relationships: []
+      }
+      backup_run_items: {
+        Row: {
+          attempts: number
+          created_at: string
+          dest_key: string
+          expected_size: number | null
+          id: number
+          kind: string
+          last_error: string | null
+          lease_owner: string | null
+          lease_until: string | null
+          next_attempt_at: string
+          object_version: string | null
+          part_count: number
+          progress: NonNullable<Json>
+          restore_attempts: number
+          restore_detail: Json | null
+          restore_lease_until: string | null
+          restore_mode: string | null
+          restore_owner: string | null
+          restore_status: string
+          reuse_sha256: string | null
+          row_count: number | null
+          run_id: string
+          sha256: string | null
+          size_bytes: number | null
+          source_name: string
+          source_schema: string
+          status: string
+          updated_at: string
+          verified_at: string | null
+          verify_mode: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          dest_key: string
+          expected_size?: number | null
+          id?: never
+          kind: string
+          last_error?: string | null
+          lease_owner?: string | null
+          lease_until?: string | null
+          next_attempt_at?: string
+          object_version?: string | null
+          part_count?: number
+          progress?: NonNullable<Json>
+          restore_attempts?: number
+          restore_detail?: Json | null
+          restore_lease_until?: string | null
+          restore_mode?: string | null
+          restore_owner?: string | null
+          restore_status?: string
+          reuse_sha256?: string | null
+          row_count?: number | null
+          run_id: string
+          sha256?: string | null
+          size_bytes?: number | null
+          source_name: string
+          source_schema: string
+          status?: string
+          updated_at?: string
+          verified_at?: string | null
+          verify_mode?: string | null
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          dest_key?: string
+          expected_size?: number | null
+          id?: never
+          kind?: string
+          last_error?: string | null
+          lease_owner?: string | null
+          lease_until?: string | null
+          next_attempt_at?: string
+          object_version?: string | null
+          part_count?: number
+          progress?: NonNullable<Json>
+          restore_attempts?: number
+          restore_detail?: Json | null
+          restore_lease_until?: string | null
+          restore_mode?: string | null
+          restore_owner?: string | null
+          restore_status?: string
+          reuse_sha256?: string | null
+          row_count?: number | null
+          run_id?: string
+          sha256?: string | null
+          size_bytes?: number | null
+          source_name?: string
+          source_schema?: string
+          status?: string
+          updated_at?: string
+          verified_at?: string | null
+          verify_mode?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "backup_run_items_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "backup_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      backup_run_parts: {
+        Row: {
+          dest_key: string
+          item_id: number
+          part_no: number
+          row_count: number
+          run_id: string
+          sha256: string
+          size_bytes: number
+          verified_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          dest_key: string
+          item_id: number
+          part_no: number
+          row_count?: number
+          run_id: string
+          sha256: string
+          size_bytes: number
+          verified_at?: string
+        }
+        Update: {
+          dest_key?: string
+          item_id?: number
+          part_no?: number
+          row_count?: number
+          run_id?: string
+          sha256?: string
+          size_bytes?: number
+          verified_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "backup_run_parts_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "backup_run_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "backup_run_parts_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "backup_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      backup_runs: {
+        Row: {
+          bytes_total: number
+          completed_at: string | null
+          created_at: string
+          cursor: NonNullable<Json>
+          error: string | null
+          id: string
+          inventory_done_at: string | null
+          items_total: number
+          last_progress_at: string
+          lease_owner: string | null
+          lease_until: string | null
+          legacy_backup_ids: string[]
+          manifest_key: string | null
+          manifest_sha256: string | null
+          manifest_size: number | null
+          restore_finished_at: string | null
+          restore_report: Json | null
+          restore_started_at: string | null
+          restore_status: string
+          started_at: string
+          status: string
+          target_prefix: string
+          trigger_source: string
+          updated_at: string
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          bytes_total?: number
+          completed_at?: string | null
+          created_at?: string
+          cursor?: NonNullable<Json>
+          error?: string | null
+          id?: string
+          inventory_done_at?: string | null
+          items_total?: number
+          last_progress_at?: string
+          lease_owner?: string | null
+          lease_until?: string | null
+          legacy_backup_ids?: string[]
+          manifest_key?: string | null
+          manifest_sha256?: string | null
+          manifest_size?: number | null
+          restore_finished_at?: string | null
+          restore_report?: Json | null
+          restore_started_at?: string | null
+          restore_status?: string
+          started_at?: string
+          status?: string
+          target_prefix: string
+          trigger_source?: string
+          updated_at?: string
+          verified_at?: string | null
+        }
+        Update: {
+          bytes_total?: number
+          completed_at?: string | null
+          created_at?: string
+          cursor?: NonNullable<Json>
+          error?: string | null
+          id?: string
+          inventory_done_at?: string | null
+          items_total?: number
+          last_progress_at?: string
+          lease_owner?: string | null
+          lease_until?: string | null
+          legacy_backup_ids?: string[]
+          manifest_key?: string | null
+          manifest_sha256?: string | null
+          manifest_size?: number | null
+          restore_finished_at?: string | null
+          restore_report?: Json | null
+          restore_started_at?: string | null
+          restore_status?: string
+          started_at?: string
+          status?: string
+          target_prefix?: string
+          trigger_source?: string
+          updated_at?: string
+          verified_at?: string | null
         }
         Relationships: []
       }
@@ -60095,6 +60385,135 @@ export type Database = {
         Args: { _dry_run?: boolean }
         Returns: Json
       }
+      backup_alert_claim: { Args: Record<PropertyKey, never>; Returns: Json }
+      backup_alert_result: {
+        Args: { p_id: string; p_status: string }
+        Returns: boolean
+      }
+      backup_arm_worker: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      backup_cancel_run: {
+        Args: { p_reason?: string; p_run: string }
+        Returns: boolean
+      }
+      backup_claim_work: { Args: { p_owner: string }; Returns: Json }
+      backup_disarm_worker: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      backup_dispatch: { Args: Record<PropertyKey, never>; Returns: Json }
+      backup_dump_table_page: {
+        Args: {
+          p_after: Json
+          p_max_bytes?: number
+          p_max_rows?: number
+          p_schema: string
+          p_table: string
+        }
+        Returns: Json
+      }
+      backup_fail_run: {
+        Args: { p_error: string; p_owner: string; p_run: string }
+        Returns: boolean
+      }
+      backup_finish_run: {
+        Args: {
+          p_entries: number
+          p_manifest_key: string
+          p_manifest_sha256: string
+          p_manifest_size: number
+          p_owner: string
+          p_run: string
+        }
+        Returns: Json
+      }
+      backup_health: { Args: Record<PropertyKey, never>; Returns: Json }
+      backup_inventory_step: {
+        Args: { p_limit?: number; p_run: string }
+        Returns: boolean
+      }
+      backup_item_done: {
+        Args: {
+          p_item: number
+          p_mode: string
+          p_owner: string
+          p_sha256: string
+          p_size: number
+        }
+        Returns: string
+      }
+      backup_item_fail: {
+        Args: {
+          p_error: string
+          p_fatal?: boolean
+          p_item: number
+          p_owner: string
+        }
+        Returns: boolean
+      }
+      backup_item_gone: {
+        Args: { p_item: number; p_owner: string }
+        Returns: string
+      }
+      backup_item_part: {
+        Args: {
+          p_done: boolean
+          p_item: number
+          p_next: Json
+          p_owner: string
+          p_part: Json
+        }
+        Returns: boolean
+      }
+      backup_manifest_page: {
+        Args: { p_after: number; p_limit?: number; p_run: string }
+        Returns: Json
+      }
+      backup_monitor: { Args: Record<PropertyKey, never>; Returns: Json }
+      backup_object_version: {
+        Args: { p_metadata: Json; p_updated_at: string; p_version: string }
+        Returns: string
+      }
+      backup_post: {
+        Args: { p_action: string; p_count?: number }
+        Returns: boolean
+      }
+      backup_queue_config: { Args: Record<PropertyKey, never>; Returns: Json }
+      backup_release: { Args: { p_owner: string }; Returns: number }
+      backup_restore_finish: { Args: { p_run: string }; Returns: Json }
+      backup_restore_manifest: {
+        Args: { p_detail: Json; p_ok: boolean; p_run: string }
+        Returns: undefined
+      }
+      backup_restore_progress: {
+        Args: { p_detail: Json; p_item: number; p_owner: string }
+        Returns: boolean
+      }
+      backup_restore_result: {
+        Args: {
+          p_detail: Json
+          p_item: number
+          p_ok: boolean
+          p_owner: string
+          p_retry?: boolean
+        }
+        Returns: boolean
+      }
+      backup_schema_page: {
+        Args: { p_after: Json; p_limit?: number; p_section: string }
+        Returns: Json
+      }
+      backup_stamp_legacy: { Args: { p_run: string }; Returns: undefined }
+      backup_start_run: {
+        Args: {
+          p_force?: boolean
+          p_legacy_backup_id?: string
+          p_source?: string
+        }
+        Returns: Json
+      }
       backup_watchdog_mark_stuck: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -62638,6 +63057,17 @@ export type Database = {
       repair_quote_tenant_ok: { Args: { _quote_id: string }; Returns: boolean }
       repair_tenant_ok: { Args: { _repair_order_id: string }; Returns: boolean }
       requires_reauth: { Args: Record<PropertyKey, never>; Returns: boolean }
+      rescue_dec28_batch: {
+        Args: {
+          p_bytes?: number
+          p_claim?: string
+          p_error?: string
+          p_objects?: number
+          p_part?: number
+          p_rows?: number
+        }
+        Returns: Json
+      }
       resolve_frei_bestellung_assignment: {
         Args: { _order_id: string }
         Returns: undefined

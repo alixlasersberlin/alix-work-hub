@@ -460,7 +460,7 @@ const workflowDetails: Record<string, WorkflowDetail> = {
       'Import (/import) startet manuelle Zoho-Syncs via start-zoho-import (Aufträge, Kunden, Items, Rechnungen).',
       'Monitoring (/system) zeigt letzte Ausführung, Dauer und Fehler aller scheduled-* Edge Functions.',
       'Logfiles (/operation/logfiles) listen Auth-Events, Rollenänderungen, Genehmigungen und kritische Operations.',
-      'Datensicherung: nightly-backup erstellt täglich um 02:00 ein vollständiges DB-Backup; sync-backup-to-hetzner spiegelt es nach Hetzner Storage Box.',
+      'Datensicherung: tägliche Vollsicherung; anschließend sichert eine Warteschlange alle Tabellen, das Schema und alle Dateien in kleinen Schritten nach Hetzner, liest jeden Eintrag zurück (SHA-256) und führt einen Wiederherstellungstest aus. Erfolg wird nur bei 100 % gemeldet.',
       'E-Mail-Vorlagen (/operation/email-vorlagen) werden im Browser editiert und mit preview-transactional-email live gerendert.',
     ],
     events: [
@@ -517,7 +517,7 @@ const workflowDetails: Record<string, WorkflowDetail> = {
       'scheduled-order-sync (alle 30 min) und scheduled-customer-sync (stündlich) halten Aufträge und Kunden mit Zoho im Abgleich.',
       'scheduled-recurring-invoice-sync (täglich) verarbeitet Abo-Rechnungen aus Zoho Books.',
       'sync-zoho-invoices, sync-zoho-items, sync-zoho-packages, sync-zoho-unpaid-invoices laufen in eigenen Takten.',
-      'nightly-backup (02:00) erzeugt ein vollständiges DB-Backup; sync-backup-to-hetzner spiegelt nach Hetzner Storage Box.',
+      'Tägliche Vollsicherung; sync-backup-to-hetzner arbeitet eine Warteschlange mit Rücklese-Prüfung und Wiederherstellungstest ab (Erfolg nur bei 100 %).',
       'weekly-sync (Sonntag) macht einen Vollabgleich aller Zoho-Daten zur Drift-Korrektur.',
       'send-transactional-email (Resend) ist der einzige Mail-Versandkanal — alle Vorlagen liegen in supabase/functions/_shared/transactional-email-templates.',
       'calculate-driving-time ruft Google Maps Distance Matrix und cached pro Tour.',

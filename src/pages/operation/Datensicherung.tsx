@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { hetznerSummary } from '@/lib/backup/hetzner';
 import { ShieldCheck, Database, Cloud, Github, HardDrive, History, RotateCcw, CalendarClock, Activity, ScrollText, BellRing, RefreshCw, Download, Trash2, Play, GitCommit, GitBranch, GitPullRequest, Tag, Upload, AlertTriangle, CheckCircle2, XCircle, Clock, Plus, Save, Server, FileCode, FolderArchive, FileText } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -105,22 +106,21 @@ function DashboardTab() {
       supabase.from("backups_metadata").select("*").order("started_at", { ascending: false }).limit(1).maybeSingle(),
       supabase.from("backup_schedules").select("*").eq("active", true).order("time_of_day").limit(1),
       supabase.from("backups_metadata").select("backup_size_bytes,backup_status"),
-      supabase.from("backups_metadata").select("started_at,storage_location,message").ilike("storage_location", "hetzner_s3:%").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+      (supabase as any).rpc("backup_health"),
     ]);
     const total = (files.data || []).reduce((a, r: any) => a + (r.backup_size_bytes || 0), 0);
     const failed = (files.data || []).filter((r: any) => r.backup_status === "failed").length;
-    setStats({ last: last.data, nextSchedule: schedules.data?.[0], totalBytes: total, failed, lastHetzner: lastHetzner.data });
+    setStats({ last: last.data, nextSchedule: schedules.data?.[0], totalBytes: total, failed, hetzner: lastHetzner.error ? null : lastHetzner.data });
     setLoading(false);
   };
 
   useEffect(() => { load(); }, []);
 
   const lastLamp: Lamp = !stats.last ? "gray" : isSuccessfulBackup(stats.last.backup_status) ? "green" : stats.last.backup_status === "failed" ? "red" : "yellow";
-  const hetznerAgeHours = stats.lastHetzner?.started_at ? (Date.now() - new Date(stats.lastHetzner.started_at).getTime()) / 36e5 : null;
-  const hetznerLamp: Lamp = hetznerAgeHours == null ? "gray" : hetznerAgeHours <= 36 ? "green" : hetznerAgeHours <= 72 ? "yellow" : "red";
-  const hetznerText = stats.lastHetzner?.started_at
-    ? `Hetzner: ${new Date(stats.lastHetzner.started_at).toLocaleString("de-DE")}`
-    : "Hetzner: keine aktuelle Spiegelung";
+  // Grün nur nach vollständig zurückgelesenem Lauf innerhalb von 24 Stunden; ältere Vermerke gelten als ungeprüft.
+  const hetzner = hetznerSummary(stats.hetzner);
+  const hetznerLamp: Lamp = hetzner.tone === "ok" ? "green" : hetzner.tone === "running" ? "yellow" : hetzner.tone === "critical" ? "red" : "gray";
+  const hetznerText = `Hetzner: ${hetzner.tone === "ok" && stats.hetzner?.last_verified_at ? `geprüft ${new Date(stats.hetzner.last_verified_at).toLocaleString("de-DE")}` : hetzner.title}`;
 
   return (
     <div className="space-y-6">

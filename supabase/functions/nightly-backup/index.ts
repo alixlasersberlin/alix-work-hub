@@ -100,6 +100,10 @@ Deno.serve(async (req) => {
       })
       .eq("id", backupId);
 
+    // Hetzner-Sicherung nur einreihen; sie läuft in der Warteschlange und meldet Erfolg erst nach vollständiger Prüfung.
+    const { error: queueError } = await supabase.rpc("backup_start_run", { p_source: "nightly-backup", p_legacy_backup_id: backupId });
+    if (queueError) console.error("Hetzner-Lauf nicht eingereiht:", queueError.message);
+
     return new Response(
       JSON.stringify({
         success: true,
