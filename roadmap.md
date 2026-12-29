@@ -789,8 +789,8 @@
 
 ## Sicherheitsprüfung und Dienstetests (29.12.2026, 14:04 UTC)
 - [x] Ablage last-offer-docs: Zugriffsmatrix aus dem Quellcode, keine Regel nötig; Scan-Befund war eine Fehlannahme (docs/security-ablage-mfa-pruefung-2026-12-29.md).
-- [x] MFA-Scan: zählt nur bestätigte Faktoren, schließt behobene eigene Befunde, bleibt bei Lesefehlern offen; nicht bereitgestellt.
+- [x] Nachkorrektur 14:22 UTC: Scan ohne Namensausnahme für Buckets, MFA nur aus den kanonischen Audit-Sichten, kein automatisches Schließen, Teilbestand/Schreibfehler nie als Erfolg, seitenweises Lesen; nicht bereitgestellt.
 - [x] Dienstetests: Rückruf- und Bewertungs-Testmodell korrigiert, PDF-Tests mit lokaler Vorlage, linkedom/aws4fetch lokal geladen.
 - [ ] Wartet auf Nutzer: Bereitstellung von security-auto-scan und danach „Jetzt scannen“.
-- [ ] Wartet auf Nutzer: Freigabe für korrigierte MFA-Anzeige im Security Center (Schemaänderung).
+- [ ] Wartet auf Nutzer: getrennte Datenbankkorrektur der MFA-Audit-Sichten (bestätigte Faktoren) und Entscheidung zur ausdrücklichen Server-only-Regel für last-offer-docs.
 

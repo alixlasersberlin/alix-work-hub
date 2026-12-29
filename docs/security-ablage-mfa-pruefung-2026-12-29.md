@@ -15,12 +15,27 @@ Der tatsächliche Zustand des Buckets in der Datenbank (privat, keine Regel) wur
 | `last-offer-public` | Kunde mit gültigem Angebotslink | Linkprüfung, Ablauf | signierter Link, 300 s |
 | direkter Browserzugriff (lesen, auflisten, ändern, löschen) | niemand | – | nicht vorgesehen |
 
-Ergebnis: Direkte Browserzugriffe über Regeln sind nicht nötig. Ein privater Bucket ohne Regel verweigert angemeldeten und
-anonymen Nutzern jeden direkten Zugriff; jede zusätzliche Regel würde den Zugriff nur erweitern. **Es wird keine Regel vorgeschlagen.**
-Der Befund „Bucket ohne Zugriffsregeln“ beruhte auf der falschen Annahme der Prüfung, ohne Regel könne jeder angemeldete Nutzer zugreifen.
+Ergebnis: Laut Quellcode sind direkte Browserzugriffe über Regeln nicht vorgesehen; alle Zugriffe laufen über die genannten Dienste.
+Ob der Bucket in der Datenbank tatsächlich privat und wie er geregelt ist, wurde nicht gelesen.
 
-Korrektur im Scan (`supabase/functions/security-auto-scan/scan.ts`): `last-offer-docs` ist als reiner Dienst-Bucket geführt;
-wäre er öffentlich, wird er weiterhin gemeldet. Andere Buckets ohne Regel bleiben Befund, mit sachlich richtigem Text.
+Stand nach der Nachkorrektur (14:22 UTC): Der Scan kennt **keine Ausnahme anhand des Bucket-Namens**. Ein privater Bucket ohne
+Regel bleibt ein prüfbedürftiger Befund; ein öffentlicher Bucket wird immer gemeldet. Der Befundtext behauptet weder, dass fehlende
+Regeln jeden Nutzer freigeben, noch dass sie den Zugriff sicher verweigern, sondern verlangt die Prüfung.
+
+Vorschlag (nicht ausgeführt, eigene Freigabe nötig): für `last-offer-docs` eine ausdrückliche restriktive Server-only-Regel, damit die
+Absicht in der Datenbank steht und die Prüfsicht den Bucket als geregelt führt. Entwurf:
+
+```sql
+-- Nur Vorschlag. Schränkt ausschließlich ein; Dienste mit Dienstschlüssel und signierte Links bleiben unberührt.
+CREATE POLICY "last_offer_docs_server_only" ON storage.objects
+  AS RESTRICTIVE FOR ALL TO anon, authenticated
+  USING (bucket_id <> 'last-offer-docs')
+  WITH CHECK (bucket_id <> 'last-offer-docs');
+```
+
+Vor einer Ausführung zu klären: Die Prüfsicht `security_scan_bucket_audit` erkennt Regeln nur am Muster `bucket_id = '…'`; ob sie
+diese Schreibweise (`<>`) zählt, muss an der Sicht geprüft und die Sicht bei Bedarf in derselben freigegebenen Korrektur angepasst
+werden. Bestehende Dateien bleiben unverändert.
 
 ### Prüfplan nach einer späteren Bereitstellung (vom Eigentümer mit Testkonten auszuführen)
 Negativ (muss scheitern): angemeldeter Nicht-Super-Admin und nicht angemeldeter Aufruf lesen, listen, laden hoch, überschreiben, löschen
@@ -38,11 +53,22 @@ Nachgewiesene Fehler im bisherigen Scan:
 2. Befunde wurden nie geschlossen: nur der Laufvermerk wurde auf „resolved“ gesetzt. Behobene Befunde blieben dauerhaft offen.
 3. Lesefehler der Prüfsichten wurden als „nichts gefunden“ behandelt.
 
-Korrektur (Code, nicht bereitgestellt): Der Scan liest Rollen, bestätigte Faktoren und SMS-Faktor nur lesend, zählt ausschließlich
-bestätigte Faktoren, schließt eigene Befunde, die nach vollständiger Prüfung nicht mehr zutreffen, und lässt bei Lesefehlern alles offen.
-Von Hand angelegte Befunde werden nie geschlossen. Konten, Faktoren und Sitzungen werden nicht verändert.
+Stand nach der Nachkorrektur (14:22 UTC, Code, nicht bereitgestellt):
+- **Eine kanonische Quelle.** Scan und Security Center lesen dieselben Audit-Sichten `security_scan_privileged_no_mfa` und
+  `security_scan_mfa_coverage` für bestätigte native ALIXWORK-Authenticator-Faktoren. Der Scan liest keine Konten, keinen
+  Faktorstatus der Anmeldung, keine Alix-ID und keine SMS-Tabelle mehr und stuft daraus nichts ein.
+- **Vertrag.** Jede Zeile der ersten Sicht ist ein privilegiertes Konto ohne bestätigten Faktor. Die Zählung je Rolle muss mit
+  `without_mfa` der zweiten Sicht übereinstimmen; fehlt eine Rolle, ist eine Zeile nicht einordenbar oder weichen die Zahlen ab,
+  gilt der Bereich als unvollständig geprüft. Erkannte Fälle werden trotzdem gemeldet.
+- **Kein automatisches Schließen.** Der Scan ändert und schließt keinen gespeicherten Befund, auch keinen früher selbst erzeugten,
+  weil Kategorie, Ziel und Titel keine sichere Herkunft belegen. Schließen erfolgt nur von Hand im bestehenden Auditablauf.
+- **Keine Entwarnung bei Teilbestand.** Alle Sichten und die Befundliste werden seitenweise mit fester Sortierung gelesen
+  (Obergrenze 50.000 Zeilen je Quelle, darüber unvollständig). Lesefehler, erreichte Obergrenze, fehlgeschlagenes Anlegen oder ein
+  fehlender Laufvermerk ergeben `ok: false`, `complete: false`, die betroffenen Bereiche und den Status 503; der Laufvermerk trägt
+  „(unvollständig)“. Neue Befunde anderer Quellen werden trotzdem angelegt. Ist die Befundliste nicht lesbar, wird nichts angelegt
+  (sonst Dubletten) und die Anzahl als nicht gespeichert ausgewiesen.
 
-Offen (Datenbank, nur Vorschlag, nicht ausgeführt): Die Seiten „MFA“ und „Compliance“ im Security Center lesen weiterhin die
-Sichten `security_scan_privileged_no_mfa` und `security_scan_mfa_coverage` und zeigen deshalb dieselbe Fehlzählung. Abhilfe wäre eine
-nur für Super Admin ausführbare Lesefunktion, die bestätigte Faktoren (`auth.mfa_factors.status = 'verified'`) und
-`mfa_sms_factors (enabled, verified_at)` berücksichtigt. Das ist eine Schemaänderung und braucht eine eigene Freigabe.
+Offen (Datenbank, getrennte Korrektur, nicht ausgeführt): Die Sichten prüfen bisher nur das Vorhandensein einer Zeile in
+`user_mfa_secrets`, nicht deren Bestätigung. Bis zur Korrektur der Sichten zeigen Scan und Security Center übereinstimmend
+denselben, möglicherweise ungenauen Stand. Bereits bestehende, tatsächlich behobene Befunde müssen von Hand geschlossen werden.
+Wirkung im Security Center nach Bereitstellung: „Jetzt scannen“ zeigt bei unvollständigem Lauf eine Fehlermeldung statt „Scan ok“.

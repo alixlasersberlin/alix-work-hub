@@ -1,96 +1,166 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
-import { bucketFindings, hasVerifiedMfa, isScannerFinding, reconcile, runScan, SERVICE_ONLY_BUCKETS, type Finding, type ScanStore, type StoredFinding } from './scan.ts';
+import { bucketFindings, MAX_ROWS, mfaFindings, newFindings, PAGE_SIZE, PRIVILEGED_ROLES, readAll, runScan, VIEWS, type Finding, type ScanStore, type StoredFinding } from './scan.ts';
 
 // Ausschließlich erfundene Kennungen; der Speicher liegt im Arbeitsspeicher, kein Netzwerk, keine Konten.
 const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222', U3 = '33333333-3333-4333-8333-333333333333';
 const stored = (id: string, category: string, target: string, title: string, status = 'open'): StoredFinding => ({ id, category, target, title, status });
+const coverage = (without: Partial<Record<string, number>> = {}) => PRIVILEGED_ROLES.map((role) => ({ role, users: 5, with_mfa: 5 - (without[role] ?? 0), without_mfa: without[role] ?? 0 }));
+type Source = unknown[] | 'error' | 'throw';
 
-function memory(over: { views?: Record<string, unknown[] | 'error' | 'throw'>; privileged?: unknown[] | 'error'; verified?: Record<string, boolean | 'error'>; existing?: StoredFinding[]; existingError?: boolean } = {}) {
-  const state = { existing: [...(over.existing ?? [])], inserted: [] as Finding[], resolved: [] as string[], markers: [] as string[][], factorReads: [] as string[], writes: 0 };
+function memory(over: { views?: Record<string, Source>; existing?: StoredFinding[] | 'error' | 'throw'; insertFails?: (f: Finding) => boolean; markerFails?: boolean } = {}) {
+  const views: Record<string, Source> = { security_scan_mfa_coverage: coverage(), ...over.views };
+  const before = Array.isArray(over.existing) ? over.existing.map((e) => ({ ...e })) : [];
+  const state = { existing: before.map((e) => ({ ...e })), before, inserted: [] as Finding[], markers: [] as { count: number; incomplete: string[] }[], pages: [] as string[] };
+  const slice = (source: Source, from: number, to: number) => {
+    if (source === 'throw') throw new Error('offline');
+    return source === 'error' ? { data: null, error: { code: 'X' } } : { data: (source as any[]).slice(from, to + 1), error: null };
+  };
   const store: ScanStore = {
-    view: async (name) => { const v = over.views?.[name] ?? []; if (v === 'throw') throw new Error('offline'); return v === 'error' ? { data: null, error: { code: 'X' } } : { data: v as any[], error: null }; },
-    privileged: async () => over.privileged === 'error' ? { data: null, error: { code: 'X' } } : { data: (over.privileged ?? []) as any[], error: null },
-    verifiedMfa: async (id) => { state.factorReads.push(id); const v = over.verified?.[id] ?? false; if (v === 'error') throw new Error('unreadable'); return v; },
-    openFindings: async () => { if (over.existingError) throw new Error('unreadable'); return state.existing.filter((e) => e.status !== 'resolved'); },
-    resolve: async (ids) => { state.writes++; state.resolved.push(...ids); },
-    insert: async (f) => { state.writes++; state.inserted.push(f); },
-    marker: async (_c, _r, incomplete) => { state.markers.push(incomplete); },
+    viewPage: async (view, from, to) => { state.pages.push(`${view.name}:${view.order.join(',')}:${from}-${to}`); return slice(views[view.name] ?? [], from, to); },
+    findingsPage: async (from, to) => slice(over.existing ?? [], from, to) as any,
+    insert: async (f) => { if (over.insertFails?.(f)) throw new Error('insert'); state.inserted.push(f); },
+    marker: async (note) => { if (over.markerFails) throw new Error('marker'); state.markers.push({ count: note.count, incomplete: note.incomplete }); },
   };
   return { store, state };
 }
+const titles = (list: Finding[]) => list.map((f) => `${f.target}|${f.title}`);
 
-Deno.test('MFA: nur ein bestätigter Faktor zählt (Authenticator verified oder aktive, bestätigte SMS)', () => {
-  assertEquals(hasVerifiedMfa([{ status: 'verified' }], null), true);
-  assertEquals(hasVerifiedMfa([{ status: 'unverified' }, { status: 'verified' }], null), true);
-  assertEquals(hasVerifiedMfa([], { enabled: true, verified_at: '2026-01-01T00:00:00Z' }), true);
-  for (const [factors, sms] of [
-    [[{ status: 'unverified' }], null], [[], null], [null, null], [undefined, undefined], [[{ status: 'VERIFIED' }], null], [[{}], null],
-    [[], { enabled: false, verified_at: '2026-01-01T00:00:00Z' }], [[], { enabled: true, verified_at: null }], [[], { enabled: true, verified_at: '' }], [[], { enabled: null, verified_at: '2026-01-01T00:00:00Z' }],
-  ] as const) assertEquals(hasVerifiedMfa(factors as any, sms as any), false, JSON.stringify([factors, sms]));
+Deno.test('Vertrag: der Speicher kann nur lesen, anlegen und den Laufvermerk schreiben – kein Schließen oder Ändern', () => {
+  const { store } = memory();
+  assertEquals(Object.keys(store).sort(), ['findingsPage', 'insert', 'marker', 'viewPage']);
+  assertEquals([VIEWS.privilegedNoMfa.name, VIEWS.mfaCoverage.name], ['security_scan_privileged_no_mfa', 'security_scan_mfa_coverage']);
+  for (const v of Object.values(VIEWS)) assert(v.order.length > 0, v.name);
 });
 
-Deno.test('MFA: behobener Altbefund wird geschlossen, fehlender Faktor bleibt offen bzw. wird neu gemeldet', async () => {
-  const { store, state } = memory({
-    privileged: [{ user_id: U1, role: 'Super Admin', email: 'eins@example.test' }, { user_id: U2, role: 'Admin', email: 'zwei@example.test' }, { user_id: U3, role: 'Finance' }, { user_id: U3, role: 'QM' }],
-    verified: { [U1]: true, [U2]: false, [U3]: false },
-    existing: [stored('a', 'mfa', `user:${U1}`, 'MFA fehlt: Super Admin'), stored('b', 'mfa', `user:${U2}`, 'MFA fehlt: Admin', 'in_progress')],
-  });
+Deno.test('MFA: nur die kanonische Audit-Sicht entscheidet – bestätigt fehlt in der Sicht, unbestätigt steht darin', async () => {
+  // U1 hat einen bestätigten Faktor und steht deshalb nicht in der Sicht; U2 (unbestätigt) und U3 stehen darin.
+  const { store, state } = memory({ views: {
+    security_scan_privileged_no_mfa: [{ user_id: U2, role: 'Admin', email: 'zwei@example.test' }, { user_id: U3, role: 'Finance' }, { user_id: U3, role: 'QM' }, { user_id: U3, role: 'QM' }],
+    security_scan_mfa_coverage: coverage({ Admin: 1, Finance: 1, QM: 1 }),
+  }, existing: [stored('b', 'mfa', `user:${U2}`, 'MFA fehlt: Admin', 'in_progress')] });
   const result = await runScan(store, () => new Date('2027-01-01T00:00:00Z'));
-  assertEquals(state.resolved, ['a']);
-  assertEquals(state.inserted.map((f) => `${f.target}|${f.title}`), [`user:${U3}|MFA fehlt: Finance`, `user:${U3}|MFA fehlt: QM`]);
-  assertEquals(state.factorReads, [U1, U2, U3]);
-  assert(state.inserted.every((f) => f.severity === 'high' && f.status === 'open'));
-  assertEquals([result.count, result.inserted, result.resolved, result.incomplete], [3, 2, 1, []]);
+  assertEquals(titles(state.inserted), [`user:${U3}|MFA fehlt: Finance`, `user:${U3}|MFA fehlt: QM`]);
+  assert(state.inserted.every((f) => f.severity === 'high' && f.status === 'open' && !f.target.includes(U1)));
+  assertEquals([result.ok, result.complete, result.count, result.inserted, result.resolved, result.incomplete], [true, true, 3, 2, 0, []]);
+  // Gelesen werden nur Prüfsichten, jeweils mit stabiler Sortierung; keine Konten-, Faktor- oder SMS-Quelle.
+  assert(state.pages.includes('security_scan_privileged_no_mfa:user_id,role:0-999') && state.pages.includes('security_scan_mfa_coverage:role:0-999'));
+  assert(state.pages.every((p) => p.startsWith('security_scan_')));
 });
 
-Deno.test('MFA: unlesbarer Faktor- oder Rollenstand schließt nichts und meldet nichts als geschützt', async () => {
-  const existing = [stored('a', 'mfa', `user:${U1}`, 'MFA fehlt: Super Admin'), stored('s', 'storage', 'bucket:alt', 'Bucket ohne Zugriffsregeln')];
-  for (const over of [{ privileged: 'error' as const }, { privileged: [{ user_id: U1, role: 'Super Admin' }], verified: { [U1]: 'error' as const } }]) {
-    const { store, state } = memory({ ...over, existing });
+Deno.test('MFA: nicht lesbarer oder widersprüchlicher Stand ergibt keine Entwarnung; erkannte Fälle werden trotzdem gemeldet', async () => {
+  const row = { user_id: U2, role: 'Admin' };
+  const cases: Record<string, Record<string, Source>> = {
+    'Sicht nicht lesbar': { security_scan_privileged_no_mfa: 'error' },
+    'Sicht bricht ab': { security_scan_privileged_no_mfa: 'throw' },
+    'Abdeckung nicht lesbar': { security_scan_privileged_no_mfa: [row], security_scan_mfa_coverage: 'error' },
+    'Abdeckung zählt mehr als die Sicht zeigt': { security_scan_privileged_no_mfa: [row], security_scan_mfa_coverage: coverage({ Admin: 2 }) },
+    'Abdeckung meldet Lücke, Sicht ist leer': { security_scan_privileged_no_mfa: [], security_scan_mfa_coverage: coverage({ 'Super Admin': 1 }) },
+    'Rolle fehlt in der Abdeckung': { security_scan_privileged_no_mfa: [row], security_scan_mfa_coverage: coverage({ Admin: 1 }).filter((c) => c.role !== 'QM') },
+    'Zeile ohne Konto': { security_scan_privileged_no_mfa: [row, { user_id: null, role: 'Admin' }], security_scan_mfa_coverage: coverage({ Admin: 1 }) },
+    'unbekannte Rolle': { security_scan_privileged_no_mfa: [row, { user_id: U3, role: 'Gast' }], security_scan_mfa_coverage: coverage({ Admin: 1 }) },
+  };
+  for (const [name, views] of Object.entries(cases)) {
+    const { store, state } = memory({ views });
     const result = await runScan(store);
-    assertEquals(result.incomplete, ['mfa']);
-    assertEquals(state.resolved, ['s']); // vollständig geprüfter Bereich wird weiterhin abgeglichen
-    assertEquals(state.inserted, []);
-    assertEquals(state.markers, [['mfa']]);
+    assertEquals([result.ok, result.complete, result.incomplete, result.resolved], [false, false, ['mfa'], 0], name);
+    assertEquals(state.markers.map((m) => m.incomplete), [['mfa']], name);
+    const expected = Array.isArray(views.security_scan_privileged_no_mfa) && views.security_scan_privileged_no_mfa.length ? [`user:${U2}|MFA fehlt: Admin`] : [];
+    assertEquals(titles(state.inserted), expected, name);
   }
+  assertEquals(mfaFindings([], coverage()), { findings: [], consistent: true });
+  assertEquals(mfaFindings([], coverage().map((c) => ({ ...c, without_mfa: null }))).consistent, false);
+  assertEquals(mfaFindings([], []).consistent, false);
 });
 
-Deno.test('Ablage: reiner Dienst-Bucket ist kein Befund, alter Befund wird geschlossen; andere und öffentliche bleiben gemeldet', async () => {
-  assertEquals([...SERVICE_ONLY_BUCKETS], ['last-offer-docs']);
-  assertEquals(bucketFindings([{ id: 'last-offer-docs', status: 'no_policies' }, { id: 'last-offer-docs-2', status: 'no_policies' }, { id: 'ok', status: 'ok' }]).map((f) => f.target), ['bucket:last-offer-docs-2']);
-  const { store, state } = memory({
-    views: { security_scan_bucket_audit: [{ id: 'last-offer-docs', status: 'no_policies' }, { id: 'anderer', status: 'no_policies' }], security_scan_public_buckets: [{ id: 'last-offer-docs' }] },
-    existing: [stored('x', 'storage', 'bucket:last-offer-docs', 'Bucket ohne Zugriffsregeln'), stored('y', 'storage', 'bucket:anderer', 'Bucket ohne Zugriffsregeln')],
-  });
-  await runScan(store);
-  assertEquals(state.resolved, ['x']);
-  assertEquals(state.inserted.map((f) => `${f.target}|${f.title}`), ['bucket:last-offer-docs|Öffentlicher Storage-Bucket']);
+Deno.test('Ablage: keine Ausnahme nach Bucket-Namen – privat ohne Regel bleibt prüfbedürftig, öffentlich wird immer gemeldet', async () => {
+  const { findings, unknown } = bucketFindings([
+    { id: 'last-offer-docs', status: 'no_policies' }, { id: 'frei', status: 'public' }, { id: 'geregelt', status: 'ok' }, { id: 'neu', status: 'etwas' }, { id: null, status: 'public' },
+  ]);
+  assertEquals(titles(findings), ['bucket:last-offer-docs|Bucket ohne Zugriffsregeln', 'bucket:frei|Öffentlicher Storage-Bucket']);
+  assertEquals(unknown, 2);
+  const text = `${findings[0].detail} ${findings[0].recommendation}`;
+  assert(!/jede[rmn]? (angemeldete|authenticated|Nutzer|Benutzer)/i.test(text) && !/verweigert/.test(text), text);
+  assert(/restriktive Regel/.test(text) && /muss geprüft werden/.test(text) && /Keine öffentliche Freigabe/.test(text));
+
+  const { store, state } = memory({ views: {
+    security_scan_bucket_audit: [{ id: 'last-offer-docs', status: 'no_policies' }, { id: 'frei', status: 'public' }, { id: 'geregelt', status: 'ok' }],
+    security_scan_public_buckets: [{ id: 'frei' }, { id: 'last-offer-docs-alt' }],
+  }, existing: [stored('x', 'storage', 'bucket:last-offer-docs', 'Bucket ohne Zugriffsregeln')] });
+  const result = await runScan(store);
+  assertEquals(titles(state.inserted), ['bucket:frei|Öffentlicher Storage-Bucket', 'bucket:last-offer-docs-alt|Öffentlicher Storage-Bucket']);
+  assertEquals([result.count, result.complete], [3, true]); // der bestehende Befund bleibt gezählt und offen
+  const unknownStatus = await runScan(memory({ views: { security_scan_bucket_audit: [{ id: 'a', status: 'no_policies' }, { id: 'b', status: 'offen?' }] } }).store);
+  assertEquals([unknownStatus.complete, unknownStatus.incomplete, unknownStatus.inserted], [false, ['storage'], 1]);
 });
 
-Deno.test('Abgleich: Lesefehler eines Bereichs hält dessen Befunde offen; fremde und von Hand angelegte Befunde bleiben unberührt', async () => {
+Deno.test('Kein automatisches Schließen: manuelle, freigegebene und frühere Scan-Befunde bleiben unverändert, auch wenn nichts mehr gemeldet wird', async () => {
   const existing = [
-    stored('r', 'rls', 'public.t', 'Tabelle ohne RLS'), stored('f', 'functions', 'public.f()', 'Function ohne search_path'),
-    stored('m', 'mfa', 'user:x', 'Manuelle MFA-Prüfung'), stored('c', 'compliance', 'x', 'Tabelle ohne RLS'), stored('h', 'storage', 'intern', 'Bucket ohne Zugriffsregeln'),
-    stored('old', 'session', 'login_sessions', '7 veraltete Sessions aktiv'), stored('done', 'rls', 'public.z', 'Tabelle ohne RLS', 'resolved'),
+    stored('r', 'rls', 'public.t', 'Tabelle ohne RLS'), stored('f', 'functions', 'public.f()', 'Function ohne search_path', 'accepted'),
+    stored('m', 'mfa', `user:${U1}`, 'MFA fehlt: Super Admin'), stored('h', 'mfa', 'user:x', 'Manuelle MFA-Prüfung', 'in_progress'),
+    stored('s', 'storage', 'bucket:last-offer-docs', 'Bucket ohne Zugriffsregeln'), stored('o', 'session', 'login_sessions', '7 veraltete Sessions aktiv'),
+    stored('c', 'compliance', 'x', 'Von Hand erfasst', 'approved'),
   ];
-  for (const failure of ['error', 'throw'] as const) {
-    const { store, state } = memory({ views: { security_scan_open_policies: failure, security_scan_stale_sessions: [{ user_id: U1 }, { user_id: U2 }] }, existing });
-    const result = await runScan(store);
-    assertEquals(result.incomplete, ['rls']);
-    assertEquals(state.resolved.sort(), ['f', 'old']);
-    assertEquals(state.inserted.map((f) => f.title), ['2 veraltete Sessions aktiv']);
-  }
-  assertEquals(isScannerFinding({ category: 'mfa', target: 'user:x', title: 'MFA fehlt: Admin' }), true);
-  assertEquals(isScannerFinding({ category: 'auto-scan-marker', target: 'scheduler', title: 'Auto-Scan Lauf' }), false);
+  const { store, state } = memory({ existing });
+  const result = await runScan(store);
+  assertEquals(state.existing, state.before);
+  assertEquals([result.complete, result.count, result.inserted, result.resolved, state.inserted.length], [true, 0, 0, 0, 0]);
 });
 
-Deno.test('Abgleich: gleicher offener Befund wird nicht doppelt angelegt; unlesbare Befundliste bricht ohne Schreibvorgang ab', async () => {
+Deno.test('Teilbestand: Fehler einer Quelle macht den Lauf prüfbar unvollständig; neue Befunde anderer Quellen und derselben Kategorie werden trotzdem angelegt', async () => {
+  for (const failure of ['error', 'throw'] as const) {
+    const { store, state } = memory({ views: {
+      security_scan_open_policies: failure, security_scan_tables_without_rls: [{ schemaname: 'public', tablename: 't' }],
+      security_scan_stale_sessions: [{ user_id: U1 }, { user_id: U2 }], security_scan_functions_no_searchpath: failure,
+    } });
+    const result = await runScan(store);
+    assertEquals([result.ok, result.complete, result.incomplete], [false, false, ['rls', 'functions']]);
+    assertEquals(titles(state.inserted), ['public.t|Tabelle ohne RLS', 'login_sessions|2 veraltete Sessions aktiv']);
+    assertEquals(state.markers, [{ count: 2, incomplete: result.incomplete }]);
+  }
+});
+
+Deno.test('Seitenweises Lesen: alle Seiten werden gelesen; Fehler auf späterer Seite oder erreichte Obergrenze gilt als unvollständig', async () => {
+  const many = Array.from({ length: PAGE_SIZE + 3 }, (_, i) => ({ schemaname: 'public', tablename: `t${i}` }));
+  const full = memory({ views: { security_scan_tables_without_rls: many } });
+  const result = await runScan(full.store);
+  assertEquals([result.complete, result.count, full.state.inserted.length], [true, PAGE_SIZE + 3, PAGE_SIZE + 3]);
+  assert(full.state.pages.includes(`security_scan_tables_without_rls:schemaname,tablename:${PAGE_SIZE}-${2 * PAGE_SIZE - 1}`));
+
+  const page = Array.from({ length: PAGE_SIZE }, (_, i) => ({ i }));
+  const broken = await readAll(async (from) => from === 0 ? { data: page, error: null } : { data: null, error: { code: 'X' } });
+  assertEquals([broken.complete, broken.rows.length], [false, PAGE_SIZE]);
+  let calls = 0;
+  const capped = await readAll(async () => { calls++; return { data: page, error: null }; });
+  assertEquals([capped.complete, capped.rows.length, calls], [false, MAX_ROWS, MAX_ROWS / PAGE_SIZE]);
+  assertEquals((await readAll(async () => ({ data: page.slice(0, 5), error: null }))).complete, true);
+  assertEquals((await readAll(async () => ({ data: 'x' as any, error: null }))).complete, false);
+});
+
+Deno.test('Befundliste: gleicher offener Befund wird nicht doppelt angelegt; unlesbare Liste legt nichts an und meldet die erkannten Befunde als nicht gespeichert', async () => {
   const f: Finding = { category: 'rls', target: 'public.t', severity: 'high', title: 'Tabelle ohne RLS', detail: '', recommendation: '', status: 'open' };
-  assertEquals(reconcile([stored('1', 'rls', 'public.t', 'Tabelle ohne RLS', 'accepted')], [f, f], new Set()), { insert: [], resolveIds: [] });
-  assertEquals(reconcile([], [f, f], new Set()).insert.length, 1);
-  assertEquals(reconcile([stored('1', 'rls', 'public.t', 'Tabelle ohne RLS', 'resolved')], [f], new Set()).insert.length, 1);
-  const { store, state } = memory({ views: { security_scan_tables_without_rls: [{ schemaname: 'public', tablename: 't' }] }, existingError: true });
-  let failed = false;
-  try { await runScan(store); } catch { failed = true; }
-  assertEquals([failed, state.writes, state.markers.length], [true, 0, 0]);
+  assertEquals(newFindings([stored('1', 'rls', 'public.t', 'Tabelle ohne RLS', 'accepted')], [f, f]), []);
+  assertEquals(newFindings([], [f, f]).length, 1);
+  assertEquals(newFindings([stored('1', 'rls', 'public.t', 'Tabelle ohne RLS', 'resolved')], [f]).length, 1);
+  const manyOpen = [...Array.from({ length: PAGE_SIZE }, (_, i) => stored(`p${i}`, 'x', `t${i}`, 'x')), stored('last', 'rls', 'public.t', 'Tabelle ohne RLS')];
+  const paged = memory({ views: { security_scan_tables_without_rls: [{ schemaname: 'public', tablename: 't' }] }, existing: manyOpen });
+  assertEquals([(await runScan(paged.store)).inserted, paged.state.inserted.length], [0, 0]); // Treffer liegt auf der zweiten Seite
+  for (const existing of ['error', 'throw'] as const) {
+    const { store, state } = memory({ views: { security_scan_tables_without_rls: [{ schemaname: 'public', tablename: 't' }] }, existing });
+    const result = await runScan(store);
+    assertEquals([result.ok, result.complete, result.count, result.inserted, result.notSaved, result.incomplete], [false, false, 1, 0, 1, ['findings']]);
+    assertEquals(state.inserted, []);
+    assertEquals(state.markers, [{ count: 1, incomplete: ['findings'] }]);
+  }
+});
+
+Deno.test('Schreibfehler: fehlgeschlagenes Anlegen oder fehlender Laufvermerk gilt nie als Erfolg; übrige Befunde werden weiter angelegt', async () => {
+  const views = { security_scan_tables_without_rls: [{ schemaname: 'public', tablename: 'a' }, { schemaname: 'public', tablename: 'b' }] };
+  const insert = memory({ views, insertFails: (f) => f.target === 'public.a' });
+  const r1 = await runScan(insert.store);
+  assertEquals([r1.ok, r1.complete, r1.inserted, r1.insertFailed, r1.incomplete, r1.markerSaved], [false, false, 1, 1, ['findings'], true]);
+  assertEquals(titles(insert.state.inserted), ['public.b|Tabelle ohne RLS']);
+  assertEquals(insert.state.markers, [{ count: 2, incomplete: ['findings'] }]);
+  const marker = memory({ views, markerFails: true });
+  const r2 = await runScan(marker.store);
+  assertEquals([r2.ok, r2.complete, r2.inserted, r2.markerSaved, r2.incomplete], [false, false, 2, false, []]);
 });
