@@ -60514,6 +60514,15 @@ export type Database = {
         }
         Returns: Json
       }
+      backup_stream_page: {
+        Args: {
+          p_item: number
+          p_max_bytes?: number
+          p_max_rows?: number
+          p_owner: string
+        }
+        Returns: Json
+      }
       backup_watchdog_mark_stuck: {
         Args: Record<PropertyKey, never>
         Returns: undefined
