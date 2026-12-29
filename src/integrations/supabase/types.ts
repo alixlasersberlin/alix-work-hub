@@ -60994,7 +60994,7 @@ export type Database = {
       cmr_tenant_id: { Args: Record<PropertyKey, never>; Returns: string }
       collect_bi:
         | { Args: Record<PropertyKey, never>; Returns: Json }
-        | { Args: { p_tenant_id?: string }; Returns: Json }
+        | { Args: { p_tenant_id: string }; Returns: Json }
       collect_case_tenant_ok: { Args: { _case_id: string }; Returns: boolean }
       collect_customer_security_held: {
         Args: { p_customer_id: string }
