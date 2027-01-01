@@ -60491,6 +60491,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      alixsafe_auth_snapshot: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       alixsmart_emit: {
         Args: { _data: Json; _event: string }
         Returns: undefined
