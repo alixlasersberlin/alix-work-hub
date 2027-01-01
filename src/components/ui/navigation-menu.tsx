@@ -13,6 +13,9 @@ const NavigationMenu = React.forwardRef<
     ref={ref}
     className={cn("relative z-10 flex max-w-max flex-1 items-center justify-center", className)}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   >
     {children}
     <NavigationMenuViewport />
@@ -46,6 +49,9 @@ const NavigationMenuTrigger = React.forwardRef<
     ref={ref}
     className={cn(navigationMenuTriggerStyle(), "group", className)}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   >
     {children}{" "}
     <ChevronDown
@@ -67,6 +73,9 @@ const NavigationMenuContent = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   />
 ));
 NavigationMenuContent.displayName = NavigationMenuPrimitive.Content.displayName;
@@ -85,6 +94,9 @@ const NavigationMenuViewport = React.forwardRef<
       )}
       ref={ref}
       {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
     />
   </div>
 ));

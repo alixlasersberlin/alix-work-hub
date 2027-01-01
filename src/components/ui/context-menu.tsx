@@ -30,6 +30,9 @@ const ContextMenuSubTrigger = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   >
     {children}
     <ChevronRight className="ml-auto h-4 w-4" />
@@ -48,6 +51,9 @@ const ContextMenuSubContent = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   />
 ));
 ContextMenuSubContent.displayName = ContextMenuPrimitive.SubContent.displayName;
@@ -64,6 +70,9 @@ const ContextMenuContent = React.forwardRef<
         className,
       )}
       {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
     />
   </ContextMenuPrimitive.Portal>
 ));

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Mail, MessageCircle, Smartphone } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { CHANNELS, CHANNEL_LABEL, MESSAGE_META, type Channel } from '@/lib/last-offer/rules';
@@ -7,7 +7,7 @@ import type { LoMessage } from '@/lib/last-offer/view';
 const ICON: Record<Channel, typeof Mail> = { email: Mail, whatsapp: MessageCircle, sms: Smartphone };
 const ts = (v: string | null) => (v ? new Date(v).toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }) : '–');
 
-/** Einzelstatus je Kanal; Details per Hover (Desktop) oder Tippen (Mobil). */
+/** Einzelstatus je Kanal; Details ausschließlich per Klick oder Tippen. */
 export function ChannelChips({ channels }: { channels: Partial<Record<Channel, LoMessage>> }) {
   return (
     <div className="flex items-center gap-1">
@@ -18,8 +18,6 @@ export function ChannelChips({ channels }: { channels: Partial<Record<Channel, L
 
 function Chip({ c, m }: { c: Channel; m?: LoMessage }) {
   const [open, setOpen] = useState(false);
-  const timer = useRef<number>();
-  const hover = (v: boolean) => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setOpen(v), v ? 80 : 180); };
   const Icon = ICON[c];
   const color = m ? MESSAGE_META[m.status].color : '#6b7280';
   return (
@@ -30,12 +28,11 @@ function Chip({ c, m }: { c: Channel; m?: LoMessage }) {
                 aria-label={`${CHANNEL_LABEL[c]}: ${m ? MESSAGE_META[m.status].label : 'nicht gesendet'}`}
                 className="group relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/40"
                 style={{ color, opacity: m ? 1 : 0.35 }}
-                onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}
               >
                 <Icon className="h-3.5 w-3.5" />
               </button>
             </PopoverTrigger>
-            <PopoverContent className="w-80 text-xs" onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
+            <PopoverContent className="w-80 text-xs">
               <div className="mb-2 flex items-center gap-2 font-semibold">
                 <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
                 {CHANNEL_LABEL[c]} · {m ? MESSAGE_META[m.status].label : 'Nicht gesendet'}

@@ -48,7 +48,7 @@ import AuroraTopNav from '@/components/AuroraTopNav';
 import CommandPalette from '@/components/CommandPalette';
 import CallScreenPop from '@/components/telephony/CallScreenPop';
 import { useDesignVariant } from '@/hooks/useDesignVariant';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useFavorites, type FavoriteEntry } from '@/hooks/useFavorites';
 import { usePageUsageTracker, useTopPages } from '@/hooks/usePageUsage';
 import { useKiWatchPreference } from '@/hooks/useKiWatchPreference';
@@ -1087,9 +1087,15 @@ export default function AppLayout() {
               return (
                 <div key={`${item.path}-${item.label}`}>
                   {item.path === '/lager' ? (
-                    <HoverCard openDelay={150} closeDelay={100}>
-                      <HoverCardTrigger asChild>{rowEl}</HoverCardTrigger>
-                      <HoverCardContent side="right" align="center" sideOffset={24} collisionPadding={24} avoidCollisions className="w-96 z-[10000] shadow-2xl border-primary/30 bg-popover/95 backdrop-blur-md">
+                    <div>
+                      {rowEl}
+                      <Popover>
+                      <PopoverTrigger asChild>
+                        <button type="button" aria-label="Lagerinformationen" className="ml-2 p-1 text-muted-foreground">
+                          <HelpCircle className="h-4 w-4" />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent side="right" align="center" sideOffset={24} collisionPadding={24} avoidCollisions className="w-96 z-[10000] shadow-2xl border-primary/30 bg-popover/95 backdrop-blur-md">
                         <div className="space-y-3">
                           <p className="text-sm font-medium leading-relaxed">
                             Danke, dass du heute die Kunden zufrieden stellst und deinen Chef auch. <span className="text-lg">😊</span>
@@ -1133,8 +1139,9 @@ export default function AppLayout() {
                             );
                           })()}
                         </div>
-                      </HoverCardContent>
-                    </HoverCard>
+                      </PopoverContent>
+                      </Popover>
+                    </div>
                   ) : rowEl}
                   {!isCollapsedView && isOpen && (
                     <div className="mt-0.5 ml-3 pl-3 border-l border-border space-y-0.5">

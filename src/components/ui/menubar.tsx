@@ -22,6 +22,9 @@ const Menubar = React.forwardRef<
     ref={ref}
     className={cn("flex h-10 items-center space-x-1 rounded-md border bg-background p-1", className)}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   />
 ));
 Menubar.displayName = MenubarPrimitive.Root.displayName;
@@ -37,6 +40,9 @@ const MenubarTrigger = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   />
 ));
 MenubarTrigger.displayName = MenubarPrimitive.Trigger.displayName;
@@ -55,6 +61,9 @@ const MenubarSubTrigger = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   >
     {children}
     <ChevronRight className="ml-auto h-4 w-4" />
@@ -73,6 +82,9 @@ const MenubarSubContent = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   />
 ));
 MenubarSubContent.displayName = MenubarPrimitive.SubContent.displayName;
@@ -92,6 +104,14 @@ const MenubarContent = React.forwardRef<
         className,
       )}
       {...props}
+      onPointerDownOutside={(event) => {
+        props.onPointerDownOutside?.(event);
+        // A click on another trigger switches menus instead of dismissing the new one.
+        if (event.target instanceof Element && event.target.closest('[role="menubar"]')) event.preventDefault();
+      }}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
     />
   </MenubarPrimitive.Portal>
 ));

@@ -30,6 +30,9 @@ const DropdownMenuSubTrigger = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   >
     {children}
     <ChevronRight className="ml-auto h-4 w-4" />
@@ -48,6 +51,9 @@ const DropdownMenuSubContent = React.forwardRef<
       className,
     )}
     {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
   />
 ));
 DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName;
@@ -65,6 +71,9 @@ const DropdownMenuContent = React.forwardRef<
         className,
       )}
       {...props}
+      onPointerMoveCapture={(event) => event.preventDefault()}
+      onPointerEnter={(event) => event.preventDefault()}
+      onPointerLeave={(event) => event.preventDefault()}
     />
   </DropdownMenuPrimitive.Portal>
 ));
