@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, MessageSquare, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { verifySmsMfa } from '@/lib/verify-sms-mfa';
 
 /**
  * SMS-Zweitfaktor (nur Super Admin): Mobilnummer hinterlegen, per Code
@@ -71,10 +72,10 @@ export default function SmsMfaCard({ onStatusChange }: { onStatusChange?: (enabl
 
   const verify = async () => {
     setBusy(true);
-    const { data, error } = await supabase.functions.invoke('mfa-sms-verify', { body: { code } });
+    const result = await verifySmsMfa(code);
     setBusy(false);
-    if (error || data?.error) {
-      toast.error('Code ungültig oder abgelaufen.');
+    if (!result.ok) {
+      toast.error(result.message ?? 'Code ungültig oder abgelaufen.');
       return;
     }
     toast.success('SMS-Verifizierung aktiviert.');

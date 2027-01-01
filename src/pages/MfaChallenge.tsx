@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Loader2, ShieldCheck, MessageSquare } from 'lucide-react';
 import alixLogo from '@/assets/alix-logo-gold.png';
 import { postLoginTarget } from '@/lib/postLogin';
+import { verifySmsMfa } from '@/lib/verify-sms-mfa';
 
 export default function MfaChallenge() {
   const { signOut } = useAuth();
@@ -99,8 +100,12 @@ export default function MfaChallenge() {
     setBusy(true);
     try {
       if (mode === 'sms') {
-        const { data, error } = await supabase.functions.invoke('mfa-sms-verify', { body: { code: code.trim() } });
-        if (error || data?.error) throw new Error('Code ungültig oder abgelaufen');
+        const result = await verifySmsMfa(code);
+        if (!result.ok) {
+          setErr(result.message ?? 'Code ungültig oder abgelaufen');
+          setBusy(false);
+          return;
+        }
         await finish(true);
         return;
       }
@@ -141,7 +146,7 @@ export default function MfaChallenge() {
               <p className="text-sm text-muted-foreground">
                 Wir senden Ihnen einen Bestätigungscode an Ihre E-Mail-Adresse.
               </p>
-              {err && <p className="text-sm text-destructive bg-destructive/10 rounded-lg p-3">{err}</p>}
+              {err && <p role="alert" className="text-sm text-destructive bg-destructive/10 rounded-lg p-3">{err}</p>}
               <Button onClick={sendSms} disabled={busy} className="w-full gold-gradient font-semibold">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <MessageSquare className="w-4 h-4 mr-2" />}
                 Code per E-Mail senden
@@ -169,7 +174,7 @@ export default function MfaChallenge() {
                 />
               </div>
 
-              {err && <p className="text-sm text-destructive bg-destructive/10 rounded-lg p-3">{err}</p>}
+              {err && <p role="alert" className="text-sm text-destructive bg-destructive/10 rounded-lg p-3">{err}</p>}
 
               <Button type="submit" disabled={busy || code.length !== 6} className="w-full gold-gradient font-semibold">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
