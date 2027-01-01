@@ -6,7 +6,7 @@ import { useUiPrefs } from '@/hooks/useUiPrefs';
 
 /** Persönliche Menü- und Sidebar-Einstellungen (pro Benutzer in Supabase gespeichert). */
 export default function UiPrefsPanel() {
-  const { menuScale, sidebarCollapsed, sidebarAutoCollapse, setMenuScale, setSidebarCollapsed, setSidebarAutoCollapse } =
+  const { menuScale, sidebarCollapsed, setMenuScale, setSidebarCollapsed } =
     useUiPrefs();
 
   return (
@@ -47,15 +47,9 @@ export default function UiPrefsPanel() {
         <Switch checked={sidebarCollapsed} onCheckedChange={setSidebarCollapsed} />
       </div>
 
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2.5">
-        <div className="min-w-0">
-          <div className="text-sm">Auto-Einklappen</div>
-          <div className="text-xs text-muted-foreground">
-            Menü bleibt schmal und öffnet sich automatisch bei Mauskontakt.
-          </div>
-        </div>
-        <Switch checked={sidebarAutoCollapse} onCheckedChange={setSidebarAutoCollapse} />
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Das Menü öffnet und schließt sich nur durch Klicken, nicht bei Mauskontakt.
+      </p>
     </div>
   );
 }

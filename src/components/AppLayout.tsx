@@ -35,7 +35,7 @@ import WorkspaceContextBar from '@/components/workspace/WorkspaceContextBar';
 import WorkspaceNav from '@/components/workspace/WorkspaceNav';
 import MenuScaleControl from '@/components/MenuScaleControl';
 import { useUiPrefs } from '@/hooks/useUiPrefs';
-import { PanelLeftClose, PanelLeftOpen, PackageSearch, Cpu, ListTree, Layers, GitBranch, UserCircle2, LogOut as LogOutIcon } from 'lucide-react';
+import { PackageSearch, Cpu, ListTree, Layers, GitBranch, UserCircle2, LogOut as LogOutIcon } from 'lucide-react';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { AccountingRegionSwitcher } from '@/components/AccountingRegionSwitcher';
 import { RegionChip } from '@/components/finance/RegionChip';
@@ -217,16 +217,11 @@ export default function AppLayout() {
   const {
     menuScale,
     sidebarCollapsed,
-    sidebarAutoCollapse,
     setSidebarCollapsed,
-    setSidebarAutoCollapse,
   } = useUiPrefs();
-  const [hoverExpand, setHoverExpand] = useState(false);
-  const collapsed = sidebarAutoCollapse ? !hoverExpand : sidebarCollapsed;
-  const setCollapsed = (v: boolean) => {
-    if (sidebarAutoCollapse) setSidebarAutoCollapse(false);
-    setSidebarCollapsed(v);
-  };
+  // Ignore legacy auto-collapse preferences: only explicit clicks change width.
+  const collapsed = sidebarCollapsed;
+  const setCollapsed = setSidebarCollapsed;
   // Mobile: Drawer offen?
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -800,8 +795,6 @@ export default function AppLayout() {
 
       {/* Sidebar */}
       <aside
-        onMouseEnter={sidebarAutoCollapse ? () => setHoverExpand(true) : undefined}
-        onMouseLeave={sidebarAutoCollapse ? () => setHoverExpand(false) : undefined}
         style={{ ['--primary' as any]: '214 76% 46%', ['--ring' as any]: '214 76% 46%', ...(!collapsed ? { ['--sb-w' as any]: `${sidebarWidth}px` } : {}) }}
         className={cn(
           "relative flex flex-col border-r border-border bg-sidebar transition-transform duration-200 flex-shrink-0",
@@ -1417,27 +1410,6 @@ export default function AppLayout() {
               title={collapsed ? "Menü erweitern" : "Menü einklappen"}
             >
               {collapsed ? <Menu className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "h-8 w-8 hidden md:inline-flex flex-shrink-0",
-                sidebarAutoCollapse ? "text-primary" : "text-muted-foreground hover:text-foreground"
-              )}
-              onClick={() => {
-                const next = !sidebarAutoCollapse;
-                setSidebarAutoCollapse(next);
-                setHoverExpand(false);
-                if (!next) setSidebarCollapsed(false);
-              }}
-              title={sidebarAutoCollapse
-                ? "Auto-Einklappen aus (Menü bleibt offen)"
-                : "Auto-Einklappen an (öffnet bei Mauskontakt)"}
-              aria-label="Automatisches Ein- und Ausklappen umschalten"
-              aria-pressed={sidebarAutoCollapse}
-            >
-              {sidebarAutoCollapse ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             </Button>
             <Button
               variant="ghost"
